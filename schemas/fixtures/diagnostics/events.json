@@ -1,0 +1,383 @@
+{
+  "valid_events": [
+    {
+      "name": "error event with full context",
+      "event": {
+        "schema": "storyforge.diagnostic/v1",
+        "occurrence_id": "occ_rt_0123456789abcdef0123456789abcdef",
+        "timestamp": "2026-12-18T14:00:00Z",
+        "severity": "error",
+        "code": "inference.provider-timeout",
+        "category": "inference",
+        "source_boundary": "provider.adapter",
+        "operation": "inference.chat",
+        "message": "Provider timed out",
+        "trace_id": "trace-abc123",
+        "request_id": "req_abc123",
+        "run_id": "run_abc123",
+        "step_id": "step_text",
+        "attempt": 2,
+        "workflow_id": "demo",
+        "workflow_version": "1.0.0",
+        "provider_id": "openai",
+        "model_id": "gpt-4.1",
+        "integration_id": "openai",
+        "retryable": true,
+        "fingerprint": "v1:942f5a63b18bedb4dd5e0e7ca8365c7f",
+        "fingerprint_version": "v1",
+        "details": {
+          "http_status": 504,
+          "error_family": "ProviderTimeoutError",
+          "attempt": 2
+        },
+        "exception": {
+          "type": "ProviderTimeoutError",
+          "stack": "Traceback: provider timeout"
+        }
+      }
+    },
+    {
+      "name": "warning event with an unregistered code is accepted",
+      "event": {
+        "schema": "storyforge.diagnostic/v1",
+        "occurrence_id": "occ_host_abcdef0123456789abcdef0123456789",
+        "timestamp": "2026-12-18T14:01:00Z",
+        "severity": "warning",
+        "code": "thirdparty.unknown-code",
+        "category": "integration",
+        "source_boundary": "integration.catalog",
+        "operation": "integration.load",
+        "message": "Integration catalog skipped an optional entry",
+        "integration_id": "thirdparty",
+        "fingerprint": "v1:251ebb4f821a76d8cba6665a165a5e84",
+        "fingerprint_version": "v1",
+        "details": {
+          "count": 1
+        }
+      }
+    },
+    {
+      "name": "debug event without occurrence fields",
+      "event": {
+        "schema": "storyforge.diagnostic/v1",
+        "timestamp": "2026-12-18T14:02:00Z",
+        "severity": "debug",
+        "category": "host",
+        "source_boundary": "host.api",
+        "operation": "run.execute",
+        "message": "Debug detail for a run",
+        "details": {
+          "count": 2
+        },
+        "exception": {
+          "type": "InvalidOperationException",
+          "stack": "debug stack trace"
+        }
+      }
+    }
+  ],
+  "valid_occurrences": [
+    {
+      "name": "error occurrence projection",
+      "occurrence": {
+        "schema": "storyforge.diagnostic/v1",
+        "occurrence_id": "occ_rt_0123456789abcdef0123456789abcdef",
+        "timestamp": "2026-12-18T14:00:00Z",
+        "severity": "error",
+        "code": "inference.provider-timeout",
+        "category": "inference",
+        "source_boundary": "provider.adapter",
+        "operation": "inference.chat",
+        "message": "Provider timed out",
+        "trace_id": "trace-abc123",
+        "request_id": "req_abc123",
+        "run_id": "run_abc123",
+        "step_id": "step_text",
+        "attempt": 2,
+        "workflow_id": "demo",
+        "workflow_version": "1.0.0",
+        "provider_id": "openai",
+        "model_id": "gpt-4.1",
+        "integration_id": "openai",
+        "retryable": true,
+        "fingerprint": "v1:942f5a63b18bedb4dd5e0e7ca8365c7f",
+        "fingerprint_version": "v1",
+        "details": {
+          "http_status": 504,
+          "error_family": "ProviderTimeoutError",
+          "attempt": 2
+        },
+        "exception_type": "ProviderTimeoutError"
+      }
+    },
+    {
+      "name": "warning occurrence with causal parent",
+      "occurrence": {
+        "schema": "storyforge.diagnostic/v1",
+        "occurrence_id": "occ_rt_fedcba9876543210fedcba9876543210",
+        "timestamp": "2026-12-18T14:03:00Z",
+        "severity": "warning",
+        "code": "provider.timeout",
+        "category": "provider",
+        "source_boundary": "provider.adapter",
+        "operation": "inference.chat",
+        "message": "Provider timed out; retrying",
+        "parent_occurrence_id": "occ_rt_0123456789abcdef0123456789abcdef",
+        "provider_id": "openai",
+        "fingerprint": "v1:a67684dd26f1298a9282d6dd95ddb246",
+        "fingerprint_version": "v1"
+      }
+    }
+  ],
+  "invalid_events": [
+    {
+      "name": "error event without code",
+      "event": {
+        "schema": "storyforge.diagnostic/v1",
+        "occurrence_id": "occ_rt_0123456789abcdef0123456789abcdef",
+        "timestamp": "2026-12-18T14:00:00Z",
+        "severity": "error",
+        "category": "inference",
+        "source_boundary": "provider.adapter",
+        "operation": "inference.chat",
+        "message": "Provider timed out",
+        "fingerprint": "v1:942f5a63b18bedb4dd5e0e7ca8365c7f",
+        "fingerprint_version": "v1"
+      }
+    },
+    {
+      "name": "wrong envelope schema",
+      "event": {
+        "schema": "storyforge.diagnostic/v2",
+        "timestamp": "2026-12-18T14:00:00Z",
+        "severity": "debug",
+        "category": "host",
+        "source_boundary": "host.api",
+        "operation": "run.execute",
+        "message": "Debug detail"
+      }
+    },
+    {
+      "name": "unknown category",
+      "event": {
+        "schema": "storyforge.diagnostic/v1",
+        "timestamp": "2026-12-18T14:00:00Z",
+        "severity": "debug",
+        "category": "unknown",
+        "source_boundary": "host.api",
+        "operation": "run.execute",
+        "message": "Debug detail"
+      }
+    },
+    {
+      "name": "unknown source boundary",
+      "event": {
+        "schema": "storyforge.diagnostic/v1",
+        "timestamp": "2026-12-18T14:00:00Z",
+        "severity": "debug",
+        "category": "host",
+        "source_boundary": "host.unknown",
+        "operation": "run.execute",
+        "message": "Debug detail"
+      }
+    },
+    {
+      "name": "invalid trace id",
+      "event": {
+        "schema": "storyforge.diagnostic/v1",
+        "timestamp": "2026-12-18T14:00:00Z",
+        "severity": "debug",
+        "category": "host",
+        "source_boundary": "host.api",
+        "operation": "run.execute",
+        "message": "Debug detail",
+        "trace_id": "has a space"
+      }
+    },
+    {
+      "name": "timestamp is not UTC",
+      "event": {
+        "schema": "storyforge.diagnostic/v1",
+        "timestamp": "2026-12-18T14:00:00+02:00",
+        "severity": "debug",
+        "category": "host",
+        "source_boundary": "host.api",
+        "operation": "run.execute",
+        "message": "Debug detail"
+      }
+    },
+    {
+      "name": "nested details are rejected",
+      "event": {
+        "schema": "storyforge.diagnostic/v1",
+        "timestamp": "2026-12-18T14:00:00Z",
+        "severity": "debug",
+        "category": "host",
+        "source_boundary": "host.api",
+        "operation": "run.execute",
+        "message": "Debug detail",
+        "details": {
+          "http_status": {"nested": true}
+        }
+      }
+    },
+    {
+      "name": "unknown details key is rejected",
+      "event": {
+        "schema": "storyforge.diagnostic/v1",
+        "timestamp": "2026-12-18T14:00:00Z",
+        "severity": "debug",
+        "category": "host",
+        "source_boundary": "host.api",
+        "operation": "run.execute",
+        "message": "Debug detail",
+        "details": {
+          "prompt": "secret prompt"
+        }
+      }
+    },
+    {
+      "name": "warning with exception object is rejected",
+      "event": {
+        "schema": "storyforge.diagnostic/v1",
+        "occurrence_id": "occ_rt_0123456789abcdef0123456789abcdef",
+        "timestamp": "2026-12-18T14:00:00Z",
+        "severity": "warning",
+        "code": "provider.timeout",
+        "category": "provider",
+        "source_boundary": "provider.adapter",
+        "operation": "inference.chat",
+        "message": "Provider timed out; retrying",
+        "fingerprint": "v1:a67684dd26f1298a9282d6dd95ddb246",
+        "fingerprint_version": "v1",
+        "exception": {
+          "type": "ProviderTimeoutError"
+        }
+      }
+    },
+    {
+      "name": "missing schema is rejected",
+      "event": {
+        "timestamp": "2026-12-18T14:00:00Z",
+        "severity": "debug",
+        "category": "host",
+        "source_boundary": "host.api",
+        "operation": "run.execute",
+        "message": "Debug detail"
+      }
+    },
+    {
+      "name": "missing severity is rejected",
+      "event": {
+        "schema": "storyforge.diagnostic/v1",
+        "timestamp": "2026-12-18T14:00:00Z",
+        "category": "host",
+        "source_boundary": "host.api",
+        "operation": "run.execute",
+        "message": "Debug detail"
+      }
+    },
+    {
+      "name": "missing category is rejected",
+      "event": {
+        "schema": "storyforge.diagnostic/v1",
+        "timestamp": "2026-12-18T14:00:00Z",
+        "severity": "debug",
+        "source_boundary": "host.api",
+        "operation": "run.execute",
+        "message": "Debug detail"
+      }
+    },
+    {
+      "name": "missing source boundary is rejected",
+      "event": {
+        "schema": "storyforge.diagnostic/v1",
+        "timestamp": "2026-12-18T14:00:00Z",
+        "severity": "debug",
+        "category": "host",
+        "operation": "run.execute",
+        "message": "Debug detail"
+      }
+    },
+    {
+      "name": "timestamp without timezone is rejected",
+      "event": {
+        "schema": "storyforge.diagnostic/v1",
+        "timestamp": "2026-12-18T14:00:00",
+        "severity": "debug",
+        "category": "host",
+        "source_boundary": "host.api",
+        "operation": "run.execute",
+        "message": "Debug detail"
+      }
+    }
+  ],
+  "invalid_occurrences": [
+    {
+      "name": "debug cannot be a durable occurrence",
+      "occurrence": {
+        "schema": "storyforge.diagnostic/v1",
+        "occurrence_id": "occ_host_0123456789abcdef0123456789abcdef",
+        "timestamp": "2026-12-18T14:00:00Z",
+        "severity": "debug",
+        "code": "host.unhandled-exception",
+        "category": "host",
+        "source_boundary": "host.api",
+        "operation": "run.execute",
+        "message": "Debug detail",
+        "fingerprint": "v1:178b32db84f8e0cead5836f0fd377930",
+        "fingerprint_version": "v1"
+      }
+    },
+    {
+      "name": "occurrence requires a fingerprint",
+      "occurrence": {
+        "schema": "storyforge.diagnostic/v1",
+        "occurrence_id": "occ_host_0123456789abcdef0123456789abcdef",
+        "timestamp": "2026-12-18T14:00:00Z",
+        "severity": "error",
+        "code": "host.unhandled-exception",
+        "category": "host",
+        "source_boundary": "host.api",
+        "operation": "run.execute",
+        "message": "Unhandled exception",
+        "fingerprint_version": "v1"
+      }
+    },
+    {
+      "name": "occurrence cannot carry a stack trace",
+      "occurrence": {
+        "schema": "storyforge.diagnostic/v1",
+        "occurrence_id": "occ_host_0123456789abcdef0123456789abcdef",
+        "timestamp": "2026-12-18T14:00:00Z",
+        "severity": "error",
+        "code": "host.unhandled-exception",
+        "category": "host",
+        "source_boundary": "host.api",
+        "operation": "run.execute",
+        "message": "Unhandled exception",
+        "fingerprint": "v1:178b32db84f8e0cead5836f0fd377930",
+        "fingerprint_version": "v1",
+        "exception": {
+          "type": "InvalidOperationException",
+          "stack": "traceback"
+        }
+      }
+    },
+    {
+      "name": "occurrence missing schema is rejected",
+      "occurrence": {
+        "occurrence_id": "occ_host_0123456789abcdef0123456789abcdef",
+        "timestamp": "2026-12-18T14:00:00Z",
+        "severity": "error",
+        "code": "host.unhandled-exception",
+        "category": "host",
+        "source_boundary": "host.api",
+        "operation": "run.execute",
+        "message": "Unhandled exception",
+        "fingerprint": "v1:178b32db84f8e0cead5836f0fd377930",
+        "fingerprint_version": "v1"
+      }
+    }
+  ]
+}

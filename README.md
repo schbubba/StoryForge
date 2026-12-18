@@ -245,6 +245,7 @@ openapi.app.json        Checked-in application API contract
 ## Documentation
 
 - [StoryForge target architecture](docs/design/architecture.md)
+- [Platform diagnostics and error history](docs/design/diagnostics.md)
 - [Weekly review cycle](docs/design/weekly-review-cycle.md)
 - [Review cadence and maintainability review](docs/design/review-cadence.md)
 - [Declarative workflow packages](docs/design/declarative-workflows.md)

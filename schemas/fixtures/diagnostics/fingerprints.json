@@ -1,0 +1,80 @@
+{
+  "version": "v1",
+  "cases": [
+    {
+      "name": "basic provider timeout",
+      "input": {
+        "category": "inference",
+        "code": "inference.provider-timeout",
+        "error_family": "ProviderTimeoutError",
+        "http_status": 504,
+        "integration_id": "openai",
+        "operation": "inference.chat",
+        "provider_id": "openai",
+        "source_boundary": "provider.adapter"
+      },
+      "canonical": "{\"category\":\"inference\",\"code\":\"inference.provider-timeout\",\"error_family\":\"providertimeouterror\",\"http_status\":504,\"integration_id\":\"openai\",\"operation\":\"inference.chat\",\"provider_id\":\"openai\",\"source_boundary\":\"provider.adapter\"}",
+      "fingerprint": "v1:942f5a63b18bedb4dd5e0e7ca8365c7f"
+    },
+    {
+      "name": "normalizes whitespace case and non-ascii",
+      "input": {
+        "category": " Workflow ",
+        "code": "Workflow.Evaluation-Failed",
+        "error_family": "SqliteException ",
+        "http_status": null,
+        "integration_id": " OpenAI ",
+        "operation": " Run.Execute ",
+        "provider_id": " Caf\u00e9 ",
+        "source_boundary": " Host.API "
+      },
+      "canonical": "{\"category\":\"workflow\",\"code\":\"workflow.evaluation-failed\",\"error_family\":\"sqliteexception\",\"http_status\":null,\"integration_id\":\"openai\",\"operation\":\"run.execute\",\"provider_id\":\"caf?\",\"source_boundary\":\"host.api\"}",
+      "fingerprint": "v1:e5ad8c71003e6c24cd0c01d2247cd733"
+    },
+    {
+      "name": "empty optional identifiers",
+      "input": {
+        "category": "host",
+        "code": "host.unhandled-exception",
+        "error_family": "InvalidOperationException",
+        "http_status": 500,
+        "integration_id": "",
+        "operation": "run.execute",
+        "provider_id": "",
+        "source_boundary": "host.api"
+      },
+      "canonical": "{\"category\":\"host\",\"code\":\"host.unhandled-exception\",\"error_family\":\"invalidoperationexception\",\"http_status\":500,\"integration_id\":\"\",\"operation\":\"run.execute\",\"provider_id\":\"\",\"source_boundary\":\"host.api\"}",
+      "fingerprint": "v1:178b32db84f8e0cead5836f0fd377930"
+    },
+    {
+      "name": "escapes quotes and backslashes without html escaping",
+      "input": {
+        "category": "runtime",
+        "code": "runtime.unhandled-exception",
+        "error_family": "Quote\"Slash\\Tag<&>",
+        "http_status": null,
+        "integration_id": "OpenAI",
+        "operation": "workflow.step.execute",
+        "provider_id": "openai",
+        "source_boundary": "workflow.runtime"
+      },
+      "canonical": "{\"category\":\"runtime\",\"code\":\"runtime.unhandled-exception\",\"error_family\":\"quote\\\"slash\\\\tag<&>\",\"http_status\":null,\"integration_id\":\"openai\",\"operation\":\"workflow.step.execute\",\"provider_id\":\"openai\",\"source_boundary\":\"workflow.runtime\"}",
+      "fingerprint": "v1:34dc94391268b5b3546e36cd97e6558f"
+    },
+    {
+      "name": "upstream status and lowercase boundary",
+      "input": {
+        "category": "provider",
+        "code": "provider.rate-limited",
+        "error_family": "ResourceExhaustedError",
+        "http_status": 429,
+        "integration_id": "Anthropic",
+        "operation": "Inference.Chat",
+        "provider_id": "Anthropic",
+        "source_boundary": "Provider.Adapter"
+      },
+      "canonical": "{\"category\":\"provider\",\"code\":\"provider.rate-limited\",\"error_family\":\"resourceexhaustederror\",\"http_status\":429,\"integration_id\":\"anthropic\",\"operation\":\"inference.chat\",\"provider_id\":\"anthropic\",\"source_boundary\":\"provider.adapter\"}",
+      "fingerprint": "v1:16ecb2b13864be3b49303ad7dd3c3a2f"
+    }
+  ]
+}

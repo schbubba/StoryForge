@@ -1,0 +1,169 @@
+{
+  "text_cases": [
+    {
+      "name": "authorization bearer header",
+      "input": "Authorization: Bearer bearer-secret-123",
+      "output": "Authorization: Bearer ***"
+    },
+    {
+      "name": "standalone bearer token",
+      "input": "failed with Bearer exception-secret-789",
+      "output": "failed with Bearer ***"
+    },
+    {
+      "name": "setup token",
+      "input": "setup token: SetupSecret456",
+      "output": "setup token: ***"
+    },
+    {
+      "name": "bare provider key",
+      "input": "provider sk-provider-secret-123",
+      "output": "provider ***"
+    },
+    {
+      "name": "host token",
+      "input": "only sf_hosttoken1234567890 here",
+      "output": "only sf_*** here"
+    },
+    {
+      "name": "secret assignment",
+      "input": "provider said api_key=abc123 and token=TOKEN456",
+      "output": "provider said api_key=*** and token=***"
+    },
+    {
+      "name": "json secret field",
+      "input": "{\"api_key\":\"abc123\",\"name\":\"x\"}",
+      "output": "{\"api_key\": \"***\",\"name\":\"x\"}"
+    },
+    {
+      "name": "sensitive query parameters",
+      "input": "http://127.0.0.1:5123/pair?code=ABC123&token=TOKEN456&x=1",
+      "output": "http://127.0.0.1:5123/pair?code=***&token=***&x=1"
+    },
+    {
+      "name": "cookie header",
+      "input": "Cookie: sf_session=session-secret; sf_csrf=csrf-secret",
+      "output": "Cookie: ***"
+    },
+    {
+      "name": "session cookie pair",
+      "input": "cookie sf_session=cookiesecret",
+      "output": "cookie sf_session=***"
+    },
+    {
+      "name": "secret assignment keeps later query parameter",
+      "input": "request /pair?token=TOKEN456&x=1",
+      "output": "request /pair?token=***&x=1"
+    }
+  ],
+  "data_cases": [
+    {
+      "name": "nested headers",
+      "input": {
+        "request": {
+          "headers": [
+            {
+              "authorization": "Bearer abc123"
+            },
+            {
+              "accept": "application/json"
+            }
+          ]
+        }
+      },
+      "output": {
+        "request": {
+          "headers": [
+            {
+              "authorization": "***"
+            },
+            {
+              "accept": "application/json"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "secret name families and token metrics",
+      "input": {
+        "authToken": "opaque-value",
+        "provider.key": "opaque-value",
+        "api_key": "abc123",
+        "tokens": 42,
+        "max_tokens": 7,
+        "token_count": 3,
+        "keyboard": "value"
+      },
+      "output": {
+        "authToken": "***",
+        "provider.key": "***",
+        "api_key": "***",
+        "tokens": 42,
+        "max_tokens": 7,
+        "token_count": 3,
+        "keyboard": "value"
+      }
+    }
+  ],
+  "details_cases": [
+    {
+      "name": "allowlist drops unknown nested and list values",
+      "input": {
+        "http_status": 504,
+        "setting": "provider_timeout",
+        "nested": {
+          "bad": "drop"
+        },
+        "unknown": "drop",
+        "attempt": 2,
+        "list": [
+          1,
+          2
+        ]
+      },
+      "output": {
+        "http_status": 504,
+        "setting": "provider_timeout",
+        "attempt": 2
+      }
+    },
+    {
+      "name": "safe detail strings are redacted and path scrubbed",
+      "input": {
+        "setting": "loaded sk-secret1234567890 from /home/alice/app/config.yaml"
+      },
+      "output": {
+        "setting": "loaded *** from <home>/app/config.yaml"
+      }
+    },
+    {
+      "name": "detail strings truncate with marker",
+      "input": {
+        "limit_name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "output": {
+        "limit_name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa..."
+      }
+    }
+  ],
+  "path_cases": [
+    {
+      "name": "configured roots use longest match first",
+      "roots": {
+        "<data>": "/var/lib/storyforge",
+        "<home>": "/home/alice",
+        "<package>": "/opt/storyforge/workflows",
+        "<artifact>": "/home/alice/artifacts"
+      },
+      "input": "failed /home/alice/artifacts/out.png and /var/lib/storyforge/runs.db",
+      "output": "failed <artifact>/out.png and <data>/runs.db"
+    },
+    {
+      "name": "generic home paths on windows and unix",
+      "roots": {},
+      "input": "failed C:\\Users\\Alice\\file.txt and /home/bob/data.txt",
+      "output": "failed <home>\\file.txt and <home>/data.txt"
+    }
+  ]
+}
