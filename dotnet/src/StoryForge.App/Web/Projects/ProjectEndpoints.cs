@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using StoryForge.App.Audit;
 using StoryForge.App.Security;
 using StoryForge.App.Web.Workflows;
 using StoryForge.Core.Projects;
@@ -9,7 +10,7 @@ namespace StoryForge.App.Web.Projects;
 /// <summary>JSON endpoints for projects.</summary>
 internal static class ProjectEndpoints
 {
-    public static void Map(WebApplication app, ProjectApi projects)
+    public static void Map(WebApplication app, ProjectApi projects, AuditTrail? audit = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(projects);
@@ -27,11 +28,28 @@ internal static class ProjectEndpoints
             "/api/projects",
             (ProjectCreateRequestDto request, HttpContext context) =>
             {
+                if (AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
+                {
+                    return unavailable;
+                }
+
                 try
                 {
                     var created = projects.Create(
                         request,
                         ProjectAccess.UserId(context));
+                    AuditEndpointSupport.Record(
+                        context,
+                        audit,
+                        "project.created",
+                        "projects",
+                        "create",
+                        "success",
+                        "info",
+                        "project",
+                        created.ProjectId,
+                        new { name = created.Name },
+                        rollback: () => projects.DeleteCreated(created.ProjectId));
                     return Results.Created($"/api/projects/{created.ProjectId}", created);
                 }
                 catch (ArgumentException exception)
@@ -60,12 +78,45 @@ internal static class ProjectEndpoints
             "/api/projects/{projectId}",
             (string projectId, ProjectUpdateRequestDto request, HttpContext context) =>
             {
+                if (AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
+                {
+                    return unavailable;
+                }
+
                 try
                 {
+                    var previous = projects.Snapshot(projectId);
                     var result = projects.UpdateIfMatch(
                         projectId,
                         request,
                         context.Request.Headers.IfMatch);
+                    if (result.Outcome == ProjectWriteOutcome.Success)
+                    {
+                        AuditEndpointSupport.Record(
+                            context,
+                            audit,
+                            "project.updated",
+                            "projects",
+                            "update",
+                            "success",
+                            "info",
+                            "project",
+                            projectId,
+                            new
+                            {
+                                hasName = request.Name is not null,
+                                hasDescription = request.Description is not null,
+                                hasSettings = request.Settings is not null,
+                            },
+                            rollback: () =>
+                            {
+                                if (previous is not null)
+                                {
+                                    projects.RestoreSnapshot(previous);
+                                }
+                            });
+                    }
+
                     return WriteResult(projectId, result, context);
                 }
                 catch (ArgumentException exception)
@@ -81,11 +132,34 @@ internal static class ProjectEndpoints
             "/api/projects/{projectId}/archive",
             (string projectId, HttpContext context) =>
             {
+                if (AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
+                {
+                    return unavailable;
+                }
+
                 try
                 {
+                    var previous = projects.Snapshot(projectId);
                     var result = projects.ArchiveIfMatch(
                         projectId,
                         context.Request.Headers.IfMatch);
+                    if (result.Outcome == ProjectWriteOutcome.Success)
+                    {
+                        RecordTransition(
+                            context,
+                            audit,
+                            "project.archived",
+                            "archive",
+                            projectId,
+                            () =>
+                            {
+                                if (previous is not null)
+                                {
+                                    projects.RestoreSnapshot(previous);
+                                }
+                            });
+                    }
+
                     return WriteResult(projectId, result, context);
                 }
                 catch (ProjectArchiveBlockedException exception)
@@ -114,11 +188,34 @@ internal static class ProjectEndpoints
             "/api/projects/{projectId}/restore",
             (string projectId, HttpContext context) =>
             {
+                if (AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
+                {
+                    return unavailable;
+                }
+
                 try
                 {
+                    var previous = projects.Snapshot(projectId);
                     var result = projects.RestoreIfMatch(
                         projectId,
                         context.Request.Headers.IfMatch);
+                    if (result.Outcome == ProjectWriteOutcome.Success)
+                    {
+                        RecordTransition(
+                            context,
+                            audit,
+                            "project.restored",
+                            "restore",
+                            projectId,
+                            () =>
+                            {
+                                if (previous is not null)
+                                {
+                                    projects.RestoreSnapshot(previous);
+                                }
+                            });
+                    }
+
                     return WriteResult(projectId, result, context);
                 }
                 catch (InvalidOperationException exception)
@@ -131,6 +228,25 @@ internal static class ProjectEndpoints
             .WithMetadata(new RequiredScope("admin"));
 
     }
+
+    private static void RecordTransition(
+        HttpContext context,
+        AuditTrail? audit,
+        string eventType,
+        string action,
+        string projectId,
+        Action rollback) =>
+        AuditEndpointSupport.Record(
+            context,
+            audit,
+            eventType,
+            "projects",
+            action,
+            "success",
+            "info",
+            "project",
+            projectId,
+            rollback: rollback);
 
     private static IResult WriteResult(
         string projectId,

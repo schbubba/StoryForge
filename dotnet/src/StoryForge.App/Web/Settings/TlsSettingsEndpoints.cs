@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using StoryForge.App.Audit;
 using StoryForge.App.Security;
 using StoryForge.App.Web.Workflows;
 
@@ -12,7 +13,10 @@ namespace StoryForge.App.Web.Settings;
 /// </summary>
 internal static class TlsSettingsEndpoints
 {
-    public static void Map(WebApplication app, TlsSettingsService service)
+    public static void Map(
+        WebApplication app,
+        TlsSettingsService service,
+        AuditTrail? audit = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(service);
@@ -53,11 +57,35 @@ internal static class TlsSettingsEndpoints
 
         app.MapPost(
                 "/api/settings/tls/generate",
-                () =>
+                (HttpContext context) =>
                 {
+                    if (AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
+                    {
+                        return unavailable;
+                    }
+
                     try
                     {
-                        return Results.Ok(service.Generate());
+                        var snapshot = service.Snapshot();
+                        var status = service.Generate();
+                        AuditEndpointSupport.Record(
+                            context,
+                            audit,
+                            "security.certificate.generated",
+                            "deployment",
+                            "generate",
+                            "success",
+                            "warning",
+                            "host_certificate",
+                            status.Fingerprint,
+                            new
+                            {
+                                subject = status.Subject,
+                                fingerprint = status.Fingerprint,
+                                restartRequired = status.RestartRequired,
+                            },
+                            rollback: () => service.Restore(snapshot));
+                        return Results.Ok(status);
                     }
                     catch (InvalidOperationException exception)
                     {
@@ -70,16 +98,41 @@ internal static class TlsSettingsEndpoints
 
         app.MapPost(
                 "/api/settings/tls/import",
-                (TlsImportRequestDto request) =>
+                (TlsImportRequestDto request, HttpContext context) =>
                 {
                     if (UnknownField(request.Additional) is { } unknown)
                     {
                         return unknown;
                     }
 
+                    if (AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
+                    {
+                        return unavailable;
+                    }
+
                     try
                     {
-                        return Results.Ok(service.Import(request));
+                        var snapshot = service.Snapshot();
+                        var status = service.Import(request);
+                        AuditEndpointSupport.Record(
+                            context,
+                            audit,
+                            "security.certificate.imported",
+                            "deployment",
+                            "import",
+                            "success",
+                            "warning",
+                            "host_certificate",
+                            status.Fingerprint,
+                            new
+                            {
+                                subject = status.Subject,
+                                issuer = status.Issuer,
+                                fingerprint = status.Fingerprint,
+                                restartRequired = status.RestartRequired,
+                            },
+                            rollback: () => service.Restore(snapshot));
+                        return Results.Ok(status);
                     }
                     catch (ArgumentException exception)
                     {

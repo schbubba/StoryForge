@@ -5139,10 +5139,200 @@
           }
         }
       }
+        },
+    "/api/audit/events": {
+      "get": {
+        "tags": ["audit"],
+        "operationId": "queryAuditEvents",
+        "summary": "Query security audit events",
+        "description": "Requires the separate audit-read host scope. Every query is itself audited. Limit is 1..200 (default 50).",
+        "parameters": [
+          {"name": "eventType", "in": "query", "schema": {"type": "string"}},
+          {"name": "category", "in": "query", "schema": {"type": "string"}},
+          {"name": "actorId", "in": "query", "schema": {"type": "string"}},
+          {"name": "actorName", "in": "query", "schema": {"type": "string"}},
+          {"name": "targetType", "in": "query", "schema": {"type": "string"}},
+          {"name": "targetId", "in": "query", "schema": {"type": "string"}},
+          {"name": "outcome", "in": "query", "schema": {"type": "string"}},
+          {"name": "from", "in": "query", "schema": {"type": "string", "format": "date-time"}},
+          {"name": "to", "in": "query", "schema": {"type": "string", "format": "date-time"}},
+          {"name": "after", "in": "query", "schema": {"type": "integer", "format": "int64", "minimum": 0}},
+          {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50}}
+        ],
+        "responses": {
+          "200": {"description": "Matching audit events.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AuditQueryResponse"}}}},
+          "400": {"description": "The query is invalid.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "401": {"description": "Authentication is required.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "403": {"description": "The credential lacks audit-read.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "503": {"description": "The audit store is unavailable.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
+    },
+    "/api/audit/events/{eventId}": {
+      "get": {
+        "tags": ["audit"],
+        "operationId": "readAuditEvent",
+        "summary": "Read one security audit event",
+        "description": "Requires the separate audit-read host scope. The read is itself audited.",
+        "parameters": [{"name": "eventId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "The audit event.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AuditEvent"}}}},
+          "401": {"description": "Authentication is required.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "403": {"description": "The credential lacks audit-read.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "404": {"description": "The audit event was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "503": {"description": "The audit store is unavailable.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
+    },
+    "/api/audit/export": {
+      "get": {
+        "tags": ["audit"],
+        "operationId": "exportAuditEvents",
+        "summary": "Export security audit events as NDJSON",
+        "description": "Requires the separate audit-export host scope. Limit is 1..10000 (default 10000). The export is itself audited.",
+        "parameters": [
+          {"name": "eventType", "in": "query", "schema": {"type": "string"}},
+          {"name": "category", "in": "query", "schema": {"type": "string"}},
+          {"name": "actorId", "in": "query", "schema": {"type": "string"}},
+          {"name": "actorName", "in": "query", "schema": {"type": "string"}},
+          {"name": "targetType", "in": "query", "schema": {"type": "string"}},
+          {"name": "targetId", "in": "query", "schema": {"type": "string"}},
+          {"name": "outcome", "in": "query", "schema": {"type": "string"}},
+          {"name": "from", "in": "query", "schema": {"type": "string", "format": "date-time"}},
+          {"name": "to", "in": "query", "schema": {"type": "string", "format": "date-time"}},
+          {"name": "after", "in": "query", "schema": {"type": "integer", "format": "int64", "minimum": 0}},
+          {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 10000, "default": 10000}}
+        ],
+        "responses": {
+          "200": {"description": "Matching audit events as NDJSON.", "content": {"application/x-ndjson": {"schema": {"type": "string"}}}},
+          "400": {"description": "The query is invalid.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "401": {"description": "Authentication is required.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "403": {"description": "The credential lacks audit-export.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "503": {"description": "The audit store is unavailable.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
+    },
+    "/api/audit/integrity": {
+      "get": {
+        "tags": ["audit"],
+        "operationId": "verifyAuditIntegrity",
+        "summary": "Verify the security audit hash chain",
+        "description": "Requires the separate audit-read host scope.",
+        "responses": {
+          "200": {"description": "Integrity report.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AuditIntegrityReport"}}}},
+          "401": {"description": "Authentication is required.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "403": {"description": "The credential lacks audit-read.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "503": {"description": "The audit store is unavailable.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
+    },
+    "/api/audit/retention/purge": {
+      "post": {
+        "tags": ["audit"],
+        "operationId": "purgeAuditRetention",
+        "summary": "Purge the oldest audit prefix before a cutoff",
+        "description": "Requires the separate audit-admin host scope. Deletes only the oldest prefix and records audit.retention.purged.",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AuditRetentionRequest"}}}},
+        "responses": {
+          "200": {"description": "Retention result.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AuditRetentionResult"}}}},
+          "400": {"description": "The cutoff is invalid.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "401": {"description": "Authentication is required.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "403": {"description": "The credential lacks audit-admin.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "503": {"description": "The audit store is unavailable.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "AuditActor": {
+        "type": "object",
+        "required": ["type", "name"],
+        "properties": {
+          "type": {"type": "string", "enum": ["human", "agent", "service", "system", "anonymous"]},
+          "id": {"type": "string", "nullable": true},
+          "name": {"type": "string"}
+        }
+      },
+      "AuditTarget": {
+        "type": "object",
+        "required": ["type"],
+        "properties": {"type": {"type": "string"}, "id": {"type": "string", "nullable": true}}
+      },
+      "AuditSource": {
+        "type": "object",
+        "required": ["service"],
+        "properties": {
+          "service": {"type": "string"},
+          "host": {"type": "string", "nullable": true},
+          "client": {"type": "string", "nullable": true},
+          "sessionId": {"type": "string", "nullable": true},
+          "requestId": {"type": "string", "nullable": true},
+          "correlationId": {"type": "string", "nullable": true},
+          "remoteAddress": {"type": "string", "nullable": true}
+        }
+      },
+      "AuditEvent": {
+        "type": "object",
+        "required": ["sequence", "eventId", "schemaVersion", "eventType", "category", "occurredAt", "recordedAt", "outcome", "severity", "actor", "delegation", "action", "metadata", "source", "previousHash", "hash"],
+        "properties": {
+          "sequence": {"type": "integer", "format": "int64"},
+          "eventId": {"type": "string"},
+          "schemaVersion": {"type": "integer"},
+          "eventType": {"type": "string"},
+          "category": {"type": "string"},
+          "occurredAt": {"type": "string", "format": "date-time"},
+          "recordedAt": {"type": "string", "format": "date-time"},
+          "outcome": {"type": "string"},
+          "severity": {"type": "string"},
+          "actor": {"$ref": "#/components/schemas/AuditActor"},
+          "delegation": {"type": "array", "items": {"$ref": "#/components/schemas/AuditActor"}},
+          "target": {"$ref": "#/components/schemas/AuditTarget"},
+          "action": {"type": "string"},
+          "reason": {"type": "string", "nullable": true},
+          "metadata": {"type": "object", "additionalProperties": true},
+          "source": {"$ref": "#/components/schemas/AuditSource"},
+          "previousHash": {"type": "string"},
+          "hash": {"type": "string"}
+        }
+      },
+      "AuditQueryResponse": {
+        "type": "object",
+        "required": ["items", "count"],
+        "properties": {
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/AuditEvent"}},
+          "nextCursor": {"type": "integer", "format": "int64", "nullable": true},
+          "count": {"type": "integer"}
+        }
+      },
+      "AuditIntegrityReport": {
+        "type": "object",
+        "required": ["valid", "eventsChecked", "firstSequence", "lastSequence", "anchorSequence", "anchorHash", "verifiedAt"],
+        "properties": {
+          "valid": {"type": "boolean"},
+          "eventsChecked": {"type": "integer", "format": "int64"},
+          "firstSequence": {"type": "integer", "format": "int64"},
+          "lastSequence": {"type": "integer", "format": "int64"},
+          "anchorSequence": {"type": "integer", "format": "int64"},
+          "anchorHash": {"type": "string"},
+          "failure": {"type": "string", "nullable": true},
+          "verifiedAt": {"type": "string", "format": "date-time"}
+        }
+      },
+      "AuditRetentionRequest": {
+        "type": "object",
+        "required": ["before"],
+        "properties": {"before": {"type": "string", "format": "date-time"}}
+      },
+      "AuditRetentionResult": {
+        "type": "object",
+        "required": ["deletedCount", "anchorSequence", "anchorHash"],
+        "properties": {
+          "deletedCount": {"type": "integer", "format": "int64"},
+          "anchorSequence": {"type": "integer", "format": "int64"},
+          "anchorHash": {"type": "string"}
+        }
+      },
       "WorkflowPackageSummary": {
         "type": "object",
         "required": [

@@ -86,6 +86,23 @@ internal sealed class HostSettingsService
     /// <summary>The current safe settings.</summary>
     public HostSettingsDto Get() => ToDto(_current);
 
+    internal HostSettingsFile Snapshot()
+    {
+        lock (_gate)
+        {
+            return _current;
+        }
+    }
+
+    internal void Restore(HostSettingsFile snapshot)
+    {
+        lock (_gate)
+        {
+            Write(snapshot);
+            _current = snapshot;
+        }
+    }
+
     /// <summary>Reports the actual bound port after an ephemeral bind.</summary>
     public void SetBoundPort(int port)
     {

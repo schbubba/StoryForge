@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using StoryForge.App.Audit;
 using StoryForge.App.Security;
 using StoryForge.App.Web.Projects;
 using StoryForge.App.Web.Workflows;
@@ -13,7 +14,8 @@ internal static class ArtifactEndpoints
         WebApplication app,
         ArtifactApi artifacts,
         ArtifactReviewApi reviews,
-        ArtifactRevisionApi revisions)
+        ArtifactRevisionApi revisions,
+        AuditTrail? audit = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(artifacts);
@@ -47,23 +49,49 @@ internal static class ArtifactEndpoints
 
         app.MapGet(
             "/api/artifacts/{artifactId}/versions/{version:int}/content",
-            (string artifactId, int version, string? projectId) =>
+            (string artifactId, int version, string? projectId, HttpContext context) =>
             {
                 if (MissingProject(projectId) is { } problem)
                 {
                     return problem;
                 }
 
+                if (AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
+                {
+                    return unavailable;
+                }
+
                 try
                 {
                     var content = artifacts.Content(projectId!, artifactId, version);
-                    return content is null
-                        ? NotFound($"Artifact '{artifactId}@{version}' was not found.")
-                        : Results.File(
-                            content.Bytes,
-                            content.MediaType,
-                            content.FileName,
-                            enableRangeProcessing: true);
+                    if (content is null)
+                    {
+                        return NotFound($"Artifact '{artifactId}@{version}' was not found.");
+                    }
+
+                    AuditEndpointSupport.Record(
+                        context,
+                        audit,
+                        "artifact.content.read",
+                        "data_access",
+                        "read",
+                        "success",
+                        "info",
+                        "artifact",
+                        $"{artifactId}@{version}",
+                        new
+                        {
+                            projectId,
+                            artifactId,
+                            version,
+                            mediaType = content.MediaType,
+                            byteLength = content.Bytes.Length,
+                        });
+                    return Results.File(
+                        content.Bytes,
+                        content.MediaType,
+                        content.FileName,
+                        enableRangeProcessing: true);
                 }
                 catch (ArtifactContentUnreadableException exception)
                 {

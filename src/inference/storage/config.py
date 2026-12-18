@@ -122,6 +122,15 @@ class RuntimeConfigStore:
                 raise
         return updated_at, result
 
+    def restore(self, document: dict | None) -> None:
+        """Restore a previous document after a failed mandatory audit write."""
+        if document is None:
+            with self._database.connect() as connection:
+                connection.execute("DELETE FROM runtime_config WHERE id = 1")
+                connection.commit()
+            return
+        self.save(document)
+
     def updated_at(self) -> datetime | None:
         with self._database.connect() as connection:
             row = connection.execute(

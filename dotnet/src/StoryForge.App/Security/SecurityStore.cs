@@ -585,6 +585,145 @@ internal sealed class SecurityStore
         }
     }
 
+    public void DeleteToken(string tokenId)
+    {
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "DELETE FROM api_tokens WHERE token_id = $id";
+            Add(command, "$id", tokenId);
+            command.ExecuteNonQuery();
+        }
+    }
+
+    public void RestoreToken(string tokenId)
+    {
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var command = connection.CreateCommand();
+            command.CommandText =
+                "UPDATE api_tokens SET revoked_at = NULL WHERE token_id = $id";
+            Add(command, "$id", tokenId);
+            command.ExecuteNonQuery();
+        }
+    }
+
+    public void RestoreSession(string idHash)
+    {
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var command = connection.CreateCommand();
+            command.CommandText =
+                "UPDATE sessions SET revoked_at = NULL WHERE id_hash = $id";
+            Add(command, "$id", idHash);
+            command.ExecuteNonQuery();
+        }
+    }
+
+    public void DeletePairingCode(string codeHash)
+    {
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "DELETE FROM pairing_codes WHERE code_hash = $hash";
+            Add(command, "$hash", codeHash);
+            command.ExecuteNonQuery();
+        }
+    }
+
+    public void RestorePairingCode(string codeHash)
+    {
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var command = connection.CreateCommand();
+            command.CommandText =
+                "UPDATE pairing_codes SET used_at = NULL WHERE code_hash = $hash";
+            Add(command, "$hash", codeHash);
+            command.ExecuteNonQuery();
+        }
+    }
+
+    public void RollbackOwnerSetup()
+    {
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var transaction = connection.BeginTransaction();
+            using var delete = connection.CreateCommand();
+            delete.Transaction = transaction;
+            delete.CommandText = "DELETE FROM owners";
+            delete.ExecuteNonQuery();
+            using var user = connection.CreateCommand();
+            user.Transaction = transaction;
+            user.CommandText = """
+                UPDATE users
+                SET display_name = $default, status = 'active', disabled_at = NULL
+                WHERE user_id = $id
+                """;
+            user.Parameters.AddWithValue("$default", DefaultDisplayName);
+            user.Parameters.AddWithValue("$id", UserIds.LocalOwner);
+            user.ExecuteNonQuery();
+            transaction.Commit();
+        }
+    }
+
+    public IReadOnlyList<string> SnapshotActiveSessions()
+    {
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var command = connection.CreateCommand();
+            command.CommandText =
+                "SELECT id_hash FROM sessions WHERE revoked_at IS NULL";
+            using var reader = command.ExecuteReader();
+            var ids = new List<string>();
+            while (reader.Read())
+            {
+                ids.Add(reader.GetString(0));
+            }
+
+            return ids;
+        }
+    }
+
+    public void RestoreOwnerCredentials(
+        string salt,
+        string hash,
+        IReadOnlyList<string> activeSessionIdHashes)
+    {
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var transaction = connection.BeginTransaction();
+            using (var update = connection.CreateCommand())
+            {
+                update.Transaction = transaction;
+                update.CommandText =
+                    "UPDATE owners SET salt = $salt, hash = $hash WHERE id = 1";
+                Add(update, "$salt", salt);
+                Add(update, "$hash", hash);
+                update.ExecuteNonQuery();
+            }
+
+            foreach (var id in activeSessionIdHashes)
+            {
+                using var restore = connection.CreateCommand();
+                restore.Transaction = transaction;
+                restore.CommandText =
+                    "UPDATE sessions SET revoked_at = NULL WHERE id_hash = $id";
+                Add(restore, "$id", id);
+                restore.ExecuteNonQuery();
+            }
+
+            transaction.Commit();
+        }
+    }
+
     public bool RevokeToken(string tokenId)
     {
         lock (_gate)

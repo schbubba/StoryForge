@@ -74,6 +74,51 @@ internal sealed class TlsSettingsService
     /// <summary>The local CA file, or null when the host has no local CA.</summary>
     public string? CaPath => File.Exists(_caPath) ? _caPath : null;
 
+    internal sealed record TlsSnapshot(
+        byte[]? Certificate,
+        byte[]? Password,
+        byte[]? Pem,
+        byte[]? Ca);
+
+    internal TlsSnapshot Snapshot()
+    {
+        lock (_gate)
+        {
+            return new TlsSnapshot(
+                ReadBytes(_certificatePath),
+                ReadBytes(_passwordPath),
+                ReadBytes(_pemPath),
+                ReadBytes(_caPath));
+        }
+    }
+
+    internal void Restore(TlsSnapshot snapshot)
+    {
+        lock (_gate)
+        {
+            RestoreFile(_certificatePath, snapshot.Certificate);
+            RestoreFile(_passwordPath, snapshot.Password);
+            RestoreFile(_pemPath, snapshot.Pem);
+            RestoreFile(_caPath, snapshot.Ca);
+        }
+    }
+
+    private static byte[]? ReadBytes(string path) =>
+        File.Exists(path) ? File.ReadAllBytes(path) : null;
+
+    private static void RestoreFile(string path, byte[]? content)
+    {
+        if (content is null)
+        {
+            TryDelete(path);
+            return;
+        }
+
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllBytes(path, content);
+        HostPermissions.RestrictFile(path);
+    }
+
     /// <summary>
     /// Creates a local CA and a leaf for the bind address. An existing
     /// certificate is not replaced: new material would break every device that

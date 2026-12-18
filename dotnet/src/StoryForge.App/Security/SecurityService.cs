@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Microsoft.AspNetCore.Http;
+using StoryForge.App.Audit;
 using StoryForge.Core.Users;
 
 namespace StoryForge.App.Security;
@@ -52,7 +53,11 @@ internal sealed class SecurityService
 {
     public const string SessionCookie = "sf_session";
     public const string CsrfCookie = "sf_csrf";
-    private static readonly string[] AllScopes = ["read", "run", "approve", "admin"];
+    internal static readonly string[] AllScopes =
+    [
+        "read", "run", "approve", "admin",
+        "audit-read", "audit-export", "audit-admin",
+    ];
     private static readonly char[] CodeAlphabet =
         "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".ToCharArray();
 
@@ -67,11 +72,13 @@ internal sealed class SecurityService
         string bindAddress,
         string? certificatePath,
         string? certificatePassword,
-        bool createCertificate)
+        bool createCertificate,
+        AuditTrail? audit = null)
     {
         Mode = mode;
         _store = new SecurityStore(Path.Combine(dataDirectory, "app.db"));
-        Events = new AuthEventLog(dataDirectory);
+        Audit = audit;
+        Events = new AuthEventLog(dataDirectory, audit: audit);
 
         if (mode == SecurityMode.Network)
         {
@@ -111,10 +118,12 @@ internal sealed class SecurityService
 
     public AuthEventLog Events { get; }
 
+    internal AuditTrail? Audit { get; }
+
     /// <summary>The implicit local identity for the one local owner user.</summary>
     public AuthIdentity LocalIdentity() => new(
         "local",
-        ["read", "run", "admin"],
+        AllScopes,
         "local",
         null,
         null,
@@ -139,6 +148,12 @@ internal sealed class SecurityService
         HostPermissions.RestrictFile(path);
         _setupTokenFile = path;
         return path;
+    }
+
+    internal void RestoreSetupToken(string? token, DateTimeOffset? expiresAt)
+    {
+        _setupToken = token;
+        SetupTokenExpiresAt = expiresAt;
     }
 
     public string? TrySetup(string token, string name, string password, bool isLoopback)
@@ -371,6 +386,12 @@ internal sealed class SecurityService
             return identity.Has("admin");
         }
 
+        // Audit access is deliberately separate from the ordinary admin scope.
+        if (route.StartsWith("/api/audit", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
         if (HttpMethods.IsGet(method) || HttpMethods.IsHead(method))
         {
             return identity.Has("read");
@@ -385,18 +406,28 @@ internal sealed class SecurityService
         return identity.Has("admin");
     }
 
+    public static bool IsAuditScope(string scope) =>
+        scope.StartsWith("audit-", StringComparison.Ordinal);
+
     public PairingGrant CreatePairingCode(
         string[] requestedScopes,
         string deviceName,
         string host,
         string? fingerprint,
-        string? userId = null)
+        string? userId = null,
+        bool allowAuditScopeGrant = false)
     {
         var scopes = requestedScopes.Length == 0 ? ["read", "run"] : requestedScopes;
         if (scopes.Any(scope => !AllScopes.Contains(scope, StringComparer.Ordinal)))
         {
             throw new ArgumentException(
-                "A pairing scope must be read, run, approve or admin.");
+                $"A pairing scope must be one of {string.Join(", ", AllScopes)}.");
+        }
+
+        if (!allowAuditScopeGrant && scopes.Any(IsAuditScope))
+        {
+            throw new ArgumentException(
+                "Only an audit-admin credential can grant audit scopes.");
         }
 
         var code = NewCode();
@@ -457,13 +488,20 @@ internal sealed class SecurityService
         string name,
         string[] requestedScopes,
         TimeSpan? lifetime = null,
-        string? userId = null)
+        string? userId = null,
+        bool allowAuditScopeGrant = false)
     {
         var scopes = requestedScopes.Length == 0 ? ["read"] : requestedScopes;
         if (scopes.Any(scope => !AllScopes.Contains(scope, StringComparer.Ordinal)))
         {
             throw new ArgumentException(
-                "A token scope must be read, run, approve or admin.");
+                $"A token scope must be one of {string.Join(", ", AllScopes)}.");
+        }
+
+        if (!allowAuditScopeGrant && scopes.Any(IsAuditScope))
+        {
+            throw new ArgumentException(
+                "Only an audit-admin credential can grant audit scopes.");
         }
 
         var token = "sf_" + NewSecret();
@@ -499,11 +537,30 @@ internal sealed class SecurityService
             "active",
             StringComparison.Ordinal);
 
-    /// <summary>An admin credential satisfies every narrower scope.</summary>
-    private static bool HasScope(AuthIdentity identity, string scope) =>
-        identity.Has(scope)
-        || (!string.Equals(scope, "admin", StringComparison.Ordinal)
-            && identity.Has("admin"));
+    /// <summary>
+    /// An admin credential satisfies every ordinary narrower scope. Audit scopes
+    /// are separate: only an explicit grant or the owner session reaches them.
+    /// </summary>
+    private static bool HasScope(AuthIdentity identity, string scope)
+    {
+        if (identity.Has(scope))
+        {
+            return true;
+        }
+
+        if (scope is "audit-read" or "audit-export" or "audit-admin")
+        {
+            if (scope == "audit-read" && identity.Has("audit-export"))
+            {
+                return true;
+            }
+
+            return scope != "audit-admin" && identity.Has("audit-admin");
+        }
+
+        return !string.Equals(scope, "admin", StringComparison.Ordinal)
+            && identity.Has("admin");
+    }
 
     private void RemoveSetupTokenFile()
     {

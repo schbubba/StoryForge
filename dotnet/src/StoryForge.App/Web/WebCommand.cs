@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Server.Kestrel.Https;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using StoryForge.App.Audit;
 using StoryForge.App.Security;
 using StoryForge.App.Web.Artifacts;
 using StoryForge.App.Web.Batches;
@@ -219,6 +220,7 @@ public sealed record WebCommandOptions
 public sealed class WebServerHandle : IAsyncDisposable
 {
     private readonly WebApplication _app;
+    private readonly AuditServerHandle? _audit;
 
     internal WebServerHandle(
         WebApplication app,
@@ -227,9 +229,11 @@ public sealed class WebServerHandle : IAsyncDisposable
         string? setupToken,
         string? setupTokenFile,
         string? fingerprint,
-        SecurityMode mode)
+        SecurityMode mode,
+        AuditServerHandle? audit = null)
     {
         _app = app;
+        _audit = audit;
         BaseAddress = baseAddress;
         UiRoot = uiRoot;
         SetupToken = setupToken;
@@ -240,7 +244,12 @@ public sealed class WebServerHandle : IAsyncDisposable
 
     internal WebApplication App => _app;
 
+    internal AuditServerHandle? Audit => _audit;
+
     public Uri BaseAddress { get; }
+
+    /// <summary>Loopback address of the isolated audit API, when it runs.</summary>
+    public Uri? AuditBaseAddress => _audit?.BaseAddress;
 
     /// <summary>Absolute UI directory served at the root, or null when no build is present.</summary>
     public string? UiRoot { get; }
@@ -286,6 +295,11 @@ public sealed class WebServerHandle : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await _app.StopAsync().ConfigureAwait(false);
+        if (_audit is not null)
+        {
+            await _audit.DisposeAsync().ConfigureAwait(false);
+        }
+
         await _app.DisposeAsync().ConfigureAwait(false);
     }
 }
@@ -440,13 +454,15 @@ public sealed class WebCommand
             ?? HostSettingsService.MaxJsonBodyBytes;
         var maxUploadBytes = saved?.MaxUploadBytes
             ?? HostSettingsService.MaxUploadBytes;
+        var auditTrail = new AuditTrail(null, options.DataDirectory);
         var security = new SecurityService(
             mode,
             options.DataDirectory,
             host,
             options.CertificatePath,
             ResolveCertificatePassword(options),
-            options.CreateCertificate);
+            options.CreateCertificate,
+            auditTrail);
         HostPermissions.RestrictFile(security.Store.DatabasePath);
 
         // A redirected stdout is a log file. Never put the setup token there.
@@ -485,6 +501,26 @@ public sealed class WebCommand
 
         var app = builder.Build();
         SystemEndpoints.UseRequestId(app);
+        app.Use(async (context, next) =>
+        {
+            try
+            {
+                await next(context).ConfigureAwait(false);
+            }
+            catch (AuditUnavailableException)
+            {
+                if (context.Response.HasStarted)
+                {
+                    throw;
+                }
+
+                context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                await context.Response.WriteAsJsonAsync(new WorkflowErrorResponseDto(
+                        "The audit store is not available; the security-sensitive operation was refused.",
+                        []))
+                    .ConfigureAwait(false);
+            }
+        });
         app.Use(async (context, next) =>
         {
             if (context.Request.ContentType?.StartsWith(
@@ -615,7 +651,8 @@ public sealed class WebCommand
         WorkflowApiEndpoints.Map(app, new WorkflowApiService(options.WorkflowsDirectory, loader));
         ProjectEndpoints.Map(
             app,
-            new ProjectApi(projects, store.ListPendingApprovals));
+            new ProjectApi(projects, store.ListPendingApprovals),
+            auditTrail);
         var uploads = new ProjectUploadStore(store.DatabasePath);
         var uploadService = new UploadService(
             projects,
@@ -639,7 +676,8 @@ public sealed class WebCommand
             security,
             maxJsonBodyBytes,
             maxUploadBytes);
-        SettingsEndpoints.Map(app, hostSettings);
+        SettingsEndpoints.Map(app, hostSettings, auditTrail);
+        AuditEndpoints.Map(app, auditTrail);
         HostBackupEndpoints.Map(app, new HostBackupService(options.DataDirectory));
         var diagnosticOccurrences = new DiagnosticsOccurrenceReader(
             store,
@@ -662,7 +700,8 @@ public sealed class WebCommand
                 options.DataDirectory,
                 security.Mode,
                 host,
-                security.Certificate));
+                security.Certificate),
+            auditTrail);
         var providers = new ProviderSettingsService(runtimeSettingsTransport);
         app.Lifetime.ApplicationStopped.Register(providers.Dispose);
         ProviderSettingsEndpoints.Map(app, providers);
@@ -676,7 +715,8 @@ public sealed class WebCommand
                 projects,
                 new ArtifactApi(store, projects),
                 new RuntimeArtifactReviser(revisionRuntime),
-                options.InferenceTimeout));
+                options.InferenceTimeout),
+            auditTrail);
         QaEndpoints.Map(
             app,
             new QaApi(
@@ -692,7 +732,7 @@ public sealed class WebCommand
             connections: connectionService,
             logger: app.Services.GetService<ILoggerFactory>()?
                 .CreateLogger<WorkflowRunApi>());
-        WorkflowRunEndpoints.Map(app, runApi, options.WorkflowsDirectory);
+        WorkflowRunEndpoints.Map(app, runApi, options.WorkflowsDirectory, auditTrail);
         BatchEndpoints.Map(
             app,
             new BatchService(
@@ -736,7 +776,24 @@ public sealed class WebCommand
             },
             app.Lifetime.ApplicationStopping);
 
-        await app.StartAsync(cancellationToken).ConfigureAwait(false);
+        AuditServerHandle? auditHandle = null;
+        try
+        {
+            auditHandle = await AuditServer.StartAsync(options.DataDirectory, cancellationToken)
+                .ConfigureAwait(false);
+            auditTrail.Attach(auditHandle.Service);
+            await app.StartAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            if (auditHandle is not null)
+            {
+                await auditHandle.DisposeAsync().ConfigureAwait(false);
+            }
+
+            throw;
+        }
+
         if (port == 0)
         {
             // Let Kestrel choose and bind the port in one step. Asking the OS
@@ -762,7 +819,8 @@ public sealed class WebCommand
             security.SetupToken,
             setupTokenFile,
             security.Fingerprint,
-            security.Mode);
+            security.Mode,
+            auditHandle);
     }
 
     /// <summary>

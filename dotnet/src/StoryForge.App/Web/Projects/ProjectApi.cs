@@ -72,6 +72,14 @@ public sealed class ProjectApi
             ownerUserId));
     }
 
+    internal ProjectRecord? Snapshot(string projectId) => _projects.Get(projectId);
+
+    internal void DeleteCreated(string projectId) =>
+        _projects.DeleteForAuditRollback(projectId);
+
+    internal void RestoreSnapshot(ProjectRecord project) =>
+        _projects.RestoreForAuditRollback(project);
+
     /// <summary>One project, or null.</summary>
     public ProjectDetailDto? Get(string projectId) =>
         _projects.Get(projectId) is { } project ? Detail(project) : null;

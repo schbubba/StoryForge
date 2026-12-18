@@ -449,6 +449,41 @@ public sealed class ProjectStore : IProjectStore
             });
     }
 
+    public void DeleteForAuditRollback(string projectId)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM projects WHERE project_id = $id";
+        command.Parameters.AddWithValue("$id", projectId);
+        command.ExecuteNonQuery();
+        var directory = Path.Combine(ProjectsDirectory, projectId);
+        if (Directory.Exists(directory))
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    public void RestoreForAuditRollback(ProjectRecord project)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE projects
+            SET name = $name, description = $description, status = $status,
+                settings_json = $settings, updated_at = $updated
+            WHERE project_id = $id
+            """;
+        command.Parameters.AddWithValue("$id", project.ProjectId);
+        command.Parameters.AddWithValue("$name", project.Name);
+        command.Parameters.AddWithValue(
+            "$description",
+            (object?)project.Description ?? DBNull.Value);
+        command.Parameters.AddWithValue("$status", project.Status);
+        command.Parameters.AddWithValue("$settings", project.SettingsJson);
+        command.Parameters.AddWithValue("$updated", Timestamp(project.UpdatedAt));
+        command.ExecuteNonQuery();
+    }
+
     /// <summary>Moves a project to a new status, or returns null when it is absent.</summary>
     public ProjectRecord? SetStatus(string projectId, string status)
     {

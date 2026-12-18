@@ -65,6 +65,28 @@ class IntegrationVerificationStore:
             credential_sent=bool(row["credential_sent"]),
         )
 
+    def snapshot(self) -> dict[str, VerificationRecord]:
+        """Return every verification record for rollback of invalidations."""
+        with self._database.connect() as connection:
+            rows = connection.execute(
+                """
+                SELECT definition_id, base_url, health_method, health_path, verified_at,
+                       credential_sent
+                FROM integration_verification
+                """
+            ).fetchall()
+        return {
+            row["definition_id"]: VerificationRecord(
+                definition_id=row["definition_id"],
+                base_url=row["base_url"],
+                health_method=row["health_method"],
+                health_path=row["health_path"],
+                verified_at=datetime.fromisoformat(row["verified_at"]),
+                credential_sent=bool(row["credential_sent"]),
+            )
+            for row in rows
+        }
+
     def record(
         self,
         definition_id: str,

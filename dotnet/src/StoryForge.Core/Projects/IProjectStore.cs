@@ -43,6 +43,12 @@ public interface IProjectStore
     /// Changes status when the If-Match precondition names the current project.
     /// The check, active-run guard and write share one transaction.
     /// </summary>
+    void DeleteForAuditRollback(string projectId) =>
+        throw new NotSupportedException();
+
+    void RestoreForAuditRollback(ProjectRecord project) =>
+        throw new NotSupportedException();
+
     ProjectConditionalResult SetStatusIfMatch(
         string projectId,
         string status,

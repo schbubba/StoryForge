@@ -1,0 +1,169 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://storyforge.local/schemas/audit-event-v1.schema.json",
+  "title": "StoryForge audit event submission (storyforge.audit/v1)",
+  "description": "A producer submits this envelope to POST /v1/events. The audit service adds sequence, recordedAt, previousHash and hash; responses return the stored event with those fields. Never include passwords, tokens, keys, prompts, generated content or arbitrary request bodies in metadata.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "eventType",
+    "category",
+    "occurredAt",
+    "outcome",
+    "severity",
+    "actor",
+    "action"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "eventId": {
+      "type": ["string", "null"],
+      "maxLength": 64,
+      "pattern": "^[A-Za-z0-9_.:-]+$",
+      "description": "Producer idempotency key. Generated as aud_<32 hex> when omitted. A duplicate id with the same normalized content returns the stored event; different content is a 409 conflict."
+    },
+    "eventType": {
+      "type": "string",
+      "maxLength": 100,
+      "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+$"
+    },
+    "category": {
+      "enum": [
+        "authentication",
+        "authorization",
+        "data_access",
+        "projects",
+        "workflows",
+        "agents",
+        "credentials",
+        "deployment",
+        "administration",
+        "system"
+      ]
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Producer UTC time. Required and at most five minutes ahead of the audit service clock."
+    },
+    "outcome": {
+      "enum": ["success", "failure", "denied", "error"]
+    },
+    "severity": {
+      "enum": ["info", "warning", "critical"]
+    },
+    "actor": {
+      "$ref": "#/$defs/actor"
+    },
+    "delegation": {
+      "type": ["array", "null"],
+      "maxItems": 8,
+      "items": {
+        "$ref": "#/$defs/actor"
+      },
+      "description": "Initiating identities from the most direct delegate to the originating human, service or workflow."
+    },
+    "target": {
+      "anyOf": [
+        { "$ref": "#/$defs/target" },
+        { "type": "null" }
+      ]
+    },
+    "action": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "reason": {
+      "type": ["string", "null"],
+      "maxLength": 200
+    },
+    "metadata": {
+      "type": ["object", "null"],
+      "description": "Optional safe context. Keys that look like secrets, credentials, prompts, content or bodies are replaced with [REDACTED]. Maximum 8192 bytes after normalization, depth 4, 128 values, 32 keys per object, 32 items per array, 1024 characters per string."
+    },
+    "source": {
+      "anyOf": [
+        { "$ref": "#/$defs/source" },
+        { "type": "null" }
+      ]
+    }
+  },
+  "$defs": {
+    "actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "name"],
+      "properties": {
+        "type": {
+          "enum": ["human", "agent", "service", "system", "anonymous"]
+        },
+        "id": {
+          "type": ["string", "null"],
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      }
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "id": {
+          "type": ["string", "null"],
+          "maxLength": 200
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["service"],
+      "properties": {
+        "service": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Must equal the producer service bound to the bearer token: storyforge-host for the host token, workflow-runtime for the runtime producer token."
+        },
+        "host": {
+          "type": ["string", "null"],
+          "maxLength": 200
+        },
+        "client": {
+          "type": ["string", "null"],
+          "maxLength": 128
+        },
+        "sessionId": {
+          "type": ["string", "null"],
+          "maxLength": 128
+        },
+        "requestId": {
+          "type": ["string", "null"],
+          "maxLength": 128
+        },
+        "correlationId": {
+          "type": ["string", "null"],
+          "maxLength": 128
+        },
+        "remoteAddress": {
+          "type": ["string", "null"],
+          "maxLength": 128
+        }
+      }
+    }
+  }
+}

@@ -173,6 +173,24 @@ class ApiKeyStore:
             connection.commit()
             return cursor.rowcount > 0
 
+    def discard_new(self, key_id: str) -> None:
+        """Remove a just-created key after a failed mandatory audit write."""
+        with self._database.connect() as connection:
+            connection.execute(
+                "DELETE FROM api_keys WHERE key_id = ?",
+                (key_id,),
+            )
+            connection.commit()
+
+    def restore_revoked(self, key_id: str) -> None:
+        """Undo a just-committed revocation after a failed mandatory audit write."""
+        with self._database.connect() as connection:
+            connection.execute(
+                "UPDATE api_keys SET revoked_at = NULL WHERE key_id = ?",
+                (key_id,),
+            )
+            connection.commit()
+
     def authenticate(self, token: str) -> ApiKeyRecord | None:
         token_hash = hash_token(token)
         key_id = key_id_for_hash(token_hash)
