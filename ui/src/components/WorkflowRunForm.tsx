@@ -13,7 +13,8 @@ import {
   messageError,
   type ErrorState,
 } from './Feedback';
-import { hasPermission, permissionRequiredText } from '../lib/permissions';
+import { permissionRequiredText } from '../lib/permissions';
+import { useSessionPermissions } from '../lib/sessionPermissions';
 import { WorkflowInputEditor } from './WorkflowInputEditor';
 import { errorMessage } from '../lib/format';
 import { uploadDownloadUrl } from '../lib/projectUploads';
@@ -44,8 +45,6 @@ interface WorkflowRunFormProps {
   uploadId: string | null;
   onProjectChange: (projectId: string) => void;
   onError: (error: ErrorState | null) => void;
-  scopes?: string[] | null;
-  permissions?: string[] | null;
   children?: ReactNode;
 }
 
@@ -56,11 +55,10 @@ export function WorkflowRunForm({
   uploadId,
   onProjectChange,
   onError,
-  scopes = null,
-  permissions = null,
   children,
 }: WorkflowRunFormProps) {
   const navigate = useNavigate();
+  const { scopes, permissions, can } = useSessionPermissions();
   const [drafts, setDrafts] = useState<Record<string, InputDraft>>(() =>
     Object.fromEntries(
       workflow.inputs.map((input) => [
@@ -74,9 +72,7 @@ export function WorkflowRunForm({
   const [uploadError, setUploadError] = useState<ErrorState | null>(null);
   const [uploadNotice, setUploadNotice] = useState<string | null>(null);
   const [uploadBusy, setUploadBusy] = useState<string | null>(null);
-  const canStart =
-    scopes === null ||
-    hasPermission(permissions, scopes, 'workflow.execute', 'run');
+  const canStart = scopes === null || can('workflow.execute', 'run');
   const alive = useRef(true);
   const busyRef = useRef(false);
   const idempotencyRef = useRef<{ signature: string; key: string } | null>(null);

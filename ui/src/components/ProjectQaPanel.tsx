@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, type QaStatus } from '../api/client';
-import { hasPermission, permissionRequiredText } from '../lib/permissions';
+import { permissionRequiredText } from '../lib/permissions';
+import { useSessionPermissions } from '../lib/sessionPermissions';
 import { QaBlockerList } from './QaBlockerList';
 import { when } from '../lib/format';
 import {
@@ -25,15 +26,12 @@ function summaryText(summary: QaStatus['summary']) {
 
 export function ProjectQaPanel({
   projectId,
-  scopes,
-  permissions = null,
   refreshToken = 0,
 }: {
   projectId: string;
-  scopes: string[] | null;
-  permissions?: string[] | null;
   refreshToken?: number;
 }) {
+  const { scopes, permissions, can } = useSessionPermissions();
   const [status, setStatus] = useState<QaStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<ErrorState | null>(null);
@@ -44,7 +42,7 @@ export function ProjectQaPanel({
   const alive = useRef(true);
   const submittingReport = useRef(false);
   const scopesLoaded = scopes !== null;
-  const canRun = hasPermission(permissions, scopes, 'workflow.execute', 'run');
+  const canRun = can('workflow.execute', 'run');
 
   useEffect(() => {
     alive.current = true;

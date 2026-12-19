@@ -7,7 +7,8 @@ import {
   type QaBlocker,
   type QaStatus,
 } from '../api/client';
-import { hasPermission, permissionRequiredText } from '../lib/permissions';
+import { permissionRequiredText } from '../lib/permissions';
+import { useSessionPermissions } from '../lib/sessionPermissions';
 import { artifactBrowserUrl } from '../lib/artifacts';
 import { loadProjectFamilies } from '../lib/artifactFamilies';
 import {
@@ -36,8 +37,6 @@ import { QaBlockerList } from './QaBlockerList';
 interface ProjectExportPanelProps {
   projectId: string;
   project: ProjectDetail;
-  scopes: string[] | null;
-  permissions?: string[] | null;
   refreshToken?: number;
 }
 
@@ -86,10 +85,9 @@ function LineageList({
 export function ProjectExportPanel({
   projectId,
   project,
-  scopes,
-  permissions = null,
   refreshToken = 0,
 }: ProjectExportPanelProps) {
+  const { scopes, permissions, can } = useSessionPermissions();
   const [qa, setQa] = useState<QaStatus | null>(null);
   const [qaLoading, setQaLoading] = useState(true);
   const [qaError, setQaError] = useState<ErrorState | null>(null);
@@ -102,8 +100,8 @@ export function ProjectExportPanel({
   const alive = useRef(true);
   const busyRef = useRef(false);
   const scopesLoaded = scopes !== null;
-  const canRun = hasPermission(permissions, scopes, 'project.export', 'run');
-  const canRead = hasPermission(permissions, scopes, 'artifact.read', 'read');
+  const canRun = can('project.export', 'run');
+  const canRead = can('artifact.read', 'read');
 
   useEffect(() => {
     alive.current = true;

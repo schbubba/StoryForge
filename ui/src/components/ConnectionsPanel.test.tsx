@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { reply } from '../test/reply';
+import { SessionPermissionsProvider } from '../lib/sessionPermissions';
 import { ConnectionsPanel } from './ConnectionsPanel';
 
 const secret = 'sk-connection-secret-value';
@@ -23,8 +24,12 @@ function connection(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function renderPanel(admin = true, scopes = ['read', 'admin']) {
-  return render(<ConnectionsPanel admin={admin} scopes={scopes} />);
+function renderPanel(scopes = ['read', 'admin']) {
+  return render(
+    <SessionPermissionsProvider identity={{ actor: 'owner', scopes }}>
+      <ConnectionsPanel />
+    </SessionPermissionsProvider>,
+  );
 }
 
 function connectionsSection() {
@@ -517,7 +522,7 @@ describe('ConnectionsPanel', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    renderPanel(false, ['read']);
+    renderPanel(['read']);
     const section = await waitFor(connectionsSection);
     await within(section).findByRole('heading', { name: 'Work account' });
 

@@ -1,21 +1,16 @@
 import { api } from '../api/client';
 import { adminPermissionText } from '../lib/hostOperations';
 import { providerActionKeys } from '../lib/providerActionKeys';
+import { useSessionPermissions } from '../lib/sessionPermissions';
 import { useAsyncLoad } from '../lib/useAsyncLoad';
 import { useProviderActions } from '../lib/useProviderActions';
 import { ConfirmDialog } from './ConfirmDialog';
 import { EmptyState, ErrorNotice, LoadingState } from './Feedback';
 import { ProviderCard } from './ProviderCard';
 
-export function ProviderSettingsPanel({
-  admin,
-  scopes,
-  permissions = null,
-}: {
-  admin: boolean;
-  scopes: string[] | null;
-  permissions?: string[] | null;
-}) {
+export function ProviderSettingsPanel() {
+  const { scopes, permissions, can } = useSessionPermissions();
+  const admin = can('installation.manage', 'admin');
   const { data, setData, error, busy } = useAsyncLoad(api.listProviders);
   const {
     busyKey,

@@ -2,25 +2,22 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { WorkflowRunDetail } from '../api/client';
 import { permissionRequiredText } from '../lib/permissions';
+import { useSessionPermissions } from '../lib/sessionPermissions';
 import { BusyButton, PermissionDenied } from './Feedback';
 
 interface RunApprovalCardProps {
   run: WorkflowRunDetail;
-  canApprove: boolean;
-  scopes: string[] | null;
-  permissions?: string[] | null;
   busy: boolean;
   onDecide: (decision: 'approved' | 'rejected', note: string) => Promise<boolean>;
 }
 
 export function RunApprovalCard({
   run,
-  canApprove,
-  scopes,
-  permissions = null,
   busy,
   onDecide,
 }: RunApprovalCardProps) {
+  const { scopes, permissions, can } = useSessionPermissions();
+  const canApprove = scopes === null || can('approval.review', 'approve');
   const [note, setNote] = useState('');
   const pendingStepId = run.pendingStepId;
   if (!pendingStepId) {

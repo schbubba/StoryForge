@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, type ArtifactRatingList } from '../api/client';
 import { when } from '../lib/format';
+import { useSessionPermissions } from '../lib/sessionPermissions';
 import {
   canUsePermission,
   permissionMessage,
@@ -20,19 +21,14 @@ interface ArtifactRatingPanelProps {
   projectId: string;
   artifactId: string;
   version: number;
-  actor: string | null;
-  scopes: string[] | null;
-  permissions?: string[] | null;
 }
 
 export function ArtifactRatingPanel({
   projectId,
   artifactId,
   version,
-  actor,
-  scopes,
-  permissions = null,
 }: ArtifactRatingPanelProps) {
+  const { actor, scopes, permissions } = useSessionPermissions();
   const [ratingList, setRatingList] = useState<ArtifactRatingList | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<ErrorState | null>(null);

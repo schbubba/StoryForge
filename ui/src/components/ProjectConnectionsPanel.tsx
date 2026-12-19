@@ -9,7 +9,7 @@ import {
   toggleOperation,
 } from '../lib/connections';
 import { adminPermissionText } from '../lib/hostOperations';
-import { hasPermission } from '../lib/permissions';
+import { useSessionPermissions } from '../lib/sessionPermissions';
 import { useAlive, useAsyncLoad } from '../lib/useAsyncLoad';
 import {
   EmptyState,
@@ -38,15 +38,8 @@ function availableConnectionsFor(
   );
 }
 
-export function ProjectConnectionsPanel({
-  projectId,
-  scopes,
-  permissions = null,
-}: {
-  projectId: string;
-  scopes: string[] | null;
-  permissions?: string[] | null;
-}) {
+export function ProjectConnectionsPanel({ projectId }: { projectId: string }) {
+  const { scopes, permissions, can } = useSessionPermissions();
   const load = async () => {
     const [grantList, connectionList] = await Promise.all([
       api.listProjectConnections(projectId),
@@ -69,12 +62,7 @@ export function ProjectConnectionsPanel({
   const [actionError, setActionError] = useState<ErrorState | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
-  const canManage = hasPermission(
-    permissions,
-    scopes,
-    'project.connections.manage',
-    'admin',
-  );
+  const canManage = can('project.connections.manage', 'admin');
   const scopesLoaded = scopes !== null;
   const availableConnections = availableConnectionsFor(data);
   const selectedConnection =

@@ -82,6 +82,45 @@ describe('App', () => {
     expect(screen.queryByRole('heading', { name: 'Settings' })).not.toBeInTheDocument();
   });
 
+  it('applies explicit permissions from the session to routed controls', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === '/api/auth/me') {
+          return Promise.resolve(
+            reply({
+              mode: 'Network',
+              actor: 'viewer',
+              scopes: ['read', 'run', 'admin'],
+              permissions: ['project.read'],
+              kind: 'user',
+            }),
+          );
+        }
+        if (url.startsWith('/api/projects?')) {
+          return Promise.resolve(reply([]));
+        }
+        return Promise.resolve(reply({ error: 'not found' }, 404));
+      }),
+    );
+
+    render(
+      <MemoryRouter initialEntries={['/projects']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByText(
+        'Creating a project needs the project.create permission.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Create project' }),
+    ).not.toBeInTheDocument();
+  });
+
   it('navigates the primary routes with one h1, empty states and route focus', async () => {
     const user = userEvent.setup();
     const identity = {
@@ -90,9 +129,7 @@ describe('App', () => {
       scopes: ['read', 'run', 'approve', 'admin'],
       kind: 'owner',
     };
-    vi.stubGlobal(
-      'fetch',
-      vi.fn((input: RequestInfo | URL) => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
         const url = String(input);
         if (url === '/api/auth/me') {
           return Promise.resolve(reply(identity));
@@ -168,8 +205,8 @@ describe('App', () => {
           return Promise.resolve(reply([]));
         }
         return Promise.resolve(reply({ error: 'not found' }, 404));
-      }),
-    );
+      });
+    vi.stubGlobal('fetch', fetchMock);
 
     render(
       <MemoryRouter initialEntries={['/']}>
@@ -199,5 +236,10 @@ describe('App', () => {
       expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
       await waitFor(() => expect(screen.getByRole('main')).toHaveFocus());
     }
+    expect(
+      fetchMock.mock.calls.filter(
+        ([input]) => String(input) === '/api/auth/me',
+      ),
+    ).toHaveLength(1);
   });
 });

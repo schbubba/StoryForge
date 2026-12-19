@@ -27,11 +27,18 @@ import { SectionNav } from '../components/SectionNav';
 import { StatusBadge } from '../components/StatusBadge';
 import { oneLine, when } from '../lib/format';
 import { attemptsFromSteps, recoveryFor } from '../lib/runs';
-import { hasPermission } from '../lib/permissions';
+import {
+  SessionPermissionsBoundary,
+  useSessionPermissions,
+} from '../lib/sessionPermissions';
 
 export function RunPage() {
   const { runId = '' } = useParams();
-  return <RunPageContent key={runId} runId={runId} />;
+  return (
+    <SessionPermissionsBoundary>
+      <RunPageContent key={runId} runId={runId} />
+    </SessionPermissionsBoundary>
+  );
 }
 
 function RunPageContent({ runId }: { runId: string }) {
@@ -46,27 +53,13 @@ function RunPageContent({ runId }: { runId: string }) {
   const [busy, setBusy] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
-  const [scopes, setScopes] = useState<string[] | null>(null);
-  const [permissions, setPermissions] = useState<string[] | null>(null);
+  const { scopes, can } = useSessionPermissions();
   const refreshRequest = useRef(0);
   const actionRequest = useRef(0);
   const alive = useRef(true);
 
   useEffect(() => {
     alive.current = true;
-    api
-      .me()
-      .then((identity) => {
-        if (alive.current) {
-          setScopes(Array.isArray(identity.scopes) ? identity.scopes : null);
-          setPermissions(
-            Array.isArray(identity.permissions) ? identity.permissions : null,
-          );
-        }
-      })
-      .catch(() => {
-        // Keep the approval controls when the session cannot be read.
-      });
     return () => {
       alive.current = false;
       refreshRequest.current += 1;
@@ -143,11 +136,8 @@ function RunPageContent({ runId }: { runId: string }) {
   }, [runId, run?.status]);
 
   const canApprove =
-    scopes === null ||
-    hasPermission(permissions, scopes, 'approval.review', 'approve');
-  const canRun =
-    scopes === null ||
-    hasPermission(permissions, scopes, 'workflow.execute', 'run');
+    scopes === null || can('approval.review', 'approve');
+  const canRun = scopes === null || can('workflow.execute', 'run');
   const history = attempts ?? (run ? attemptsFromSteps(run.steps) : []);
   const recovery = run ? recoveryFor(run, history) : null;
   const sections = run
@@ -313,22 +303,12 @@ function RunPageContent({ runId }: { runId: string }) {
       <RunSummaryCard run={run} />
 
       {run.pendingStepId && (
-        <RunApprovalCard
-          run={run}
-          canApprove={canApprove}
-          scopes={scopes}
-          permissions={permissions}
-          busy={busy}
-          onDecide={decide}
-        />
+        <RunApprovalCard run={run} busy={busy} onDecide={decide} />
       )}
 
       {recovery && (
         <RunRecoveryCard
           recovery={recovery}
-          canRun={canRun}
-          scopes={scopes}
-          permissions={permissions}
           busy={busy}
           onRetryRun={() => void perform(() => api.retryRun(runId))}
           onRetryStep={(stepId) =>

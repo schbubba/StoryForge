@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { ArtifactDecision } from '../api/client';
 import { reply } from '../test/reply';
+import { SessionPermissionsProvider } from '../lib/sessionPermissions';
 import { ArtifactReviewPanel } from './ArtifactReviewPanel';
 
 const ratingsUrl =
@@ -67,22 +68,26 @@ function renderPanel(
   const onArtifactsChanged = vi.fn();
   render(
     <MemoryRouter>
-      <ArtifactReviewPanel
-        projectId="project_1"
-        artifactId="outline"
-        version={1}
-        decision={props.decision ?? null}
-        actor={props.actor === undefined ? 'owner' : props.actor}
-        scopes={
-          props.scopes === undefined
-            ? ['read', 'run', 'approve', 'admin']
-            : props.scopes
-        }
-        onDecisionRecorded={onDecisionRecorded}
-        onOpenVersion={onOpenVersion}
-        onRevisionChanged={onRevisionChanged}
-        onArtifactsChanged={onArtifactsChanged}
-      />
+      <SessionPermissionsProvider
+        identity={{
+          actor: props.actor === undefined ? 'owner' : (props.actor ?? undefined),
+          scopes:
+            props.scopes === undefined
+              ? ['read', 'run', 'approve', 'admin']
+              : (props.scopes ?? []),
+        }}
+      >
+        <ArtifactReviewPanel
+          projectId="project_1"
+          artifactId="outline"
+          version={1}
+          decision={props.decision ?? null}
+          onDecisionRecorded={onDecisionRecorded}
+          onOpenVersion={onOpenVersion}
+          onRevisionChanged={onRevisionChanged}
+          onArtifactsChanged={onArtifactsChanged}
+        />
+      </SessionPermissionsProvider>
     </MemoryRouter>,
   );
   return {
@@ -266,8 +271,6 @@ describe('ArtifactReviewPanel', () => {
           artifactId="outline"
           version={1}
           decision={decision}
-          actor="owner"
-          scopes={['read', 'run', 'approve', 'admin']}
           onDecisionRecorded={onDecisionRecorded}
           onDecisionConflict={() => setDecision(winning)}
           onOpenVersion={onOpenVersion}
@@ -277,7 +280,11 @@ describe('ArtifactReviewPanel', () => {
     }
     render(
       <MemoryRouter>
-        <ConflictHarness />
+        <SessionPermissionsProvider
+          identity={{ actor: 'owner', scopes: ['read', 'run', 'approve', 'admin'] }}
+        >
+          <ConflictHarness />
+        </SessionPermissionsProvider>
       </MemoryRouter>,
     );
 

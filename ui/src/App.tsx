@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Route, Routes } from 'react-router-dom';
-import { api, ApiError } from './api/client';
+import { api, ApiError, type Me } from './api/client';
 import { onSessionExpired } from './api/session';
+import { SessionPermissionsProvider } from './lib/sessionPermissions';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoadingState } from './components/Feedback';
 import { Layout } from './components/Layout';
@@ -26,6 +27,7 @@ interface AuthState {
 
 function AppContent() {
   const [auth, setAuth] = useState<AuthState>({ status: 'loading', expired: false });
+  const [identity, setIdentity] = useState<Me | null>(null);
   const setup = window.location.pathname === '/setup';
 
   useEffect(() => {
@@ -33,31 +35,34 @@ function AppContent() {
       return;
     }
 
-    const unsubscribe = onSessionExpired(() =>
+    const unsubscribe = onSessionExpired(() => {
+      setIdentity(null);
       setAuth((current) =>
         current.status === 'login'
           ? current
           : { status: 'login', expired: true },
-      ),
-    );
+      );
+    });
     api
       .me()
-      .then(() =>
+      .then((me) => {
+        setIdentity(me);
         setAuth((current) =>
           current.status === 'login'
             ? current
             : { status: 'ready', expired: false },
-        ),
-      )
-      .catch((error: unknown) =>
+        );
+      })
+      .catch((error: unknown) => {
+        setIdentity(null);
         setAuth((current) =>
           current.status === 'login'
             ? current
             : error instanceof ApiError && error.status === 401
               ? { status: 'login', expired: false }
               : { status: 'ready', expired: false },
-        ),
-      );
+        );
+      });
     return unsubscribe;
   }, [setup]);
 
@@ -84,21 +89,23 @@ function AppContent() {
   }
 
   return (
-    <Routes>
-      <Route element={<Layout />}>
-        <Route index element={<CatalogPage />} />
-        <Route path="projects" element={<ProjectsPage />} />
-        <Route path="projects/:projectId" element={<ProjectPage />} />
-        <Route path="artifacts" element={<ArtifactsPage />} />
-        <Route path="runs" element={<RunsPage />} />
-        <Route path="runs/:runId" element={<RunPage />} />
-        <Route path="approvals" element={<ApprovalsPage />} />
-        <Route path="batches" element={<BatchesPage />} />
-        <Route path="batches/:batchId" element={<BatchPage />} />
-        <Route path="settings" element={<SettingsPage />} />
-        <Route path="*" element={<NotFoundPage />} />
-      </Route>
-    </Routes>
+    <SessionPermissionsProvider identity={identity}>
+      <Routes>
+        <Route element={<Layout />}>
+          <Route index element={<CatalogPage />} />
+          <Route path="projects" element={<ProjectsPage />} />
+          <Route path="projects/:projectId" element={<ProjectPage />} />
+          <Route path="artifacts" element={<ArtifactsPage />} />
+          <Route path="runs" element={<RunsPage />} />
+          <Route path="runs/:runId" element={<RunPage />} />
+          <Route path="approvals" element={<ApprovalsPage />} />
+          <Route path="batches" element={<BatchesPage />} />
+          <Route path="batches/:batchId" element={<BatchPage />} />
+          <Route path="settings" element={<SettingsPage />} />
+          <Route path="*" element={<NotFoundPage />} />
+        </Route>
+      </Routes>
+    </SessionPermissionsProvider>
   );
 }
 

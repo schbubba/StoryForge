@@ -25,9 +25,6 @@ interface ProjectArtifactsSectionProps {
   pageBusy: boolean;
   error: ErrorState | null;
   selected: ArtifactSelection | null;
-  actor: string | null;
-  scopes: string[] | null;
-  permissions?: string[] | null;
   onSelect: (selection: ArtifactSelection) => void;
   onVersionSelect: (selection: ArtifactSelection) => void;
   onLoadOlder: () => void;
@@ -43,9 +40,6 @@ export function ProjectArtifactsSection({
   pageBusy,
   error,
   selected,
-  actor,
-  scopes,
-  permissions = null,
   onSelect,
   onVersionSelect,
   onLoadOlder,
@@ -183,9 +177,6 @@ export function ProjectArtifactsSection({
               families.find((family) => family.artifactId === selected.artifactId)
                 ?.versions ?? []
             }
-            actor={actor}
-            scopes={scopes}
-            permissions={permissions}
             onReviewChanged={onReviewChanged}
           />
         </section>

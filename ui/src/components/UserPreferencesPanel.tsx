@@ -5,6 +5,7 @@ import {
   type UserPreferencesUpdateRequest,
 } from '../api/client';
 import { adminPermissionText } from '../lib/hostOperations';
+import { useSessionPermissions } from '../lib/sessionPermissions';
 import { useAlive, useAsyncLoad } from '../lib/useAsyncLoad';
 import {
   BusyButton,
@@ -55,13 +56,8 @@ function requestFrom(values: PreferenceValues): UserPreferencesUpdateRequest {
   };
 }
 
-export function UserPreferencesPanel({
-  admin,
-  scopes,
-}: {
-  admin: boolean;
-  scopes: string[] | null;
-}) {
+export function UserPreferencesPanel() {
+  const { scopes, selfService: admin } = useSessionPermissions();
   const { data, setData, error: loadError, busy } = useAsyncLoad(
     api.getUserPreferences,
   );

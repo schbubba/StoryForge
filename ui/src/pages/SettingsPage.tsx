@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, type Me, type OpenApiDocument } from '../api/client';
+import { api, type OpenApiDocument } from '../api/client';
 import { ApiTokensPanel } from '../components/ApiTokensPanel';
 import { ConnectionsPanel } from '../components/ConnectionsPanel';
 import { DeviceAccessPanel } from '../components/DeviceAccessPanel';
@@ -20,38 +20,33 @@ import { ProviderSettingsPanel } from '../components/ProviderSettingsPanel';
 import { SectionNav } from '../components/SectionNav';
 import { SettingsHostCard } from '../components/SettingsHostCard';
 import { UserPreferencesPanel } from '../components/UserPreferencesPanel';
+import { permissionRequiredText } from '../lib/permissions';
 import {
-  canUseSelfService,
-  hasPermission,
-  permissionRequiredText,
-} from '../lib/permissions';
+  SessionPermissionsBoundary,
+  useSessionPermissions,
+} from '../lib/sessionPermissions';
 import { useHostStatus } from '../lib/useHostStatus';
 
 export function SettingsPage() {
+  return (
+    <SessionPermissionsBoundary>
+      <SettingsPageContent />
+    </SessionPermissionsBoundary>
+  );
+}
+
+function SettingsPageContent() {
   const [document, setDocument] = useState<OpenApiDocument | null>(null);
   const [documentError, setDocumentError] = useState<ErrorState | null>(null);
-  const [me, setMe] = useState<Me | null>(null);
+  const { identity: me, scopes, permissions, can, selfService } =
+    useSessionPermissions();
   const host = useHostStatus({ full: true });
   const [loggingOut, setLoggingOut] = useState(false);
   const [devicesRefresh, setDevicesRefresh] = useState(0);
   const alive = useRef(true);
 
-  const scopes = me?.scopes ?? null;
-  const permissions = me?.permissions;
-  const installationAdmin = hasPermission(
-    permissions,
-    scopes,
-    'installation.manage',
-    'admin',
-  );
-  const authAdmin = hasPermission(permissions, scopes, 'auth.manage', 'admin');
-  const connectionAdmin = hasPermission(
-    permissions,
-    scopes,
-    'connection.manage',
-    'admin',
-  );
-  const selfService = canUseSelfService(me?.principalType, scopes);
+  const installationAdmin = can('installation.manage', 'admin');
+  const authAdmin = can('auth.manage', 'admin');
   const network = me?.mode === 'Network';
 
   const loadDocument = async () => {
@@ -74,17 +69,6 @@ export function SettingsPage() {
   useEffect(() => {
     alive.current = true;
     void loadDocument();
-
-    api
-      .me()
-      .then((identity) => {
-        if (alive.current) {
-          setMe(identity);
-        }
-      })
-      .catch(() => {
-        // The login page owns an absent session; this page stays usable.
-      });
 
     return () => {
       alive.current = false;
@@ -144,37 +128,13 @@ export function SettingsPage() {
         onSignOut={() => void logout()}
       />
 
-      <HostSettingsPanel
-        admin={installationAdmin}
-        scopes={scopes}
-        permissions={permissions ?? null}
-      />
-      <ProviderSettingsPanel
-        admin={installationAdmin}
-        scopes={scopes}
-        permissions={permissions ?? null}
-      />
-      <ConnectionsPanel
-        admin={connectionAdmin}
-        scopes={scopes}
-        permissions={permissions ?? null}
-      />
-      <UserPreferencesPanel admin={selfService} scopes={scopes} />
-      <HostTlsPanel
-        admin={installationAdmin}
-        scopes={scopes}
-        permissions={permissions ?? null}
-      />
-      <HostBackupsPanel
-        admin={installationAdmin}
-        scopes={scopes}
-        permissions={permissions ?? null}
-      />
-      <HostDiagnosticsPanel
-        admin={installationAdmin}
-        scopes={scopes}
-        permissions={permissions ?? null}
-      />
+      <HostSettingsPanel />
+      <ProviderSettingsPanel />
+      <ConnectionsPanel />
+      <UserPreferencesPanel />
+      <HostTlsPanel />
+      <HostBackupsPanel />
+      <HostDiagnosticsPanel />
       {installationAdmin && <DiagnosticOccurrencesPanel />}
 
       {network && selfService && (

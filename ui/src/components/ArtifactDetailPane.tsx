@@ -9,9 +9,6 @@ interface ArtifactDetailPaneProps {
   selectedVersion: number;
   versions: ArtifactVersionSummary[];
   compareVersion: number | null;
-  actor: string | null;
-  scopes: string[] | null;
-  permissions?: string[] | null;
   onSelect: (selection: ArtifactSelection) => void;
   onCompareVersionChange: (version: number | null) => void;
   onReviewChanged: () => void;
@@ -24,9 +21,6 @@ export function ArtifactDetailPane({
   selectedVersion,
   versions,
   compareVersion,
-  actor,
-  scopes,
-  permissions = null,
   onSelect,
   onCompareVersionChange,
   onReviewChanged,
@@ -59,9 +53,6 @@ export function ArtifactDetailPane({
             compareVersion={compareVersion}
             autoCompare={compareVersion !== null}
             onCompareVersionChange={onCompareVersionChange}
-            actor={actor}
-            scopes={scopes}
-            permissions={permissions}
             onReviewChanged={onReviewChanged}
           />
         </section>

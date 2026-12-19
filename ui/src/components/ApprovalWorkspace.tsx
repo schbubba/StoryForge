@@ -11,9 +11,6 @@ import { ApprovalReviewPanel } from './ApprovalReviewPanel';
 interface ApprovalWorkspaceProps {
   outcome: ApprovalOutcome | null;
   selectedItem: ApprovalItem | null;
-  canApprove: boolean;
-  scopes: string[] | null;
-  permissions?: string[] | null;
   onDismiss: () => void;
   onDecided: (result: ApprovedDecision) => void;
   onClosed: (result: ClosedApproval) => void;
@@ -26,9 +23,6 @@ export const ApprovalWorkspace = forwardRef<
   {
     outcome,
     selectedItem,
-    canApprove,
-    scopes,
-    permissions = null,
     onDismiss,
     onDecided,
     onClosed,
@@ -59,9 +53,6 @@ export const ApprovalWorkspace = forwardRef<
         <ApprovalReviewPanel
           key={approvalItemKey(selectedItem.approval)}
           item={selectedItem}
-          canApprove={canApprove}
-          scopes={scopes}
-          permissions={permissions}
           onDecided={onDecided}
           onClosed={onClosed}
         />

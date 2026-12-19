@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError, type ProjectDetail } from '../api/client';
-import { hasPermission } from '../lib/permissions';
+import { useSessionPermissions } from '../lib/sessionPermissions';
 import {
   BusyButton,
   ErrorNotice,
@@ -13,8 +13,6 @@ interface ProjectEditFormProps {
   projectId: string;
   project: ProjectDetail;
   etag: string | null;
-  scopes: string[] | null;
-  permissions?: string[] | null;
   onProjectChange: (project: ProjectDetail, etag: string | null) => void;
   onReload: () => void;
 }
@@ -23,12 +21,11 @@ export function ProjectEditForm({
   projectId,
   project,
   etag,
-  scopes,
-  permissions = null,
   onProjectChange,
   onReload,
 }: ProjectEditFormProps) {
-  const canEdit = hasPermission(permissions, scopes, 'project.update', 'run');
+  const { scopes, can } = useSessionPermissions();
+  const canEdit = can('project.update', 'run');
   const scopesLoaded = scopes !== null;
   const [name, setName] = useState(project.name);
   const [description, setDescription] = useState(project.description ?? '');

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { reply } from '../test/reply';
+import { SessionPermissionsProvider } from '../lib/sessionPermissions';
 import { UserPreferencesPanel } from './UserPreferencesPanel';
 
 function preferencesSection() {
@@ -49,7 +50,11 @@ describe('UserPreferencesPanel', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
 
-    render(<UserPreferencesPanel admin scopes={['read', 'admin']} />);
+    render(
+      <SessionPermissionsProvider identity={{ scopes: ['read', 'admin'] }}>
+        <UserPreferencesPanel />
+      </SessionPermissionsProvider>,
+    );
     const section = await waitFor(preferencesSection);
 
     const locale = (await within(section).findByLabelText(
@@ -107,7 +112,11 @@ describe('UserPreferencesPanel', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    render(<UserPreferencesPanel admin={false} scopes={['read']} />);
+    render(
+      <SessionPermissionsProvider identity={{ scopes: ['read'] }}>
+        <UserPreferencesPanel />
+      </SessionPermissionsProvider>,
+    );
     const section = await waitFor(preferencesSection);
 
     expect(await within(section).findByText('en-US')).toBeInTheDocument();
@@ -143,7 +152,11 @@ describe('UserPreferencesPanel', () => {
     );
     vi.stubGlobal('fetch', fetchMock);
 
-    render(<UserPreferencesPanel admin scopes={['read', 'admin']} />);
+    render(
+      <SessionPermissionsProvider identity={{ scopes: ['read', 'admin'] }}>
+        <UserPreferencesPanel />
+      </SessionPermissionsProvider>,
+    );
     const section = await waitFor(preferencesSection);
     await within(section).findByLabelText('Locale');
     await userEvent.click(

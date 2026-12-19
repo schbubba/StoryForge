@@ -35,10 +35,15 @@ import {
 } from '../lib/artifactFamilies';
 import { loadProjectRuns } from '../lib/projectRuns';
 import { uploadFamilyFromResult } from '../lib/projectUploads';
+import { SessionPermissionsBoundary } from '../lib/sessionPermissions';
 
 export function ProjectPage() {
   const { projectId = '' } = useParams();
-  return <ProjectPageContent key={projectId} projectId={projectId} />;
+  return (
+    <SessionPermissionsBoundary>
+      <ProjectPageContent key={projectId} projectId={projectId} />
+    </SessionPermissionsBoundary>
+  );
 }
 
 function ProjectPageContent({ projectId }: { projectId: string }) {
@@ -46,9 +51,6 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
   const [etag, setEtag] = useState<string | null>(null);
   const [runs, setRuns] = useState<WorkflowRunSummary[]>([]);
   const [approvals, setApprovals] = useState<ProjectApproval[]>([]);
-  const [scopes, setScopes] = useState<string[] | null>(null);
-  const [permissions, setPermissions] = useState<string[] | null>(null);
-  const [actor, setActor] = useState<string | null>(null);
   const [qaRefresh, setQaRefresh] = useState(0);
   const [artifacts, setArtifacts] = useState<ArtifactFamily[]>([]);
   const [allArtifacts, setAllArtifacts] = useState<ArtifactFamily[]>([]);
@@ -109,24 +111,8 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
 
   useEffect(() => {
     alive.current = true;
-    let active = true;
     void loadProject();
-    api
-      .me()
-      .then((identity) => {
-        if (active) {
-          setScopes(Array.isArray(identity.scopes) ? identity.scopes : null);
-          setPermissions(
-            Array.isArray(identity.permissions) ? identity.permissions : null,
-          );
-          setActor(typeof identity.actor === 'string' ? identity.actor : null);
-        }
-      })
-      .catch(() => {
-        // Keep admin and review actions hidden when the session cannot be read.
-      });
     return () => {
-      active = false;
       alive.current = false;
       loadRequest.current += 1;
       artifactListRequest.current += 1;
@@ -256,8 +242,6 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
             projectId={projectId}
             project={project}
             etag={etag}
-            scopes={scopes}
-            permissions={permissions}
             onProjectChange={onProjectChange}
             onReload={() => void loadProject()}
           />
@@ -273,11 +257,7 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
               Grant service connections to this project and choose its default
               connection for each service kind.
             </p>
-            <ProjectConnectionsPanel
-              projectId={projectId}
-              scopes={scopes}
-              permissions={permissions}
-            />
+            <ProjectConnectionsPanel projectId={projectId} />
           </section>
 
           <section className="card project-section" aria-labelledby="project-uploads">
@@ -287,8 +267,6 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
             <ProjectUploads
               projectId={projectId}
               uploads={uploads}
-              scopes={scopes}
-              permissions={permissions}
               canUseInRuns={project.status === 'active'}
               onUploaded={onUploaded}
             />
@@ -320,17 +298,10 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
           <ProjectExportPanel
             projectId={projectId}
             project={project}
-            scopes={scopes}
-            permissions={permissions}
             refreshToken={qaRefresh}
           />
 
-          <ProjectQaPanel
-            projectId={projectId}
-            scopes={scopes}
-            permissions={permissions}
-            refreshToken={qaRefresh}
-          />
+          <ProjectQaPanel projectId={projectId} refreshToken={qaRefresh} />
 
           <ProjectArtifactsSection
             projectId={projectId}
@@ -341,9 +312,6 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
             pageBusy={artifactPageBusy}
             error={artifactError}
             selected={selected}
-            actor={actor}
-            scopes={scopes}
-            permissions={permissions}
             onSelect={setSelected}
             onVersionSelect={(selection) => {
               setArtifactError(null);

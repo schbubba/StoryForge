@@ -6,6 +6,7 @@ import {
 } from '../api/client';
 import { credentialError } from '../lib/connections';
 import { adminPermissionText } from '../lib/hostOperations';
+import { useSessionPermissions } from '../lib/sessionPermissions';
 import { useAlive, useAsyncLoad } from '../lib/useAsyncLoad';
 import { ConfirmDialog } from './ConfirmDialog';
 import {
@@ -31,15 +32,9 @@ const emptyCreateValues: CreateConnectionValues = {
   accountLabel: '',
 };
 
-export function ConnectionsPanel({
-  admin,
-  scopes,
-  permissions = null,
-}: {
-  admin: boolean;
-  scopes: string[] | null;
-  permissions?: string[] | null;
-}) {
+export function ConnectionsPanel() {
+  const { scopes, permissions, can } = useSessionPermissions();
+  const admin = can('connection.manage', 'admin');
   const { data, setData, error: loadError, busy } = useAsyncLoad(
     api.listConnections,
   );

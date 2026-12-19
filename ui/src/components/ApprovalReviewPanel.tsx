@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ApiError, api } from '../api/client';
 import { approvalId, type ApprovalItem } from '../lib/approvals';
 import { permissionRequiredText } from '../lib/permissions';
+import { useSessionPermissions } from '../lib/sessionPermissions';
 import {
   loadApprovalReview,
   type ApprovalReviewData,
@@ -23,21 +24,17 @@ import {
 
 interface ApprovalReviewPanelProps {
   item: ApprovalItem;
-  canApprove: boolean;
-  scopes: string[] | null;
-  permissions?: string[] | null;
   onDecided: (result: ApprovedDecision) => void;
   onClosed: (result: ClosedApproval) => void;
 }
 
 export function ApprovalReviewPanel({
   item,
-  canApprove,
-  scopes,
-  permissions = null,
   onDecided,
   onClosed,
 }: ApprovalReviewPanelProps) {
+  const { scopes, permissions, can } = useSessionPermissions();
+  const canApprove = scopes === null || can('approval.review', 'approve');
   const { approval, project, run } = item;
   const [review, setReview] = useState<ApprovalReviewData | null>(null);
   const [contentLoading, setContentLoading] = useState(true);
