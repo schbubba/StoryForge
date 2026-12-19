@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { reply } from '../test/reply';
+import { OrganizationProvider } from '../lib/organizationContext';
 import { SessionPermissionsProvider } from '../lib/sessionPermissions';
 import { OrganizationsPage } from './OrganizationsPage';
 
@@ -639,6 +640,145 @@ describe('OrganizationsPage', () => {
     expect(
       await screen.findByText('Local organization — active (active)'),
     ).toBeInTheDocument();
+  });
+
+  it('ignores an older organization refresh after rapid active-organization changes', async () => {
+    const deferredResponse = () => {
+      let resolve!: (response: Response) => void;
+      const promise = new Promise<Response>((done) => {
+        resolve = done;
+      });
+      return { promise, resolve };
+    };
+    const organizationsFor = (activeId: string) => [
+      organization('org_one', 'First organization', {
+        isActive: activeId === 'org_one',
+      }),
+      organization('org_two', 'Second organization', {
+        isActive: activeId === 'org_two',
+      }),
+      organization('org_three', 'Third organization', {
+        isActive: activeId === 'org_three',
+      }),
+    ];
+    const providerIdentityFor = (activeId: string) => ({
+      ...identity,
+      activeOrganizationId: activeId,
+      organizations: organizationsFor(activeId).map((item) => ({
+        organizationId: item.organizationId,
+        name: item.name,
+        ownerUserId: item.ownerUserId,
+        status: item.status,
+        roles: item.roles,
+        isActive: item.isActive,
+      })),
+    });
+    let currentIdentity = providerIdentityFor('org_one');
+    const pendingOrganizationLists: Array<{
+      promise: Promise<Response>;
+      resolve: (response: Response) => void;
+    }> = [];
+    let organizationListCalls = 0;
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/auth/me') {
+        return Promise.resolve(reply(currentIdentity));
+      }
+      if (url === '/api/organizations') {
+        organizationListCalls += 1;
+        if (organizationListCalls === 1) {
+          return Promise.resolve(reply(organizationsFor('org_one')));
+        }
+        const gate = deferredResponse();
+        pendingOrganizationLists.push(gate);
+        return gate.promise;
+      }
+      if (url === '/api/invitations') {
+        return Promise.resolve(reply([]));
+      }
+      const membersMatch = /^\/api\/organizations\/([^/]+)\/members$/.exec(url);
+      if (membersMatch) {
+        const organizationId = membersMatch[1];
+        return Promise.resolve(
+          reply({
+            organizationId,
+            members: [
+              {
+                organizationId,
+                userId: `u_${organizationId}`,
+                displayName: `Owner ${organizationId}`,
+                loginName: 'owner',
+                status: 'active',
+                isOwner: true,
+                roles: ['owner'],
+              },
+              {
+                organizationId,
+                userId: `m_${organizationId}`,
+                displayName: `Member ${organizationId}`,
+                loginName: 'member',
+                status: 'active',
+                isOwner: false,
+                roles: ['viewer'],
+              },
+            ],
+          }),
+        );
+      }
+      if (/^\/api\/organizations\/[^/]+\/invitations$/.test(url)) {
+        return Promise.resolve(reply([]));
+      }
+      return Promise.resolve(reply({ error: 'not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const renderTree = (providerIdentity: typeof currentIdentity) => (
+      <SessionPermissionsProvider identity={identity}>
+        <OrganizationProvider identity={providerIdentity}>
+          <OrganizationsPage />
+        </OrganizationProvider>
+      </SessionPermissionsProvider>
+    );
+    const { rerender } = render(renderTree(currentIdentity));
+
+    expect(
+      await screen.findByText('First organization — active (active)'),
+    ).toBeInTheDocument();
+    currentIdentity = providerIdentityFor('org_two');
+    rerender(renderTree(currentIdentity));
+    await waitFor(() => expect(pendingOrganizationLists).toHaveLength(1));
+    currentIdentity = providerIdentityFor('org_three');
+    rerender(renderTree(currentIdentity));
+    await waitFor(() => expect(pendingOrganizationLists).toHaveLength(2));
+
+    pendingOrganizationLists[1].resolve(
+      reply(organizationsFor('org_three')),
+    );
+    expect(
+      await screen.findByText('Third organization — active (active)'),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText('Member org_three', { selector: 'strong' }),
+    ).toBeInTheDocument();
+
+    pendingOrganizationLists[0].resolve(reply(organizationsFor('org_two')));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(
+      screen.getByText('Third organization — active (active)'),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText('Second organization — active (active)'),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('Member org_two', { selector: 'strong' }),
+    ).not.toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(
+        ([input]) => String(input) === '/api/organizations/org_two/members',
+      ),
+    ).toBe(false);
   });
 
   it('rejects an invitation, revokes an invitation, and transfers ownership', async () => {

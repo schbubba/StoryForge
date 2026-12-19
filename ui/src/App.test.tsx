@@ -331,6 +331,8 @@ describe('App', () => {
       return Promise.resolve(reply({ error: 'not found' }, 404));
     });
     vi.stubGlobal('fetch', fetchMock);
+    const requestCount = (path: string) =>
+      fetchMock.mock.calls.filter(([input]) => String(input) === path).length;
 
     render(
       <MemoryRouter initialEntries={['/organizations']}>
@@ -341,6 +343,10 @@ describe('App', () => {
     const secondItem = (
       await screen.findByText('Second organization', { selector: 'strong' })
     ).closest('li')!;
+    await waitFor(() =>
+      expect(requestCount('/api/organizations/org_one/members')).toBe(1),
+    );
+    expect(requestCount('/api/auth/me')).toBe(1);
     await user.click(
       within(secondItem).getByRole('button', { name: 'Make active' }),
     );
@@ -351,6 +357,15 @@ describe('App', () => {
     ).toBeInTheDocument();
     const select = screen.getByLabelText('Active organization');
     await waitFor(() => expect(select).toHaveValue('org_two'));
+    await waitFor(() => expect(requestCount('/api/organizations')).toBe(2));
+    await waitFor(() => expect(requestCount('/api/invitations')).toBe(2));
+    expect(requestCount('/api/auth/me')).toBe(2);
+    await waitFor(() =>
+      expect(requestCount('/api/organizations/org_two/members')).toBe(1),
+    );
+    await waitFor(() =>
+      expect(requestCount('/api/organizations/org_two/invitations')).toBe(1),
+    );
 
     await user.selectOptions(select, 'org_one');
     await waitFor(() => expect(select).toHaveValue('org_one'));
@@ -363,6 +378,15 @@ describe('App', () => {
         .closest('li')!;
       expect(within(firstItem).getByText('Active')).toBeInTheDocument();
     });
+    await waitFor(() => expect(requestCount('/api/organizations')).toBe(3));
+    await waitFor(() => expect(requestCount('/api/invitations')).toBe(3));
+    expect(requestCount('/api/auth/me')).toBe(3);
+    await waitFor(() =>
+      expect(requestCount('/api/organizations/org_one/members')).toBe(2),
+    );
+    await waitFor(() =>
+      expect(requestCount('/api/organizations/org_one/invitations')).toBe(2),
+    );
   });
 
   it('redirects from an organization detail route when the active organization changes', async () => {
