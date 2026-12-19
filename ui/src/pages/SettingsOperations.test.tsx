@@ -61,6 +61,7 @@ function hostFetch(overrides: Record<string, Handler> = {}) {
         status: 'ready',
         checks: [{ name: 'host', status: 'ok', detail: null }],
       }),
+    'GET /api/health/ready/summary': () => reply({ status: 'ready' }),
     'GET /api/auth/me': () =>
       reply({
         mode: 'Network',
@@ -985,7 +986,9 @@ describe('Settings host operations', () => {
       await screen.findByText('Permission required'),
     ).toBeInTheDocument();
     expect(
-      screen.getByText('Changing host settings needs the admin scope. This session has: read, run.'),
+      await screen.findByText(
+        'Changing host settings needs the admin scope. This session has: read, run.',
+      ),
     ).toBeInTheDocument();
     expect(
       screen.getByText(

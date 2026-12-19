@@ -15,8 +15,12 @@ import {
 
 export function HostSettingsPanel() {
   const { scopes, permissions, can } = useSessionPermissions();
+  const canRead = can('installation.read', 'read');
   const admin = can('installation.manage', 'admin');
-  const { data, setData, error, busy } = useAsyncLoad(api.hostSettings);
+  const { data, setData, error, busy } = useAsyncLoad(
+    api.hostSettings,
+    canRead,
+  );
   const alive = useAlive();
   const [mode, setMode] = useState<'local' | 'network'>('local');
   const [host, setHost] = useState('');
@@ -94,9 +98,21 @@ export function HostSettingsPanel() {
       <h2 id="host-settings-heading" tabIndex={-1}>
         Host settings
       </h2>
-      {busy && data === null && <LoadingState label="Loading host settings…" />}
-      {error !== null && <ErrorNotice error={error} />}
-      {data !== null && (
+      {!canRead && (
+        <p className="muted small">
+          {adminPermissionText(
+            'Changing host settings',
+            scopes,
+            'installation.manage',
+            permissions,
+          )}
+        </p>
+      )}
+      {canRead && busy && data === null && (
+        <LoadingState label="Loading host settings…" />
+      )}
+      {canRead && error !== null && <ErrorNotice error={error} />}
+      {canRead && data !== null && (
         <>
           <dl className="facts">
             <dt>Security mode</dt>

@@ -16,10 +16,13 @@ export function useAlive() {
  * Loads one settings resource. A reload keeps the last data visible while it
  * fetches a new copy and lets an earlier response expire.
  */
-export function useAsyncLoad<T>(load: () => Promise<T>) {
+export function useAsyncLoad<T>(
+  load: () => Promise<T>,
+  enabled = true,
+) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<ErrorState | null>(null);
-  const [busy, setBusy] = useState(true);
+  const [busy, setBusy] = useState(enabled);
   const [reloadToken, setReloadToken] = useState(0);
   const alive = useAlive();
   const request = useRef(0);
@@ -28,8 +31,12 @@ export function useAsyncLoad<T>(load: () => Promise<T>) {
 
   useEffect(() => {
     const id = ++request.current;
-    setBusy(true);
     setError(null);
+    if (!enabled) {
+      setBusy(false);
+      return;
+    }
+    setBusy(true);
     loadRef
       .current()
       .then((next) => {
@@ -46,7 +53,7 @@ export function useAsyncLoad<T>(load: () => Promise<T>) {
         setError(errorState(cause, () => setReloadToken((value) => value + 1)));
         setBusy(false);
       });
-  }, [alive, reloadToken]);
+  }, [alive, enabled, reloadToken]);
 
   return {
     data,
