@@ -34,6 +34,7 @@ export function ArtifactsPage() {
   const [identity, setIdentity] = useState<{
     actor: string;
     scopes: string[];
+    permissions: string[] | null;
   } | null>(null);
   const [projectsLoading, setProjectsLoading] = useState(true);
   const [projectsError, setProjectsError] = useState<ErrorState | null>(null);
@@ -109,6 +110,7 @@ export function ArtifactsPage() {
           setIdentity({
             actor: typeof me.actor === 'string' ? me.actor : '',
             scopes: Array.isArray(me.scopes) ? me.scopes : [],
+            permissions: Array.isArray(me.permissions) ? me.permissions : null,
           });
         }
       })
@@ -282,6 +284,7 @@ export function ArtifactsPage() {
             compareVersion={compareVersion}
             actor={identity?.actor ?? null}
             scopes={identity?.scopes ?? null}
+            permissions={identity?.permissions ?? null}
             onSelect={selectVersion}
             onCompareVersionChange={setCompareVersion}
             onReviewChanged={() => void loadFamilies(projectId, true)}

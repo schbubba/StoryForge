@@ -13,6 +13,7 @@ interface ApprovalWorkspaceProps {
   selectedItem: ApprovalItem | null;
   canApprove: boolean;
   scopes: string[] | null;
+  permissions?: string[] | null;
   onDismiss: () => void;
   onDecided: (result: ApprovedDecision) => void;
   onClosed: (result: ClosedApproval) => void;
@@ -27,6 +28,7 @@ export const ApprovalWorkspace = forwardRef<
     selectedItem,
     canApprove,
     scopes,
+    permissions = null,
     onDismiss,
     onDecided,
     onClosed,
@@ -59,6 +61,7 @@ export const ApprovalWorkspace = forwardRef<
           item={selectedItem}
           canApprove={canApprove}
           scopes={scopes}
+          permissions={permissions}
           onDecided={onDecided}
           onClosed={onClosed}
         />

@@ -35,6 +35,7 @@ export function ProjectOverviewSection({
         project={project}
         etag={etag}
         scopes={scopes}
+        permissions={permissions}
         onProjectChange={onProjectChange}
         onReload={onReload}
       />

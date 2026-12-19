@@ -19,9 +19,11 @@ import {
 export function HostTlsPanel({
   admin,
   scopes,
+  permissions = null,
 }: {
   admin: boolean;
   scopes: string[] | null;
+  permissions?: string[] | null;
 }) {
   const { data, setData, error, busy } = useAsyncLoad(api.tlsStatus);
   const alive = useAlive();
@@ -201,7 +203,12 @@ export function HostTlsPanel({
           </p>
           {!admin && (
             <p className="muted small">
-              {adminPermissionText('Certificate management', scopes)}
+              {adminPermissionText(
+                'Certificate management',
+                scopes,
+                'installation.manage',
+                permissions,
+              )}
             </p>
           )}
           {admin && (

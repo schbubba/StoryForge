@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, ApiError, type ProjectDetail } from '../api/client';
+import { hasPermission, permissionRequiredText } from '../lib/permissions';
 import {
   BusyButton,
   ErrorNotice,
@@ -31,13 +32,19 @@ export function ProjectActions({
   onReload,
 }: ProjectActionsProps) {
   const scopesLoaded = scopes !== null;
-  const canAdmin = scopes?.includes('admin') ?? false;
-  const canChangeStatus =
-    permissions !== null
-      ? permissions.includes(
-          project.status === 'active' ? 'project.archive' : 'project.restore',
-        )
-      : canAdmin;
+  const statusPermission =
+    project.status === 'active' ? 'project.archive' : 'project.restore';
+  const canChangeStatus = hasPermission(
+    permissions,
+    scopes,
+    statusPermission,
+    'admin',
+  );
+  const permissionNotice = permissionRequiredText(
+    'Archiving and restoring',
+    statusPermission,
+    permissions,
+  );
   const [archiveError, setArchiveError] = useState<ArchiveErrorState | null>(
     null,
   );
@@ -146,8 +153,12 @@ export function ProjectActions({
           </>
         ) : (
           <PermissionDenied>
-            Archiving and restoring need admin access. This session has:{' '}
-            {scopes?.join(', ') || 'none'}.
+            {permissionNotice ?? (
+              <>
+                Archiving and restoring need admin access. This session has:{' '}
+                {scopes?.join(', ') || 'none'}.
+              </>
+            )}
           </PermissionDenied>
         ))}
       <p className="muted small">

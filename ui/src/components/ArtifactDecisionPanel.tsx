@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { ApiError, api, type ArtifactDecision } from '../api/client';
 import { when } from '../lib/format';
 import {
-  canUseScope,
+  canUsePermission,
   permissionMessage,
   reviewFailure,
   type ReviewFailure,
@@ -23,6 +23,7 @@ interface ArtifactDecisionPanelProps {
   decision: ArtifactDecision | null;
   actor: string | null;
   scopes: string[] | null;
+  permissions?: string[] | null;
   onRecorded: (decision: ArtifactDecision) => void;
   onConflict?: () => void;
 }
@@ -34,6 +35,7 @@ export function ArtifactDecisionPanel({
   decision,
   actor,
   scopes,
+  permissions = null,
   onRecorded,
   onConflict,
 }: ArtifactDecisionPanelProps) {
@@ -45,12 +47,20 @@ export function ArtifactDecisionPanel({
   const [success, setSuccess] = useState<string | null>(null);
   const alive = useRef(true);
   const submitting = useRef(false);
-  const canApprove = canUseScope(scopes, actor, 'approve');
+  const canApprove = canUsePermission(
+    permissions,
+    scopes,
+    actor,
+    'approval.review',
+    'approve',
+  );
   const permission = permissionMessage(
     'Recording an artifact decision',
     'approve',
     scopes,
     actor,
+    'approval.review',
+    permissions,
   );
   const choiceLabel =
     choice === 'approved' ? 'Approve' : choice === 'rejected' ? 'Reject' : null;

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, type ArtifactRevision } from '../api/client';
 import { when } from '../lib/format';
 import {
-  canUseScope,
+  canUsePermission,
   permissionMessage,
   reviewFailure,
   revisionStatusLabel,
@@ -27,6 +27,7 @@ interface ArtifactRevisionPanelProps {
   currentVersion: number;
   actor: string | null;
   scopes: string[] | null;
+  permissions?: string[] | null;
   onOpenVersion: (version: number) => void;
   onRevisionChanged: () => void;
   onArtifactsChanged?: () => void;
@@ -38,6 +39,7 @@ export function ArtifactRevisionPanel({
   currentVersion,
   actor,
   scopes,
+  permissions = null,
   onOpenVersion,
   onRevisionChanged,
   onArtifactsChanged,
@@ -64,19 +66,35 @@ export function ArtifactRevisionPanel({
   const alive = useRef(true);
   const submittingRequest = useRef(false);
   const submittingAction = useRef(false);
-  const canRun = canUseScope(scopes, actor, 'run');
-  const canApprove = canUseScope(scopes, actor, 'approve');
+  const canRun = canUsePermission(
+    permissions,
+    scopes,
+    actor,
+    'artifact.write',
+    'run',
+  );
+  const canApprove = canUsePermission(
+    permissions,
+    scopes,
+    actor,
+    'approval.review',
+    'approve',
+  );
   const requestPermission = permissionMessage(
     'Requesting a revision',
     'run',
     scopes,
     actor,
+    'artifact.write',
+    permissions,
   );
   const actionPermission = permissionMessage(
     'Accepting, rejecting or rolling back a revision',
     'approve',
     scopes,
     actor,
+    'approval.review',
+    permissions,
   );
 
   useEffect(() => {

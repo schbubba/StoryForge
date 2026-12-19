@@ -10,9 +10,11 @@ import { ProviderCard } from './ProviderCard';
 export function ProviderSettingsPanel({
   admin,
   scopes,
+  permissions = null,
 }: {
   admin: boolean;
   scopes: string[] | null;
+  permissions?: string[] | null;
 }) {
   const { data, setData, error, busy } = useAsyncLoad(api.listProviders);
   const {
@@ -52,7 +54,12 @@ export function ProviderSettingsPanel({
       {error !== null && <ErrorNotice error={error} />}
       {!admin && (
         <p className="muted small">
-          {adminPermissionText('Provider management', scopes)}
+          {adminPermissionText(
+            'Provider management',
+            scopes,
+            'installation.manage',
+            permissions,
+          )}
         </p>
       )}
       {actionError !== null && (

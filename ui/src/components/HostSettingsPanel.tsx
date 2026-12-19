@@ -15,9 +15,11 @@ import {
 export function HostSettingsPanel({
   admin,
   scopes,
+  permissions = null,
 }: {
   admin: boolean;
   scopes: string[] | null;
+  permissions?: string[] | null;
 }) {
   const { data, setData, error, busy } = useAsyncLoad(api.hostSettings);
   const alive = useAlive();
@@ -181,7 +183,12 @@ export function HostSettingsPanel({
             </form>
           ) : (
             <p className="muted small">
-              {adminPermissionText('Changing host settings', scopes)}
+              {adminPermissionText(
+                'Changing host settings',
+                scopes,
+                'installation.manage',
+                permissions,
+              )}
             </p>
           )}
         </>

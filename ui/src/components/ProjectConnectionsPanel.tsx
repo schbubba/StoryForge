@@ -9,6 +9,7 @@ import {
   toggleOperation,
 } from '../lib/connections';
 import { adminPermissionText } from '../lib/hostOperations';
+import { hasPermission } from '../lib/permissions';
 import { useAlive, useAsyncLoad } from '../lib/useAsyncLoad';
 import {
   EmptyState,
@@ -68,11 +69,12 @@ export function ProjectConnectionsPanel({
   const [actionError, setActionError] = useState<ErrorState | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
-  const canAdmin = scopes?.includes('admin') ?? false;
-  const canManage =
-    permissions !== null
-      ? permissions.includes('project.connections.manage')
-      : canAdmin;
+  const canManage = hasPermission(
+    permissions,
+    scopes,
+    'project.connections.manage',
+    'admin',
+  );
   const scopesLoaded = scopes !== null;
   const availableConnections = availableConnectionsFor(data);
   const selectedConnection =
@@ -337,7 +339,12 @@ export function ProjectConnectionsPanel({
           ) : (
             scopesLoaded && (
               <p className="muted small">
-                {adminPermissionText('Changing project connections', scopes)}
+                {adminPermissionText(
+                  'Changing project connections',
+                  scopes,
+                  'project.connections.manage',
+                  permissions,
+                )}
               </p>
             )
           )}

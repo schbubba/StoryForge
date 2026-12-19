@@ -14,7 +14,7 @@ import { PageHeader } from '../components/PageHeader';
 import { StatusBadge } from '../components/StatusBadge';
 import { when } from '../lib/format';
 import { batchCanCancel, batchIsActive } from '../lib/runs';
-import { hasScope } from '../api/session';
+import { hasPermission, permissionRequiredText } from '../lib/permissions';
 
 export function BatchPage() {
   const { batchId = '' } = useParams();
@@ -29,6 +29,7 @@ function BatchPageContent({ batchId }: { batchId: string }) {
   const [retrying, setRetrying] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [scopes, setScopes] = useState<string[] | null>(null);
+  const [permissions, setPermissions] = useState<string[] | null>(null);
   const alive = useRef(true);
   const loadRequest = useRef(0);
   const actionRequest = useRef(0);
@@ -40,6 +41,9 @@ function BatchPageContent({ batchId }: { batchId: string }) {
       .then((identity) => {
         if (alive.current) {
           setScopes(Array.isArray(identity.scopes) ? identity.scopes : null);
+          setPermissions(
+            Array.isArray(identity.permissions) ? identity.permissions : null,
+          );
         }
       })
       .catch(() => {
@@ -90,7 +94,9 @@ function BatchPageContent({ batchId }: { batchId: string }) {
     return undefined;
   }, [batchId, batch?.status]);
 
-  const canRun = scopes === null || hasScope(scopes, 'run');
+  const canRun =
+    scopes === null ||
+    hasPermission(permissions, scopes, 'workflow.execute', 'run');
   const active = batch ? batchIsActive(batch.status) : false;
   const canCancel = batch ? batchCanCancel(batch.status) : false;
 
@@ -228,8 +234,16 @@ function BatchPageContent({ batchId }: { batchId: string }) {
           </p>
         ) : !canRun ? (
           <PermissionDenied>
-            Cancelling a batch needs the run scope. This session has:{' '}
-            {scopes?.join(', ') ?? 'unknown scopes'}.
+            {permissionRequiredText(
+              'Cancelling a batch',
+              'workflow.execute',
+              permissions,
+            ) ?? (
+              <>
+                Cancelling a batch needs the run scope. This session has:{' '}
+                {scopes?.join(', ') ?? 'unknown scopes'}.
+              </>
+            )}
           </PermissionDenied>
         ) : (
           <p className="muted">

@@ -1,5 +1,6 @@
 import { ApiError } from '../api/client';
 import { hasScope } from '../api/session';
+import { hasPermission } from './permissions';
 import type { ErrorState } from '../components/Feedback';
 import { errorMessage } from './format';
 
@@ -44,7 +45,16 @@ export function permissionMessage(
   scope: string,
   scopes: string[] | null,
   actor: string | null,
+  permission?: string,
+  permissions?: string[] | null,
 ) {
+  if (
+    permission &&
+    Array.isArray(permissions) &&
+    !permissions.includes(permission)
+  ) {
+    return `${action} needs the ${permission} permission.`;
+  }
   if (scopes === null) {
     return `${action} needs a signed-in session with the ${scope} scope.`;
   }
@@ -59,12 +69,17 @@ export function permissionMessage(
   return `${action} is not available for this session.`;
 }
 
-export function canUseScope(
+export function canUsePermission(
+  permissions: string[] | null | undefined,
   scopes: string[] | null,
   actor: string | null,
-  scope: string,
+  permission: string,
+  fallbackScope: string,
 ) {
-  return Boolean(actor?.trim()) && hasScope(scopes, scope);
+  return (
+    Boolean(actor?.trim()) &&
+    hasPermission(permissions, scopes, permission, fallbackScope)
+  );
 }
 
 export function revisionStatusLabel(status: string) {

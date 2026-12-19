@@ -1,10 +1,12 @@
 import type { RecoveryAction } from '../lib/runs';
+import { permissionRequiredText } from '../lib/permissions';
 import { BusyButton, PermissionDenied } from './Feedback';
 
 interface RunRecoveryCardProps {
   recovery: RecoveryAction;
   canRun: boolean;
   scopes: string[] | null;
+  permissions?: string[] | null;
   busy: boolean;
   onRetryRun: () => void;
   onRetryStep: (stepId: string) => void;
@@ -15,6 +17,7 @@ export function RunRecoveryCard({
   recovery,
   canRun,
   scopes,
+  permissions = null,
   busy,
   onRetryRun,
   onRetryStep,
@@ -27,8 +30,14 @@ export function RunRecoveryCard({
       </h2>
       {!canRun ? (
         <PermissionDenied>
-          Recovery actions need the run scope. This session has:{' '}
-          {scopes?.join(', ') ?? 'unknown scopes'}.
+          {permissionRequiredText(
+            'Recovery actions',
+            'workflow.execute',
+            permissions,
+          ) ??
+            `Recovery actions need the run scope. This session has: ${
+              scopes?.join(', ') ?? 'unknown scopes'
+            }.`}
         </PermissionDenied>
       ) : (
         <>

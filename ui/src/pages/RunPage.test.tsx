@@ -162,6 +162,37 @@ describe('RunPage', () => {
     expect(screen.queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument();
   });
 
+  it('uses approval.review permission when the API returns permissions', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        if (String(input) === '/api/auth/me') {
+          return Promise.resolve(
+            reply({
+              mode: 'Network',
+              actor: 'viewer',
+              kind: 'user',
+              scopes: ['read', 'run', 'approve', 'admin'],
+              permissions: ['project.read', 'workflow.read', 'artifact.read'],
+            }),
+          );
+        }
+        return Promise.resolve(reply(waiting));
+      }),
+    );
+
+    renderRun();
+
+    expect(
+      await screen.findByText(
+        'Approving or rejecting needs the approval.review permission.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText('Permission required').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument();
+  });
+
   it('sends an approval decision and shows the resumed run', async () => {
     let decided = false;
     const fetchMock = vi.fn((input: RequestInfo | URL) => {
@@ -261,6 +292,7 @@ describe('RunPage', () => {
 
     renderRun();
     await screen.findByText('draft');
+    await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1));
     const source = FakeEventSource.instances[0];
     expect(source.url).toBe('/api/runs/run_1/events');
     act(() => source.open());
@@ -732,6 +764,7 @@ describe('RunPage', () => {
       </MemoryRouter>,
     );
     await screen.findByText('draft');
+    await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1));
     const first = FakeEventSource.instances[0];
     act(() =>
       first.message({

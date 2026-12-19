@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { ApiError, api } from '../api/client';
 import { approvalId, type ApprovalItem } from '../lib/approvals';
+import { permissionRequiredText } from '../lib/permissions';
 import {
   loadApprovalReview,
   type ApprovalReviewData,
@@ -24,6 +25,7 @@ interface ApprovalReviewPanelProps {
   item: ApprovalItem;
   canApprove: boolean;
   scopes: string[] | null;
+  permissions?: string[] | null;
   onDecided: (result: ApprovedDecision) => void;
   onClosed: (result: ClosedApproval) => void;
 }
@@ -32,6 +34,7 @@ export function ApprovalReviewPanel({
   item,
   canApprove,
   scopes,
+  permissions = null,
   onDecided,
   onClosed,
 }: ApprovalReviewPanelProps) {
@@ -249,8 +252,14 @@ export function ApprovalReviewPanel({
           <h3 id="approval-decision-heading">Decision</h3>
           {!canApprove ? (
             <PermissionDenied>
-              Approving or rejecting needs the approve scope. This session has:{' '}
-              {scopes?.join(', ') ?? 'unknown scopes'}.
+              {permissionRequiredText(
+                'Approving or rejecting',
+                'approval.review',
+                permissions,
+              ) ??
+                `Approving or rejecting needs the approve scope. This session has: ${
+                  scopes?.join(', ') ?? 'unknown scopes'
+                }.`}
             </PermissionDenied>
           ) : (
             <form onSubmit={(event) => void submit(event)} aria-busy={busy}>

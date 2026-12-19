@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, type ArtifactFamily, type UploadResult } from '../api/client';
-import { hasScope } from '../api/session';
+import { hasPermission, permissionRequiredText } from '../lib/permissions';
 import { baseName, formatBytes } from '../lib/format';
 import {
   ALLOWED_UPLOAD_TYPES_TEXT,
@@ -25,6 +25,7 @@ interface ProjectUploadsProps {
   projectId: string;
   uploads: ArtifactFamily[];
   scopes: string[] | null;
+  permissions?: string[] | null;
   canUseInRuns: boolean;
   onUploaded: (result: UploadResult) => void;
 }
@@ -61,11 +62,12 @@ export function ProjectUploads({
   projectId,
   uploads,
   scopes,
+  permissions = null,
   canUseInRuns,
   onUploaded,
 }: ProjectUploadsProps) {
   const scopesLoaded = scopes !== null;
-  const canUpload = hasScope(scopes, 'run');
+  const canUpload = hasPermission(permissions, scopes, 'artifact.write', 'run');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [maxUploadBytes, setMaxUploadBytes] = useState(DEFAULT_MAX_UPLOAD_BYTES);
   const [busy, setBusy] = useState(false);
@@ -244,7 +246,13 @@ export function ProjectUploads({
             )}
           </>
         ) : (
-          <PermissionDenied>Uploading files needs run access.</PermissionDenied>
+          <PermissionDenied>
+            {permissionRequiredText(
+              'Uploading files',
+              'artifact.write',
+              permissions,
+            ) ?? 'Uploading files needs run access.'}
+          </PermissionDenied>
         ))}
 
       {uploads.length === 0 ? (

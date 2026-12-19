@@ -7,7 +7,7 @@ import {
   type QaBlocker,
   type QaStatus,
 } from '../api/client';
-import { hasScope } from '../api/session';
+import { hasPermission, permissionRequiredText } from '../lib/permissions';
 import { artifactBrowserUrl } from '../lib/artifacts';
 import { loadProjectFamilies } from '../lib/artifactFamilies';
 import {
@@ -37,6 +37,7 @@ interface ProjectExportPanelProps {
   projectId: string;
   project: ProjectDetail;
   scopes: string[] | null;
+  permissions?: string[] | null;
   refreshToken?: number;
 }
 
@@ -86,6 +87,7 @@ export function ProjectExportPanel({
   projectId,
   project,
   scopes,
+  permissions = null,
   refreshToken = 0,
 }: ProjectExportPanelProps) {
   const [qa, setQa] = useState<QaStatus | null>(null);
@@ -100,8 +102,8 @@ export function ProjectExportPanel({
   const alive = useRef(true);
   const busyRef = useRef(false);
   const scopesLoaded = scopes !== null;
-  const canRun = hasScope(scopes, 'run');
-  const canRead = hasScope(scopes, 'read');
+  const canRun = hasPermission(permissions, scopes, 'project.export', 'run');
+  const canRead = hasPermission(permissions, scopes, 'artifact.read', 'read');
 
   useEffect(() => {
     alive.current = true;
@@ -253,8 +255,12 @@ export function ProjectExportPanel({
       )}
       {scopesLoaded && !canRun && (
         <PermissionDenied>
-          Exporting needs the run scope. This session has:{' '}
-          {scopes?.join(', ') || 'none'}.
+          {permissionRequiredText('Exporting', 'project.export', permissions) ?? (
+            <>
+              Exporting needs the run scope. This session has:{' '}
+              {scopes?.join(', ') || 'none'}.
+            </>
+          )}
         </PermissionDenied>
       )}
       {scopesLoaded &&
@@ -327,8 +333,16 @@ export function ProjectExportPanel({
           ) : (
             scopesLoaded && (
               <PermissionDenied>
-                Downloading an export needs the read scope. This session has:{' '}
-                {scopes?.join(', ') || 'none'}.
+                {permissionRequiredText(
+                  'Downloading an export',
+                  'artifact.read',
+                  permissions,
+                ) ?? (
+                  <>
+                    Downloading an export needs the read scope. This session
+                    has: {scopes?.join(', ') || 'none'}.
+                  </>
+                )}
               </PermissionDenied>
             )
           )}

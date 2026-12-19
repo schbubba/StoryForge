@@ -15,9 +15,11 @@ import {
 export function HostBackupsPanel({
   admin,
   scopes,
+  permissions = null,
 }: {
   admin: boolean;
   scopes: string[] | null;
+  permissions?: string[] | null;
 }) {
   const { data, setData, error, busy } = useAsyncLoad(api.listHostBackups);
   const alive = useAlive();
@@ -73,7 +75,12 @@ export function HostBackupsPanel({
       {error !== null && <ErrorNotice error={error} />}
       {!admin ? (
         <p className="muted small">
-          {adminPermissionText('Creating a backup', scopes)}
+          {adminPermissionText(
+            'Creating a backup',
+            scopes,
+            'installation.manage',
+            permissions,
+          )}
         </p>
       ) : (
         <div className="actions">

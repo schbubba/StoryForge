@@ -14,9 +14,11 @@ import {
 export function HostDiagnosticsPanel({
   admin,
   scopes,
+  permissions = null,
 }: {
   admin: boolean;
   scopes: string[] | null;
+  permissions?: string[] | null;
 }) {
   const alive = useAlive();
   const busyRef = useRef(false);
@@ -97,6 +99,8 @@ export function HostDiagnosticsPanel({
           {adminPermissionText(
             'Creating or downloading a diagnostics bundle',
             scopes,
+            'installation.manage',
+            permissions,
           )}
         </p>
       ) : (
