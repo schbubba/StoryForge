@@ -19,7 +19,8 @@ public sealed record ProjectRecord(
     string RootDirectory,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    string? OwnerUserId = null);
+    string? OwnerUserId = null,
+    string? OrganizationId = null);
 
 /// <summary>One project in a list, with its run count.</summary>
 public sealed record ProjectSummaryRecord(ProjectRecord Project, int RunCount);

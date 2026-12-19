@@ -22,7 +22,8 @@ internal static class WorkflowRunEndpoints
         WebApplication app,
         WorkflowRunApi runs,
         string workflowsDirectory,
-        AuditTrail? audit = null)
+        AuditTrail? audit = null,
+        RbacService? rbac = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(runs);
@@ -37,14 +38,21 @@ internal static class WorkflowRunEndpoints
                 string? workflowId,
                 string? workflowVersion,
                 HttpContext context) =>
-                Results.Ok(runs.List(
+            {
+                var principal = RbacEndpointSupport.Principal(context);
+                var accessible = rbac is not null && principal is not null
+                    ? rbac.AccessibleProjectIds(principal, RbacPermissions.ProjectRead)
+                    : null;
+                return Results.Ok(runs.List(
                     limit ?? 50,
                     offset ?? 0,
                     projectId,
                     status,
                     workflowId,
                     workflowVersion,
-                    ProjectAccess.UserId(context))));
+                    accessible is null ? ProjectAccess.UserId(context) : null,
+                    accessible));
+            });
 
         app.MapGet(
             "/api/projects/{projectId}/runs",
@@ -60,7 +68,7 @@ internal static class WorkflowRunEndpoints
                     limit ?? 50,
                     offset ?? 0,
                     status,
-                    ProjectAccess.UserId(context));
+                    rbac is null ? ProjectAccess.UserId(context) : null);
                 return projectRuns is null
                     ? Results.NotFound(new WorkflowErrorResponseDto(
                         $"Project '{projectId}' was not found.",
@@ -80,6 +88,17 @@ internal static class WorkflowRunEndpoints
                     return unavailable;
                 }
 
+                if (rbac is not null
+                    && !string.IsNullOrWhiteSpace(request.ProjectId)
+                    && RbacEndpointSupport.RequireProject(
+                        context,
+                        rbac,
+                        request.ProjectId,
+                        RbacPermissions.WorkflowExecute) is { } problem)
+                {
+                    return problem;
+                }
+
                 if (request.Inputs is { ValueKind: not JsonValueKind.Object and not JsonValueKind.Null })
                 {
                     return Results.BadRequest(new WorkflowErrorResponseDto(
@@ -89,12 +108,15 @@ internal static class WorkflowRunEndpoints
 
                 try
                 {
+                    var identity = RbacEndpointSupport.Identity(context);
                     var (response, error) = await runs
                         .StartAsync(
                             workflowsDirectory,
                             request,
                             cancellationToken,
-                            ProjectAccess.UserId(context))
+                            rbac is null ? ProjectAccess.UserId(context) : null,
+                            RbacEndpointSupport.OwnerIdOf(identity),
+                            RbacEndpointSupport.ExecutingServiceIdOf(identity))
                         .ConfigureAwait(false);
                     if (response is null)
                     {
@@ -117,6 +139,8 @@ internal static class WorkflowRunEndpoints
                             projectId = request.ProjectId,
                             workflowId = request.WorkflowId,
                             workflowVersion = request.Version,
+                            initiatedByUserId = RbacEndpointSupport.OwnerIdOf(identity),
+                            executingServiceIdentityId = RbacEndpointSupport.ExecutingServiceIdOf(identity),
                         });
                     return Results.Accepted($"/api/runs/{response.RunId}", response);
                 }

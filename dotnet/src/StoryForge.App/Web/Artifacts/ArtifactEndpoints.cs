@@ -15,7 +15,8 @@ internal static class ArtifactEndpoints
         ArtifactApi artifacts,
         ArtifactReviewApi reviews,
         ArtifactRevisionApi revisions,
-        AuditTrail? audit = null)
+        AuditTrail? audit = null,
+        RbacService? rbac = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(artifacts);
@@ -143,7 +144,8 @@ internal static class ArtifactEndpoints
                         version,
                         projectId,
                         request,
-                        ProjectAccess.UserId(context)) is { } decision
+                        ScopeOwner(context, rbac),
+                        ScopeAccessible(context, rbac)) is { } decision
                         ? Results.Ok(decision)
                         : NotFound($"Artifact '{artifactId}@{version}' was not found.");
                 }
@@ -176,7 +178,8 @@ internal static class ArtifactEndpoints
                         artifactId,
                         version,
                         projectId,
-                        ProjectAccess.UserId(context)) is { } ratings
+                        ScopeOwner(context, rbac),
+                        ScopeAccessible(context, rbac)) is { } ratings
                         ? Results.Ok(ratings)
                         : NotFound($"Artifact '{artifactId}@{version}' was not found.");
                 }
@@ -208,7 +211,8 @@ internal static class ArtifactEndpoints
                         version,
                         projectId,
                         request,
-                        ProjectAccess.UserId(context)) is { } rating
+                        ScopeOwner(context, rbac),
+                        ScopeAccessible(context, rbac)) is { } rating
                         ? Results.Created(
                             $"/api/artifacts/{artifactId}/versions/{version}/ratings",
                             rating)
@@ -237,7 +241,7 @@ internal static class ArtifactEndpoints
             "/api/projects/{projectId}/revisions",
             (string projectId, HttpContext context) =>
             {
-                return revisions.List(projectId, ProjectAccess.UserId(context)) is { } list
+                return revisions.List(projectId, rbac is null ? ProjectAccess.UserId(context) : null) is { } list
                     ? Results.Ok(list)
                     : NotFound($"Project '{projectId}' was not found.");
             });
@@ -260,7 +264,8 @@ internal static class ArtifactEndpoints
                             projectId,
                             request,
                             cancellationToken,
-                            ProjectAccess.UserId(context))
+                            ScopeOwner(context, rbac),
+                            ScopeAccessible(context, rbac))
                         .ConfigureAwait(false) is { } revision
                         ? Results.Ok(revision)
                         : NotFound($"Artifact '{artifactId}@{version}' was not found.");
@@ -281,7 +286,7 @@ internal static class ArtifactEndpoints
                     var revision = revisions.Accept(
                         revisionId,
                         request,
-                        ProjectAccess.UserId(context));
+                        rbac is null ? ProjectAccess.UserId(context) : null);
                     return revision is null
                         ? NotFound($"Revision '{revisionId}' was not found.")
                         : Results.Ok(revision);
@@ -302,7 +307,7 @@ internal static class ArtifactEndpoints
                     var revision = revisions.Reject(
                         revisionId,
                         request,
-                        ProjectAccess.UserId(context));
+                        rbac is null ? ProjectAccess.UserId(context) : null);
                     return revision is null
                         ? NotFound($"Revision '{revisionId}' was not found.")
                         : Results.Ok(revision);
@@ -323,7 +328,7 @@ internal static class ArtifactEndpoints
                     var revision = revisions.Rollback(
                         revisionId,
                         request,
-                        ProjectAccess.UserId(context));
+                        rbac is null ? ProjectAccess.UserId(context) : null);
                     return revision is null
                         ? NotFound($"Revision '{revisionId}' was not found.")
                         : Results.Ok(revision);
@@ -334,6 +339,19 @@ internal static class ArtifactEndpoints
                 }
             })
             .WithMetadata(new RequiredScope("approve"));
+    }
+
+    private static string? ScopeOwner(HttpContext context, RbacService? rbac) =>
+        rbac is null ? ProjectAccess.UserId(context) : null;
+
+    private static IReadOnlySet<string>? ScopeAccessible(
+        HttpContext context,
+        RbacService? rbac)
+    {
+        var principal = RbacEndpointSupport.Principal(context);
+        return rbac is not null && principal is not null
+            ? rbac.AccessibleProjectIds(principal, RbacPermissions.ArtifactRead)
+            : null;
     }
 
     private static bool IsRevisionError(Exception exception) =>

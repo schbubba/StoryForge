@@ -38,10 +38,17 @@ function grant(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function renderPanel(scopes = ['read', 'admin']) {
+function renderPanel(
+  scopes = ['read', 'admin'],
+  permissions: string[] | null = null,
+) {
   return render(
     <MemoryRouter>
-      <ProjectConnectionsPanel projectId="project_1" scopes={scopes} />
+      <ProjectConnectionsPanel
+        projectId="project_1"
+        scopes={scopes}
+        permissions={permissions}
+      />
     </MemoryRouter>,
   );
 }
@@ -285,6 +292,34 @@ describe('ProjectConnectionsPanel', () => {
         'Changing project connections needs the admin scope. This session has: read.',
       ),
     ).toBeInTheDocument();
+  });
+
+  it('uses project permissions instead of the derived admin scope', async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/projects/project_1/connections') {
+        return Promise.resolve(reply({ grants: [grant()] }));
+      }
+      if (url === '/api/connections') {
+        return Promise.resolve(reply({ connections: [connection()] }));
+      }
+      return Promise.reject(new Error(`Unexpected request: ${url}`));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderPanel(['read', 'run', 'admin'], ['project.connections.read']);
+    const card = (
+      await screen.findByRole('heading', { name: 'Work account' })
+    ).closest('article') as HTMLElement;
+
+    expect(
+      within(card).queryByRole('button', {
+        name: 'Save grant for conn-inference',
+      }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Grant connection' }),
+    ).not.toBeInTheDocument();
   });
 
   it('shows a grant error with its request id', async () => {

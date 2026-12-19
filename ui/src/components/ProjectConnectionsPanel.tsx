@@ -40,9 +40,11 @@ function availableConnectionsFor(
 export function ProjectConnectionsPanel({
   projectId,
   scopes,
+  permissions = null,
 }: {
   projectId: string;
   scopes: string[] | null;
+  permissions?: string[] | null;
 }) {
   const load = async () => {
     const [grantList, connectionList] = await Promise.all([
@@ -67,6 +69,10 @@ export function ProjectConnectionsPanel({
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
 
   const canAdmin = scopes?.includes('admin') ?? false;
+  const canManage =
+    permissions !== null
+      ? permissions.includes('project.connections.manage')
+      : canAdmin;
   const scopesLoaded = scopes !== null;
   const availableConnections = availableConnectionsFor(data);
   const selectedConnection =
@@ -294,7 +300,7 @@ export function ProjectConnectionsPanel({
                   key={grant.connectionId}
                   grant={grant}
                   edit={editFor(grant)}
-                  canAdmin={canAdmin}
+                  canAdmin={canManage}
                   installationDefault={
                     connectionFor(grant.connectionId)?.ownerUserId === null
                   }
@@ -312,7 +318,7 @@ export function ProjectConnectionsPanel({
             </div>
           )}
 
-          {canAdmin ? (
+          {canManage ? (
             <GrantForm
               connections={availableConnections}
               selectedConnection={selectedConnection}

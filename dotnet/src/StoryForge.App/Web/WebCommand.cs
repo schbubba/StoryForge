@@ -610,7 +610,15 @@ public sealed class WebCommand
                 diagnosticsHealth,
                 app.Lifetime.ApplicationStopping));
         var projects = new ProjectStore(store.DatabasePath);
-        ProjectAccess.UseOwnership(app, projects, store);
+        var batchStore = new BatchStore(store.DatabasePath);
+        ExportService? exportService = null;
+        var rbac = new RbacService(
+            security.Store,
+            projects,
+            store,
+            exportId => exportService?.ResolveProjectId(exportId),
+            batchId => batchStore.Get(batchId)?.ProjectId);
+        RbacAccess.UseAuthorization(app, rbac, auditTrail);
         var runtime = new WorkflowStepRuntimeClient(
             options.InferenceBaseAddress,
             options.BearerToken,
@@ -652,7 +660,8 @@ public sealed class WebCommand
         ProjectEndpoints.Map(
             app,
             new ProjectApi(projects, store.ListPendingApprovals),
-            auditTrail);
+            auditTrail,
+            rbac);
         var uploads = new ProjectUploadStore(store.DatabasePath);
         var uploadService = new UploadService(
             projects,
@@ -660,14 +669,13 @@ public sealed class WebCommand
             uploads,
             maxUploadBytes);
         UploadEndpoints.Map(app, uploadService);
-        ExportEndpoints.Map(
-            app,
-            new ExportService(
-                projects,
-                new ArtifactApi(store, projects, uploads),
-                new QaStore(store.DatabasePath),
-                uploads,
-                options.DataDirectory));
+        exportService = new ExportService(
+            projects,
+            new ArtifactApi(store, projects, uploads),
+            new QaStore(store.DatabasePath),
+            uploads,
+            options.DataDirectory);
+        ExportEndpoints.Map(app, exportService);
         var hostSettings = new HostSettingsService(
             options.DataDirectory,
             security.Mode,
@@ -716,7 +724,8 @@ public sealed class WebCommand
                 new ArtifactApi(store, projects),
                 new RuntimeArtifactReviser(revisionRuntime),
                 options.InferenceTimeout),
-            auditTrail);
+            auditTrail,
+            rbac);
         QaEndpoints.Map(
             app,
             new QaApi(
@@ -732,17 +741,18 @@ public sealed class WebCommand
             connections: connectionService,
             logger: app.Services.GetService<ILoggerFactory>()?
                 .CreateLogger<WorkflowRunApi>());
-        WorkflowRunEndpoints.Map(app, runApi, options.WorkflowsDirectory, auditTrail);
+        WorkflowRunEndpoints.Map(app, runApi, options.WorkflowsDirectory, auditTrail, rbac);
         BatchEndpoints.Map(
             app,
             new BatchService(
-                new BatchStore(store.DatabasePath),
+                batchStore,
                 runApi,
                 loader,
                 projects,
                 options.WorkflowsDirectory,
                 logger: app.Services.GetService<ILoggerFactory>()?
-                    .CreateLogger<BatchService>()));
+                    .CreateLogger<BatchService>()),
+            rbac);
         var system = new SystemService(
             options.DataDirectory,
             options.WorkflowsDirectory,
@@ -753,7 +763,8 @@ public sealed class WebCommand
             diagnosticsHealth: diagnosticsHealth);
         app.Lifetime.ApplicationStopped.Register(system.Dispose);
         SystemEndpoints.Map(app, system);
-        AuthEndpoints.Map(app, security);
+        AuthEndpoints.Map(app, security, rbac);
+        RbacEndpoints.Map(app, security, rbac, auditTrail);
         UserPreferenceEndpoints.Map(app, security);
         _ = Task.Run(
             async () =>

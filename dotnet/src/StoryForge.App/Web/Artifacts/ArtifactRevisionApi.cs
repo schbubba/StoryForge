@@ -215,7 +215,13 @@ public sealed class ArtifactRevisionApi
     /// <summary>Revision requests for a project, or null for an unknown project.</summary>
     public ArtifactRevisionListDto? List(string projectId, string? ownerUserId = null)
     {
-        if (ProjectAccess.FindOwned(_projects, projectId, ownerUserId) is null)
+        if (ownerUserId is not null
+            && ProjectAccess.FindOwned(_projects, projectId, ownerUserId) is null)
+        {
+            return null;
+        }
+
+        if (_projects.Get(projectId) is null)
         {
             return null;
         }
@@ -236,13 +242,14 @@ public sealed class ArtifactRevisionApi
         string? projectId,
         ArtifactRevisionRequestDto request,
         CancellationToken cancellationToken,
-        string? ownerUserId = null)
+        string? ownerUserId = null,
+        IReadOnlySet<string>? accessibleProjectIds = null)
     {
         ArgumentNullException.ThrowIfNull(request);
 
         var instruction = RequiredText(request.Instruction, "instruction");
         var actor = RequiredActor(request.Actor);
-        var artifact = Resolve(artifactId, version, projectId, ownerUserId);
+        var artifact = Resolve(artifactId, version, projectId, ownerUserId, accessibleProjectIds);
         if (artifact is null)
         {
             return null;
@@ -457,7 +464,8 @@ public sealed class ArtifactRevisionApi
         string artifactId,
         int version,
         string? projectId,
-        string? ownerUserId)
+        string? ownerUserId,
+        IReadOnlySet<string>? accessibleProjectIds)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(artifactId);
         var artifacts = _store.FindArtifacts(
@@ -469,6 +477,13 @@ public sealed class ArtifactRevisionApi
             artifacts = artifacts
                 .Where(artifact =>
                     ProjectAccess.FindOwned(_projects, artifact.ProjectId, ownerUserId) is not null)
+                .ToArray();
+        }
+
+        if (accessibleProjectIds is not null)
+        {
+            artifacts = artifacts
+                .Where(artifact => accessibleProjectIds.Contains(artifact.ProjectId))
                 .ToArray();
         }
 

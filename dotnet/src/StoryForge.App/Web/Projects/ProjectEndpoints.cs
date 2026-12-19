@@ -10,7 +10,11 @@ namespace StoryForge.App.Web.Projects;
 /// <summary>JSON endpoints for projects.</summary>
 internal static class ProjectEndpoints
 {
-    public static void Map(WebApplication app, ProjectApi projects, AuditTrail? audit = null)
+    public static void Map(
+        WebApplication app,
+        ProjectApi projects,
+        AuditTrail? audit = null,
+        RbacService? rbac = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(projects);
@@ -18,11 +22,18 @@ internal static class ProjectEndpoints
         app.MapGet(
             "/api/projects",
             (bool? includeArchived, int? limit, int? offset, HttpContext context) =>
-                Results.Ok(projects.List(
+            {
+                var principal = RbacEndpointSupport.Principal(context);
+                var accessible = rbac is not null && principal is not null
+                    ? rbac.AccessibleProjectIds(principal, RbacPermissions.ProjectRead)
+                    : null;
+                return Results.Ok(projects.List(
                     includeArchived ?? false,
                     limit ?? 50,
                     offset ?? 0,
-                    ProjectAccess.UserId(context))));
+                    accessible is null ? ProjectAccess.UserId(context) : null,
+                    accessible));
+            });
 
         app.MapPost(
             "/api/projects",
@@ -33,11 +44,26 @@ internal static class ProjectEndpoints
                     return unavailable;
                 }
 
+                var organizationId = StoryForge.Core.Organizations.OrganizationIds.LocalOrganization;
+                if (rbac is not null)
+                {
+                    if (RbacEndpointSupport.ResolveOrganizationForCreate(
+                            context,
+                            rbac,
+                            request.OrganizationId,
+                            out organizationId) is { } problem)
+                    {
+                        return problem;
+                    }
+                }
+
                 try
                 {
+                    var identity = RbacEndpointSupport.Identity(context);
                     var created = projects.Create(
                         request,
-                        ProjectAccess.UserId(context));
+                        rbac is null ? ProjectAccess.UserId(context) : RbacEndpointSupport.OwnerIdOf(identity),
+                        organizationId);
                     AuditEndpointSupport.Record(
                         context,
                         audit,
@@ -48,7 +74,7 @@ internal static class ProjectEndpoints
                         "info",
                         "project",
                         created.ProjectId,
-                        new { name = created.Name },
+                        new { name = created.Name, organizationId },
                         rollback: () => projects.DeleteCreated(created.ProjectId));
                     return Results.Created($"/api/projects/{created.ProjectId}", created);
                 }

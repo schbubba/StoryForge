@@ -9,10 +9,82 @@ import type {
   TokenCreateRequest,
 } from './types';
 
+const scopesFromPermissions = (permissions: string[]): string[] => {
+  const granted = new Set(permissions);
+  const scopes = new Set<string>();
+  const readPermissions = [
+    'organization.read',
+    'project.read',
+    'workflow.read',
+    'artifact.read',
+    'connection.read',
+    'installation.read',
+    'audit.read',
+  ];
+  if (readPermissions.some((permission) => granted.has(permission))) {
+    scopes.add('read');
+  }
+  const runPermissions = [
+    'workflow.execute',
+    'artifact.write',
+    'project.create',
+    'project.update',
+    'project.archive',
+    'project.restore',
+    'project.export',
+    'approval.review',
+  ];
+  if (runPermissions.some((permission) => granted.has(permission))) {
+    scopes.add('run');
+  }
+  if (granted.has('approval.review')) {
+    scopes.add('approve');
+  }
+  const adminPermissions = [
+    'installation.manage',
+    'auth.manage',
+    'audit.manage',
+    'connection.manage',
+    'organization.update',
+    'organization.members.manage',
+    'organization.ownership.transfer',
+    'organization.service_identities.manage',
+    'project.members.manage',
+    'project.ownership.transfer',
+    'project.archive',
+    'project.restore',
+    'project.connections.manage',
+  ];
+  if (adminPermissions.some((permission) => granted.has(permission))) {
+    scopes.add('admin');
+  }
+  if (granted.has('audit.read')) {
+    scopes.add('audit-read');
+  }
+  if (granted.has('audit.export')) {
+    scopes.add('audit-export');
+  }
+  if (granted.has('audit.manage')) {
+    scopes.add('audit-admin');
+  }
+  return [...scopes];
+};
+
+const effectiveScopes = (identity: Me): string[] => {
+  if (!Array.isArray(identity.permissions)) {
+    return identity.scopes;
+  }
+  const credentialScopes = new Set(identity.scopes);
+  const derived = scopesFromPermissions(identity.permissions);
+  return derived.filter(
+    (scope) => credentialScopes.has(scope) || credentialScopes.has('admin'),
+  );
+};
+
 export const authApi = {
   me: async () => {
     const identity = await request<Me>('/api/auth/me');
-    setSessionScopes(identity.scopes);
+    setSessionScopes(effectiveScopes(identity));
     return identity;
   },
 

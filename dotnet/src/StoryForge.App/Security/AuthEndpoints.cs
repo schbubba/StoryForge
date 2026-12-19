@@ -110,7 +110,10 @@ internal static class AuthEndpoints
         });
     }
 
-    public static void Map(WebApplication app, SecurityService security)
+    public static void Map(
+        WebApplication app,
+        SecurityService security,
+        RbacService? rbac = null)
     {
         var pairingLimiter = new LoginLimiter();
         app.MapPost(
@@ -242,11 +245,18 @@ internal static class AuthEndpoints
                 }
 
                 var owner = security.Store.GetOwner();
+                var isAdditionalUser = identity is not null
+                    && !string.Equals(identity.UserId, StoryForge.Core.Users.UserIds.LocalOwner, StringComparison.Ordinal);
+                var userLogin = isAdditionalUser
+                    ? security.Store.FindUserLoginByUserId(identity!.UserId)
+                    : null;
                 var activeSessions = security.Store.SnapshotActiveSessions();
                 if (!security.ChangePassword(
                         request.CurrentPassword ?? string.Empty,
                         next,
-                        identity?.SessionId))
+                        identity?.SessionId,
+                        identity?.UserId,
+                        identity?.PrincipalType))
                 {
                     security.Events.Write(
                         "password_change",
@@ -266,7 +276,15 @@ internal static class AuthEndpoints
                         remoteAddress: Remote(context)),
                     () =>
                     {
-                        if (owner is not null)
+                        if (isAdditionalUser && userLogin is not null)
+                        {
+                            security.Store.RestoreUserCredentials(
+                                userLogin.UserId,
+                                userLogin.Salt,
+                                userLogin.Hash,
+                                activeSessions);
+                        }
+                        else if (owner is not null)
                         {
                             security.Store.RestoreOwnerCredentials(
                                 owner.Salt,
@@ -289,6 +307,25 @@ internal static class AuthEndpoints
                         statusCode: StatusCodes.Status401Unauthorized);
                 }
 
+                var principal = RbacPrincipal.From(identity);
+                var permissions = rbac is null
+                    ? null
+                    : rbac.EffectivePermissions(principal)
+                        .OrderBy(permission => permission, StringComparer.Ordinal)
+                        .ToArray();
+                var organizations = rbac is null
+                    ? null
+                    : rbac.ListOrganizations(principal)
+                        .Select(organization => new
+                        {
+                            organizationId = organization.OrganizationId,
+                            name = organization.Name,
+                            ownerUserId = organization.OwnerUserId,
+                            roles = rbac.OrganizationRoles(
+                                principal,
+                                organization.OrganizationId),
+                        })
+                        .ToArray();
                 return Results.Ok(new
                 {
                     mode = security.Mode.ToString(),
@@ -297,6 +334,11 @@ internal static class AuthEndpoints
                     kind = identity.Kind,
                     userId = identity.UserId,
                     displayName = identity.DisplayName,
+                    principalType = identity.PrincipalType,
+                    serviceIdentityId = identity.ServiceIdentityId,
+                    delegatedByUserId = identity.DelegatedByUserId,
+                    permissions,
+                    organizations,
                 });
             });
 
@@ -706,7 +748,12 @@ internal static class AuthEndpoints
         var actor = identity is null
             ? new AuditActorRef("anonymous", null, "anonymous")
             : new AuditActorRef(
-                identity.Kind is "owner" or "device" or "local" ? "human" : "service",
+                string.Equals(
+                    identity.PrincipalType,
+                    RbacPrincipal.ServiceType,
+                    StringComparison.Ordinal)
+                    ? "service"
+                    : "human",
                 null,
                 AuditQueryParser.Bound(identity.Actor, 128) ?? "anonymous");
         var path = AuditQueryParser.Bound(context.Request.Path.Value, 200) ?? "/";

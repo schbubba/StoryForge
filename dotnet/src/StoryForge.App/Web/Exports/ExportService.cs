@@ -134,7 +134,10 @@ public sealed class ExportService
     }
 
     /// <summary>The stored bytes of one export, or null when the id is unknown.</summary>
-    public ExportFile? Get(string exportId, string? ownerUserId = null)
+    public ExportFile? Get(
+        string exportId,
+        string? ownerUserId = null,
+        bool allowAuthorizedProject = false)
     {
         if (!IsValidId(exportId))
         {
@@ -147,7 +150,8 @@ public sealed class ExportService
             return null;
         }
 
-        if (ownerUserId is not null && !CanRead(exportId, ownerUserId))
+        if (ownerUserId is not null
+            && !CanRead(exportId, ownerUserId, allowAuthorizedProject))
         {
             return null;
         }
@@ -169,7 +173,10 @@ public sealed class ExportService
         }
     }
 
-    private bool CanRead(string exportId, string ownerUserId)
+    private bool CanRead(
+        string exportId,
+        string ownerUserId,
+        bool allowAuthorizedProject)
     {
         var projectId = ExportProjectId(exportId);
         if (projectId is null)
@@ -179,8 +186,11 @@ public sealed class ExportService
             return string.Equals(ownerUserId, UserIds.LocalOwner, StringComparison.Ordinal);
         }
 
-        return ProjectAccess.FindOwned(_projects, projectId, ownerUserId) is not null;
+        return allowAuthorizedProject
+            || ProjectAccess.FindOwned(_projects, projectId, ownerUserId) is not null;
     }
+
+    internal string? ResolveProjectId(string exportId) => ExportProjectId(exportId);
 
     private string? ExportProjectId(string exportId)
     {

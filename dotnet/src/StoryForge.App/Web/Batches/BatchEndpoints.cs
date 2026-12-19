@@ -11,7 +11,7 @@ namespace StoryForge.App.Web.Batches;
 /// <summary>Batch routes. A batch starts child runs and cancels waiting ones.</summary>
 internal static class BatchEndpoints
 {
-    public static void Map(WebApplication app, BatchService batches)
+    public static void Map(WebApplication app, BatchService batches, RbacService? rbac = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(batches);
@@ -23,13 +23,27 @@ internal static class BatchEndpoints
                     HttpContext context,
                     CancellationToken cancellationToken) =>
                 {
+                    if (rbac is not null
+                        && !string.IsNullOrWhiteSpace(request.ProjectId)
+                        && RbacEndpointSupport.RequireProject(
+                            context,
+                            rbac,
+                            request.ProjectId,
+                            RbacPermissions.WorkflowExecute) is { } problem)
+                    {
+                        return problem;
+                    }
+
                     try
                     {
+                        var identity = RbacEndpointSupport.Identity(context);
                         var created = await batches
                             .CreateAsync(
                                 request,
                                 cancellationToken,
-                                ProjectAccess.UserId(context))
+                                rbac is null ? ProjectAccess.UserId(context) : null,
+                                RbacEndpointSupport.OwnerIdOf(identity),
+                                RbacEndpointSupport.ExecutingServiceIdOf(identity))
                             .ConfigureAwait(false);
                         return Results.Created($"/api/batches/{created.BatchId}", created);
                     }
@@ -67,17 +81,24 @@ internal static class BatchEndpoints
         app.MapGet(
             "/api/batches",
             (int? limit, int? offset, string? projectId, string? status, HttpContext context) =>
-                Results.Ok(batches.List(
+            {
+                var principal = RbacEndpointSupport.Principal(context);
+                var accessible = rbac is not null && principal is not null
+                    ? rbac.AccessibleProjectIds(principal, RbacPermissions.ProjectRead)
+                    : null;
+                return Results.Ok(batches.List(
                     limit ?? 50,
                     offset ?? 0,
                     projectId,
                     status,
-                    ProjectAccess.UserId(context))));
+                    accessible is null ? ProjectAccess.UserId(context) : null,
+                    accessible));
+            });
 
         app.MapGet(
             "/api/batches/{batchId}",
             (string batchId, HttpContext context) =>
-                batches.Get(batchId, ProjectAccess.UserId(context)) is { } detail
+                batches.Get(batchId, rbac is null ? ProjectAccess.UserId(context) : null) is { } detail
                     ? Results.Ok(detail)
                     : Results.NotFound(new WorkflowErrorResponseDto(
                         $"Batch '{batchId}' was not found.",
@@ -91,7 +112,7 @@ internal static class BatchEndpoints
                     {
                         return Results.Ok(batches.Cancel(
                             batchId,
-                            ProjectAccess.UserId(context)));
+                            rbac is null ? ProjectAccess.UserId(context) : null));
                     }
                     catch (KeyNotFoundException exception)
                     {

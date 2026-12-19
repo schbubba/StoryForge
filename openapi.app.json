@@ -11,6 +11,311 @@
     }
   ],
   "paths": {
+    "/api/organizations": {
+      "get": {
+        "tags": ["organizations"],
+        "operationId": "listOrganizations",
+        "summary": "List visible organizations",
+        "responses": {
+          "200": {
+            "description": "Organizations visible to the principal.",
+            "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/Organization"}}}}
+          }
+        }
+      },
+      "post": {
+        "tags": ["organizations"],
+        "operationId": "createOrganization",
+        "summary": "Create an organization",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["name"], "properties": {"name": {"type": "string"}}}}}},
+        "responses": {
+          "201": {"description": "The created organization.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Organization"}}}},
+          "400": {"description": "The request is invalid.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
+    },
+    "/api/organizations/{organizationId}": {
+      "get": {
+        "tags": ["organizations"],
+        "operationId": "getOrganization",
+        "summary": "Get an organization",
+        "parameters": [{"name": "organizationId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "The organization.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Organization"}}}},
+          "404": {"description": "The organization was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      },
+      "patch": {
+        "tags": ["organizations"],
+        "operationId": "updateOrganization",
+        "summary": "Rename an organization",
+        "parameters": [{"name": "organizationId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["name"], "properties": {"name": {"type": "string"}}}}}},
+        "responses": {
+          "200": {"description": "The updated organization.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Organization"}}}},
+          "400": {"description": "The request is invalid.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "404": {"description": "The organization was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
+    },
+    "/api/organizations/{organizationId}/members": {
+      "get": {
+        "tags": ["organizations"],
+        "operationId": "listOrganizationMembers",
+        "summary": "List organization members",
+        "parameters": [{"name": "organizationId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "Organization members.", "content": {"application/json": {"schema": {"type": "object", "required": ["organizationId", "members"], "properties": {"organizationId": {"type": "string"}, "members": {"type": "array", "items": {"$ref": "#/components/schemas/OrganizationMember"}}}}}}},
+          "404": {"description": "The organization was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      },
+      "post": {
+        "tags": ["organizations"],
+        "operationId": "addOrganizationMember",
+        "summary": "Add or update an organization member",
+        "parameters": [{"name": "organizationId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrganizationMemberRequest"}}}},
+        "responses": {
+          "200": {"description": "The member roles.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrganizationMember"}}}},
+          "400": {"description": "The request is invalid.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "404": {"description": "The organization or user was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
+    },
+    "/api/organizations/{organizationId}/members/{userId}": {
+      "put": {
+        "tags": ["organizations"],
+        "operationId": "setOrganizationMemberRoles",
+        "summary": "Set organization member roles",
+        "parameters": [{"name": "organizationId", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "userId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrganizationMemberRequest"}}}},
+        "responses": {
+          "200": {"description": "The member roles.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrganizationMember"}}}},
+          "400": {"description": "The request is invalid.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "404": {"description": "The organization or user was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "409": {"description": "Transfer ownership before changing the owner role.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      },
+      "delete": {
+        "tags": ["organizations"],
+        "operationId": "removeOrganizationMember",
+        "summary": "Remove an organization member",
+        "parameters": [{"name": "organizationId", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "userId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "204": {"description": "The member was removed."},
+          "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "404": {"description": "The organization or user was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "409": {"description": "The owner cannot be removed.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
+    },
+    "/api/organizations/{organizationId}/users": {
+      "post": {
+        "tags": ["organizations"],
+        "operationId": "createOrganizationUser",
+        "summary": "Create a human user in an organization",
+        "parameters": [{"name": "organizationId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrganizationUserCreateRequest"}}}},
+        "responses": {
+          "201": {"description": "The created user and roles.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrganizationMember"}}}},
+          "400": {"description": "The request is invalid.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "404": {"description": "The organization was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "409": {"description": "The login name already exists.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
+    },
+    "/api/organizations/{organizationId}/ownership": {
+      "post": {
+        "tags": ["organizations"],
+        "operationId": "transferOrganizationOwnership",
+        "summary": "Transfer organization ownership",
+        "parameters": [{"name": "organizationId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrganizationOwnershipRequest"}}}},
+        "responses": {
+          "200": {"description": "The updated organization.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Organization"}}}},
+          "400": {"description": "The request is invalid.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "404": {"description": "The organization or user was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
+    },
+    "/api/organizations/{organizationId}/service-identities": {
+      "get": {
+        "tags": ["organizations"],
+        "operationId": "listServiceIdentities",
+        "summary": "List service identities",
+        "parameters": [{"name": "organizationId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "Service identities in the organization.", "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/ServiceIdentity"}}}}},
+          "404": {"description": "The organization was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      },
+      "post": {
+        "tags": ["organizations"],
+        "operationId": "createServiceIdentity",
+        "summary": "Create a service identity and its first token",
+        "parameters": [{"name": "organizationId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceIdentityCreateRequest"}}}},
+        "responses": {
+          "201": {"description": "The service identity and raw token. The token is shown once.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceIdentityCreated"}}}},
+          "400": {"description": "The request is invalid.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "404": {"description": "The organization was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
+    },
+    "/api/organizations/{organizationId}/service-identities/{serviceIdentityId}": {
+      "get": {
+        "tags": ["organizations"],
+        "operationId": "getServiceIdentity",
+        "summary": "Get a service identity",
+        "parameters": [{"name": "organizationId", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "serviceIdentityId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "The service identity.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceIdentity"}}}},
+          "404": {"description": "The service identity was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      },
+      "patch": {
+        "tags": ["organizations"],
+        "operationId": "updateServiceIdentity",
+        "summary": "Update a service identity",
+        "parameters": [{"name": "organizationId", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "serviceIdentityId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceIdentityUpdateRequest"}}}},
+        "responses": {
+          "200": {"description": "The updated service identity.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceIdentity"}}}},
+          "400": {"description": "The request is invalid.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "404": {"description": "The service identity was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      },
+      "delete": {
+        "tags": ["organizations"],
+        "operationId": "revokeServiceIdentity",
+        "summary": "Revoke a service identity and its tokens",
+        "parameters": [{"name": "organizationId", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "serviceIdentityId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "204": {"description": "The service identity was revoked."},
+          "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "404": {"description": "The service identity was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
+    },
+    "/api/organizations/{organizationId}/service-identities/{serviceIdentityId}/rotate": {
+      "post": {
+        "tags": ["organizations"],
+        "operationId": "rotateServiceIdentityToken",
+        "summary": "Rotate a service identity token",
+        "parameters": [{"name": "organizationId", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "serviceIdentityId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": false, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceIdentityRotateRequest"}}}},
+        "responses": {
+          "200": {"description": "The new raw token. The previous token is revoked.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceIdentityTokenCreated"}}}},
+          "400": {"description": "The request is invalid.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "404": {"description": "The service identity was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "409": {"description": "The service identity is not active.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
+    },
+    "/api/organizations/{organizationId}/service-identities/{serviceIdentityId}/roles": {
+      "put": {
+        "tags": ["organizations"],
+        "operationId": "setServiceIdentityRoles",
+        "summary": "Set service identity organization roles",
+        "parameters": [{"name": "organizationId", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "serviceIdentityId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceIdentityRolesRequest"}}}},
+        "responses": {
+          "200": {"description": "The updated service identity.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceIdentity"}}}},
+          "400": {"description": "The request is invalid.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "404": {"description": "The service identity was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
+    },
+    "/api/projects/{projectId}/members": {
+      "get": {
+        "tags": ["projects"],
+        "operationId": "listProjectMembers",
+        "summary": "List project members",
+        "parameters": [{"name": "projectId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "Project members and their roles.", "content": {"application/json": {"schema": {"type": "object", "required": ["projectId", "members"], "properties": {"projectId": {"type": "string"}, "members": {"type": "array", "items": {"$ref": "#/components/schemas/ProjectMember"}}}}}}},
+          "404": {"description": "The project was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
+    },
+    "/api/projects/{projectId}/members/{userId}": {
+      "put": {
+        "tags": ["projects"],
+        "operationId": "setProjectMemberRoles",
+        "summary": "Set project member roles",
+        "parameters": [{"name": "projectId", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "userId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ProjectMemberRequest"}}}},
+        "responses": {
+          "200": {"description": "The project member roles.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ProjectMember"}}}},
+          "400": {"description": "The request is invalid.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "404": {"description": "The project or user was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      },
+      "delete": {
+        "tags": ["projects"],
+        "operationId": "removeProjectMember",
+        "summary": "Remove project member roles",
+        "parameters": [{"name": "projectId", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "userId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "204": {"description": "The project member roles were removed."},
+          "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "404": {"description": "The project or user was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "409": {"description": "Transfer ownership before removing the owner.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
+    },
+    "/api/projects/{projectId}/service-identities/{serviceIdentityId}": {
+      "put": {
+        "tags": ["projects"],
+        "operationId": "setProjectServiceIdentityRoles",
+        "summary": "Set project roles for a service identity",
+        "parameters": [{"name": "projectId", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "serviceIdentityId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ProjectMemberRequest"}}}},
+        "responses": {
+          "200": {"description": "The project service identity roles.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ProjectMember"}}}},
+          "400": {"description": "The request is invalid.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "404": {"description": "The project or service identity was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      },
+      "delete": {
+        "tags": ["projects"],
+        "operationId": "removeProjectServiceIdentityRoles",
+        "summary": "Remove project roles for a service identity",
+        "parameters": [{"name": "projectId", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "serviceIdentityId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "204": {"description": "The project service identity roles were removed."},
+          "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "404": {"description": "The project or service identity was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
+    },
+    "/api/projects/{projectId}/transfer": {
+      "post": {
+        "tags": ["projects"],
+        "operationId": "transferProjectOwnership",
+        "summary": "Transfer project ownership",
+        "parameters": [{"name": "projectId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ProjectOwnershipRequest"}}}},
+        "responses": {
+          "200": {"description": "The new project owner.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ProjectOwnershipResult"}}}},
+          "400": {"description": "The request is invalid.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "404": {"description": "The project or user was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
+    },
     "/api/connections": {
       "get": {
         "tags": [
@@ -6146,6 +6451,14 @@
           "projectId": {
             "type": "string",
             "nullable": true
+          },
+          "initiatedByUserId": {
+            "type": "string",
+            "nullable": true
+          },
+          "executingServiceIdentityId": {
+            "type": "string",
+            "nullable": true
           }
         }
       },
@@ -6401,6 +6714,14 @@
             "additionalProperties": { "type": "string" },
             "nullable": true,
             "description": "Resolved service kind to connection id provenance."
+          },
+          "initiatedByUserId": {
+            "type": "string",
+            "nullable": true
+          },
+          "executingServiceIdentityId": {
+            "type": "string",
+            "nullable": true
           }
         }
       },
@@ -6496,6 +6817,10 @@
           },
           "settings": {
             "$ref": "#/components/schemas/ProjectSettings"
+          },
+          "organizationId": {
+            "type": "string",
+            "nullable": true
           }
         }
       },
@@ -6634,6 +6959,10 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "organizationId": {
+            "type": "string",
+            "nullable": true
           }
         }
       },
@@ -6675,6 +7004,10 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "organizationId": {
+            "type": "string",
+            "nullable": true
           }
         }
       },
@@ -7157,7 +7490,214 @@
           "scopes": { "type": "array", "items": { "type": "string" } },
           "kind": { "type": "string" },
           "userId": { "type": "string" },
-          "displayName": { "type": "string" }
+          "displayName": { "type": "string" },
+          "principalType": { "type": "string", "nullable": true },
+          "serviceIdentityId": { "type": "string", "nullable": true },
+          "delegatedByUserId": { "type": "string", "nullable": true },
+          "permissions": { "type": "array", "items": { "type": "string" }, "nullable": true },
+          "organizations": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "object",
+              "required": ["organizationId", "name", "ownerUserId", "roles"],
+              "properties": {
+                "organizationId": { "type": "string" },
+                "name": { "type": "string" },
+                "ownerUserId": { "type": "string" },
+                "roles": { "type": "array", "items": { "type": "string" } }
+              }
+            }
+          }
+        }
+      },
+      "Organization": {
+        "type": "object",
+        "required": ["organizationId", "name", "ownerUserId", "status", "roles", "permissions", "createdAt", "updatedAt"],
+        "properties": {
+          "organizationId": { "type": "string" },
+          "name": { "type": "string" },
+          "ownerUserId": { "type": "string" },
+          "status": { "type": "string" },
+          "roles": { "type": "array", "items": { "type": "string" } },
+          "permissions": { "type": "array", "items": { "type": "string" } },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "OrganizationMember": {
+        "type": "object",
+        "required": ["organizationId", "userId", "displayName", "roles"],
+        "properties": {
+          "organizationId": { "type": "string" },
+          "userId": { "type": "string" },
+          "displayName": { "type": "string" },
+          "loginName": { "type": "string", "nullable": true },
+          "status": { "type": "string", "nullable": true },
+          "isOwner": { "type": "boolean" },
+          "roles": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "OrganizationMemberRequest": {
+        "type": "object",
+        "properties": {
+          "userId": { "type": "string", "nullable": true },
+          "roles": { "type": "array", "items": { "type": "string" }, "nullable": true }
+        }
+      },
+      "OrganizationUserCreateRequest": {
+        "type": "object",
+        "required": ["displayName", "loginName", "password", "roles"],
+        "properties": {
+          "displayName": { "type": "string" },
+          "loginName": { "type": "string" },
+          "password": { "type": "string" },
+          "roles": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "OrganizationOwnershipRequest": {
+        "type": "object",
+        "required": ["newOwnerUserId"],
+        "properties": {
+          "newOwnerUserId": { "type": "string" },
+          "previousOwnerRole": { "type": "string", "nullable": true }
+        }
+      },
+      "ProjectMember": {
+        "type": "object",
+        "required": ["projectId", "organizationId", "principalType", "principalId", "displayName", "status", "roles", "isOwner"],
+        "properties": {
+          "projectId": { "type": "string" },
+          "organizationId": { "type": "string" },
+          "principalType": { "type": "string" },
+          "principalId": { "type": "string" },
+          "displayName": { "type": "string" },
+          "status": { "type": "string" },
+          "roles": { "type": "array", "items": { "type": "string" } },
+          "isOwner": { "type": "boolean" }
+        }
+      },
+      "ProjectMemberRequest": {
+        "type": "object",
+        "required": ["roles"],
+        "properties": {
+          "roles": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "ProjectOwnershipRequest": {
+        "type": "object",
+        "required": ["newOwnerUserId"],
+        "properties": {
+          "newOwnerUserId": { "type": "string" },
+          "previousOwnerRole": { "type": "string", "nullable": true }
+        }
+      },
+      "ProjectOwnershipResult": {
+        "type": "object",
+        "required": ["projectId", "ownerUserId", "previousOwnerUserId", "previousOwnerRole"],
+        "properties": {
+          "projectId": { "type": "string" },
+          "ownerUserId": { "type": "string" },
+          "previousOwnerUserId": { "type": "string" },
+          "previousOwnerRole": { "type": "string" }
+        }
+      },
+      "ServiceIdentity": {
+        "type": "object",
+        "required": ["serviceIdentityId", "organizationId", "name", "status", "roles", "createdAt", "updatedAt", "tokens"],
+        "properties": {
+          "serviceIdentityId": { "type": "string" },
+          "organizationId": { "type": "string" },
+          "name": { "type": "string" },
+          "description": { "type": "string", "nullable": true },
+          "status": { "type": "string" },
+          "createdByUserId": { "type": "string", "nullable": true },
+          "roles": { "type": "array", "items": { "type": "string" } },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" },
+          "tokens": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["tokenId", "name", "prefix", "scopes", "createdAt"],
+              "properties": {
+                "tokenId": { "type": "string" },
+                "name": { "type": "string" },
+                "prefix": { "type": "string" },
+                "scopes": { "type": "array", "items": { "type": "string" } },
+                "createdAt": { "type": "string", "format": "date-time" },
+                "expiresAt": { "type": "string", "format": "date-time", "nullable": true },
+                "lastUsedAt": { "type": "string", "format": "date-time", "nullable": true },
+                "revokedAt": { "type": "string", "format": "date-time", "nullable": true }
+              }
+            }
+          }
+        }
+      },
+      "ServiceIdentityCreateRequest": {
+        "type": "object",
+        "required": ["name", "roles"],
+        "properties": {
+          "name": { "type": "string" },
+          "description": { "type": "string", "nullable": true },
+          "roles": { "type": "array", "items": { "type": "string" } },
+          "scopes": { "type": "array", "items": { "type": "string" }, "nullable": true },
+          "expiresInDays": { "type": "integer", "nullable": true },
+          "tokenName": { "type": "string", "nullable": true }
+        }
+      },
+      "ServiceIdentityUpdateRequest": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string", "nullable": true },
+          "description": { "type": "string", "nullable": true }
+        }
+      },
+      "ServiceIdentityRotateRequest": {
+        "type": "object",
+        "properties": {
+          "tokenName": { "type": "string", "nullable": true },
+          "scopes": { "type": "array", "items": { "type": "string" }, "nullable": true },
+          "expiresInDays": { "type": "integer", "nullable": true }
+        }
+      },
+      "ServiceIdentityRolesRequest": {
+        "type": "object",
+        "required": ["roles"],
+        "properties": {
+          "roles": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "ServiceIdentityCreated": {
+        "type": "object",
+        "required": ["serviceIdentityId", "organizationId", "name", "status", "roles", "tokenId", "tokenPrefix", "token", "scopes", "createdAt"],
+        "properties": {
+          "serviceIdentityId": { "type": "string" },
+          "organizationId": { "type": "string" },
+          "name": { "type": "string" },
+          "description": { "type": "string", "nullable": true },
+          "status": { "type": "string" },
+          "roles": { "type": "array", "items": { "type": "string" } },
+          "tokenId": { "type": "string" },
+          "tokenPrefix": { "type": "string" },
+          "token": { "type": "string" },
+          "scopes": { "type": "array", "items": { "type": "string" } },
+          "expiresAt": { "type": "string", "format": "date-time", "nullable": true },
+          "createdAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "ServiceIdentityTokenCreated": {
+        "type": "object",
+        "required": ["serviceIdentityId", "tokenId", "name", "prefix", "token", "scopes", "createdAt"],
+        "properties": {
+          "serviceIdentityId": { "type": "string" },
+          "tokenId": { "type": "string" },
+          "name": { "type": "string" },
+          "prefix": { "type": "string" },
+          "token": { "type": "string" },
+          "scopes": { "type": "array", "items": { "type": "string" } },
+          "expiresAt": { "type": "string", "format": "date-time", "nullable": true },
+          "createdAt": { "type": "string", "format": "date-time" }
         }
       },
       "UserPreferences": {

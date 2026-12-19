@@ -1679,6 +1679,16 @@ public sealed class NetworkSecurityTests
         var projects = new ProjectStore(System.IO.Path.Combine(data.Path, "runs.db"));
         var runs = new WorkflowRunStore(projects.DatabasePath);
         var foreign = projects.Create("Other user's project", null, null, "user_other");
+        using (var connection = new SqliteConnection($"Data Source={projects.DatabasePath}"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText =
+                "UPDATE projects SET organization_id = 'org_other' WHERE project_id = $id;";
+            command.Parameters.AddWithValue("$id", foreign.ProjectId);
+            command.ExecuteNonQuery();
+        }
+
         using var client = server.CreateClient();
 
         using (var list = JsonDocument.Parse(await client.GetStringAsync("/api/projects")))

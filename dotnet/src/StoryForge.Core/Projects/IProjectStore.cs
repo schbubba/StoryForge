@@ -13,6 +13,18 @@ public interface IProjectStore
         string? settingsJson = null,
         string? ownerUserId = null);
 
+    /// <summary>Creates an active project in one organization.</summary>
+    ProjectRecord CreateInOrganization(
+        string name,
+        string? description,
+        string? settingsJson,
+        string? ownerUserId,
+        string organizationId) => Create(name, description, settingsJson, ownerUserId);
+
+    /// <summary>Changes the project owner while keeping the project in its organization.</summary>
+    ProjectRecord? TransferOwner(string projectId, string ownerUserId) =>
+        throw new NotSupportedException();
+
     /// <summary>Reads one project, or null.</summary>
     ProjectRecord? Get(string projectId);
 

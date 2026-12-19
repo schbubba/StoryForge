@@ -20,10 +20,14 @@ internal sealed record AuthIdentity(
     string? SessionId,
     string? CsrfHash,
     string UserId = UserIds.LocalOwner,
-    string DisplayName = "Local owner")
+    string DisplayName = "Local owner",
+    string PrincipalType = RbacPrincipal.HumanType,
+    string? ServiceIdentityId = null,
+    string? DelegatedByUserId = null)
 {
     public bool Has(string scope) => Scopes.Contains(scope, StringComparer.Ordinal);
 }
+
 
 internal sealed record SessionGrant(string Token, string CsrfToken, DateTimeOffset ExpiresAt);
 
@@ -204,10 +208,29 @@ internal sealed class SecurityService
         }
 
         var owner = _store.GetOwner();
-        if (owner is null
-            || !IsActive(owner.UserId)
-            || !string.Equals(owner.Name, name.Trim(), StringComparison.Ordinal)
-            || !PasswordHash.Verify(password, owner.Salt, owner.Hash))
+        if (owner is not null
+            && string.Equals(owner.Name, name.Trim(), StringComparison.Ordinal))
+        {
+            if (!IsActive(owner.UserId)
+                || !PasswordHash.Verify(password, owner.Salt, owner.Hash))
+            {
+                _limiter.Fail(remoteAddress);
+                return (null, "The name or password is wrong.");
+            }
+
+            _limiter.Succeed(remoteAddress);
+            return (CreateSession(
+                owner.Name,
+                AllScopes,
+                "owner",
+                TimeSpan.FromHours(12),
+                owner.UserId), null);
+        }
+
+        var login = _store.FindUserLogin(name);
+        if (login is null
+            || !string.Equals(login.Status, "active", StringComparison.Ordinal)
+            || !PasswordHash.Verify(password, login.Salt, login.Hash))
         {
             _limiter.Fail(remoteAddress);
             return (null, "The name or password is wrong.");
@@ -215,11 +238,11 @@ internal sealed class SecurityService
 
         _limiter.Succeed(remoteAddress);
         return (CreateSession(
-            owner.Name,
+            login.DisplayName,
             AllScopes,
-            "owner",
+            "user",
             TimeSpan.FromHours(12),
-            owner.UserId), null);
+            login.UserId), null);
     }
 
     /// <summary>
@@ -229,8 +252,30 @@ internal sealed class SecurityService
     public bool ChangePassword(
         string currentPassword,
         string newPassword,
-        string? keepSessionId)
+        string? keepSessionId,
+        string? userId = null,
+        string? principalType = null)
     {
+        if (string.Equals(principalType, RbacPrincipal.ServiceType, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(userId)
+            && !string.Equals(userId, UserIds.LocalOwner, StringComparison.Ordinal))
+        {
+            var login = _store.FindUserLoginByUserId(userId);
+            if (login is null
+                || !PasswordHash.Verify(currentPassword, login.Salt, login.Hash))
+            {
+                return false;
+            }
+
+            var (userSalt, userHash) = PasswordHash.Create(newPassword);
+            _store.ChangeUserPassword(userId, userSalt, userHash, keepSessionId);
+            return true;
+        }
+
         var owner = _store.GetOwner();
         if (owner is null
             || !PasswordHash.Verify(currentPassword, owner.Salt, owner.Hash))
@@ -296,7 +341,46 @@ internal sealed class SecurityService
             if (token.Length > 0)
             {
                 var now = DateTimeOffset.UtcNow;
-                var record = _store.FindToken(PasswordHash.Hash(token));
+                var tokenHash = PasswordHash.Hash(token);
+                var serviceToken = _store.FindServiceToken(tokenHash);
+                if (serviceToken is not null)
+                {
+                    if (serviceToken.RevokedAt is not null
+                        || (serviceToken.ExpiresAt is not null && serviceToken.ExpiresAt <= now))
+                    {
+                        return null;
+                    }
+
+                    var service = _store.GetServiceIdentityById(serviceToken.ServiceIdentityId);
+                    var organization = service is null
+                        ? null
+                        : _store.GetOrganization(service.OrganizationId);
+                    if (service is null
+                        || organization is null
+                        || !string.Equals(service.Status, "active", StringComparison.Ordinal)
+                        || !string.Equals(organization.Status, "active", StringComparison.Ordinal))
+                    {
+                        return null;
+                    }
+
+                    _store.MarkServiceTokenUsed(serviceToken.TokenId, now);
+                    var delegatedBy = serviceToken.CreatedByUserId
+                        ?? service.CreatedByUserId
+                        ?? UserIds.LocalOwner;
+                    return new AuthIdentity(
+                        service.Name,
+                        serviceToken.Scopes,
+                        "service-token",
+                        null,
+                        null,
+                        delegatedBy,
+                        service.Name,
+                        RbacPrincipal.ServiceType,
+                        service.ServiceIdentityId,
+                        delegatedBy);
+                }
+
+                var record = _store.FindToken(tokenHash);
                 if (record is not null
                     && record.RevokedAt is null
                     && (record.ExpiresAt is null || record.ExpiresAt > now)

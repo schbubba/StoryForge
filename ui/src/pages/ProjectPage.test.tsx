@@ -758,6 +758,30 @@ describe('ProjectPage', () => {
     expect(screen.getByText(/Archiving and restoring need admin access/)).toBeInTheDocument();
   });
 
+  it('uses project permissions instead of the derived admin scope for archive controls', async () => {
+    stubFetch({
+      '/api/auth/me': {
+        mode: 'Network',
+        actor: 'contributor',
+        scopes: ['read', 'run', 'admin'],
+        permissions: [
+          'project.read',
+          'project.runs.read',
+          'project.runs.create',
+          'project.connections.manage',
+        ],
+        kind: 'human',
+      },
+    });
+
+    renderPage();
+
+    expect(await screen.findByRole('button', { name: 'Export project' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Archive project' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Restore project' })).not.toBeInTheDocument();
+    expect(screen.getByText(/Archiving and restoring need admin access/)).toBeInTheDocument();
+  });
+
   it('hides empty project sections when the project load fails', async () => {
     stubFetch({
       '/api/projects/project_1': new Response(

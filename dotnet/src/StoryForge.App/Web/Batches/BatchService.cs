@@ -60,7 +60,9 @@ internal sealed class BatchService
     public async Task<BatchDetailDto> CreateAsync(
         BatchCreateRequestDto request,
         CancellationToken cancellationToken = default,
-        string? ownerUserId = null)
+        string? ownerUserId = null,
+        string? initiatedByUserId = null,
+        string? executingServiceIdentityId = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (string.IsNullOrWhiteSpace(request.ProjectId))
@@ -123,7 +125,9 @@ internal sealed class BatchService
             request.Provider,
             request.Model,
             projectId,
-            connections: connections);
+            connections: connections,
+            initiatedByUserId: initiatedByUserId,
+            executingServiceIdentityId: executingServiceIdentityId);
         var batch = new BatchRecord(
             NewBatchId(),
             projectId,
@@ -150,7 +154,8 @@ internal sealed class BatchService
         int offset = 0,
         string? projectId = null,
         string? status = null,
-        string? ownerUserId = null)
+        string? ownerUserId = null,
+        IReadOnlySet<string>? accessibleProjectIds = null)
     {
         var records = _store
             .List(string.IsNullOrWhiteSpace(projectId) ? null : projectId.Trim());
@@ -158,6 +163,13 @@ internal sealed class BatchService
         {
             records = records
                 .Where(record => OwnedProject(record.ProjectId, ownerUserId) is not null)
+                .ToArray();
+        }
+
+        if (accessibleProjectIds is not null)
+        {
+            records = records
+                .Where(record => accessibleProjectIds.Contains(record.ProjectId))
                 .ToArray();
         }
 
