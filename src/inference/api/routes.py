@@ -96,6 +96,7 @@ from ..storage.diagnostics import DiagnosticOccurrenceQuery
 from ..storage.keys import ApiScope
 from ..storage.verification import IntegrationVerificationStore
 from ..workflow import (
+    WORKFLOW_STEP_CONTRACT_VERSION,
     ArtifactCorruptError,
     ArtifactError,
     ArtifactInvalidIdError,
@@ -247,7 +248,10 @@ async def health(
         contract_version=CONTRACT_VERSION,
         catalog_hash=catalog.digest,
         providers=entries,
-        details={"provider_count": len(entries)},
+        details={
+            "provider_count": len(entries),
+            "workflow_step_contract_version": WORKFLOW_STEP_CONTRACT_VERSION,
+        },
     )
     if status is HealthStatus.UNHEALTHY:
         # A health endpoint that never fails is not a health endpoint.

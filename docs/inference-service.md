@@ -740,7 +740,13 @@ configuration. Anthropic has its own adapter and a smaller set; see
 - **Rolling upgrades:** requests reject unknown fields (`extra="forbid"`), so a newer
   client sending a field the deployed server does not know receives 422. Deploy the
   server before any client that uses a new request field; a client is never rolled
-  forward first. Response objects may gain fields without a version bump, and clients
+  forward first. The workflow step schema has its own compatibility version in
+  `/v1/health` at `details.workflow_step_contract_version`. The host requires
+  workflow step contract `1.1.0` (any compatible `1.x` runtime) and wire contract
+  `1.0.0`. If the runtime is older, `/api/health/ready` reports `runtime` as
+  `degraded` with the required and reported versions, and `diagnostics` shows the
+  same detail. A run checks this contract before it sends a step and fails
+  early with the same version mismatch. Upgrade the host and runtime together. Response objects may gain fields without a version bump, and clients
   must ignore unknown ones; capability identifiers are an open string set, so new
   capability names are additive. Closed enums are the exception: a new `finish_reason`,
   `status`, `role`, `state` or `response_format` value can fail to deserialize in an
@@ -829,7 +835,7 @@ off.
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/v1/health` | 200 healthy/degraded, 503 when no provider is available; includes the merged catalog `catalog_hash` |
+| GET | `/v1/health` | 200 healthy/degraded, 503 when no provider is available; includes `contract_version`, the merged catalog `catalog_hash`, and `details.workflow_step_contract_version` |
 | GET | `/v1/providers` | Descriptors with capabilities, health, resources |
 | GET | `/v1/providers/{provider_id}` | 404 `provider_not_found` |
 | GET | `/v1/providers/{provider_id}/models` | `?refresh=true` bypasses the cache; concurrent refreshes coalesce unless invalidation supersedes the discovery |

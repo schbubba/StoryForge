@@ -13,6 +13,9 @@ from ..contracts.models import InferenceBaseModel
 MAX_CONFIGURATION_VALUE = 100_000
 MAX_INPUT_ITEMS = 256
 
+#: Compatibility version of the workflow step request and result schema.
+WORKFLOW_STEP_CONTRACT_VERSION = "1.1.0"
+
 
 class WorkflowEvaluationConditionResult(InferenceBaseModel):
     """One deterministic or model-assisted condition result."""
@@ -137,6 +140,7 @@ class WorkflowStepResult(InferenceBaseModel):
 
 
 __all__ = [
+    "WORKFLOW_STEP_CONTRACT_VERSION",
     "WorkflowEvaluationConditionResult",
     "WorkflowEvaluationFeedback",
     "WorkflowEvaluationResult",

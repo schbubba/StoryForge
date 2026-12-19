@@ -47,7 +47,7 @@ public sealed class DiagnosticsBundleRuntimeTests
             + "\n");
         await using var runtime = new RuntimeStubServer((path, _) =>
             path == "/v1/health"
-                ? (200, """{"status":"ok"}""")
+                ? (200, RuntimeStubServer.HealthyHealth)
                 : (404, "{}"));
         await using var server = await StartAsync(data.Path, runtime.BaseAddress);
         using var client = server.CreateClient();
@@ -104,7 +104,7 @@ public sealed class DiagnosticsBundleRuntimeTests
         {
             if (path == "/v1/health")
             {
-                return (200, """{"status":"ok"}""");
+                return (200, RuntimeStubServer.HealthyHealth);
             }
 
             if (path.StartsWith("/v1/admin/diagnostics/occurrence-ids", StringComparison.Ordinal))

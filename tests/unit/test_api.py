@@ -11,6 +11,7 @@ from inference.integrations import (
     load_catalog,
     shipped_catalog,
 )
+from inference.workflow import WORKFLOW_STEP_CONTRACT_VERSION
 from tests.mocks.providers import MockProvider, make_model
 from tests.support import make_client
 
@@ -38,6 +39,10 @@ def test_health_reports_healthy_service(client):
     assert body["status"] == "healthy"
     assert body["service"] == "python-inference"
     assert body["contract_version"] == CONTRACT_VERSION
+    assert (
+        body["details"]["workflow_step_contract_version"]
+        == WORKFLOW_STEP_CONTRACT_VERSION
+    )
     assert body["providers"][0]["provider_id"] == "mock"
     assert body["providers"][0]["health"]["status"] == "healthy"
 

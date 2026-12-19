@@ -48,6 +48,21 @@ public interface IWorkflowStepRuntime
         CancellationToken cancellationToken = default);
 }
 
+/// <summary>The result of a runtime contract compatibility check.</summary>
+public sealed record WorkflowRuntimeCompatibilityResult(
+    bool Compatible,
+    string? Detail);
+
+/// <summary>
+/// Checks that a runtime accepts the step payload contract before a run sends
+/// work to it. Runtimes without a health contract do not implement this.
+/// </summary>
+public interface IWorkflowRuntimeCompatibility
+{
+    Task<WorkflowRuntimeCompatibilityResult> CheckCompatibilityAsync(
+        CancellationToken cancellationToken = default);
+}
+
 /// <summary>The bytes of one runtime artifact and their media type.</summary>
 public sealed record WorkflowArtifactContent(byte[] Bytes, string MediaType);
 

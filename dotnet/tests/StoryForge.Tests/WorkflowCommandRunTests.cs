@@ -105,6 +105,20 @@ public sealed class WorkflowCommandRunTests
             Assert.Equal(0, listExit);
             Assert.Contains("artifact=", listing.ToString(), StringComparison.Ordinal);
             Assert.Contains("source=step:", listing.ToString(), StringComparison.Ordinal);
+
+            // The command must work through the real application dispatch, not
+            // only when the caller supplies a run service directly.
+            using var cliListing = new StringWriter();
+            var cliExit = await Application.RunAsync(
+                [
+                    "workflow", "artifacts", runId,
+                    "--data", Path.Combine(directory, "data"),
+                ],
+                cliListing,
+                new StringWriter());
+            Assert.Equal(0, cliExit);
+            Assert.Contains("artifact=", cliListing.ToString(), StringComparison.Ordinal);
+            Assert.Contains("source=step:", cliListing.ToString(), StringComparison.Ordinal);
         }
         finally
         {

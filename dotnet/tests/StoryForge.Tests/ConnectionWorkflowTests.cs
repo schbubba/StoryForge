@@ -1225,6 +1225,18 @@ public sealed class ConnectionWorkflowTests
             HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
+            if (request.Method == HttpMethod.Get
+                && request.RequestUri!.AbsolutePath == "/v1/health")
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(
+                        RuntimeStubServer.HealthyHealth,
+                        Encoding.UTF8,
+                        "application/json"),
+                };
+            }
+
             if (request.Method == HttpMethod.Post
                 && request.RequestUri!.AbsolutePath == "/v1/workflow/steps/execute")
             {

@@ -681,6 +681,7 @@ public sealed class WorkflowRunService
         }
 
         var skipped = new HashSet<string>(StringComparer.Ordinal);
+        var runtimeCompatibilityChecked = false;
         try
         {
             for (var stepIndex = 0; stepIndex < session.Steps.Count; stepIndex++)
@@ -1049,6 +1050,31 @@ public sealed class WorkflowRunService
                 nextAttempt,
                 run.ProjectId,
                 traceId);
+            if (!WorkflowModelEvaluator.IsModelValidationStep(step)
+                && !runtimeCompatibilityChecked
+                && _runtime is IWorkflowRuntimeCompatibility compatibilityProbe)
+            {
+                runtimeCompatibilityChecked = true;
+                var compatibility = await compatibilityProbe
+                    .CheckCompatibilityAsync(cancellationToken)
+                    .ConfigureAwait(false);
+                if (!compatibility.Compatible)
+                {
+                    var message = "The workflow runtime cannot accept workflow steps: "
+                        + (compatibility.Detail ?? "compatibility check failed.");
+                    var occurrence = CreateStepOccurrence(
+                        run,
+                        step,
+                        nextAttempt,
+                        traceId,
+                        "host.runtime-incompatible",
+                        message,
+                        retryable: false);
+                    Fail(runId, [message], occurrences: [occurrence]);
+                    return;
+                }
+            }
+
             _store.StartStep(
                 runId,
                 step.Id,

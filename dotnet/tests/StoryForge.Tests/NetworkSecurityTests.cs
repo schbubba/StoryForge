@@ -686,6 +686,100 @@ public sealed class NetworkSecurityTests
     }
 
     [Fact]
+    public async Task Read_only_tokens_and_devices_cannot_read_installation_metadata_or_report_full_permissions()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+        using var owner = Client(server);
+        var (_, csrf) = await LoginAsync(owner);
+
+        var installationReads = new[]
+        {
+            "/api/settings",
+            "/api/settings/tls",
+            "/api/settings/backups",
+            "/api/settings/models",
+            "/api/diagnostics/occurrences",
+        };
+        var forbiddenPermissions = new[]
+        {
+            RbacPermissions.InstallationRead,
+            RbacPermissions.InstallationManage,
+            RbacPermissions.AuthManage,
+            RbacPermissions.WorkflowExecute,
+            RbacPermissions.ApprovalReview,
+            RbacPermissions.AuditRead,
+        };
+
+        void AssertReadOnlyMe(JsonDocument me)
+        {
+            var permissions = me.RootElement.GetProperty("permissions")
+                .EnumerateArray()
+                .Select(item => item.GetString()!)
+                .ToArray();
+            Assert.Contains(RbacPermissions.ProjectRead, permissions);
+            Assert.Contains(RbacPermissions.WorkflowRead, permissions);
+            Assert.Contains(RbacPermissions.ArtifactRead, permissions);
+            Assert.All(
+                forbiddenPermissions,
+                permission => Assert.DoesNotContain(permission, permissions));
+        }
+
+        var readToken = await CreateTokenAsync(owner, csrf, ["read"]);
+        using var tokenClient = Client(server);
+        tokenClient.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", readToken);
+        foreach (var path in installationReads)
+        {
+            using var response = await tokenClient.GetAsync(path);
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        }
+
+        using var tokenMe = JsonDocument.Parse(
+            await tokenClient.GetStringAsync("/api/auth/me"));
+        AssertReadOnlyMe(tokenMe);
+
+        using var create = new HttpRequestMessage(HttpMethod.Post, "/api/auth/pairing-codes")
+        {
+            Content = JsonContent.Create(
+                new { scopes = new[] { "read" }, deviceName = "read-tablet" }),
+        };
+        create.Headers.Add("X-CSRF-Token", csrf);
+        using var created = await owner.SendAsync(create);
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        var grant = await created.Content.ReadFromJsonAsync<PairingResponse>();
+        Assert.NotNull(grant);
+
+        using var device = Client(server, allowRedirect: false);
+        var paired = await device.PostAsync(
+            "/pair",
+            new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["code"] = grant!.Code,
+                ["deviceName"] = "read-tablet",
+            }));
+        Assert.Equal(HttpStatusCode.Found, paired.StatusCode);
+        foreach (var path in installationReads)
+        {
+            using var response = await device.GetAsync(path);
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        }
+
+        using var deviceMe = JsonDocument.Parse(
+            await device.GetStringAsync("/api/auth/me"));
+        AssertReadOnlyMe(deviceMe);
+
+        // An admin-scoped token from the installation owner still reads settings.
+        var adminToken = await CreateTokenAsync(owner, csrf, ["admin"]);
+        using var admin = Client(server);
+        admin.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", adminToken);
+        using var settings = await admin.GetAsync("/api/settings");
+        Assert.Equal(HttpStatusCode.OK, settings.StatusCode);
+    }
+
+    [Fact]
     public async Task Archive_and_restore_need_admin_scope()
     {
         using var data = new TempDirectory();

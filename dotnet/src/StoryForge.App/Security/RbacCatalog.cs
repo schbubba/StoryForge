@@ -294,4 +294,79 @@ public static class RbacCatalog
 
         return roles;
     }
+
+    private static readonly IReadOnlyDictionary<string, IReadOnlySet<string>> ScopePermissions =
+        BuildScopePermissions();
+
+    private static IReadOnlyDictionary<string, IReadOnlySet<string>> BuildScopePermissions()
+    {
+        var read = new HashSet<string>(
+            [
+                RbacPermissions.OrganizationRead,
+                RbacPermissions.OrganizationMembersRead,
+                RbacPermissions.OrganizationServiceIdentitiesRead,
+                RbacPermissions.ProjectRead,
+                RbacPermissions.ProjectMembersRead,
+                RbacPermissions.ProjectConnectionsRead,
+                RbacPermissions.WorkflowRead,
+                RbacPermissions.ArtifactRead,
+                RbacPermissions.ConnectionRead,
+            ],
+            StringComparer.Ordinal);
+        var run = new HashSet<string>(
+            [
+                RbacPermissions.ProjectCreate,
+                RbacPermissions.ProjectUpdate,
+                RbacPermissions.ProjectExport,
+                RbacPermissions.WorkflowExecute,
+                RbacPermissions.ArtifactWrite,
+            ],
+            StringComparer.Ordinal);
+        var approve = new HashSet<string>(
+            [RbacPermissions.ApprovalReview],
+            StringComparer.Ordinal);
+        var admin = RbacPermissions.All
+            .Where(permission => permission != RbacPermissions.AuditRead
+                && permission != RbacPermissions.AuditExport
+                && permission != RbacPermissions.AuditManage)
+            .ToHashSet(StringComparer.Ordinal);
+        return new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal)
+        {
+            ["read"] = read,
+            ["run"] = run,
+            ["approve"] = approve,
+            ["admin"] = admin,
+            ["audit-read"] = new HashSet<string>(
+                [RbacPermissions.AuditRead],
+                StringComparer.Ordinal),
+            ["audit-export"] = new HashSet<string>(
+                [RbacPermissions.AuditRead, RbacPermissions.AuditExport],
+                StringComparer.Ordinal),
+            ["audit-admin"] = new HashSet<string>(
+                [
+                    RbacPermissions.AuditRead,
+                    RbacPermissions.AuditExport,
+                    RbacPermissions.AuditManage,
+                ],
+                StringComparer.Ordinal),
+        };
+    }
+
+    /// <summary>
+    /// Permissions a credential's scopes allow. Scope checks narrow the role
+    /// permissions; they never grant a permission the role does not have.
+    /// </summary>
+    public static IReadOnlySet<string> PermissionsForScopes(IEnumerable<string> scopes)
+    {
+        var result = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var scope in scopes)
+        {
+            if (ScopePermissions.TryGetValue(scope, out var permissions))
+            {
+                result.UnionWith(permissions);
+            }
+        }
+
+        return result;
+    }
 }

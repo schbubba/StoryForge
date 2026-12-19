@@ -60,6 +60,12 @@ def test_contract_version_is_published():
     assert CONTRACT_VERSION == "1.0.0"
 
 
+def test_workflow_step_contract_version_is_published():
+    from inference.workflow import WORKFLOW_STEP_CONTRACT_VERSION
+
+    assert WORKFLOW_STEP_CONTRACT_VERSION == "1.1.0"
+
+
 def test_model_info_qualified_id():
     model = ModelInfo(model_id="org/model", provider_id="openai")
     assert model.qualified_id == "openai:org/model"

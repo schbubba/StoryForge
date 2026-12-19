@@ -99,7 +99,7 @@ internal sealed class RbacService
             principal.Type,
             principal.Id);
         permissions.UnionWith(RbacCatalog.PermissionsForRoles(roles));
-        return permissions;
+        return FilterByScope(principal, permissions);
     }
 
     public bool CanSeeOrganization(RbacPrincipal principal, string organizationId)
@@ -143,8 +143,14 @@ internal sealed class RbacService
             && organization is not null
             && string.Equals(organization.OwnerUserId, principal.Id, StringComparison.Ordinal))
         {
-            return RbacCatalog.PermissionsForRole(RbacRoles.Owner)
-                .Contains(permission, StringComparer.Ordinal);
+            return AllowsScope(principal, permission)
+                && RbacCatalog.PermissionsForRole(RbacRoles.Owner)
+                    .Contains(permission, StringComparer.Ordinal);
+        }
+
+        if (!AllowsScope(principal, permission))
+        {
+            return false;
         }
 
         var roles = _store.GetActiveOrganizationRoles(
@@ -230,7 +236,7 @@ internal sealed class RbacService
                 .Where(permission => RbacPermissions.ProjectScoped.Contains(permission)));
         }
 
-        return permissions;
+        return FilterByScope(principal, permissions);
     }
 
     public bool HasProjectPermission(
@@ -308,7 +314,7 @@ internal sealed class RbacService
     /// </summary>
     public bool HasAnyPermission(RbacPrincipal principal, string permission)
     {
-        if (!IsActive(principal))
+        if (!IsActive(principal) || !AllowsScope(principal, permission))
         {
             return false;
         }
@@ -450,7 +456,7 @@ internal sealed class RbacService
             offset += page.Count;
         }
 
-        return permissions;
+        return FilterByScope(principal, permissions);
     }
 
     public bool UserOwnsProjectsInOrganization(string organizationId, string userId)
@@ -746,6 +752,21 @@ internal sealed class RbacService
 
     private static IReadOnlySet<string> EmptySet() =>
         new HashSet<string>(StringComparer.Ordinal);
+
+    private static bool AllowsScope(RbacPrincipal principal, string permission) =>
+        principal.ScopePermissions is null
+        || principal.ScopePermissions.Contains(permission, StringComparer.Ordinal);
+
+    private static IReadOnlySet<string> FilterByScope(
+        RbacPrincipal principal,
+        IReadOnlySet<string> permissions) =>
+        principal.ScopePermissions is null
+            ? permissions
+            : permissions
+                .Where(permission => principal.ScopePermissions.Contains(
+                    permission,
+                    StringComparer.Ordinal))
+                .ToHashSet(StringComparer.Ordinal);
 
     private static int RoleSort(string role) => role switch
     {
