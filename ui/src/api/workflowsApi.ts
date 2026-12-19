@@ -10,4 +10,9 @@ export const workflowsApi = {
     request<WorkflowDetail>(
       `/api/workflows/${encodeURIComponent(id)}/${encodeURIComponent(version)}`,
     ),
+
+  getWorkflowContracts: () =>
+    request<components['schemas']['WorkflowContractsResponse']>(
+      '/api/workflow-contracts',
+    ),
 };

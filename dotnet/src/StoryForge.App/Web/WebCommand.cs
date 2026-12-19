@@ -748,6 +748,14 @@ public sealed class WebCommand
             logger: app.Services.GetService<ILoggerFactory>()?
                 .CreateLogger<WorkflowRunApi>());
         WorkflowRunEndpoints.Map(app, runApi, options.WorkflowsDirectory, auditTrail, rbac);
+        WorkflowBuilderEndpoints.Map(
+            app,
+            new WorkflowBuilderService(
+                options.WorkflowsDirectory,
+                options.DataDirectory,
+                loader,
+                runApi),
+            rbac);
         BatchEndpoints.Map(
             app,
             new BatchService(

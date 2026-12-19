@@ -76,7 +76,10 @@ public sealed class WorkflowApiService
                         configuration.Name,
                         configuration.Type.ToString().ToLowerInvariant(),
                         configuration.Required,
-                        configuration.Description)).ToArray(),
+                        configuration.Description,
+                        configuration.Default,
+                        configuration.Minimum,
+                        configuration.Maximum)).ToArray(),
                     new WorkflowExecutionDto(
                         type.Execution.Runtime,
                         type.Execution.Capabilities),
@@ -84,7 +87,8 @@ public sealed class WorkflowApiService
                         requirement.Id,
                         requirement.Description)).ToArray(),
                     type.ServiceKindPrefix,
-                    type.Operation))
+                    type.Operation,
+                    type.TemplateNames))
                 .ToArray(),
             WorkflowCapabilityCatalog.Platform.Definitions
                 .Select(capability => new WorkflowCapabilityDto(

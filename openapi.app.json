@@ -5691,6 +5691,554 @@
           "503": {"description": "The audit store is unavailable.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
         }
       }
+    },
+    "/api/workflow-builder/templates": {
+      "get": {
+        "tags": [
+          "workflow-builder"
+        ],
+        "operationId": "listWorkflowBuilderTemplates",
+        "summary": "List workflow builder starter templates",
+        "responses": {
+          "200": {
+            "description": "Available starter templates.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WorkflowBuilderTemplate"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workflow-builder/drafts": {
+      "get": {
+        "tags": [
+          "workflow-builder"
+        ],
+        "operationId": "listWorkflowBuilderDrafts",
+        "summary": "List saved workflow builder drafts",
+        "responses": {
+          "200": {
+            "description": "Saved drafts, newest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WorkflowBuilderDraftSummary"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "workflow-builder"
+        ],
+        "operationId": "createWorkflowBuilderDraft",
+        "summary": "Create a draft from a starter or a package copy",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowBuilderCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The created draft.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowBuilderDraft"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The template or copy source is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The package to copy was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workflow-builder/drafts/{draftId}": {
+      "get": {
+        "tags": [
+          "workflow-builder"
+        ],
+        "operationId": "getWorkflowBuilderDraft",
+        "summary": "Read one workflow builder draft",
+        "parameters": [
+          {
+            "name": "draftId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The saved draft.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowBuilderDraft"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The draft was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "workflow-builder"
+        ],
+        "operationId": "updateWorkflowBuilderDraft",
+        "summary": "Save workflow builder draft content",
+        "parameters": [
+          {
+            "name": "draftId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowBuilderDraftContent"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The saved draft.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowBuilderDraft"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The draft content is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The draft was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "workflow-builder"
+        ],
+        "operationId": "deleteWorkflowBuilderDraft",
+        "summary": "Delete one workflow builder draft",
+        "parameters": [
+          {
+            "name": "draftId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The draft was deleted."
+          },
+          "404": {
+            "description": "The draft was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workflow-builder/drafts/{draftId}/validate": {
+      "post": {
+        "tags": [
+          "workflow-builder"
+        ],
+        "operationId": "validateWorkflowBuilderDraft",
+        "summary": "Validate a workflow builder draft",
+        "parameters": [
+          {
+            "name": "draftId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The validation result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowBuilderValidationResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The draft was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workflow-builder/drafts/{draftId}/export": {
+      "get": {
+        "tags": [
+          "workflow-builder"
+        ],
+        "operationId": "exportWorkflowBuilderDraft",
+        "summary": "Export a draft as a portable workflow package",
+        "parameters": [
+          {
+            "name": "draftId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The package archive.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowBuilderExport"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The draft was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workflow-builder/drafts/{draftId}/publish": {
+      "post": {
+        "tags": [
+          "workflow-builder"
+        ],
+        "operationId": "publishWorkflowBuilderDraft",
+        "summary": "Publish a draft as an immutable workflow version",
+        "parameters": [
+          {
+            "name": "draftId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The published workflow version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowBuilderPublishResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The draft does not pass validation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The workflow id and version are already published.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workflow-builder/drafts/{draftId}/test": {
+      "post": {
+        "tags": [
+          "workflow-builder"
+        ],
+        "operationId": "testWorkflowBuilderDraft",
+        "summary": "Start a draft test run through the normal run pipeline",
+        "parameters": [
+          {
+            "name": "draftId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowBuilderTestRunRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The queued draft test run.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowRunStartResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request or draft is invalid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The draft or project was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workflow-builder/import": {
+      "post": {
+        "tags": [
+          "workflow-builder"
+        ],
+        "operationId": "importWorkflowBuilderPackage",
+        "summary": "Import a workflow package as a draft",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkflowBuilderImportRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The imported draft.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowBuilderDraft"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The archive or package is not valid.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workflow-builder/versions/{id}": {
+      "get": {
+        "tags": [
+          "workflow-builder"
+        ],
+        "operationId": "listWorkflowBuilderVersions",
+        "summary": "List published versions of one workflow id",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Published versions, newest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WorkflowPackageSummary"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/workflows/{id}/{version}/export": {
+      "get": {
+        "tags": [
+          "workflows"
+        ],
+        "operationId": "exportPublishedWorkflow",
+        "summary": "Export one published workflow package",
+        "description": "Returns a portable zip archive of the canonical workflow package, encoded as base64 JSON.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The package archive.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowBuilderExport"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No valid package has this identity.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -6390,6 +6938,14 @@
             "type": "string",
             "nullable": true,
             "description": "Operation required for a step type that uses a connection."
+          },
+          "templateNames": {
+            "type": "array",
+            "nullable": true,
+            "description": "Template placeholder names the step type provides.",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -6450,6 +7006,21 @@
           },
           "description": {
             "type": "string"
+          },
+          "default": {
+            "type": "string",
+            "nullable": true,
+            "description": "Default value filled by the conductor when omitted."
+          },
+          "minimum": {
+            "type": "number",
+            "nullable": true,
+            "description": "Smallest allowed value for a numeric configuration."
+          },
+          "maximum": {
+            "type": "number",
+            "nullable": true,
+            "description": "Largest allowed value for a numeric configuration."
           }
         }
       },
@@ -8745,7 +9316,403 @@
           }
         }
       }
-    }
+    },
+      "WorkflowBuilderTemplate": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "description"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      },
+      "WorkflowBuilderDraftSummary": {
+        "type": "object",
+        "required": [
+          "draftId",
+          "id",
+          "name",
+          "version",
+          "description",
+          "createdAt",
+          "updatedAt",
+          "publishedVersions"
+        ],
+        "properties": {
+          "draftId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "publishedVersions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "WorkflowBuilderDraft": {
+        "type": "object",
+        "required": [
+          "draftId",
+          "schema",
+          "id",
+          "name",
+          "version",
+          "description",
+          "category",
+          "subcategory",
+          "metadata",
+          "requiredCapabilities",
+          "inputs",
+          "outputs",
+          "models",
+          "steps",
+          "createdAt",
+          "updatedAt",
+          "publishedVersions"
+        ],
+        "properties": {
+          "draftId": {
+            "type": "string"
+          },
+          "schema": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string",
+            "nullable": true
+          },
+          "subcategory": {
+            "type": "string",
+            "nullable": true
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "requiredCapabilities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "inputs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowInput"
+            }
+          },
+          "outputs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowOutput"
+            }
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowModel"
+            }
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowStep"
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "publishedVersions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "WorkflowBuilderDraftContent": {
+        "type": "object",
+        "properties": {
+          "schema": {
+            "type": "string",
+            "nullable": true
+          },
+          "id": {
+            "type": "string",
+            "nullable": true
+          },
+          "name": {
+            "type": "string",
+            "nullable": true
+          },
+          "version": {
+            "type": "string",
+            "nullable": true
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "category": {
+            "type": "string",
+            "nullable": true
+          },
+          "subcategory": {
+            "type": "string",
+            "nullable": true
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "nullable": true
+          },
+          "requiredCapabilities": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "string"
+            }
+          },
+          "inputs": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "$ref": "#/components/schemas/WorkflowInput"
+            }
+          },
+          "outputs": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "$ref": "#/components/schemas/WorkflowOutput"
+            }
+          },
+          "models": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "$ref": "#/components/schemas/WorkflowModel"
+            }
+          },
+          "steps": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "$ref": "#/components/schemas/WorkflowStep"
+            }
+          }
+        }
+      },
+      "WorkflowBuilderCreateRequest": {
+        "type": "object",
+        "properties": {
+          "template": {
+            "type": "string",
+            "nullable": true
+          },
+          "copyFromId": {
+            "type": "string",
+            "nullable": true
+          },
+          "copyFromVersion": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "WorkflowBuilderDiagnostic": {
+        "type": "object",
+        "required": [
+          "code",
+          "severity",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "error",
+              "warning"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "stepId": {
+            "type": "string",
+            "nullable": true
+          },
+          "modelId": {
+            "type": "string",
+            "nullable": true
+          },
+          "file": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "WorkflowBuilderValidationResponse": {
+        "type": "object",
+        "required": [
+          "valid",
+          "diagnostics"
+        ],
+        "properties": {
+          "valid": {
+            "type": "boolean"
+          },
+          "diagnostics": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkflowBuilderDiagnostic"
+            }
+          }
+        }
+      },
+      "WorkflowBuilderExport": {
+        "type": "object",
+        "required": [
+          "fileName",
+          "contentType",
+          "contentBase64"
+        ],
+        "properties": {
+          "fileName": {
+            "type": "string"
+          },
+          "contentType": {
+            "type": "string"
+          },
+          "contentBase64": {
+            "type": "string"
+          }
+        }
+      },
+      "WorkflowBuilderImportRequest": {
+        "type": "object",
+        "required": [
+          "fileName",
+          "contentBase64"
+        ],
+        "properties": {
+          "fileName": {
+            "type": "string"
+          },
+          "contentBase64": {
+            "type": "string"
+          }
+        }
+      },
+      "WorkflowBuilderPublishResponse": {
+        "type": "object",
+        "required": [
+          "id",
+          "version",
+          "name",
+          "path"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        }
+      },
+      "WorkflowBuilderTestRunRequest": {
+        "type": "object",
+        "required": [
+          "projectId"
+        ],
+        "properties": {
+          "projectId": {
+            "type": "string"
+          },
+          "inputs": {
+            "type": "object",
+            "additionalProperties": true,
+            "nullable": true
+          },
+          "provider": {
+            "type": "string",
+            "nullable": true
+          },
+          "model": {
+            "type": "string",
+            "nullable": true
+          },
+          "connections": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "nullable": true
+          }
+        }
+      }
     }
   }
 }

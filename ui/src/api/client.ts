@@ -7,6 +7,7 @@ import { organizationsApi } from './organizationsApi';
 import { projectsApi } from './projectsApi';
 import { runsApi } from './runsApi';
 import { settingsApi } from './settingsApi';
+import { workflowBuilderApi } from './workflowBuilderApi';
 import { workflowsApi } from './workflowsApi';
 
 export { ApiError } from './http';
@@ -108,6 +109,7 @@ export const api = {
   ...connectionsApi,
   ...organizationsApi,
   ...workflowsApi,
+  ...workflowBuilderApi,
   ...runsApi,
   ...projectsApi,
   ...artifactsApi,

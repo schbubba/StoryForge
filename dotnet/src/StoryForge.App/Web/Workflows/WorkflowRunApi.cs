@@ -126,6 +126,28 @@ public sealed class WorkflowRunApi
             return (null, $"Workflow '{request.WorkflowId}@{request.Version}' was not found.");
         }
 
+        return await StartPackageAsync(
+                package,
+                request,
+                cancellationToken,
+                ownerUserId,
+                initiatedByUserId,
+                executingServiceIdentityId)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Queues one run for an already loaded package.</summary>
+    public async Task<(WorkflowRunStartResponseDto? Response, string? Error)> StartPackageAsync(
+        WorkflowPackage package,
+        WorkflowRunStartRequestDto request,
+        CancellationToken cancellationToken = default,
+        string? ownerUserId = null,
+        string? initiatedByUserId = null,
+        string? executingServiceIdentityId = null)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        ArgumentNullException.ThrowIfNull(request);
+
         Dictionary<string, JsonNode?> inputs;
         if (request.Inputs is null || request.Inputs.Value.ValueKind == JsonValueKind.Null)
         {

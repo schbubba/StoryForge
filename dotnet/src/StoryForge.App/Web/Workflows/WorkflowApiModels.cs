@@ -141,7 +141,8 @@ public sealed record WorkflowStepTypeDto(
     WorkflowExecutionDto Execution,
     IReadOnlyList<WorkflowValidationRequirementDto> Validation,
     string? ServiceKindPrefix = null,
-    string? Operation = null);
+    string? Operation = null,
+    IReadOnlyList<string>? TemplateNames = null);
 
 /// <summary>One input or output port of a step type.</summary>
 public sealed record WorkflowPortDto(
@@ -155,7 +156,10 @@ public sealed record WorkflowConfigurationDto(
     string Name,
     string Type,
     bool Required,
-    string Description);
+    string Description,
+    string? Default = null,
+    decimal? Minimum = null,
+    decimal? Maximum = null);
 
 /// <summary>What the runtime must provide to execute a step type.</summary>
 public sealed record WorkflowExecutionDto(

@@ -29,6 +29,7 @@ public static class RbacPermissions
     public const string ProjectConnectionsManage = "project.connections.manage";
 
     public const string WorkflowRead = "workflow.read";
+    public const string WorkflowWrite = "workflow.write";
     public const string WorkflowExecute = "workflow.execute";
     public const string ArtifactRead = "artifact.read";
     public const string ArtifactWrite = "artifact.write";
@@ -67,6 +68,7 @@ public static class RbacPermissions
         ProjectConnectionsRead,
         ProjectConnectionsManage,
         WorkflowRead,
+        WorkflowWrite,
         WorkflowExecute,
         ArtifactRead,
         ArtifactWrite,
@@ -200,6 +202,7 @@ public static class RbacCatalog
                 RbacPermissions.ProjectConnectionsRead,
                 RbacPermissions.ProjectConnectionsManage,
                 RbacPermissions.WorkflowRead,
+                RbacPermissions.WorkflowWrite,
                 RbacPermissions.WorkflowExecute,
                 RbacPermissions.ArtifactRead,
                 RbacPermissions.ArtifactWrite,

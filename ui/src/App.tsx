@@ -21,6 +21,7 @@ import { SetupPage } from './pages/SetupPage';
 import { RunPage } from './pages/RunPage';
 import { RunsPage } from './pages/RunsPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { WorkflowBuilderPage } from './pages/WorkflowBuilderPage';
 
 interface AuthState {
   status: 'loading' | 'login' | 'ready';
@@ -99,6 +100,7 @@ function AppContent() {
         <Routes>
           <Route element={<Layout />}>
             <Route index element={<CatalogPage />} />
+            <Route path="workflow-builder" element={<WorkflowBuilderPage />} />
             <Route path="projects" element={<ProjectsPage />} />
             <Route path="projects/:projectId" element={<ProjectPage />} />
             <Route path="artifacts" element={<ArtifactsPage />} />
