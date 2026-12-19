@@ -65,9 +65,11 @@ function OrganizationsPageContent() {
   const { permissions, can } = useSessionPermissions();
   const organizationContext = useOrganization();
   const alive = useRef(true);
+  const selectedIdRef = useRef<string | null>(null);
   const lastActiveOrganizationId = useRef(
     organizationContext.activeOrganizationId,
   );
+  const refreshGeneration = useRef(0);
 
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -111,81 +113,89 @@ function OrganizationsPageContent() {
     };
   }, []);
 
-  const loadOrganizations = async (preferredId?: string) => {
-    const list = await api.organizations();
-    if (!alive.current) {
-      return list;
-    }
-    setOrganizations(list);
-    setSelectedId((current) => {
-      const wanted = preferredId ?? current;
-      if (wanted && list.some((item) => item.organizationId === wanted)) {
-        return wanted;
-      }
-      return (
-        list.find((item) => item.isActive)?.organizationId ??
-        list[0]?.organizationId ??
-        null
-      );
-    });
-    return list;
-  };
-
-  const loadMyInvitations = async () => {
-    const list = await api.myInvitations();
-    if (alive.current) {
-      setMyInvitations(list);
-    }
-  };
-
-  const loadMembers = async (organizationId: string) => {
-    const result = await api.organizationMembers(organizationId);
-    if (!alive.current) {
-      return;
-    }
-    setMembers(result.members);
+  const applyMembers = (
+    nextMembers: OrganizationMember[],
+    resetTransfer: boolean,
+  ) => {
+    setMembers(nextMembers);
     setMemberRoleDrafts(
       Object.fromEntries(
-        result.members.map((member) => [
+        nextMembers.map((member) => [
           member.userId,
           member.roles.filter((role) => role !== 'owner'),
         ]),
       ),
     );
-    setTransferUserId(
-      (current) =>
-        current ||
-        result.members.find((member) => !member.isOwner)?.userId ||
-        '',
+    const firstNonOwner =
+      nextMembers.find((member) => !member.isOwner)?.userId ?? '';
+    if (resetTransfer) {
+      setTransferUserId(firstNonOwner);
+    } else {
+      setTransferUserId((current) => current || firstNonOwner);
+    }
+  };
+
+  const selectOrganization = (organizationId: string | null) => {
+    selectedIdRef.current = organizationId;
+    setSelectedId(organizationId);
+  };
+
+  const resolveSelectedId = (
+    list: Organization[],
+    preferredId?: string,
+  ): string | null => {
+    const wanted = preferredId ?? selectedIdRef.current;
+    if (wanted && list.some((item) => item.organizationId === wanted)) {
+      return wanted;
+    }
+    return (
+      list.find((item) => item.isActive)?.organizationId ??
+      list[0]?.organizationId ??
+      null
     );
   };
 
+  const loadMembers = async (organizationId: string) => {
+    const generation = refreshGeneration.current;
+    const result = await api.organizationMembers(organizationId);
+    if (
+      !alive.current ||
+      selectedIdRef.current !== organizationId ||
+      generation !== refreshGeneration.current
+    ) {
+      return;
+    }
+    applyMembers(result.members, false);
+  };
+
   const loadOrgInvitations = async (organizationId: string) => {
+    const generation = refreshGeneration.current;
     const list = await api.organizationInvitations(organizationId);
-    if (alive.current) {
+    if (
+      alive.current &&
+      selectedIdRef.current === organizationId &&
+      generation === refreshGeneration.current
+    ) {
       setOrgInvitations(list);
     }
   };
 
   useEffect(() => {
     let active = true;
+    const generation = ++refreshGeneration.current;
     setLoading(true);
     setError(null);
     Promise.all([api.organizations(), api.myInvitations()])
       .then(([list, invitations]) => {
-        if (!active) {
+        if (!active || generation !== refreshGeneration.current) {
           return;
         }
         setOrganizations(list);
         setMyInvitations(invitations);
-        setSelectedId(
-          list.find((item) => item.isActive)?.organizationId ??
-            list[0]?.organizationId ??
-            null,
-        );
+        selectOrganization(resolveSelectedId(list));
       })
       .catch((cause) => {
-        if (active) {
+        if (active && generation === refreshGeneration.current) {
           setError(errorState(cause));
         }
       })
@@ -207,30 +217,31 @@ function OrganizationsPageContent() {
       return;
     }
     let active = true;
+    const generation = refreshGeneration.current;
+    const requestedSelectedId = selectedId;
     Promise.all([
-      api.organizationMembers(selectedId),
-      api.organizationInvitations(selectedId),
+      api.organizationMembers(requestedSelectedId),
+      api.organizationInvitations(requestedSelectedId),
     ])
       .then(([memberResult, invitations]) => {
-        if (!active) {
+        if (
+          !active ||
+          !alive.current ||
+          selectedIdRef.current !== requestedSelectedId ||
+          generation !== refreshGeneration.current
+        ) {
           return;
         }
-        setMembers(memberResult.members);
-        setMemberRoleDrafts(
-          Object.fromEntries(
-            memberResult.members.map((member) => [
-              member.userId,
-              member.roles.filter((role) => role !== 'owner'),
-            ]),
-          ),
-        );
-        setTransferUserId(
-          memberResult.members.find((member) => !member.isOwner)?.userId ?? '',
-        );
+        applyMembers(memberResult.members, true);
         setOrgInvitations(invitations);
       })
       .catch((cause) => {
-        if (active) {
+        if (
+          active &&
+          alive.current &&
+          selectedIdRef.current === requestedSelectedId &&
+          generation === refreshGeneration.current
+        ) {
           setError(errorState(cause));
         }
       });
@@ -254,30 +265,51 @@ function OrganizationsPageContent() {
     }
   };
 
-  const refreshOrgData = async (preferredId?: string) => {
-    const list = await loadOrganizations(preferredId);
-    const candidate = preferredId ?? selectedId;
-    const organizationId =
-      candidate &&
-      list.some((item) => item.organizationId === candidate)
-        ? candidate
-        : (list.find((item) => item.isActive)?.organizationId ??
-          list[0]?.organizationId ??
-          null);
+  const refreshOrgData = async (
+    preferredId?: string,
+    refreshIdentity = true,
+  ) => {
+    const generation = ++refreshGeneration.current;
+    const [list, myInvitationList] = await Promise.all([
+      api.organizations(),
+      api.myInvitations(),
+    ]);
+    if (!alive.current || generation !== refreshGeneration.current) {
+      return;
+    }
+    const organizationId = resolveSelectedId(list, preferredId);
+    const activeIdFromList =
+      list.find((item) => item.isActive)?.organizationId ?? null;
+    const selectedChanged = selectedIdRef.current !== organizationId;
+    const selectedData =
+      organizationId !== null && !selectedChanged
+        ? await Promise.all([
+            api.organizationMembers(organizationId),
+            api.organizationInvitations(organizationId),
+          ])
+        : null;
+    if (!alive.current || generation !== refreshGeneration.current) {
+      return;
+    }
+    setOrganizations(list);
+    setMyInvitations(myInvitationList);
+    selectOrganization(organizationId);
     if (organizationId === null) {
       setMembers([]);
       setMemberRoleDrafts({});
       setOrgInvitations([]);
       setTransferUserId('');
+    } else if (selectedData !== null) {
+      applyMembers(selectedData[0].members, false);
+      setOrgInvitations(selectedData[1]);
     }
-    await Promise.all([
-      loadMyInvitations(),
-      organizationId ? loadMembers(organizationId) : Promise.resolve(),
-      organizationId
-        ? loadOrgInvitations(organizationId)
-        : Promise.resolve(),
-    ]);
-    await refreshContext();
+    // The list already identifies the new active organization. Record it
+    // before refreshing context so the active-change effect does not start a
+    // second refresh for the same change.
+    lastActiveOrganizationId.current = activeIdFromList;
+    if (refreshIdentity) {
+      await refreshContext();
+    }
   };
 
   useEffect(() => {
@@ -289,8 +321,10 @@ function OrganizationsPageContent() {
     if (nextActiveOrganizationId === null) {
       return;
     }
-    void refreshOrgData(nextActiveOrganizationId).catch((cause) => {
-      if (alive.current) {
+    const request = refreshOrgData(nextActiveOrganizationId, false);
+    const generation = refreshGeneration.current;
+    void request.catch((cause) => {
+      if (alive.current && generation === refreshGeneration.current) {
         setError(errorState(cause));
       }
     });
@@ -356,11 +390,17 @@ function OrganizationsPageContent() {
     run(
       `switch:${organization.organizationId}`,
       async () => {
-        await organizationContext.switchOrganization(
-          organization.organizationId,
-        );
-        await loadOrganizations(organization.organizationId);
-        await loadMyInvitations();
+        const previousActiveOrganizationId = lastActiveOrganizationId.current;
+        lastActiveOrganizationId.current = organization.organizationId;
+        try {
+          await organizationContext.switchOrganization(
+            organization.organizationId,
+          );
+        } catch (cause) {
+          lastActiveOrganizationId.current = previousActiveOrganizationId;
+          throw cause;
+        }
+        await refreshOrgData(organization.organizationId, false);
       },
       `Active organization changed to ${organization.name}.`,
     );
@@ -661,7 +701,7 @@ function OrganizationsPageContent() {
                             : undefined
                         }
                         onClick={() =>
-                          setSelectedId(organization.organizationId)
+                          selectOrganization(organization.organizationId)
                         }
                       >
                         {organization.organizationId === selectedId
