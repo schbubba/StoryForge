@@ -177,7 +177,9 @@ checked by `src/styles.test.ts`, and 44 px touch targets on coarse pointers.
 Keyboard order, route focus, offline notices and primary-route navigation are
 covered by `Layout.test.tsx`, `App.test.tsx` and the page tests while preserving
 reduced-motion and focus-visible styles. See `ui/AGENTS.md` for the verified
-browser pass and remaining unverified device/media items.
+browser pass and remaining unverified device/media items. The current
+screenshot and responsive baseline is in
+[`docs/reports/ui-screenshots.md`](../docs/reports/ui-screenshots.md).
 
 ## Mobile shell
 
