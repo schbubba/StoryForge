@@ -97,10 +97,11 @@ follow-up only.
 
 ## 2. Terms and ownership boundaries
 
-StoryForge is a single-owner local tool today. "User-specific" in this document
-means the local owner's or operator's choices and external accounts. It does not
-mean a multi-user account model. The later user layer (#632) may turn
-installation defaults into named user connections.
+StoryForge is a local-first tool. "User-specific" in this document means any
+local user's choices and external accounts, including the installation owner.
+The host supports local users, organizations and roles (#783); cloud
+multi-tenant accounts remain out of scope. User connections and project grants
+(#708, #715, #718) are separate from installation defaults.
 
 | Scope | Meaning | Examples | Owner |
 | --- | --- | --- | --- |
@@ -291,7 +292,7 @@ security data belongs to the host installation, not to a project or provider.
 | `--host` / `--port` | CLI; saved values in `host-settings.json` when CLI omits them | No | Bind address/port | Startup; port 0 can bind an ephemeral port | Stay installation setting; explicit CLI wins over saved value |
 | `--cert` / `--create-cert` | CLI | PFX path is not secret; file is secret | Host TLS certificate | Startup | Stay CLI/installation path |
 | `--cert-password-file` | CLI path to an owner-only file | File contents are secret | PFX password; preferred over `STORYFORGE_CERT_PASSWORD` | Startup | Stay CLI/installation path |
-| `--reset-owner` | CLI action | No | Removes owner, sessions, tokens and pairings; keeps runs/artifacts | One command | Stay CLI/operator action |
+| `--reset-owner` | CLI action | No | Removes owner, sessions, ordinary API tokens and pairings; keeps runs/artifacts, user logins, organizations, roles and service identities | One command | Stay CLI/operator action; revoke RBAC credentials separately |
 | `data/host-settings.json`: `version`, `securityMode`, `host`, `port`, `maxJsonBodyBytes`, `maxUploadBytes` | Host `GET`/`PATCH /api/settings`; only `securityMode`, `host`, `port` are accepted on `PATCH`; limits are reported read-only | No | Startup precedence, Kestrel bind/limits, request guard | A saved mode/host/port change requires restart; response reports `restartRequired` | Keep; already managed outside env |
 | Host feature flags (`projects`, `runs`, `artifacts`, `settings`) | Constants returned by `GET /api/settings` | No | Runtime feature reporting | Build-time/startup | Keep fixed until a feature-flag design exists |
 | TLS certificate material: `data/certs/host.pfx`, `host.pfx.password`, `host.crt`, `ca.crt` | Generated (`host.pfx`, `host.pfx.password`, `ca.crt`) or imported (also writes `host.crt`) through Settings TLS actions, or supplied with `--cert` and `--create-cert` | Private key and password are secret | HTTPS listener, pairing fingerprint, CA download | Certificate replacement in Network mode requires restart | Keep installation security material; private key and password files are owner-only |
@@ -354,7 +355,7 @@ security data belongs to the host installation, not to a project or provider.
 | Runtime-owned OS key store only (DPAPI, Keychain, Secret Service/libsecret) | Protected by OS user credential store; no app database row | Good on desktop sessions; Linux headless/containers may lack Secret Service | Runtime resolves; host can be unaware | UI can write through runtime | Backup portability depends on OS store; machine/user changes can lose keys | Platform dependency and unavailable/headless backends; #428 rejected it as the only answer | Use as optional wrapping/protection, not as the only backend |
 | Runtime-owned encrypted vault file with OS-protected key, owner-only key file fallback | Authenticated encrypted file outside SQLite/project dirs; key wrapped by OS store or separate owner-only file | Works on Windows, Linux and macOS, including headless | Runtime resolves and stores; host only forwards write-only updates | UI can set/remove key and show set/source/restart status | Vault excluded from host/project backups, exports and diagnostics; a copied vault without its key is useless | Fallback key file is readable by the same local user/process; local malware can still access runtime memory | Recommend baseline |
 | Host-held vault or host injects keys per call | Kernel of truth in host process/config or host DB | Works everywhere the host runs | Host learns and may persist keys; contradicts #428/#632 | Easy host UI | Host backups and host compromise expose keys | Violates single runtime secret owner and host boundary | Reject |
-| External secret manager (Vault, cloud secret service, KeePass) | Managed by external system | Requires an extra service and network/credentials | Runtime fetches at start | External administration | Depends on external backup | Too much operational cost for a local single-owner tool; optional future adapter at most | Not in the baseline; keep out of this slice |
+| External secret manager (Vault, cloud secret service, KeePass) | Managed by external system | Requires an extra service and network/credentials | Runtime fetches at start | External administration | Depends on external backup | Too much operational cost for a local-first tool; optional future adapter at most | Not in the baseline; keep out of this slice |
 
 ### 6.2 Recommended vault design
 

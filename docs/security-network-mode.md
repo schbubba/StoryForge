@@ -11,15 +11,17 @@ not add cloud access.
 | Mode | Bind address | Sign-in | TLS |
 |---|---|---|---|
 | `local` (default) | Loopback only | No | No |
-| `network` | Loopback or a LAN address | Owner login or paired device | Yes |
+| `network` | Loopback or a LAN address | User login, paired device or bearer token | Yes |
 
 Local mode keeps the behaviour of earlier releases. A non-loopback bind is
 refused, so the workflow API cannot be exposed by accident.
 
-Each request acts for one user or service identity. Local mode resolves the
-local owner user `user_local_owner`. In Network mode the owner session, paired
-device session or bearer token resolves to the user linked to that credential;
-a service token resolves to its service identity and delegating user.
+Each request acts for one human user or service identity. Local mode resolves
+the local owner user `user_local_owner`. In Network mode a user or owner
+session, paired device session or bearer token resolves to the user linked to
+that credential; a service token resolves to its service identity and
+delegating user. Authorization checks the principal's role permissions and then
+narrows them by the credential scopes.
 `GET /api/auth/me` returns `userId`, `displayName`, `permissions`,
 `principalType`, `serviceIdentityId`, `delegatedByUserId` and visible
 `organizations`. A project in another organization, or one the principal cannot
@@ -32,14 +34,15 @@ Network mode is stricter:
   available.
 - Requests need a session cookie or a bearer token, except the public routes:
   setup, login, pairing, `/api/health`, `/api/health/ready/summary`, `/api/info`
-  and `/openapi.app.json`. `/api/health/ready` needs the `read` scope.
+  and `/openapi.app.json`. `/api/health/ready` needs the `read` scope and the
+  `installation.read` permission, so only the installation owner can call it.
 - `GET /api/health/ready/summary` is the public readiness summary for the
   connect and login screens. It returns only `{"status":"ready"}` or
   `{"status":"degraded"}`. It does not return check names, check details,
   paths or secrets. The host caches the result for five seconds and shares one
   evaluation across concurrent callers, so unauthenticated calls cannot
   multiply database and runtime checks. The full component checks remain at
-  `GET /api/health/ready` behind `read`.
+  `GET /api/health/ready` behind `read` and `installation.read`.
 - Host and Origin are checked on every request. A DNS name that does not belong
   to the host is refused, and a change from another origin is refused.
 - A change from a browser needs the `X-CSRF-Token` header that matches the
@@ -138,25 +141,34 @@ device and an API token act for the user who created the pairing code or token.
 `admin`; preferences hold only versioned safe keys and never host settings or
 credentials.
 
-Bearer tokens for scripts are created at `POST /api/auth/tokens` with any
-`admin`-scoped session or token. A token carries `read`, `run`, `approve` or
-`admin`, and can carry the separate audit scopes `audit-read`, `audit-export`
-and `audit-admin` when explicitly requested:
+Bearer tokens for scripts are created at `POST /api/auth/tokens` with an
+`admin`-scoped session or token for the installation owner. A token carries
+`read`, `run`, `approve` or `admin`, and can carry the separate audit scopes
+`audit-read`, `audit-export` and `audit-admin` when explicitly requested. A
+credential scope is a gate: the role permissions still decide whether the
+principal may use a route.
 
-- `read`: list packages and runs.
-- `run`: start and cancel a run. Also includes `read`.
-- `approve`: approve, reject or request changes at an approval gate.
-- `admin`: manage devices, tokens and pairing, and decide any run. Also includes
-  `run` and `approve`.
+- `read`: read routes allowed by the principal's roles.
+- `run`: start, cancel, retry or resume runs; create or update projects; export
+  projects; write artifacts; execute workflows. Does not imply `read`.
+- `approve`: approve, reject or request changes at a gate, and decide artifact
+  versions. Does not imply `read`.
+- `admin`: all ordinary non-audit permissions allowed by the principal's roles,
+  and satisfies the narrower ordinary scopes. Installation permissions and
+  device, token, pairing and audit administration still require the
+  installation owner.
 - `audit-read`: read the security audit trail and check its integrity. Does not
   include `admin` or any write scope.
 - `audit-export`: export audit events as NDJSON. Also includes `audit-read`.
 - `audit-admin`: change audit retention and use every audit operation. Also
   includes `audit-export` and `audit-read`; does not grant ordinary `admin`.
 
-Ordinary `admin` does not imply any audit scope. The owner login session and
-local mode have all scopes; a paired device or bearer token needs an audit
-scope granted on purpose. Audit access is itself recorded.
+Except for `admin`, a scope does not imply another ordinary scope. A script that
+must read and change work needs both `read` and the write scope. Ordinary `admin`
+does not imply any audit scope. The owner login session and local mode have all
+scopes; a paired device or bearer token needs an audit scope granted on purpose.
+Only an `audit-admin` credential can grant audit scopes. Audit access is itself
+recorded.
 
 A paired device gets the scopes the owner chooses. The default is `read` and
 `run`, so a tablet can start a run but cannot approve it, and cannot create more
@@ -166,6 +178,51 @@ A new token expires after 90 days by default. Pass `expiresInDays` (1 to 3650)
 when creating it to choose another period. A token issued before expiry was added
 has no expiry and does not expire. The token list shows `expiresAt` and
 `lastUsedAt`, so an unused token is easy to find. An expired token gets 401.
+
+## Users, organizations and roles
+
+The host implements organization-aware roles and RBAC (issue #783). The full
+model, permission names and built-in role matrix are in
+[`design/organization-rbac.md`](design/organization-rbac.md).
+
+- The installation owner is `user_local_owner`. The default organization is
+  `org_local`, and existing projects are backfilled to it. A project belongs to
+  exactly one organization.
+- The built-in roles are `owner`, `administrator`, `manager`, `contributor` and
+  `viewer`. The same role names work at organization and project scope.
+  Organization roles apply to every project in that organization; project roles
+  add permissions on one project. Grants are additive and there are no explicit
+  deny grants.
+- Roles cover organization and project permissions only. Installation
+  permissions (`organization.create`, `installation.read`, `installation.manage`,
+  `auth.manage`, `audit.read`, `audit.export`, `audit.manage`) belong only to the
+  installation owner. Organization and project roles never grant them.
+- Credential scopes narrow role permissions. They never grant a permission that
+  the role does not have. Human login sessions carry the full scope set, and
+  RBAC still decides what they can do; paired devices and API tokens use only
+  the scopes chosen when they are created. Audit access also needs explicit
+  audit scopes.
+- Additional human users can be created in an organization with a login name
+  and password of 12 or more characters. `POST /api/organizations/{organizationId}/users`
+  creates a user, and organization owners and administrators manage members and
+  roles through the organization and project member routes. An organization and
+  each project keep at least one owner.
+- Service identities are non-human principals owned by one organization. Their
+  own `sf_svc_...` tokens can carry only `read`, `run` and `approve` scopes
+  (default `read run`) and expire after 90 days by default. They cannot receive
+  `admin` or audit scopes and cannot use human-only routes such as connections,
+  token management, pairing, preferences, organization creation, membership
+  management, ownership transfer or service-identity management. A run started
+  by a service token records the delegating human separately from the service
+  identity.
+- A resource in another organization, or a project the principal cannot see,
+  returns 404 so the API does not reveal that it exists. A visible resource
+  without the required permission returns 403. Denied requests are recorded in
+  the security audit trail.
+
+The UI uses the permissions returned by `GET /api/auth/me` to show or hide
+actions. It does not yet have screens to manage organizations, members, roles or
+service identities; use the API for those operations.
 
 ## Change the owner password
 
@@ -180,9 +237,12 @@ curl -sS -X POST https://192.168.1.20:5180/api/auth/password \
 ```
 
 A wrong current password returns 401 and changes nothing. A new password shorter
-than 12 characters returns 400. On success the host keeps the caller's session,
-revokes every other owner session and paired device, and writes a
-`password_change` line to `data/auth.log`. Bearer tokens are not revoked.
+than 12 characters returns 400. On success the host keeps the caller's session
+and writes a `password_change` line to `data/auth.log`. For the owner account,
+the change revokes every other active session and paired device, including
+sessions of additional users. For an additional user, it revokes that user's
+other sessions. Bearer tokens are not revoked. Additional users can use the
+same route to change their own password.
 
 Authentication events go to `data/auth.log` as JSON lines: time, event, actor or
 device, remote address and result. Owner setup, login, lockout, password change,
@@ -204,24 +264,32 @@ is not a public service:
   install `ca.crt` for the host UI and API traffic. Desktop browsers still need
   to trust `ca.crt`. A mismatched host certificate stops the connection and
   shows recovery guidance; certificate rotation needs a new pairing.
-- There is one owner account. There are no roles, sharing or per-user data.
+- The installation owner is the only account with installation and audit
+  authority. Additional human users and service identities act through
+  organization and project roles. There is no role-management screen in the UI
+  yet, and no real-time shared editing or cloud sharing.
 - The login limiter is in memory. A host restart clears every lockout; the
-authentication log keeps the earlier failures.
+  authentication log keeps the earlier failures.
 - Cloud access, a public CA and remote access from outside the LAN are out of
   scope for this release.
-- The `data` directory holds the owner password hash, sessions, tokens, the
-  certificate password file and the security audit data (`audit.db`,
-  `audit-runtime-token.json`, `audit-service.json`). Treat it as private data.
+- The `data` directory holds the owner and user password hashes, roles,
+  service identities, sessions, tokens, the certificate password file and the
+  security audit data (`audit.db`, `audit-runtime-token.json`,
+  `audit-service.json`). Treat it as private data.
 
-To reset access, stop the host and run:
+To reset the owner account and start setup again, stop the host and run:
 
 ```bash
 StoryForge.App web --data data --reset-owner
 ```
 
-This removes the owner, sessions, tokens and pairings, keeps `runs.db` and the
-artifacts, prints a new setup token and exits. Start the host normally to
-complete setup. Remove `data/certs` only when the certificate must change. When
-stdout is redirected to a log, the host writes the setup token to
-`data/setup-token` instead, with owner-only permissions, and removes the file
-after setup.
+This removes the owner account, all sessions, ordinary API tokens and pairing
+codes. It keeps `runs.db`, the artifacts, additional user login records,
+organizations, role assignments, service identities and service-identity
+tokens. Additional users can sign in again with their existing passwords, and
+service-identity tokens stay valid until they are revoked or expire. Revoke
+service identities and remove additional-user role assignments before reset
+when access must be removed. The command prints a new setup token and exits. Start the host normally to complete setup.
+Remove `data/certs` only when the certificate must change. When stdout is
+redirected to a log, the host writes the setup token to `data/setup-token`
+instead, with owner-only permissions, and removes the file after setup.

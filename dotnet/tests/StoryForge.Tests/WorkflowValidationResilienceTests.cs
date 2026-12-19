@@ -563,6 +563,8 @@ public sealed class WorkflowValidationResilienceTests
                     from: draft.plan
             __OTHER__
             """;
+        // Normalize source line endings before the LF-based replacement below.
+        manifest = manifest.ReplaceLineEndings("\n");
         if (includeEvaluateWhen)
         {
             manifest = manifest.Replace(

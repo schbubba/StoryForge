@@ -1,7 +1,11 @@
 # Protected workflow packages and privileged step access
 
-Status: research and design only. This document does not implement package
-encryption, signing, roles or step restrictions.
+Status: research and design for package trust and step restrictions. Host actor
+authorization is implemented with organization-aware roles, service identities
+and narrowing credential scopes (#783; see
+[`organization-rbac.md`](organization-rbac.md)). This document does not
+implement package encryption, signing, per-package grants or step access
+restrictions.
 
 Issue: #455. Related research: #452 (first-class project model).
 
@@ -17,9 +21,11 @@ StoryForge has three separate security questions that are easy to confuse:
    configure, run, approve or administer a workflow that uses a privileged
    step?
 
-The current platform answers only part of the third question. It has a
-single-owner host, four coarse scopes (`read`, `run`, `approve`, `admin`) and a
-loopback Python service with its own `read`, `inference` and `admin` scopes.
+The current platform answers the actor part of the third question with
+organization and project roles over narrowing credential scopes (`read`, `run`,
+`approve`, `admin` plus separate audit scopes), additional local users and
+service identities. It still has no per-package grants or step-access classes.
+A loopback Python service has its own `read`, `inference` and `admin` scopes.
 Workflow packages are declarative directories. They contain no executable code,
 but they also carry no publisher identity, signature, trust level or step-access
 classification.
@@ -79,23 +85,31 @@ This is a good base for an access classification: the contract is already the
 single place that says what a step is and what it needs. Adding an access class
 there keeps the rule out of package YAML and out of individual handlers.
 
-### 2.3 Host authorization is coarse and single-owner
+### 2.3 Host authorization has organization roles but no step access
 
 `StoryForge.App` has two modes:
 
-- `LocalOwner`: loopback only, no login. The gate creates a local identity with
-  `read`, `run` and `admin`.
-- `Network`: TLS, one owner account, sessions, CSRF, paired devices and bearer
-  tokens.
+- `LocalOwner`: loopback only, no login. The gate creates the local identity for
+  `user_local_owner` with all scopes.
+- `Network`: TLS, user login, sessions, CSRF, paired devices, bearer tokens,
+  organization/project roles and service identities.
 
-The host scopes are `read`, `run`, `approve` and `admin`. `admin` satisfies the
-narrower scopes. Workflow endpoints declare a `RequiredScope`; the network gate
-checks endpoint metadata first, then falls back to read for GET and admin for
-other writes. The approval endpoint requires `approve`.
+The host scopes are `read`, `run`, `approve` and `admin`, plus separate
+`audit-read`, `audit-export` and `audit-admin` scopes. `admin` satisfies the
+narrower ordinary scopes, but ordinary `admin` does not grant audit scopes.
+Workflow endpoints declare a `RequiredScope`; the network gate checks endpoint
+metadata first, then falls back to read for GET and admin for other writes. The
+approval endpoint requires `approve`.
 
-There is one owner. There are no roles, groups, per-user data or per-package
-permissions. A paired device gets `read` and `run` by default. The owner can
-grant `approve` or `admin` at pairing time.
+Issue #783 adds the RBAC layer: built-in organization and project roles,
+additional local human users, service identities and ownership transfer. The
+central route policy in `RbacAuthorization.cs` checks permission identifiers,
+not role names. Credential scopes narrow role permissions. Installation
+permissions belong only to the installation owner. There are still no custom
+roles, per-package permissions or step access classes, and the UI has no
+organization, member, role or service-identity management screen. A paired
+device defaults to `read` and `run`; the owner can grant `approve` or `admin` at
+pairing time.
 
 ### 2.4 The Python runtime has a separate, smaller scope model
 
@@ -111,20 +125,25 @@ endpoint is an independent boundary.
 
 ### 2.5 Persistence and audit
 
-`runs.db` holds runs, steps, events, artifacts and approvals. `app.db` holds the
-owner, sessions, tokens and pairing codes. Artifacts are files on disk. The
-approval record stores an actor string, decision, note and time.
+`runs.db` holds projects, runs, steps, events, artifacts and approvals. `app.db`
+holds users, the owner, organizations, role assignments, service identities,
+sessions, tokens and pairing codes. Artifacts are files on disk. The approval
+record stores an actor string, decision, note and time.
 
-The host writes authentication events to `data/auth.log`. It does not write a
-package-import, package-trust or privileged-step audit event.
+The host writes authentication events to `data/auth.log`. It records
+security-relevant events in the separate hash-chained audit trail, including
+organization, member, role and service-identity administration and denied API
+requests. It does not write a package-import, package-trust or privileged-step
+audit event.
 
 ### 2.6 UI
 
 The UI lists packages, projects and runs, starts runs, shows artifacts and
 exports, records approve or reject decisions, shows host settings, and manages
-devices and pairing. It has no package import, publisher display, trust badge,
-role management or per-step access display. Hiding a step in the UI would not
-stop a direct API call.
+devices and pairing. It uses the permissions returned by `GET /api/auth/me` to
+show or hide actions. It has no package import, publisher display, trust badge,
+organization/member/role management screen or per-step access display. Hiding a
+step in the UI would not stop a direct API call.
 
 ## 3. Concepts and trust boundaries
 
@@ -133,7 +152,7 @@ stop a direct API call.
 | Confidentiality | Who can read package files or step configuration? | Filesystem permissions only. | State what is secret, and accept that a local owner can read it. |
 | Integrity | Has the package changed since publication? | No check. | Optional signed manifest and content hashes. |
 | Publisher trust | Who published it? | No identity. | Publisher id and signature, with a local trust policy. |
-| Actor permission | May this actor perform this action? | Coarse host scopes. | Role or permission check at the authoritative layer. |
+| Actor permission | May this actor perform this action? | Organization and project roles narrowed by credential scopes. | Role or permission check at the package and step boundary. |
 | Step privilege | Is this step safe for every user? | No classification. | Access class on the step type and an instance policy. |
 | Runtime isolation | Can the step reach host data? | Python is a trusted loopback service. | Keep the boundary, and do not pass host secrets. |
 
@@ -149,26 +168,25 @@ execute it.
 
 | Actor | Description | Current mapping |
 |---|---|---|
-| Viewer | Reads packages, runs and redacted results. | `read` |
-| Runner | Starts and cancels runs, supplies inputs. | `run` |
-| Reviewer | Approves, rejects or requests changes at a gate. | `approve` |
-| Author | Creates or imports packages and edits workflow definitions. | No separate scope today; `admin` is the only write path. |
-| Publisher | Signs and distributes a package under a publisher identity. | No concept today. |
-| Administrator | Changes host settings, providers, devices, tokens and trust policy. | `admin` |
+| Viewer | Reads packages, runs and redacted results. | Built-in `viewer` role and `read` scope. |
+| Runner | Starts and cancels runs, supplies inputs. | `workflow.execute` permission (contributor or higher) and `run` scope. |
+| Reviewer | Approves, rejects or requests changes at a gate. | `approval.review` permission (manager or higher) and `approve` scope. |
+| Author | Creates or imports packages and edits workflow definitions. | No package import or edit permission; packages are installed on disk. |
+| Publisher | Signs and distributes a package under a publisher identity. | No publisher or signing concept today. |
+| Administrator | Changes host settings, providers, devices, tokens and trust policy; organization administrators manage organization and project members. | Installation owner for host/installation authority; organization `administrator` for organization/project administration. |
 | System | The host itself, including scheduled work and internal steps. | Local process; no separate identity. |
 
-The current scopes are a useful start, but they mix authoring with
-administration. A future model should separate:
+RBAC already separates `workflow.read`, `workflow.execute` and `approval.review`
+from organization and installation permissions. Package authoring and publishing
+are not API operations today, so they have no separate permissions. A future
+model should separate:
 
-- `workflow.read`
-- `workflow.run`
-- `workflow.approve`
 - `workflow.author` (create, import, edit, validate)
 - `workflow.publish` (sign and distribute)
-- `host.admin`
+- package and step access policy
 
-The existing `read`, `run`, `approve` and `admin` names can stay as aliases for
-compatibility. A migration can map `admin` to all new permissions.
+The existing `read`, `run`, `approve` and `admin` credential scopes can stay as
+narrowing gates for compatibility.
 
 ### 4.2 Permissions by action
 
@@ -453,8 +471,10 @@ database or the Python client directly.
 - **Local owner is outside the boundary.** A local process can read `data/`,
   patch the host binary and inspect memory. Package encryption cannot stop the
   owner.
-- **Network mode has one owner.** There are no multi-user roles. A shared host
-  cannot yet give two people different package permissions.
+- **Network mode has organization roles but no per-package grants.** Two users
+  can have different organization and project permissions, but packages and
+  steps have no access classes, so a user who can run a project can run any step
+  in its packages.
 - **The Python service is trusted.** A leaked inference key can call the step
   endpoint directly. The runtime check is a second line, not a replacement for
   host authorization.
@@ -472,9 +492,10 @@ database or the Python client directly.
 
 ### A. Do nothing
 
-Lowest cost. The host remains single-owner and packages remain unsigned. This
-is acceptable only while all packages are local and trusted. It does not meet
-the issue's goal for curated or third-party packages.
+Lowest cost. The host keeps organization and project roles, and packages remain
+unsigned with no step access classes. This is acceptable only while all packages
+are local and trusted. It does not meet the issue's goal for curated or
+third-party packages.
 
 ### B. UI-only restrictions
 
@@ -534,12 +555,13 @@ publisher tool.
 - Add upgrade and revocation.
 - Keep directory packages valid as `community` trust.
 
-### Phase 3: Roles and multi-user hosts
+### Phase 3: Per-package grants and stronger separation
 
-- Split `admin` into authoring, publishing and host administration.
-- Add roles or permission sets.
+- Built-in organization and project roles, local users and service identities
+  exist (#783).
+- Split authoring and publishing from host administration.
 - Add per-package grants.
-- Add audit review in the UI.
+- Add organization, role and audit review controls in the UI.
 
 ### Phase 4: Stronger runtime isolation
 
@@ -572,7 +594,7 @@ publisher tool.
 | Packages are declarative and contain no code. | `docs/design/declarative-workflows.md`; `WorkflowPackageLoader`; `WorkflowPackage`. |
 | Step contracts have no access class. | `dotnet/src/StoryForge.Core/Workflows/WorkflowStepTypeDefinition.cs`. |
 | The platform catalog is fixed in C#. | `WorkflowStepTypeCatalog.Platform`; `WorkflowStepTypes.Platform`. |
-| The host has one owner and four scopes. | `docs/security-network-mode.md`; `SecurityService`; `SecurityStore`. |
+| The host has organization and project roles, narrowing credential scopes and service identities. | `docs/security-network-mode.md`; `docs/design/organization-rbac.md`; `RbacAuthorization.cs`; `RbacCatalog.cs`; `SecurityService.cs`; `SecurityStore.cs`. |
 | Workflow endpoints declare scopes. | `WorkflowRunEndpoints`; `RequiredScope`; `SecurityService.Allows`. |
 | The Python service has separate scopes. | `src/inference/storage/keys.py`; `src/inference/api/dependencies.py`. |
 | The runtime endpoint requires `inference`. | `src/inference/api/routes.py`; `docs/design/declarative-workflows.md`. |
@@ -585,14 +607,15 @@ publisher tool.
 
 Start with Phase 1. It gives the largest security gain for the least new
 infrastructure: a step access class, run-start authorization, conductor
-re-checks, redaction and audit. It does not require encryption, a public key
-infrastructure or multi-user accounts.
+re-checks, redaction and audit. It does not require package encryption, a public
+key infrastructure or cloud accounts.
 
 Add Phase 2 when StoryForge starts distributing curated or third-party
 packages. Signatures and a trust store answer publisher identity and integrity.
 Do not claim that they provide confidentiality or runtime authorization.
 
-Keep Phase 3 and Phase 4 for the point when the host has more than one user or
-when a protected step must be isolated from the host process. Until then, state
-the limits plainly: the local owner is trusted, the UI is not a security
-boundary, and a package on the owner's disk is readable by the owner.
+Keep Phase 3 for per-package grants, authoring/publishing separation and UI
+role/audit management. Keep Phase 4 for the point when a protected step must be
+isolated from the host process. Until then, state the limits plainly: the local
+owner is trusted, the UI is not a security boundary, and a package on the
+owner's disk is readable by the owner.
