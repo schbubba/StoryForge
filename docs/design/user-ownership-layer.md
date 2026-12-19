@@ -22,12 +22,13 @@ environment fallback.
 
 ## 1. Summary
 
-StoryForge is local-first with one owner. Projects, runs and artifacts are
-project-scoped, but no user record sits between the API and a project: a
-project belongs to whoever can reach the host. Provider credentials are
-host-wide installation credentials (managed vault entries or deprecated
-environment fallback), not named user resources that a project can be granted,
-and one service cannot have two accounts.
+StoryForge is local-first. Projects, runs and artifacts are project-scoped. The
+first user layer linked each project and credential to one local user; issue
+#783 adds organizations, membership roles, additional local users and service
+identities. Provider credentials remain host-wide installation credentials
+(managed vault entries or deprecated environment fallback), not named user
+resources that a project can be granted, and one service cannot have two
+accounts.
 
 The recommendation adds a first-class **user layer** without becoming a
 multi-tenant cloud service:
@@ -70,7 +71,7 @@ Run step requirement (service kind + operation)
 
 ## 2. What exists today
 
-### 2.1 One owner, four global scopes and display names
+### 2.1 Local owner, global scopes and display names
 
 `StoryForge.App/Security/SecurityStore.cs` creates `users`, `user_preferences`,
 `owners`, `sessions`, `api_tokens` and `pairing_codes` in `data/app.db`. The
@@ -80,10 +81,11 @@ tokens still store scopes and an `actor` display string (owner, device or token
 name). A pairing code stores scopes and `device_name`; the resulting device
 session uses that name as `actor`.
 
-`SecurityService.cs` defines `read`, `run`, `approve` and `admin`; the owner
-has all four, `admin` satisfies narrower scopes, a device defaults to `read`
-and `run`, and a token to `read`. `AuthEndpoints.cs` creates a synthetic
-`local` identity with `read`, `run` and `admin` in `LocalOwner` mode; in
+`SecurityService.cs` defines `read`, `run`, `approve` and `admin`, plus separate
+`audit-read`, `audit-export` and `audit-admin` scopes. Login sessions carry all
+scopes; `admin` satisfies narrower ordinary scopes but not audit scopes, a device
+defaults to `read` and `run`, and a token to `read`. `AuthEndpoints.cs` creates a
+synthetic `local` identity for `user_local_owner` in `LocalOwner` mode; in
 `Network` mode the gate authenticates a session or bearer token and stores
 `AuthIdentity` in `context.Items`.
 
@@ -93,7 +95,7 @@ scope. In phase 1 the local owner owns every project, so single-user behavior is
 unchanged. Issue #783 adds organization and project role assignments on top of
 these narrowing scopes; see [`organization-rbac.md`](organization-rbac.md).
 
-### 2.2 Projects have an owner but no members
+### 2.2 Projects have an owner and role-based members
 
 `StoryForge.Conductor/Projects/ProjectStore.cs` creates `projects` in
 `data/runs.db`. A project row has id, name, description, status, settings, root
@@ -105,11 +107,11 @@ backfilled to `user_local_owner`. Pre-project runs are backfilled into
 `ProjectSettings.cs` allows version 1 with six safe keys (`version`,
 `defaultProvider`, `defaultModel`, `requireApproval`, `reviewer`,
 `retentionPolicy`) and refuses unknown, host-setting or credential-like values.
-`ProjectEndpoints.cs` checks global scopes (`run` for create and change,
-`admin` for archive and restore) and project ownership. A project in another
-organization, or one the principal cannot see, returns 404 and is absent from
-the project list. Issue #783 adds project membership roles and ownership
-transfer; see [`organization-rbac.md`](organization-rbac.md).
+`ProjectEndpoints.cs` checks RBAC project permissions and project visibility. A
+project in another organization, or one the principal cannot see, returns 404
+and is absent from the project list. Project membership roles and ownership
+transfer are implemented in issue #783; see
+[`organization-rbac.md`](organization-rbac.md).
 
 ### 2.3 Work and deliverables are project-scoped
 
@@ -149,18 +151,17 @@ scopes authenticate the installation, not a user connection.
 inference and media integrations. Definitions name adapter, endpoint, auth
 scheme, auth fields, config and capabilities, and hold no credentials. The
 schema lists `oauth2`, but the loader refuses it because the REST adapter has
-no OAuth handshake. There is no connection, account label, operation grant or
-tool integration today.
+no OAuth handshake. Connections, account labels, project connection grants and
+operation allowlists exist for inference and media definitions; OAuth and tool
+integrations are not implemented.
 
-### 2.6 The UI reflects the single-owner model
+### 2.6 The UI uses returned permissions and has no role administration screens
 
 The UI has pages for workflows, projects, project detail, runs, run detail,
-settings, setup, login and connect (`ui/src/pages/`). Project detail shows
-runs, approvals, artifact versions, preview, diff and export; settings shows
-host mode and readiness, devices, pairing, API information and sign out, and
-hides admin-only project actions without `admin`. There is no provider settings
-screen (`docs/design/architecture.md` §2.1) and no user profile, preferences,
-connections, grants or member list.
+settings, setup, login and connect (`ui/src/pages/`). It uses the permissions
+returned by `GET /api/auth/me` to show or hide actions. It has no organization,
+member, role or service-identity management screen. Hiding a control does not
+replace the API authorization check.
 
 ## 3. Ownership model
 
@@ -176,7 +177,7 @@ connections, grants or member list.
 | Service connection | `conn_<opaque>` | One user; installation for host defaults | Named external service account: service kind, label, auth scheme, non-secret public config and secret reference. One service may have many connections. |
 | Project | `project_<opaque>` | One user (`projects.owner_user_id`) | Settings, runs, approvals, artifacts, uploads, exports and backups. |
 | Project connection grant | `grant_<opaque>`; active grant unique by project and connection | Project (creator recorded: connection owner) | Permission for one project to use selected operations on one connection. Revocable. |
-| Project member | `(projectId, userId)` | Project (future) | Non-owner role on a shared project. Not exposed until the host has more than one user. |
+| Project member | `(projectId, principalType, principalId)` | Project role assignment | Built-in role for a user or service identity on one project, exposed through member routes. |
 
 A connection is metadata plus a secret reference, never the secret value. A
 grant is attached to a project; the grant records who created it, but the
@@ -205,7 +206,7 @@ User (local owner initially, later optional additional local users)
   └── projects (owner_user_id)
         ├── settings (safe project preferences)
         ├── project connection grants -> connectionId + operations
-        ├── project_members (future: user_id + non-owner role)
+        ├── project role assignments (users or service identities)
         ├── runs -> steps -> approvals
         ├── artifacts -> lineage, revisions and QA
         └── uploads, exports and backups
@@ -270,11 +271,11 @@ becoming an arbitrary outbound URL.
 
 | Request credential | Principal |
 |---|---|
-| `LocalOwner` implicit local identity | The single local owner user, with current local scopes. Loopback only, as today. |
+| `LocalOwner` implicit local identity | The local owner user, with current local scopes. Loopback only, as today. |
 | Owner session cookie | The user linked to that owner login credential, with session scopes. |
 | Paired device session | The user who created the pairing code, with device scopes and kind `device`. |
 | Bearer API token | The user who created the token, with token scopes and kind `token`. |
-| Future additional local user login | That user, with their own credentials and scopes. |
+| Additional local user login | That user, with their own login credentials, organization/project roles and scopes. |
 
 `AuthIdentity` gains a stable `UserId` beside the existing actor display string,
 scopes and credential kind. Authorization uses `UserId`; request-supplied actor
@@ -284,28 +285,29 @@ The installation has one stable local owner user id, `user_local_owner`. In
 `LocalOwner` mode the host creates that user at startup if it is missing, so
 projects and preferences have a real owner before an owner login exists. The
 existing `owners` row gains `user_id` and links to this user. Creating the
-owner account links the new login to the same user. `--reset-owner` removes
-login credentials, sessions, devices, tokens and pairings, but keeps the user
-record, projects and preferences; the next setup links to the same user.
-Additional users, if added later, use generated `user_<opaque>` ids.
+owner account links the new login to the same user. `--reset-owner` removes the
+owner account, sessions, ordinary API tokens and pairings, but keeps user
+records, preferences, organizations, role assignments, service identities and
+service-identity tokens; the next setup links to the same owner user.
+Additional users use generated `user_<opaque>` ids.
 
 ### 4.2 Credential scope and project permission
 
 Authorization has two checks:
 
 1. **Credential scope** says what the credential may do in general: `read`,
-   `run`, `approve` or `admin`, without renaming existing scopes. `admin`
-   continues to satisfy narrower scopes.
-2. **Project permission** says what the user may do on the project. In the
-   single-user phases, the local owner owns every project and passes every
-   project check. When sharing is added, the project owner or a member role
-   supplies this check.
+   `run`, `approve` or `admin`, plus the separate audit scopes. The scopes narrow
+   role permissions and never grant a permission the role lacks. `admin`
+   satisfies the narrower ordinary scopes but not audit scopes.
+2. **Role permission** says what the user or service identity may do in the
+   organization or project. The built-in roles from #783 supply this check. Only
+   the installation owner has installation and audit permissions.
 
 A request must pass both. A `run` token for a viewer cannot start a run in a
 shared project; a `read` credential for the owner cannot approve a gate. In a
-future multi-user host, host `admin` is an installation permission and must not
-make an administrator a member of another user's project. Unknown projects and
-projects the caller cannot see both return `404`.
+multi-user host, `admin` scope does not bypass RBAC roles or make a user a member
+of another user's project. Unknown projects and projects the caller cannot see
+both return `404`.
 
 ### 4.3 Connection grants
 
@@ -455,9 +457,9 @@ local owner's projects may use them without an explicit grant, preserving
 current behavior. They remain managed through provider configuration, not as a
 user's personal connection. A project grant can name an installation default
 or a user connection. If the selected connection fails, the run fails; it does
-not fall back to the host default. On a future multi-user host, installation
-defaults are available only to the local owner's projects unless a host policy
-says otherwise.
+not fall back to the host default. In a multi-user host, installation defaults
+are available only to the local owner's projects unless a host policy says
+otherwise.
 
 Lifecycle:
 
@@ -489,12 +491,14 @@ Lifecycle:
 
 ## 6. Project ownership, membership and sharing
 
-For the first phases there is one user. Every existing project, including the
+For the first phases there was one user. Every existing project, including the
 legacy unfiled-runs project, gets `owner_user_id` set to `user_local_owner`.
 Device and token credentials act for that user and keep their scopes.
 
-When the host gains more than one local user, `project_members` adds non-owner
-roles:
+Issue #783 implements multi-user hosting with built-in organization and project
+roles (`owner`, `administrator`, `manager`, `contributor`, `viewer`) and service
+identities; [`organization-rbac.md`](organization-rbac.md) is the current role
+matrix. The original proposal below used the role names `editor` and `reviewer`:
 
 | Role | Source | Permissions |
 |---|---|---|
@@ -551,8 +555,9 @@ Sketch only; implementation issues finalize names. Issue #716 implements
 `users`, `user_preferences`, the credential `user_id` columns and
 `projects.owner_user_id`. Issue #708 implements `service_connections`,
 `project_connection_grants` and the active grant unique index. Issue #719
-implements `project_connection_defaults`; `project_members` remains a future
-phase.
+implements `project_connection_defaults`. Issue #783 implements membership roles
+and service identities through `role_assignments`; `project_members` is
+superseded by that table.
 
 ```sql
 -- app.db (user and security layer)
@@ -664,9 +669,9 @@ allowlist.
    Historical actor strings stay unchanged.
 5. Project backup keeps project rows, files and snapshots only. Restore assigns
    `owner_user_id` to the restoring local owner; grants, members and connections
-   need new grants. `--reset-owner` removes login credentials and sessions as
-   today, keeps the user record, projects and preferences, and links the next
-   setup to `user_local_owner`.
+   need new grants. `--reset-owner` removes the owner account and sessions,
+   keeps user records, projects, preferences, organizations, roles and service
+   identities, and links the next setup to `user_local_owner`.
 6. Schema additions are additive; older builds ignore new tables and columns.
    Once written, treat migration as forward-only like existing store migrations
    and do not delete user data on a downgrade.
@@ -817,7 +822,7 @@ workflow packages that declare no service keep the installation-default path.
 
 | Alternative | Benefit | Cost | Recommendation |
 |---|---|---|---|
-| Keep only host configuration and add no user layer | No migration. | No per-user ownership, grants, multiple accounts or safe sharing. | Reject long-term; keep single-owner behavior through installation defaults during migration. |
+| Keep only host configuration and add no user layer | No migration. | No per-user ownership, grants, multiple accounts or safe sharing. | Reject long-term; keep installation-wide defaults for backward compatibility. |
 | Full multi-tenant cloud model with organizations | Familiar at scale. | Conflicts with local-first; adds cloud identity and tenant isolation not needed. | Reject. Local users only. |
 | Per-project credentials | Simple for one project. | Violates project/credential boundary, leaks into project backups and multiplies rotation. | Reject. |
 | Host-held vault injecting secrets per call | Convenient rotation. | Contradicts #428; exposes secrets across host components and backups. | Reject. Runtime owns secrets. |
@@ -841,8 +846,9 @@ minimal subset of phase 2: connection metadata and project grant
    definition-declared public-config validation. Issue #715 delivers phase 3
    runtime resolution, capability tokens and enforced use. Issue #719 added
    project connection defaults and default grant selection; issue #718 added
-   the Settings UI for connections, preferences and project grants. Membership,
-   automatic background verification and multi-user sharing remain future.
+   the Settings UI for connections, preferences and project grants. Issue #783
+   delivers membership roles, multi-user sharing and service identities.
+   Automatic background verification remains future.
 
 ### Phase 0: Accept the design
 
@@ -908,14 +914,14 @@ stays out of scope.
 | Provider credentials (#428) | Decided and implemented. | Fixes the runtime-only secret boundary connections must preserve. |
 | Protected workflows (#455) | Research only. | Step access and actor permissions align with capabilities and future roles. |
 | Declarative integrations | Inference and media implemented; tools and OAuth future. | Connection service kinds and operations come from integration capabilities. |
-| Multi-user authentication | Not implemented. | Needed only for phase 4; phases 1-3 stay single-user. |
+| Multi-user authentication | Implemented in #783 for local users, organization/project roles and service identities. | Cloud multi-tenancy remains out of scope. |
 
 ## 12. Open decisions
 
 - Confirm operation granularity per service, including whether model selection
   is a grantable operation or a request parameter.
-- Confirm future multi-user access to installation defaults if separate local
-  users are added.
+- Additional local users and role-based sharing are implemented in #783;
+  installation authority and audit access stay with the installation owner.
 - Decide retention and audit rules before hard deletion of users, connections
   or projects; disabling is enough initially.
 - Runtime vault for user connections is resolved by #708: managed vault only,
@@ -928,7 +934,7 @@ stays out of scope.
 
 | Claim | Evidence |
 |---|---|
-| `app.db` stores the local user, safe preferences, one owner, sessions and tokens with display actor names, pairing codes with device names, and scopes; every credential row links to `user_local_owner`. | `dotnet/src/StoryForge.App/Security/SecurityStore.cs`; `dotnet/src/StoryForge.App/Security/SecurityService.cs`; `dotnet/src/StoryForge.App/Security/PasswordHash.cs`; `dotnet/src/StoryForge.App/Security/UserPreferenceEndpoints.cs`. |
+| `app.db` stores users, safe preferences, the owner record, organizations, role assignments, service identities, sessions, tokens with display actor names, pairing codes with device names, and scopes; credentials link to a user. | `dotnet/src/StoryForge.App/Security/SecurityStore.cs`; `dotnet/src/StoryForge.App/Security/SecurityStore.Rbac.cs`; `dotnet/src/StoryForge.App/Security/SecurityService.cs`; `dotnet/src/StoryForge.App/Security/PasswordHash.cs`; `dotnet/src/StoryForge.App/Security/UserPreferenceEndpoints.cs`. |
 | Local mode resolves the implicit local identity for `user_local_owner`; Network mode resolves credentials to `AuthIdentity` with a user id and display name. | `dotnet/src/StoryForge.App/Security/AuthEndpoints.cs`; `dotnet/src/StoryForge.App/Security/SecurityService.cs`. |
 | Host scopes narrow credentials; organization and project roles grant permissions through the central RBAC policy. | `dotnet/src/StoryForge.App/Security/RbacAuthorization.cs`; `dotnet/src/StoryForge.App/Security/RbacCatalog.cs`; `docs/design/organization-rbac.md`. |
 | Projects have `owner_user_id`; older and legacy projects are backfilled to `user_local_owner`, and routes hide projects owned by another user with 404. | `dotnet/src/StoryForge.Conductor/Projects/ProjectStore.cs`; `dotnet/src/StoryForge.Core/Projects/ProjectRecord.cs`; `dotnet/src/StoryForge.App/Web/Projects/ProjectEndpoints.cs`; `dotnet/src/StoryForge.App/Web/Projects/ProjectAccess.cs`. |
@@ -940,6 +946,6 @@ stays out of scope.
 | Integration definitions declare capabilities and auth fields but no credentials or accounts. | `docs/design/declarative-integrations.md` §3 and §7; `src/inference/integrations/loader.py`; `src/inference/integrations/definition.py`. |
 | The current catalog has inference and media definitions; OAuth handshake is refused. | `integrations/inference/`; `integrations/media/`; `tests/unit/test_rest_definition.py` (`test_oauth2_is_refused`); `docs/design/declarative-integrations.md` §7. |
 | Host settings and runtime configuration are separate from project settings and secrets. | `dotnet/src/StoryForge.App/Web/Settings/HostSettingsService.cs`; `dotnet/src/StoryForge.App/Web/Settings/HostSettingsModels.cs`; `docs/design/architecture.md` §5.9. |
-| The UI has no provider settings screen. | `docs/design/architecture.md` §2.1; `ui/src/pages/`. |
+| The UI uses `/api/auth/me` permissions and has no organization, member, role or service-identity management screen. | `ui/src/lib/permissions.ts`; `ui/src/pages/`; `ui/src/components/`; `docs/security-network-mode.md`. |
 | Project and package trust research leaves room for roles and step permissions. | `docs/design/project-model.md`; `docs/design/protected-workflows.md` §4 and §11. |
-| The host is currently a single-user tool with no per-user data. | `README.md` known limitations; `docs/security-network-mode.md` trust boundary; `docs/design/architecture.md` non-goals. |
+| The host supports local users, organization/project roles and service identities, with installation and audit authority reserved to the installation owner. | `docs/security-network-mode.md`; `docs/design/organization-rbac.md`; `dotnet/src/StoryForge.App/Security/RbacAuthorization.cs`; `dotnet/src/StoryForge.App/Security/RbacCatalog.cs`. |

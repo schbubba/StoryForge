@@ -37,10 +37,10 @@ The words in this document have these meanings:
 
 ## 1. Goal
 
-StoryForge is a local-first story production studio for one owner. It runs on
-the owner's computer. It keeps the project, the workflow definitions and the
-artifacts under the owner's control. It uses a model provider only when a step
-needs one.
+StoryForge is a local-first story production studio for one local installation.
+It runs on the owner's computer. It keeps the project, the workflow definitions
+and the artifacts under the owner's control. It uses a model provider only when
+a step needs one.
 
 The design must meet these goals:
 
@@ -78,8 +78,8 @@ The facts below come from the repository at this design.
 | App API | Workflow list, detail, validate and contracts; durable runs with events, cancel, resume and approval; projects with safe settings, archive, restore, approval queue, uploads and exports; project runs; batches; artifact families, versions, content, diff, decisions, ratings and revisions; QA routes; auth, devices and pairing; user preferences; settings, providers, models, TLS, backups and diagnostics; connection metadata, vault credential proxy and project connection grants; health, info and request ids. | Target families still missing: project hierarchy, context, story bible, characters, canon, the review inbox and the QA continuity check. See §2.1. |
 | Conductor | Discovers and validates packages, stores runs, executes steps, pauses for approval, snapshots packages and stores artifacts under the project directory. | It runs one package at a time; there is no parallel scheduler. |
 | Python | FastAPI service for inference, media, providers, auth, admin settings and the workflow step runtime. It has an OpenAPI document and a generated C# client. | The text handlers have a real model run; the media handlers have fake-engine coverage only. |
-| Storage | SQLite `runs.db` for projects (with `owner_user_id`), runs, steps, events, artifacts and approvals, `app.db` for users, safe user preferences, the owner account and linked credentials, tokens, connection metadata and project connection grants, and `audit.db` as the separate append-only hash-chained security audit store. Artifact files and package snapshots live under `projects/<projectId>/`. A project backup is one zip. | The target per-project `project.db` and temporary run workspaces are not built. |
-| Security | `web` in `LocalOwner` mode is loopback only and checks Host and Origin. `Network` mode adds TLS, an owner login, sessions, CSRF, login limits and device pairing. Bearer tokens have scopes, including separate `audit-read`, `audit-export` and `audit-admin` scopes. Every request resolves a user id and project routes check ownership beside the scope. A dedicated loopback audit API and hash-chained `audit.db` record security events; see [security-audit.md](security-audit.md). The Python service has optional Bearer keys and TLS rules. | The host has no CORS middleware; the Vite development server proxies `/api`. There is no general rate limit and no multi-user role model. |
+| Storage | SQLite `runs.db` for projects (with `owner_user_id` and `organization_id`), runs, steps, events, artifacts and approvals, `app.db` for users, organizations, role assignments, service identities, safe user preferences, the owner account and linked credentials, tokens, connection metadata and project connection grants, and `audit.db` as the separate append-only hash-chained security audit store. Artifact files and package snapshots live under `projects/<projectId>/`. A project backup is one zip. | The target per-project `project.db` and temporary run workspaces are not built. |
+| Security | `web` in `LocalOwner` mode is loopback only and checks Host and Origin. `Network` mode adds TLS, user login, sessions, CSRF, login limits and device pairing. Organization and project roles, service identities and narrowing credential scopes are enforced by RBAC; see [organization-rbac.md](organization-rbac.md). Bearer tokens have scopes, including separate `audit-read`, `audit-export` and `audit-admin` scopes. Every request resolves a user or service identity; other-organization or invisible resources return 404 and visible resources without permission return 403. A dedicated loopback audit API and hash-chained `audit.db` record security events; see [security-audit.md](security-audit.md). The Python service has optional Bearer keys and TLS rules. | The host has no CORS middleware; the Vite development server proxies `/api`. There is no general rate limit. The UI does not yet have organization, member, role or service-identity management screens. |
 | Packaging | `package.sh` and `package.ps1` build a folder distribution with a self-contained .NET runtime. `install.sh` and `install.ps1` install, upgrade and roll back. | No code signing key and no automatic update check. |
 | Workflow I/O | Packages declare workflow inputs and outputs; a run validates its inputs before any step runs, and a declared output marks the final artifact of its step. The workflow detail lists the declared outputs, and the run page shows output references with their declared output names. | Media playback depends on browser codec support; the artifact browser shows a clear message and download link for unsupported media. |
 
@@ -335,14 +335,16 @@ certificate is missing. The setup token is accepted only from a loopback client.
 - Password hash: PBKDF2-HMAC-SHA256 with a per-user salt, 600,000 iterations
   and a 256-bit result. This uses the .NET base library and adds no dependency.
 - Session: random 256-bit id, stored as a hash in `app.db`, `HttpOnly`,
-  `Secure`, `SameSite=Strict`. The owner session has a 12-hour idle timeout. A
-  paired device session lasts 30 days and is listed in Devices.
+  `Secure`, `SameSite=Strict`. Owner and additional local user sessions have a
+  12-hour idle timeout. A paired device session lasts 30 days and is listed in
+  Devices.
 - CSRF: a per-session token in a non-HttpOnly cookie and an `X-CSRF-Token`
   header on every unsafe request.
-- Bearer tokens: named API tokens for the CLI and automation, with scopes
-  `read`, `run`, `approve`, `admin`. Store only a SHA-256 hash and a prefix for
-  display. A token expires after 90 days by default, and its last use is
-  recorded. Older rows without an expiry do not expire.
+- Bearer tokens: named API tokens for the CLI and automation, with ordinary
+  scopes `read`, `run`, `approve`, `admin` and separate audit scopes
+  `audit-read`, `audit-export` and `audit-admin`. Store only a SHA-256 hash and
+  a prefix for display. A token expires after 90 days by default, and its last
+  use is recorded. Older rows without an expiry do not expire.
 - Login limits: five failures per minute per address, then a short lockout.
 - Logout revokes the session. Revoking an API token stops its next request.
 - Authentication events go to `data/auth.log` as JSON lines with a time, event,
@@ -356,22 +358,34 @@ Scope rules:
 
 | Scope | Allows |
 |---|---|
-| `read` | Read projects, story bible, workflows, artifacts, runs, QA and redacted settings. |
-| `run` | Create and change project content, start and cancel runs, start exports, request revisions. |
-| `approve` | Approve, reject or request changes at a run approval gate. |
-| `admin` | Change host settings, configure providers, manage devices and API tokens, create backups and diagnostics, change the security mode, and decide any run. |
+| `read` | Read routes allowed by the principal's role permissions. |
+| `run` | Start, cancel, retry or resume runs; create or update projects; export projects; write artifacts; execute workflows. Does not imply `read`. |
+| `approve` | Approve, reject or request changes at a run approval gate, and decide artifact versions. Does not imply `read`. |
+| `admin` | All ordinary non-audit permissions allowed by the principal's roles, and satisfies narrower ordinary scopes. Does not grant audit scopes; installation authority still needs the installation owner. |
+| `audit-read` | Read and verify the audit trail. |
+| `audit-export` | Export audit events; includes `audit-read`. |
+| `audit-admin` | Change audit retention and use every audit operation; includes `audit-export` and `audit-read`. |
 
-The owner session has all scopes. A paired device gets `read` and `run` by
-default, so it can start and cancel a run but cannot approve one. Granting
-`approve` or `admin` to a device needs the owner to create the pairing code with
-those scopes; the holder of the one-time code then confirms the device.
-Archiving or restoring a project and loading or unloading a model need `admin`. Pairing is
-public, rate-limited and needs a valid one-time code. Login, setup, `/pair`,
-`/openapi.app.json`, `/api/health`, `/api/health/ready/summary` and `/api/info`
-are public today. The summary returns only the readiness status, no check
-details. `/api/health/ready` needs `read` in Network mode. Every other API route
-needs a valid session or token in Network mode. Setup is loopback-only and
-needs its one-time token.
+Issue #783 adds organizations, built-in organization and project roles,
+additional local user sign-in and service identities; see
+[organization-rbac.md](organization-rbac.md). Credential scopes narrow role
+permissions; they never grant a permission that the role lacks. The installation
+owner (`user_local_owner`) is the only principal with installation permissions
+(`organization.create`, `installation.read`, `installation.manage`,
+`auth.manage`, `audit.read`, `audit.export`, `audit.manage`). Additional local
+users and service identities use organization and project roles. Service tokens
+carry only `read`, `run` or `approve` scopes and cannot use human-only routes.
+
+A paired device gets `read` and `run` by default, so it can start and cancel a
+run but cannot approve one. Granting `approve` or `admin` to a device needs the
+owner to create the pairing code with those scopes; the holder of the one-time
+code then confirms the device. Pairing is public, rate-limited and needs a valid
+one-time code. Login, setup, `/pair`, `/openapi.app.json`, `/api/health`,
+`/api/health/ready/summary` and `/api/info` are public today. The summary returns
+only the readiness status, no check details. `/api/health/ready` needs `read` and
+`installation.read` in Network mode, so only the installation owner can call it.
+Every other API route needs a valid session or token in Network mode. Setup is
+loopback-only and needs its one-time token.
 
 ### 5.5 Pairing a mobile device
 
@@ -592,7 +606,7 @@ Section 2.1 lists the current host API and the gaps.
 | Method | Path | Purpose |
 |---|---|---|
 | `GET` | `/api/health` | Host liveness and version. Public. |
-| `GET` | `/api/health/ready` | Component checks. Needs `read` scope in Network mode; returns no secrets. |
+| `GET` | `/api/health/ready` | Component checks. Needs `read` scope and `installation.read` permission (installation owner) in Network mode; returns no secrets. |
 | `GET` | `/api/health/ready/summary` | Readiness status only. Public; cached for five seconds. No checks, secrets or paths. |
 | `GET` | `/api/info` | Product name, versions, security mode and capabilities. Public. |
 | `GET` | `/openapi.app.json` | Application OpenAPI document. |
@@ -608,18 +622,21 @@ Section 2.1 lists the current host API and the gaps.
 
 | Method | Path | Purpose |
 |---|---|---|
-| `POST` | `/api/auth/login` | Owner login. Sets a session cookie. |
+| `POST` | `/api/auth/login` | Owner or additional local user login. Sets a session cookie. |
 | `POST` | `/api/auth/logout` | Revoke the session. |
-| `POST` | `/api/auth/password` | Change the owner password. |
-| `GET` | `/api/auth/me` | Current owner or device, with `userId` and `displayName`. |
-| `GET` | `/api/user/preferences` | Current user's safe preferences. Read scope. |
-| `PATCH` | `/api/user/preferences` | Merge safe preferences; refuse unknown, host-setting or secret-like keys and values. Admin scope. |
-| `POST` | `/api/auth/pairing-codes` | Create a one-time pairing code with allowed scopes and a QR payload. Admin. |
-| `GET` | `/api/auth/tokens` | List API tokens for the CLI and automation. Admin. |
-| `POST` | `/api/auth/tokens` | Create an API token and return it once. Admin, or `LocalOwner` without a session. |
-| `DELETE` | `/api/auth/tokens/{tokenId}` | Revoke an API token. Admin. |
-| `GET` | `/api/auth/devices` | List paired device sessions. |
-| `DELETE` | `/api/auth/devices/{deviceId}` | Revoke a device. |
+| `POST` | `/api/auth/password` | Change the current user's password. Owner change revokes all other sessions. |
+| `GET` | `/api/auth/me` | Current user, device or service identity, with `userId`, `displayName`, `principalType`, `permissions` and visible `organizations`. |
+| `GET` | `/api/user/preferences` | Current human user's safe preferences. Read scope; human only. |
+| `PATCH` | `/api/user/preferences` | Merge safe preferences; refuse unknown, host-setting or secret-like keys and values. Admin scope; human only. |
+| `POST` | `/api/auth/pairing-codes` | Create a one-time pairing code with allowed scopes and a QR payload. Installation owner; admin scope; human only. |
+| `GET` | `/api/auth/tokens` | List API tokens for the CLI and automation. Installation owner; admin scope; human only. |
+| `POST` | `/api/auth/tokens` | Create an API token and return it once. Installation owner; admin scope; human only. Audit scopes need `audit-admin`. |
+| `DELETE` | `/api/auth/tokens/{tokenId}` | Revoke an API token. Installation owner; admin scope; human only. |
+| `GET` | `/api/auth/devices` | List paired device sessions. Installation owner; admin scope; human only. |
+| `DELETE` | `/api/auth/devices/{deviceId}` | Revoke a device. Installation owner; admin scope; human only. |
+
+Organization, member, role, service-identity and project-member routes are listed
+in [organization-rbac.md](organization-rbac.md).
 
 #### Pairing page
 
@@ -1669,7 +1686,7 @@ These are decided here. A later change needs a new decision record.
 | D9 | Schema v2 adds workflow inputs and outputs. | A run needs named, validated inputs. Step-targeted maps would leak step ids into the API. |
 | D10 | Approval is a step type. | Human review is part of the process, not a special case in the scheduler. |
 | D11 | The run pins the package content hash. | A package edit cannot change a run that already started. |
-| D12 | No multi-user, cloud or plugin marketplace in v1. | They change the trust model and the data model. |
+| D12 | No cloud multi-tenancy or plugin marketplace in v1. Local organization and project roles are described in [organization-rbac.md](organization-rbac.md). | Cloud tenancy and third-party code change the trust model and the data model. |
 | D13 | The Capacitor shell loads the host-served UI; browser and mobile are one-origin. | It follows issue #403's one-origin rule and needs no CORS. The shell bundles only a connect screen. |
 | D14 | The mobile shell pins the host leaf certificate in a native TLS delegate; there is no user CA install. | A WebView does not expose certificate pinning to web code. The QR carries the fingerprint, and rotation forces a new pairing. |
 | D15 | Provider credentials resolve from the Python runtime managed encrypted vault, then the deprecated process environment fallback. | A plaintext key in SQLite or backups is exposed at rest; the vault keeps keys out of SQLite and gives live rotation while redacted views remain. See `provider-credentials.md`. |
@@ -1678,7 +1695,7 @@ These are decided here. A later change needs a new decision record.
 
 | Alternative | Why it is not the target |
 |---|---|
-| Separate ASP.NET API project. | More deployment pieces for one owner. Revisit for a hosted multi-tenant service. |
+| Separate ASP.NET API project. | More deployment pieces for one local installation. Revisit for a hosted multi-tenant service. |
 | Electron or MAUI shell. | The issue chooses Capacitor. A second UI stack adds cost. |
 | The UI calls Python directly. | It breaks one origin, exposes credentials and splits the trust boundary. |
 | gRPC between host and runtime. | HTTP/JSON already exists and has an OpenAPI contract. |
@@ -1691,7 +1708,7 @@ These are decided here. A later change needs a new decision record.
 
 This design fits these goals:
 
-- A single owner works on a desktop, with all data local.
+- A local owner works on a desktop, with all data local.
 - A tablet or phone reviews and starts runs over the owner's LAN.
 - The same workflow package runs in the CLI and the UI.
 - A provider can change without editing a package.
@@ -1702,13 +1719,14 @@ This design does not fit these goals:
 
 - A phone or tablet that runs the whole app offline with no desktop host.
   The .NET host does not run on Android or iOS.
-- Several people editing one project at the same time. There is one owner and
-  one host.
+- Several people editing one project at the same time. One host serves the
+  installation; role assignments do not provide live co-editing.
 - Cloud sync or access from outside the LAN without a VPN or proxy.
 - Installing third-party step code from a package. Step handlers are C# and
   Python code, reviewed with the app.
 - A fully visual workflow editor. The format and API can support one later.
-- Multi-tenant hosting. The data model is one owner per data directory.
+- Cloud multi-tenant hosting. One host serves one data directory and its local
+  organizations.
 
 The largest fit risk is the mobile topology. If the goal is "the app lives on
 the tablet", this design is wrong. If the goal is "the studio lives on my

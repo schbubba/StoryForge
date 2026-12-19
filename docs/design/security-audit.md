@@ -285,7 +285,7 @@ capability is not present yet or explicitly left for a follow-up.
 | `auth.api.denied` | Python auth dependency | optional | Missing token (authentication) or insufficient key scope (authorization). |
 | `audit.service.auth` | audit service | optional | Audit API token missing/invalid/insufficient role. |
 | Session expiry/refresh events | host auth | deferred | Sessions are checked on each request; there is no refresh event. |
-| Role, permission and policy changes | — | deferred | Single-owner model; no role/policy administration exists yet. |
+| Organization, role, project membership and service identity changes | host RBAC | mandatory | Organization create/update, member add/remove/role change, user create, ownership transfer, service identity create/update/revoke/token rotate/role change, and project member/service identity role updates; safe identifiers, names, login names, roles, scopes, token ids/prefixes and expiry only, with no password, raw token or secret. |
 
 ### Data access and export
 
@@ -320,7 +320,7 @@ capability is not present yet or explicitly left for a follow-up.
 | `security.certificate.generated`, `security.certificate.imported` | host TLS settings | mandatory | Certificate subject, issuer, fingerprint and restart flag; no private key or PEM. |
 | Host connection create/update/disable and project grant changes | host connections | deferred | No audit hook yet; runtime credential events cover credential changes. |
 | Provider model load/unload, health/list operations | host provider settings / Python | deferred | Operational state changes and reads; no security audit event yet. |
-| Python shutdown/startup, service identity change, audit subsystem health | service | deferred | Health and integrity checks are available; explicit lifecycle events are a follow-up. |
+| Python shutdown/startup and audit subsystem health | service | deferred | Health and integrity checks are available; explicit lifecycle events are a follow-up. |
 
 ### Administration and system
 
@@ -329,7 +329,7 @@ capability is not present yet or explicitly left for a follow-up.
 | Retention purge (`audit.retention.purged`) | audit store / CLI | mandatory | Actor and cutoff/count metadata; retention is a privileged operation. |
 | Audit verify/backup/restore | host CLI | optional | CLI commands are local operator actions and report results; backup and restore verify integrity. |
 | Host backup creation, diagnostics bundle creation, owner reset | host | deferred | Operational maintenance; owner reset currently maps to `auth.owner.reset` when available. |
-| Future organization/department/employee/role administration | — | deferred | No such capabilities yet; use `administration` category when introduced. |
+| Department/employee directory changes | — | deferred | Organization, member, role and service-identity administration are covered above. |
 
 ## 5. Failure policy, delivery and resilience
 
@@ -538,7 +538,7 @@ Automated coverage in this change:
 - Expand coverage to remaining deferred areas in §4: host connection/grant
   administration, artifact upload/export/link actions, batch lifecycle,
   artifact review/QA decisions, provider model lifecycle, explicit service
-  lifecycle events and future organization/role/agent administration.
+  lifecycle events and future department/employee and agent administration.
 - Encrypt or externally checkpoint audit backups and add automatic retention
   scheduling configured by policy.
 - Carry a delegated human subject through host-proxied Python runtime admin
