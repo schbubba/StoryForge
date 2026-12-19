@@ -19,7 +19,8 @@ internal sealed record SessionRecord(
     DateTimeOffset CreatedAt,
     DateTimeOffset ExpiresAt,
     DateTimeOffset? RevokedAt,
-    string UserId = UserIds.LocalOwner);
+    string UserId = UserIds.LocalOwner,
+    string? OrganizationId = null);
 
 internal sealed record TokenRecord(
     string TokenId,
@@ -30,7 +31,8 @@ internal sealed record TokenRecord(
     DateTimeOffset? ExpiresAt,
     DateTimeOffset? LastUsedAt,
     DateTimeOffset? RevokedAt,
-    string UserId = UserIds.LocalOwner);
+    string UserId = UserIds.LocalOwner,
+    string? OrganizationId = null);
 
 internal sealed record PairingCodeRecord(
     string CodeHash,
@@ -39,7 +41,8 @@ internal sealed record PairingCodeRecord(
     DateTimeOffset CreatedAt,
     DateTimeOffset ExpiresAt,
     DateTimeOffset? UsedAt,
-    string UserId = UserIds.LocalOwner);
+    string UserId = UserIds.LocalOwner,
+    string? OrganizationId = null);
 
 internal sealed record UserRecord(
     string UserId,
@@ -107,7 +110,8 @@ internal sealed partial class SecurityStore
                     created_at TEXT NOT NULL,
                     expires_at TEXT NOT NULL,
                     revoked_at TEXT NULL,
-                    user_id TEXT NULL
+                    user_id TEXT NULL,
+                    organization_id TEXT NULL
                 );
                 CREATE TABLE IF NOT EXISTS api_tokens (
                     token_id TEXT PRIMARY KEY,
@@ -119,7 +123,8 @@ internal sealed partial class SecurityStore
                     expires_at TEXT NULL,
                     last_used_at TEXT NULL,
                     revoked_at TEXT NULL,
-                    user_id TEXT NULL
+                    user_id TEXT NULL,
+                    organization_id TEXT NULL
                 );
                 CREATE TABLE IF NOT EXISTS pairing_codes (
                     code_hash TEXT PRIMARY KEY,
@@ -128,12 +133,14 @@ internal sealed partial class SecurityStore
                     created_at TEXT NOT NULL,
                     expires_at TEXT NOT NULL,
                     used_at TEXT NULL,
-                    user_id TEXT NULL
+                    user_id TEXT NULL,
+                    organization_id TEXT NULL
                 );
                 """;
             command.ExecuteNonQuery();
             EnsureTokenColumns(connection);
             EnsureUserColumns(connection);
+            EnsureCredentialOrganizationColumns(connection);
             EnsureLocalOwner(connection);
             BackfillCredentialUsers(connection);
             InitializeRbac(connection);
@@ -177,6 +184,23 @@ internal sealed partial class SecurityStore
 
             using var alter = connection.CreateCommand();
             alter.CommandText = $"ALTER TABLE {table} ADD COLUMN user_id TEXT NULL";
+            alter.ExecuteNonQuery();
+        }
+    }
+
+    /// <summary>Add organization_id to credential tables an older database does not have.</summary>
+    private static void EnsureCredentialOrganizationColumns(SqliteConnection connection)
+    {
+        foreach (var table in new[] { "sessions", "api_tokens", "pairing_codes" })
+        {
+            var existing = Columns(connection, table);
+            if (existing.Count == 0 || existing.Contains("organization_id"))
+            {
+                continue;
+            }
+
+            using var alter = connection.CreateCommand();
+            alter.CommandText = $"ALTER TABLE {table} ADD COLUMN organization_id TEXT NULL";
             alter.ExecuteNonQuery();
         }
     }
@@ -428,6 +452,8 @@ internal sealed partial class SecurityStore
                 DELETE FROM pairing_codes;
                 DELETE FROM user_logins;
                 DELETE FROM user_preferences WHERE user_id <> $owner;
+                DELETE FROM organization_invitations;
+                DELETE FROM user_active_organizations;
                 DELETE FROM role_assignments;
                 DELETE FROM service_identity_tokens;
                 DELETE FROM service_identities;
@@ -473,8 +499,8 @@ internal sealed partial class SecurityStore
             using var command = connection.CreateCommand();
             command.CommandText = """
                 INSERT INTO sessions
-                    (id_hash, actor, scopes, csrf_hash, kind, created_at, expires_at, user_id)
-                VALUES ($id, $actor, $scopes, $csrf, $kind, $created, $expires, $user)
+                    (id_hash, actor, scopes, csrf_hash, kind, created_at, expires_at, user_id, organization_id)
+                VALUES ($id, $actor, $scopes, $csrf, $kind, $created, $expires, $user, $org)
                 """;
             Add(command, "$id", session.IdHash);
             Add(command, "$actor", session.Actor);
@@ -484,6 +510,7 @@ internal sealed partial class SecurityStore
             Add(command, "$created", session.CreatedAt);
             Add(command, "$expires", session.ExpiresAt);
             Add(command, "$user", UserId(session.UserId));
+            Add(command, "$org", session.OrganizationId);
             command.ExecuteNonQuery();
         }
     }
@@ -496,7 +523,7 @@ internal sealed partial class SecurityStore
             using var command = connection.CreateCommand();
             command.CommandText = """
                 SELECT id_hash, actor, scopes, csrf_hash, kind, created_at,
-                    expires_at, revoked_at, user_id
+                    expires_at, revoked_at, user_id, organization_id
                 FROM sessions WHERE id_hash = $id
                 """;
             Add(command, "$id", idHash);
@@ -533,7 +560,7 @@ internal sealed partial class SecurityStore
             using var command = connection.CreateCommand();
             command.CommandText = """
                 SELECT id_hash, actor, scopes, csrf_hash, kind, created_at,
-                    expires_at, revoked_at, user_id
+                    expires_at, revoked_at, user_id, organization_id
                 FROM sessions WHERE kind = 'device' ORDER BY created_at DESC
                 """;
             using var reader = command.ExecuteReader();
@@ -555,8 +582,8 @@ internal sealed partial class SecurityStore
             using var command = connection.CreateCommand();
             command.CommandText = """
                 INSERT INTO api_tokens
-                    (token_id, name, prefix, hash, scopes, created_at, expires_at, user_id)
-                VALUES ($id, $name, $prefix, $hash, $scopes, $created, $expires, $user)
+                    (token_id, name, prefix, hash, scopes, created_at, expires_at, user_id, organization_id)
+                VALUES ($id, $name, $prefix, $hash, $scopes, $created, $expires, $user, $org)
                 """;
             Add(command, "$id", token.TokenId);
             Add(command, "$name", token.Name);
@@ -566,6 +593,7 @@ internal sealed partial class SecurityStore
             Add(command, "$created", token.CreatedAt);
             Add(command, "$expires", token.ExpiresAt);
             Add(command, "$user", UserId(token.UserId));
+            Add(command, "$org", token.OrganizationId);
             command.ExecuteNonQuery();
         }
     }
@@ -578,7 +606,7 @@ internal sealed partial class SecurityStore
             using var command = connection.CreateCommand();
             command.CommandText = """
                 SELECT token_id, name, prefix, scopes, created_at, expires_at,
-                    last_used_at, revoked_at, user_id
+                    last_used_at, revoked_at, user_id, organization_id
                 FROM api_tokens WHERE hash = $hash
                 """;
             Add(command, "$hash", hash);
@@ -595,7 +623,7 @@ internal sealed partial class SecurityStore
             using var command = connection.CreateCommand();
             command.CommandText = """
                 SELECT token_id, name, prefix, scopes, created_at, expires_at,
-                    last_used_at, revoked_at, user_id
+                    last_used_at, revoked_at, user_id, organization_id
                 FROM api_tokens ORDER BY created_at DESC
                 """;
             using var reader = command.ExecuteReader();
@@ -784,8 +812,8 @@ internal sealed partial class SecurityStore
             using var command = connection.CreateCommand();
             command.CommandText = """
                 INSERT INTO pairing_codes
-                    (code_hash, scopes, device_name, created_at, expires_at, user_id)
-                VALUES ($hash, $scopes, $device, $created, $expires, $user)
+                    (code_hash, scopes, device_name, created_at, expires_at, user_id, organization_id)
+                VALUES ($hash, $scopes, $device, $created, $expires, $user, $org)
                 """;
             Add(command, "$hash", code.CodeHash);
             Add(command, "$scopes", string.Join(' ', code.Scopes));
@@ -793,6 +821,7 @@ internal sealed partial class SecurityStore
             Add(command, "$created", code.CreatedAt);
             Add(command, "$expires", code.ExpiresAt);
             Add(command, "$user", UserId(code.UserId));
+            Add(command, "$org", code.OrganizationId);
             command.ExecuteNonQuery();
         }
     }
@@ -805,7 +834,7 @@ internal sealed partial class SecurityStore
             using var command = connection.CreateCommand();
             command.CommandText = """
                 SELECT code_hash, scopes, device_name, created_at, expires_at,
-                    used_at, user_id
+                    used_at, user_id, organization_id
                 FROM pairing_codes WHERE code_hash = $hash
                 """;
             Add(command, "$hash", codeHash);
@@ -822,7 +851,8 @@ internal sealed partial class SecurityStore
                 Parse(reader.GetString(3)),
                 Parse(reader.GetString(4)),
                 reader.IsDBNull(5) ? null : Parse(reader.GetString(5)),
-                ReadUserId(reader, 6));
+                ReadUserId(reader, 6),
+                ReadOrganizationId(reader, 7));
             if (record.UsedAt is not null || record.ExpiresAt <= now)
             {
                 return null;
@@ -855,7 +885,8 @@ internal sealed partial class SecurityStore
         Parse(reader.GetString(5)),
         Parse(reader.GetString(6)),
         reader.IsDBNull(7) ? null : Parse(reader.GetString(7)),
-        ReadUserId(reader, 8));
+        ReadUserId(reader, 8),
+        ReadOrganizationId(reader, 9));
 
     private static TokenRecord ReadToken(SqliteDataReader reader) => new(
         reader.GetString(0),
@@ -866,7 +897,19 @@ internal sealed partial class SecurityStore
         reader.IsDBNull(5) ? null : Parse(reader.GetString(5)),
         reader.IsDBNull(6) ? null : Parse(reader.GetString(6)),
         reader.IsDBNull(7) ? null : Parse(reader.GetString(7)),
-        ReadUserId(reader, 8));
+        ReadUserId(reader, 8),
+        ReadOrganizationId(reader, 9));
+
+    private static string? ReadOrganizationId(SqliteDataReader reader, int ordinal)
+    {
+        if (reader.IsDBNull(ordinal))
+        {
+            return null;
+        }
+
+        var value = reader.GetString(ordinal).Trim();
+        return value.Length == 0 ? null : value;
+    }
 
     private static string ReadUserId(SqliteDataReader reader, int ordinal)
     {

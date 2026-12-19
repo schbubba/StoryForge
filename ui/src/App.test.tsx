@@ -121,6 +121,101 @@ describe('App', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('reloads the current organization-scoped page after switching from the header', async () => {
+    const user = userEvent.setup();
+    let activeOrganizationId = 'org_one';
+    const identity = {
+      mode: 'Network',
+      actor: 'owner',
+      scopes: ['read', 'run', 'approve', 'admin'],
+      permissions: ['project.read', 'project.create'],
+      kind: 'owner',
+      userId: 'u_owner',
+      displayName: 'Owner',
+      activeOrganizationId,
+      organizations: [
+        {
+          organizationId: 'org_one',
+          name: 'First organization',
+          ownerUserId: 'u_owner',
+          status: 'active',
+          isActive: true,
+          roles: ['owner'],
+        },
+        {
+          organizationId: 'org_two',
+          name: 'Second organization',
+          ownerUserId: 'u_owner',
+          status: 'active',
+          isActive: false,
+          roles: ['owner'],
+        },
+      ],
+    };
+    const projectFor = (organizationId: string) => ({
+      projectId: `project_${organizationId}`,
+      name:
+        organizationId === 'org_one' ? 'First project' : 'Second project',
+      description: null,
+      status: 'active',
+      runCount: 0,
+      createdAt: '2026-12-19T00:00:00Z',
+      updatedAt: '2026-12-19T00:00:00Z',
+    });
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === '/api/auth/me') {
+        return Promise.resolve(
+          reply({
+            ...identity,
+            activeOrganizationId,
+            organizations: identity.organizations.map((item) => ({
+              ...item,
+              isActive: item.organizationId === activeOrganizationId,
+            })),
+          }),
+        );
+      }
+      if (url === '/api/organizations/active' && init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body)) as {
+          organizationId: string;
+        };
+        activeOrganizationId = body.organizationId;
+        return Promise.resolve(
+          reply(
+            identity.organizations.find(
+              (item) => item.organizationId === activeOrganizationId,
+            ),
+          ),
+        );
+      }
+      if (url.startsWith('/api/projects?')) {
+        return Promise.resolve(reply([projectFor(activeOrganizationId)]));
+      }
+      return Promise.resolve(reply({ error: 'not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/projects']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('First project')).toBeInTheDocument();
+    await user.selectOptions(
+      screen.getByLabelText('Active organization'),
+      'org_two',
+    );
+    expect(await screen.findByText('Second project')).toBeInTheDocument();
+    expect(screen.queryByText('First project')).not.toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.filter(([input]) =>
+        String(input).startsWith('/api/projects?'),
+      ),
+    ).toHaveLength(2);
+  });
+
   it('navigates the primary routes with one h1, empty states and route focus', async () => {
     const user = userEvent.setup();
     const identity = {
@@ -194,6 +289,9 @@ describe('App', () => {
         if (url === '/api/auth/tokens' || url === '/api/auth/devices') {
           return Promise.resolve(reply([]));
         }
+        if (url === '/api/organizations' || url === '/api/invitations') {
+          return Promise.resolve(reply([]));
+        }
         if (url === '/api/workflows') {
           return Promise.resolve(reply({ packages: [], diagnostics: [] }));
         }
@@ -224,6 +322,7 @@ describe('App', () => {
       ['Runs', 'Runs'],
       ['Approvals', 'Approvals'],
       ['Batches', 'Batches'],
+      ['Organizations', 'Organizations'],
       ['Settings', 'Settings'],
       ['Workflows', 'Workflows'],
     ];

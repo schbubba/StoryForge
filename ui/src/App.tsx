@@ -3,6 +3,7 @@ import { Route, Routes } from 'react-router-dom';
 import { api, ApiError, type Me } from './api/client';
 import { onSessionExpired } from './api/session';
 import { SessionPermissionsProvider } from './lib/sessionPermissions';
+import { OrganizationProvider } from './lib/organizationContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoadingState } from './components/Feedback';
 import { Layout } from './components/Layout';
@@ -13,6 +14,7 @@ import { BatchesPage } from './pages/BatchesPage';
 import { CatalogPage } from './pages/CatalogPage';
 import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { OrganizationsPage } from './pages/OrganizationsPage';
 import { ProjectPage } from './pages/ProjectPage';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { SetupPage } from './pages/SetupPage';
@@ -90,21 +92,27 @@ function AppContent() {
 
   return (
     <SessionPermissionsProvider identity={identity}>
-      <Routes>
-        <Route element={<Layout />}>
-          <Route index element={<CatalogPage />} />
-          <Route path="projects" element={<ProjectsPage />} />
-          <Route path="projects/:projectId" element={<ProjectPage />} />
-          <Route path="artifacts" element={<ArtifactsPage />} />
-          <Route path="runs" element={<RunsPage />} />
-          <Route path="runs/:runId" element={<RunPage />} />
-          <Route path="approvals" element={<ApprovalsPage />} />
-          <Route path="batches" element={<BatchesPage />} />
-          <Route path="batches/:batchId" element={<BatchPage />} />
-          <Route path="settings" element={<SettingsPage />} />
-          <Route path="*" element={<NotFoundPage />} />
-        </Route>
-      </Routes>
+      <OrganizationProvider
+        identity={identity}
+        onIdentityChange={(next) => setIdentity(next)}
+      >
+        <Routes>
+          <Route element={<Layout />}>
+            <Route index element={<CatalogPage />} />
+            <Route path="projects" element={<ProjectsPage />} />
+            <Route path="projects/:projectId" element={<ProjectPage />} />
+            <Route path="artifacts" element={<ArtifactsPage />} />
+            <Route path="runs" element={<RunsPage />} />
+            <Route path="runs/:runId" element={<RunPage />} />
+            <Route path="approvals" element={<ApprovalsPage />} />
+            <Route path="batches" element={<BatchesPage />} />
+            <Route path="batches/:batchId" element={<BatchPage />} />
+            <Route path="organizations" element={<OrganizationsPage />} />
+            <Route path="settings" element={<SettingsPage />} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Route>
+        </Routes>
+      </OrganizationProvider>
     </SessionPermissionsProvider>
   );
 }

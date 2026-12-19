@@ -3,6 +3,7 @@ import { authApi } from './authApi';
 import { batchesApi } from './batchesApi';
 import { connectionsApi } from './connectionsApi';
 import { diagnosticsApi } from './diagnosticsApi';
+import { organizationsApi } from './organizationsApi';
 import { projectsApi } from './projectsApi';
 import { runsApi } from './runsApi';
 import { settingsApi } from './settingsApi';
@@ -55,6 +56,10 @@ export type {
   HostSettingsUpdateRequest,
   Me,
   OpenApiDocument,
+  Organization,
+  OrganizationInvitation,
+  OrganizationInvitationRequest,
+  OrganizationMember,
   PairingGrant,
   ProjectApproval,
   ProjectConnectionGrant,
@@ -101,6 +106,7 @@ export const api = {
   ...settingsApi,
   ...diagnosticsApi,
   ...connectionsApi,
+  ...organizationsApi,
   ...workflowsApi,
   ...runsApi,
   ...projectsApi,

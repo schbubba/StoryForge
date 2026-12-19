@@ -4,7 +4,8 @@ namespace StoryForge.App.Security;
 internal sealed record RbacPrincipal(
     string Type,
     string Id,
-    IReadOnlySet<string>? ScopePermissions = null)
+    IReadOnlySet<string>? ScopePermissions = null,
+    string? OrganizationId = null)
 {
     public const string HumanType = "human";
     public const string UserType = "user";
@@ -23,13 +24,15 @@ internal sealed record RbacPrincipal(
             return new RbacPrincipal(
                 ServiceType,
                 identity.ServiceIdentityId,
-                RbacCatalog.PermissionsForScopes(identity.Scopes));
+                RbacCatalog.PermissionsForScopes(identity.Scopes),
+                identity.OrganizationId);
         }
 
         return new RbacPrincipal(
             UserType,
             identity.UserId,
-            RbacCatalog.PermissionsForScopes(identity.Scopes));
+            RbacCatalog.PermissionsForScopes(identity.Scopes),
+            identity.OrganizationId);
     }
 
     public static RbacPrincipal FromContext(Microsoft.AspNetCore.Http.HttpContext context)
@@ -43,10 +46,31 @@ internal sealed record RbacPrincipal(
 internal sealed record OrganizationRecord(
     string OrganizationId,
     string Name,
+    string? Description,
     string OwnerUserId,
     string Status,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt);
+
+internal sealed record OrganizationInvitationRecord(
+    string InvitationId,
+    string OrganizationId,
+    string OrganizationName,
+    string InvitedUserId,
+    string InvitedByUserId,
+    string[] Roles,
+    string Status,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt,
+    DateTimeOffset? RespondedAt,
+    string InvitedDisplayName,
+    string InvitedLoginName);
+
+internal sealed record OrganizationLifecycleSnapshot(
+    OrganizationRecord Organization,
+    IReadOnlyList<string> ActiveInvitationIds,
+    IReadOnlyList<string> ActiveServiceTokenIds,
+    IReadOnlyList<string> ActiveServiceIdentityIds);
 
 internal sealed record RoleAssignmentRecord(
     string AssignmentId,

@@ -3,6 +3,8 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { Layout } from './Layout';
+import { OrganizationProvider } from '../lib/organizationContext';
+import { reply } from '../test/reply';
 
 function Shell() {
   return (
@@ -42,7 +44,7 @@ describe('Layout', () => {
     expect(within(menu).getByText('Workflows')).toBeInTheDocument();
     expect(nav).toHaveAttribute('id', 'primary-navigation');
     expect(nav).toHaveAttribute('data-open', 'false');
-    expect(within(nav).getAllByRole('link')).toHaveLength(7);
+    expect(within(nav).getAllByRole('link')).toHaveLength(8);
     expect(workflows).toHaveAttribute('aria-current', 'page');
 
     await user.tab();
@@ -184,6 +186,80 @@ describe('Layout', () => {
     await user.click(screen.getByRole('link', { name: 'Skip to main content' }));
 
     expect(screen.getByRole('main')).toHaveFocus();
+  });
+
+  it('switches the active organization from the header selector', async () => {
+    const user = userEvent.setup();
+    const identity = {
+      mode: 'Network',
+      actor: 'owner',
+      scopes: ['read', 'admin'],
+      kind: 'owner',
+      userId: 'u_owner',
+      displayName: 'Owner',
+      activeOrganizationId: 'org_one',
+      organizations: [
+        {
+          organizationId: 'org_one',
+          name: 'First organization',
+          ownerUserId: 'u_owner',
+          status: 'active',
+          isActive: true,
+          roles: ['owner'],
+        },
+        {
+          organizationId: 'org_two',
+          name: 'Second organization',
+          ownerUserId: 'u_owner',
+          status: 'active',
+          isActive: false,
+          roles: ['owner'],
+        },
+      ],
+    };
+    const switchedIdentity = {
+      ...identity,
+      activeOrganizationId: 'org_two',
+      organizations: identity.organizations.map((item) => ({
+        ...item,
+        isActive: item.organizationId === 'org_two',
+      })),
+    };
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === '/api/organizations/active' && init?.method === 'PUT') {
+        return Promise.resolve(reply(switchedIdentity.organizations[1]));
+      }
+      if (url === '/api/auth/me') {
+        return Promise.resolve(reply(switchedIdentity));
+      }
+      return Promise.resolve(reply({ error: 'not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <OrganizationProvider identity={identity}>
+          <Shell />
+        </OrganizationProvider>
+      </MemoryRouter>,
+    );
+
+    const select = screen.getByLabelText('Active organization');
+    expect(select).toHaveValue('org_one');
+    await user.selectOptions(select, 'org_two');
+    await waitFor(() => expect(select).toHaveValue('org_two'));
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/organizations/active',
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({ organizationId: 'org_two' }),
+      }),
+    );
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/auth/me',
+      expect.anything(),
+    );
   });
 
   it('announces offline and online changes', async () => {

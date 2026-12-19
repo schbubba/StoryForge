@@ -82,10 +82,27 @@ internal static class RbacRoutePolicy
 
         // Organizations and membership.
         Add("GET", "/api/organizations", RbacScopeKind.Authenticated);
+        Add("GET", "/api/organizations/active", RbacScopeKind.HumanSelf);
+        Add("PUT", "/api/organizations/active", RbacScopeKind.HumanSelf);
         Any("POST", "/api/organizations", RbacPermissions.OrganizationCreate, humanOnly: true);
         Org("GET", "/api/organizations/{organizationId}", RbacPermissions.OrganizationRead);
         Org("PATCH", "/api/organizations/{organizationId}", RbacPermissions.OrganizationUpdate,
             humanOnly: true);
+        Org("POST", "/api/organizations/{organizationId}/disable",
+            RbacPermissions.OrganizationRemove, humanOnly: true);
+        Org("POST", "/api/organizations/{organizationId}/enable",
+            RbacPermissions.OrganizationRemove, humanOnly: true);
+        Org("POST", "/api/organizations/{organizationId}/remove",
+            RbacPermissions.OrganizationRemove, humanOnly: true);
+        Org("GET", "/api/organizations/{organizationId}/invitations",
+            RbacPermissions.OrganizationMembersRead, humanOnly: true);
+        Org("POST", "/api/organizations/{organizationId}/invitations",
+            RbacPermissions.OrganizationMembersManage, humanOnly: true);
+        Org("DELETE", "/api/organizations/{organizationId}/invitations/{invitationId}",
+            RbacPermissions.OrganizationMembersManage, humanOnly: true);
+        Add("GET", "/api/invitations", RbacScopeKind.HumanSelf);
+        Add("POST", "/api/invitations/{invitationId}/accept", RbacScopeKind.HumanSelf);
+        Add("POST", "/api/invitations/{invitationId}/reject", RbacScopeKind.HumanSelf);
         Org("GET", "/api/organizations/{organizationId}/members",
             RbacPermissions.OrganizationMembersRead, humanOnly: true);
         Org("POST", "/api/organizations/{organizationId}/members",
@@ -807,6 +824,7 @@ internal static class RbacEndpointSupport
                 statusCode: StatusCodes.Status401Unauthorized);
         }
 
+        var activeOrganizationId = rbac.EffectiveActiveOrganizationId(principal);
         if (!string.IsNullOrWhiteSpace(requestedOrganizationId))
         {
             if (RequireOrganization(
@@ -818,30 +836,32 @@ internal static class RbacEndpointSupport
                 return problem;
             }
 
+            if (activeOrganizationId is not null
+                && !string.Equals(
+                    requestedOrganizationId.Trim(),
+                    activeOrganizationId,
+                    StringComparison.Ordinal))
+            {
+                return Results.BadRequest(new
+                {
+                    error = "organizationId must match the active organization.",
+                });
+            }
+
             organizationId = requestedOrganizationId.Trim();
             return null;
         }
 
-        var candidates = rbac.ListOrganizations(principal)
-            .Where(organization => rbac.HasOrganizationPermission(
+        if (activeOrganizationId is null
+            || !rbac.HasOrganizationPermission(
                 principal,
-                organization.OrganizationId,
+                activeOrganizationId,
                 RbacPermissions.ProjectCreate))
-            .ToArray();
-        if (candidates.Length == 0)
         {
             return Forbidden();
         }
 
-        if (candidates.Length > 1)
-        {
-            return Results.BadRequest(new
-            {
-                error = "An organizationId is required when you can create projects in more than one organization.",
-            });
-        }
-
-        organizationId = candidates[0].OrganizationId;
+        organizationId = activeOrganizationId;
         return null;
     }
 

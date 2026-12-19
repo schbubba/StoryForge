@@ -27,11 +27,35 @@
         "tags": ["organizations"],
         "operationId": "createOrganization",
         "summary": "Create an organization",
-        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["name"], "properties": {"name": {"type": "string"}}}}}},
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["name"], "properties": {"name": {"type": "string"}, "description": {"type": "string", "nullable": true}}}}}},
         "responses": {
           "201": {"description": "The created organization.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Organization"}}}},
           "400": {"description": "The request is invalid.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
           "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
+    },
+    "/api/organizations/active": {
+      "get": {
+        "tags": ["organizations"],
+        "operationId": "getActiveOrganization",
+        "summary": "Read the active organization",
+        "responses": {
+          "200": {"description": "The active organization.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Organization"}}}},
+          "404": {"description": "No active organization exists.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      },
+      "put": {
+        "tags": ["organizations"],
+        "operationId": "setActiveOrganization",
+        "summary": "Select the active organization",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ActiveOrganizationRequest"}}}},
+        "responses": {
+          "200": {"description": "The selected organization.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Organization"}}}},
+          "400": {"description": "The request is invalid.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "404": {"description": "The organization was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "409": {"description": "The organization is not active.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
         }
       }
     },
@@ -49,14 +73,135 @@
       "patch": {
         "tags": ["organizations"],
         "operationId": "updateOrganization",
-        "summary": "Rename an organization",
+        "summary": "Update an organization profile",
         "parameters": [{"name": "organizationId", "in": "path", "required": true, "schema": {"type": "string"}}],
-        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["name"], "properties": {"name": {"type": "string"}}}}}},
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "properties": {"name": {"type": "string", "nullable": true}, "description": {"type": "string", "nullable": true, "description": "Null leaves the description unchanged. An empty string clears it."}}}}}},
         "responses": {
           "200": {"description": "The updated organization.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Organization"}}}},
           "400": {"description": "The request is invalid.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
           "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
           "404": {"description": "The organization was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
+    },
+    "/api/organizations/{organizationId}/disable": {
+      "post": {
+        "tags": ["organizations"],
+        "operationId": "disableOrganization",
+        "summary": "Disable an organization",
+        "parameters": [{"name": "organizationId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "The disabled organization.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Organization"}}}},
+          "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "404": {"description": "The organization was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "409": {"description": "The organization cannot change state.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
+    },
+    "/api/organizations/{organizationId}/enable": {
+      "post": {
+        "tags": ["organizations"],
+        "operationId": "enableOrganization",
+        "summary": "Enable a disabled organization",
+        "parameters": [{"name": "organizationId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "The enabled organization.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Organization"}}}},
+          "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "404": {"description": "The organization was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "409": {"description": "The organization cannot change state.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
+    },
+    "/api/organizations/{organizationId}/remove": {
+      "post": {
+        "tags": ["organizations"],
+        "operationId": "removeOrganization",
+        "summary": "Remove an organization",
+        "parameters": [{"name": "organizationId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "The removed organization.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Organization"}}}},
+          "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "404": {"description": "The organization was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "409": {"description": "The organization cannot be removed.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
+    },
+    "/api/organizations/{organizationId}/invitations": {
+      "get": {
+        "tags": ["organizations"],
+        "operationId": "listOrganizationInvitations",
+        "summary": "List organization invitations",
+        "parameters": [{"name": "organizationId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "Invitations for the organization.", "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/OrganizationInvitation"}}}}},
+          "404": {"description": "The organization was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      },
+      "post": {
+        "tags": ["organizations"],
+        "operationId": "createOrganizationInvitation",
+        "summary": "Invite an existing user to an organization",
+        "parameters": [{"name": "organizationId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrganizationInvitationRequest"}}}},
+        "responses": {
+          "201": {"description": "The created invitation.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrganizationInvitation"}}}},
+          "400": {"description": "The request is invalid.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "404": {"description": "The organization or user was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "409": {"description": "The invitation conflicts with an existing membership or pending invitation.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
+    },
+    "/api/organizations/{organizationId}/invitations/{invitationId}": {
+      "delete": {
+        "tags": ["organizations"],
+        "operationId": "revokeOrganizationInvitation",
+        "summary": "Revoke an organization invitation",
+        "parameters": [{"name": "organizationId", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "invitationId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "204": {"description": "The invitation was revoked."},
+          "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "404": {"description": "The invitation was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "409": {"description": "The invitation is not pending.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
+    },
+    "/api/invitations": {
+      "get": {
+        "tags": ["organizations"],
+        "operationId": "listMyInvitations",
+        "summary": "List pending invitations for the current user",
+        "responses": {
+          "200": {"description": "Pending invitations.", "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/OrganizationInvitation"}}}}},
+          "401": {"description": "Authentication is required.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
+    },
+    "/api/invitations/{invitationId}/accept": {
+      "post": {
+        "tags": ["organizations"],
+        "operationId": "acceptInvitation",
+        "summary": "Accept an organization invitation",
+        "parameters": [{"name": "invitationId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "The accepted invitation.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrganizationInvitation"}}}},
+          "401": {"description": "Authentication is required.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "404": {"description": "The invitation was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "409": {"description": "The invitation is not pending or the organization is not active.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
+    },
+    "/api/invitations/{invitationId}/reject": {
+      "post": {
+        "tags": ["organizations"],
+        "operationId": "rejectInvitation",
+        "summary": "Reject an organization invitation",
+        "parameters": [{"name": "invitationId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "The rejected invitation.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrganizationInvitation"}}}},
+          "401": {"description": "Authentication is required.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "404": {"description": "The invitation was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "409": {"description": "The invitation is not pending.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
         }
       }
     },
@@ -7494,17 +7639,21 @@
           "principalType": { "type": "string", "nullable": true },
           "serviceIdentityId": { "type": "string", "nullable": true },
           "delegatedByUserId": { "type": "string", "nullable": true },
+          "activeOrganizationId": { "type": "string", "nullable": true },
           "permissions": { "type": "array", "items": { "type": "string" }, "nullable": true },
           "organizations": {
             "type": "array",
             "nullable": true,
             "items": {
               "type": "object",
-              "required": ["organizationId", "name", "ownerUserId", "roles"],
+              "required": ["organizationId", "name", "ownerUserId", "status", "isActive", "roles"],
               "properties": {
                 "organizationId": { "type": "string" },
                 "name": { "type": "string" },
+                "description": { "type": "string", "nullable": true },
                 "ownerUserId": { "type": "string" },
+                "status": { "type": "string" },
+                "isActive": { "type": "boolean" },
                 "roles": { "type": "array", "items": { "type": "string" } }
               }
             }
@@ -7513,16 +7662,52 @@
       },
       "Organization": {
         "type": "object",
-        "required": ["organizationId", "name", "ownerUserId", "status", "roles", "permissions", "createdAt", "updatedAt"],
+        "required": ["organizationId", "name", "ownerUserId", "status", "isActive", "roles", "permissions", "createdAt", "updatedAt"],
         "properties": {
           "organizationId": { "type": "string" },
           "name": { "type": "string" },
+          "description": { "type": "string", "nullable": true },
           "ownerUserId": { "type": "string" },
           "status": { "type": "string" },
+          "isActive": { "type": "boolean" },
           "roles": { "type": "array", "items": { "type": "string" } },
           "permissions": { "type": "array", "items": { "type": "string" } },
           "createdAt": { "type": "string", "format": "date-time" },
           "updatedAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "ActiveOrganizationRequest": {
+        "type": "object",
+        "required": ["organizationId"],
+        "properties": {
+          "organizationId": { "type": "string" }
+        }
+      },
+      "OrganizationInvitation": {
+        "type": "object",
+        "required": ["invitationId", "organizationId", "organizationName", "invitedUserId", "invitedDisplayName", "invitedLoginName", "invitedByUserId", "roles", "status", "createdAt", "updatedAt"],
+        "properties": {
+          "invitationId": { "type": "string" },
+          "organizationId": { "type": "string" },
+          "organizationName": { "type": "string" },
+          "invitedUserId": { "type": "string" },
+          "invitedDisplayName": { "type": "string" },
+          "invitedLoginName": { "type": "string" },
+          "invitedByUserId": { "type": "string", "nullable": true },
+          "roles": { "type": "array", "items": { "type": "string" } },
+          "status": { "type": "string" },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" },
+          "respondedAt": { "type": "string", "format": "date-time", "nullable": true }
+        }
+      },
+      "OrganizationInvitationRequest": {
+        "type": "object",
+        "required": ["roles"],
+        "properties": {
+          "userId": { "type": "string", "nullable": true },
+          "loginName": { "type": "string", "nullable": true },
+          "roles": { "type": "array", "items": { "type": "string" } }
         }
       },
       "OrganizationMember": {

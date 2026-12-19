@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { errorMessage } from '../lib/format';
+import { useOrganization } from '../lib/organizationContext';
 
 const links = [
   { to: '/', label: 'Workflows', end: true },
@@ -8,11 +10,16 @@ const links = [
   { to: '/runs', label: 'Runs' },
   { to: '/approvals', label: 'Approvals' },
   { to: '/batches', label: 'Batches' },
+  { to: '/organizations', label: 'Organizations' },
   { to: '/settings', label: 'Settings' },
 ];
 
 export function Layout() {
   const location = useLocation();
+  const organization = useOrganization();
+  const [organizationError, setOrganizationError] = useState<string | null>(
+    null,
+  );
   const mainRef = useRef<HTMLElement>(null);
   const previousPath = useRef(location.pathname);
   const navMenuRef = useRef<HTMLDivElement>(null);
@@ -116,6 +123,49 @@ export function Layout() {
         <Link to="/" className="brand">
           StoryForge
         </Link>
+        {organization.organizations.length > 0 && (
+          <div className="organization-switcher">
+            <label htmlFor="active-organization">Organization</label>
+            <select
+              id="active-organization"
+              aria-label="Active organization"
+              value={organization.activeOrganizationId ?? ''}
+              disabled={organization.switching !== null}
+              onChange={(event) => {
+                const next = event.target.value;
+                if (!next || next === organization.activeOrganizationId) {
+                  return;
+                }
+                setOrganizationError(null);
+                void organization.switchOrganization(next).catch((cause) => {
+                  setOrganizationError(errorMessage(cause));
+                });
+              }}
+            >
+              {!organization.activeOrganizationId && (
+                <option value="" disabled>
+                  No active organization
+                </option>
+              )}
+              {organization.organizations.map((item) => (
+                <option
+                  key={item.organizationId}
+                  value={item.organizationId}
+                >
+                  {item.name}
+                  {item.status && item.status !== 'active'
+                    ? ` (${item.status})`
+                    : ''}
+                </option>
+              ))}
+            </select>
+            {organizationError && (
+              <span className="field-error" role="alert">
+                {organizationError}
+              </span>
+            )}
+          </div>
+        )}
         <div className="primary-nav" ref={navMenuRef}>
           <button
             ref={menuButtonRef}
@@ -172,7 +222,7 @@ export function Layout() {
         </div>
       )}
       <main className="content" id="main-content" tabIndex={-1} ref={mainRef}>
-        <Outlet />
+        <Outlet key={organization.activeOrganizationId ?? 'no-organization'} />
       </main>
     </div>
   );

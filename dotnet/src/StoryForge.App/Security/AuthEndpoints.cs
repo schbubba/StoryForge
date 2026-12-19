@@ -313,6 +313,7 @@ internal static class AuthEndpoints
                     : rbac.EffectivePermissions(principal)
                         .OrderBy(permission => permission, StringComparer.Ordinal)
                         .ToArray();
+                var activeOrganizationId = rbac?.EffectiveActiveOrganizationId(principal);
                 var organizations = rbac is null
                     ? null
                     : rbac.ListOrganizations(principal)
@@ -320,7 +321,13 @@ internal static class AuthEndpoints
                         {
                             organizationId = organization.OrganizationId,
                             name = organization.Name,
+                            description = organization.Description,
                             ownerUserId = organization.OwnerUserId,
+                            status = organization.Status,
+                            isActive = string.Equals(
+                                organization.OrganizationId,
+                                activeOrganizationId,
+                                StringComparison.Ordinal),
                             roles = rbac.OrganizationRoles(
                                 principal,
                                 organization.OrganizationId),
@@ -337,6 +344,7 @@ internal static class AuthEndpoints
                     principalType = identity.PrincipalType,
                     serviceIdentityId = identity.ServiceIdentityId,
                     delegatedByUserId = identity.DelegatedByUserId,
+                    activeOrganizationId,
                     permissions,
                     organizations,
                 });
@@ -353,6 +361,7 @@ internal static class AuthEndpoints
                     createdAt = session.CreatedAt,
                     expiresAt = session.ExpiresAt,
                     revokedAt = session.RevokedAt,
+                    organizationId = session.OrganizationId,
                 })));
 
         app.MapDelete(
@@ -403,6 +412,7 @@ internal static class AuthEndpoints
                     expiresAt = token.ExpiresAt,
                     lastUsedAt = token.LastUsedAt,
                     revokedAt = token.RevokedAt,
+                    organizationId = token.OrganizationId,
                 })));
 
         app.MapPost(
@@ -439,12 +449,17 @@ internal static class AuthEndpoints
                     var lifetime = request.ExpiresInDays is null
                         ? (TimeSpan?)null
                         : TimeSpan.FromDays(request.ExpiresInDays.Value);
+                    var identity = context.Items["storivara.identity"] as AuthIdentity;
+                    var activeOrganizationId = identity is null || rbac is null
+                        ? null
+                        : rbac.EffectiveActiveOrganizationId(RbacPrincipal.From(identity));
                     var created = security.CreateToken(
                         request.Name,
                         request.Scopes ?? [],
                         lifetime,
-                        (context.Items["storivara.identity"] as AuthIdentity)?.UserId,
-                        CanGrantAuditScopes(context, request.Scopes));
+                        identity?.UserId,
+                        CanGrantAuditScopes(context, request.Scopes),
+                        activeOrganizationId);
                     RecordWithRollback(
                         () => security.Events.Write(
                             "token_create",
@@ -534,13 +549,18 @@ internal static class AuthEndpoints
 
                 try
                 {
+                    var identity = context.Items["storivara.identity"] as AuthIdentity;
+                    var activeOrganizationId = identity is null || rbac is null
+                        ? null
+                        : rbac.EffectiveActiveOrganizationId(RbacPrincipal.From(identity));
                     var grant = security.CreatePairingCode(
                         request.Scopes ?? [],
                         request.DeviceName ?? "device",
                         host,
                         security.Fingerprint,
-                        (context.Items["storivara.identity"] as AuthIdentity)?.UserId,
-                        CanGrantAuditScopes(context, request.Scopes));
+                        identity?.UserId,
+                        CanGrantAuditScopes(context, request.Scopes),
+                        activeOrganizationId);
                     RecordWithRollback(
                         () => security.Events.Write(
                             "pairing_code",

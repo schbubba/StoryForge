@@ -186,6 +186,12 @@ export type OpenApiDocument = {
     description?: string;
   };
 };
+export type Organization = components['schemas']['Organization'];
+export type OrganizationInvitation =
+  components['schemas']['OrganizationInvitation'];
+export type OrganizationMember = components['schemas']['OrganizationMember'];
+export type OrganizationInvitationRequest =
+  components['schemas']['OrganizationInvitationRequest'];
 export type Me = {
   mode: string;
   actor: string;
@@ -196,11 +202,15 @@ export type Me = {
   principalType?: string;
   serviceIdentityId?: string | null;
   delegatedByUserId?: string | null;
+  activeOrganizationId?: string | null;
   permissions?: string[];
   organizations?: {
     organizationId: string;
     name: string;
+    description?: string | null;
     ownerUserId: string;
+    status?: string;
+    isActive?: boolean;
     roles: string[];
   }[];
 };
@@ -211,6 +221,7 @@ export type Device = {
   createdAt: string;
   expiresAt: string;
   revokedAt: string | null;
+  organizationId?: string | null;
 };
 export type PairingGrant = {
   code: string;
@@ -228,6 +239,7 @@ export type ApiToken = {
   expiresAt: string | null;
   lastUsedAt: string | null;
   revokedAt: string | null;
+  organizationId?: string | null;
 };
 export type CreatedToken = {
   tokenId: string;

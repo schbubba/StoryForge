@@ -12,6 +12,7 @@ public static class RbacPermissions
     public const string OrganizationMembersRead = "organization.members.read";
     public const string OrganizationMembersManage = "organization.members.manage";
     public const string OrganizationOwnershipTransfer = "organization.ownership.transfer";
+    public const string OrganizationRemove = "organization.remove";
     public const string OrganizationServiceIdentitiesRead = "organization.service_identities.read";
     public const string OrganizationServiceIdentitiesManage = "organization.service_identities.manage";
 
@@ -51,6 +52,7 @@ public static class RbacPermissions
         OrganizationMembersRead,
         OrganizationMembersManage,
         OrganizationOwnershipTransfer,
+        OrganizationRemove,
         OrganizationServiceIdentitiesRead,
         OrganizationServiceIdentitiesManage,
         ProjectCreate,
@@ -106,7 +108,6 @@ public static class RbacPermissions
     /// </summary>
     public static readonly IReadOnlySet<string> InstallationScoped = new HashSet<string>(
         [
-            OrganizationCreate,
             InstallationRead,
             InstallationManage,
             AuthManage,
@@ -124,6 +125,7 @@ public static class RbacPermissions
             OrganizationMembersRead,
             OrganizationMembersManage,
             OrganizationOwnershipTransfer,
+            OrganizationRemove,
             OrganizationServiceIdentitiesRead,
             OrganizationServiceIdentitiesManage,
             ProjectCreate,
@@ -179,10 +181,12 @@ public static class RbacCatalog
             .Where(permission => !RbacPermissions.InstallationScoped.Contains(permission))
             .ToHashSet(StringComparer.Ordinal);
         var administrator = owner
-            .Where(permission => permission != RbacPermissions.OrganizationOwnershipTransfer)
+            .Where(permission => permission != RbacPermissions.OrganizationOwnershipTransfer
+                && permission != RbacPermissions.OrganizationRemove)
             .ToHashSet(StringComparer.Ordinal);
         var manager = new HashSet<string>(
             [
+                RbacPermissions.OrganizationCreate,
                 RbacPermissions.OrganizationRead,
                 RbacPermissions.OrganizationMembersRead,
                 RbacPermissions.ProjectCreate,
@@ -206,6 +210,7 @@ public static class RbacCatalog
             StringComparer.Ordinal);
         var contributor = new HashSet<string>(
             [
+                RbacPermissions.OrganizationCreate,
                 RbacPermissions.OrganizationRead,
                 RbacPermissions.ProjectRead,
                 RbacPermissions.ProjectExport,
@@ -220,6 +225,7 @@ public static class RbacCatalog
             StringComparer.Ordinal);
         var viewer = new HashSet<string>(
             [
+                RbacPermissions.OrganizationCreate,
                 RbacPermissions.OrganizationRead,
                 RbacPermissions.OrganizationMembersRead,
                 RbacPermissions.ProjectRead,

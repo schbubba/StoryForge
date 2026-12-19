@@ -8,9 +8,16 @@ using StoryForge.Core.Users;
 
 namespace StoryForge.App.Security;
 
-internal sealed record OrganizationCreateRequest(string? Name);
+internal sealed record OrganizationCreateRequest(string? Name, string? Description);
 
-internal sealed record OrganizationUpdateRequest(string? Name);
+internal sealed record OrganizationUpdateRequest(string? Name, string? Description);
+
+internal sealed record OrganizationInvitationRequest(
+    string? UserId,
+    string? LoginName,
+    string[]? Roles);
+
+internal sealed record ActiveOrganizationRequest(string? OrganizationId);
 
 internal sealed record OrganizationMemberRequest(string? UserId, string[]? Roles);
 
@@ -93,6 +100,61 @@ internal static class RbacEndpoints
                     .ToArray());
             });
 
+        app.MapGet(
+            "/api/organizations/active",
+            (HttpContext context) =>
+            {
+                var principal = RbacEndpointSupport.Principal(context);
+                if (principal is null)
+                {
+                    return Unauthorized();
+                }
+
+                var active = rbac.ActiveOrganization(principal);
+                return active is null
+                    ? Results.NotFound(new { error = "No active organization." })
+                    : Results.Ok(OrganizationDto(rbac, principal, active));
+            });
+
+        app.MapPut(
+            "/api/organizations/active",
+            (ActiveOrganizationRequest request, HttpContext context) =>
+            {
+                var principal = RbacEndpointSupport.Principal(context);
+                if (principal is null)
+                {
+                    return Unauthorized();
+                }
+
+                var organizationId = (request.OrganizationId ?? string.Empty).Trim();
+                if (organizationId.Length == 0)
+                {
+                    return Results.BadRequest(new { error = "organizationId is required." });
+                }
+
+                var organization = rbac.Store.GetOrganization(organizationId);
+                if (organization is null
+                    || !rbac.CanSeeOrganization(principal, organizationId))
+                {
+                    return OrganizationNotFound(organizationId);
+                }
+
+                if (!string.Equals(organization.Status, "active", StringComparison.Ordinal))
+                {
+                    return Results.Conflict(new
+                    {
+                        error = $"Organization '{organizationId}' is {organization.Status} and cannot be selected.",
+                    });
+                }
+
+                if (!rbac.TrySetActiveOrganization(principal, organizationId))
+                {
+                    return RbacEndpointSupport.Forbidden();
+                }
+
+                return Results.Ok(OrganizationDto(rbac, principal, organization));
+            });
+
         app.MapPost(
             "/api/organizations",
             (OrganizationCreateRequest request, HttpContext context) =>
@@ -107,10 +169,30 @@ internal static class RbacEndpoints
                     return RbacEndpointSupport.Forbidden();
                 }
 
-                var name = ValidateName(request.Name, "Organization name", 120);
+                string name;
+                string? description;
+                try
+                {
+                    name = ValidateName(request.Name, "Organization name", 120);
+                    description = ValidateOptionalText(request.Description, "description", 500);
+                }
+                catch (ArgumentException exception)
+                {
+                    return Results.BadRequest(new { error = exception.Message });
+                }
+
+                var principal = RbacEndpointSupport.Principal(context)!;
+                if (principal.OrganizationId is not null)
+                {
+                    return Results.Json(
+                        new { error = "An organization-bound credential cannot create organizations." },
+                        statusCode: StatusCodes.Status403Forbidden);
+                }
+
                 var actor = RbacEndpointSupport.OwnerIdOf(RbacEndpointSupport.Identity(context))
                     ?? UserIds.LocalOwner;
-                var created = rbac.Store.CreateOrganization(name, actor);
+                var created = rbac.Store.CreateOrganization(name, description, actor);
+                rbac.TrySetActiveOrganization(principal, created.OrganizationId);
                 AuditEndpointSupport.Record(
                     context,
                     audit,
@@ -121,14 +203,11 @@ internal static class RbacEndpoints
                     "info",
                     "organization",
                     created.OrganizationId,
-                    new { name = created.Name },
+                    new { name = created.Name, description = created.Description },
                     rollback: () => rbac.Store.DeleteOrganizationForRollback(created.OrganizationId));
                 return Results.Created(
                     $"/api/organizations/{created.OrganizationId}",
-                    OrganizationDto(
-                        rbac,
-                        RbacEndpointSupport.Principal(context)!,
-                        created));
+                    OrganizationDto(rbac, principal, created));
             });
 
         app.MapGet(
@@ -162,8 +241,23 @@ internal static class RbacEndpoints
                     return OrganizationNotFound(organizationId);
                 }
 
-                var name = ValidateName(request.Name, "Organization name", 120);
-                var updated = rbac.Store.UpdateOrganizationName(organizationId, name);
+                string name;
+                string? description;
+                try
+                {
+                    name = request.Name is null
+                        ? previous.Name
+                        : ValidateName(request.Name, "Organization name", 120);
+                    description = request.Description is null
+                        ? previous.Description
+                        : ValidateOptionalText(request.Description, "description", 500);
+                }
+                catch (ArgumentException exception)
+                {
+                    return Results.BadRequest(new { error = exception.Message });
+                }
+
+                var updated = rbac.Store.UpdateOrganization(organizationId, name, description);
                 if (updated is null)
                 {
                     return OrganizationNotFound(organizationId);
@@ -179,15 +273,19 @@ internal static class RbacEndpoints
                     "info",
                     "organization",
                     organizationId,
-                    new { name = updated.Name },
-                    rollback: () => rbac.Store.UpdateOrganizationName(
+                    new { name = updated.Name, description = updated.Description },
+                    rollback: () => rbac.Store.UpdateOrganization(
                         organizationId,
-                        previous.Name));
+                        previous.Name,
+                        previous.Description));
                 return Results.Ok(OrganizationDto(
                     rbac,
                     RbacEndpointSupport.Principal(context)!,
                     updated));
             });
+
+        MapOrganizationLifecycle(app, rbac, audit);
+        MapOrganizationInvitations(app, rbac, audit);
 
         app.MapGet(
             "/api/organizations/{organizationId}/members",
@@ -560,6 +658,18 @@ internal static class RbacEndpoints
                     return Results.NotFound(new { error = $"User '{newOwnerId}' was not found." });
                 }
 
+                if (!string.Equals(organization.OwnerUserId, newOwnerId, StringComparison.Ordinal)
+                    && !rbac.Store.HasActiveOrganizationRole(
+                        organizationId,
+                        RbacPrincipal.UserType,
+                        newOwnerId))
+                {
+                    return Results.NotFound(new
+                    {
+                        error = $"User '{newOwnerId}' was not found in this organization.",
+                    });
+                }
+
                 string previousOwnerRole;
                 try
                 {
@@ -582,11 +692,19 @@ internal static class RbacEndpoints
                     RbacPrincipal.UserType,
                     newOwnerId);
                 var actor = RbacEndpointSupport.OwnerIdOf(RbacEndpointSupport.Identity(context));
-                var updated = rbac.Store.TransferOrganizationOwner(
-                    organizationId,
-                    newOwnerId,
-                    previousOwnerRole,
-                    actor);
+                OrganizationRecord updated;
+                try
+                {
+                    updated = rbac.Store.TransferOrganizationOwner(
+                        organizationId,
+                        newOwnerId,
+                        previousOwnerRole,
+                        actor);
+                }
+                catch (InvalidOperationException exception)
+                {
+                    return Results.Conflict(new { error = exception.Message });
+                }
                 AuditEndpointSupport.Record(
                     context,
                     audit,
@@ -616,6 +734,389 @@ internal static class RbacEndpoints
             });
 
         MapServiceIdentities(app, security, rbac, audit);
+    }
+
+    private static void MapOrganizationLifecycle(
+        WebApplication app,
+        RbacService rbac,
+        AuditTrail? audit)
+    {
+        void MapLifecycle(
+            string suffix,
+            string targetStatus,
+            string action,
+            string auditAction)
+        {
+            app.MapPost(
+                $"/api/organizations/{{organizationId}}/{suffix}",
+                (string organizationId, HttpContext context) =>
+                {
+                    if (AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
+                    {
+                        return unavailable;
+                    }
+
+                    var organization = rbac.Store.GetOrganization(organizationId);
+                    if (organization is null)
+                    {
+                        return OrganizationNotFound(organizationId);
+                    }
+
+                    if (string.Equals(
+                            organization.OrganizationId,
+                            OrganizationIds.LocalOrganization,
+                            StringComparison.Ordinal)
+                        && targetStatus == "removed")
+                    {
+                        return Results.Conflict(new
+                        {
+                            error = "The local organization cannot be removed.",
+                        });
+                    }
+
+                    OrganizationLifecycleSnapshot snapshot;
+                    OrganizationRecord? updated;
+                    try
+                    {
+                        snapshot = rbac.Store.SnapshotOrganizationLifecycle(organizationId);
+                        updated = rbac.Store.SetOrganizationStatus(organizationId, targetStatus);
+                    }
+                    catch (InvalidOperationException exception)
+                    {
+                        return Results.Conflict(new { error = exception.Message });
+                    }
+
+                    if (updated is null)
+                    {
+                        return OrganizationNotFound(organizationId);
+                    }
+
+                    AuditEndpointSupport.Record(
+                        context,
+                        audit,
+                        auditAction,
+                        "administration",
+                        action,
+                        "success",
+                        targetStatus == "removed" ? "warning" : "info",
+                        "organization",
+                        organizationId,
+                        new { name = updated.Name, status = updated.Status },
+                        rollback: () => rbac.Store.RestoreOrganizationLifecycle(snapshot));
+                    return Results.Ok(OrganizationDto(
+                        rbac,
+                        RbacEndpointSupport.Principal(context)!,
+                        updated));
+                });
+        }
+
+        MapLifecycle("disable", "disabled", "disable", "organization.disabled");
+        MapLifecycle("enable", "active", "enable", "organization.enabled");
+        MapLifecycle("remove", "removed", "remove", "organization.removed");
+    }
+
+    private static void MapOrganizationInvitations(
+        WebApplication app,
+        RbacService rbac,
+        AuditTrail? audit)
+    {
+        app.MapGet(
+            "/api/organizations/{organizationId}/invitations",
+            (string organizationId, HttpContext context) =>
+            {
+                var principal = RbacEndpointSupport.Principal(context);
+                var organization = rbac.Store.GetOrganization(organizationId);
+                if (principal is null
+                    || organization is null
+                    || !rbac.CanSeeOrganization(principal, organizationId))
+                {
+                    return OrganizationNotFound(organizationId);
+                }
+
+                return Results.Ok(rbac.Store.ListOrganizationInvitations(organizationId)
+                    .Select(InvitationDto)
+                    .ToArray());
+            });
+
+        app.MapPost(
+            "/api/organizations/{organizationId}/invitations",
+            (string organizationId, OrganizationInvitationRequest request, HttpContext context) =>
+            {
+                if (AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
+                {
+                    return unavailable;
+                }
+
+                var organization = rbac.Store.GetOrganization(organizationId);
+                if (organization is null)
+                {
+                    return OrganizationNotFound(organizationId);
+                }
+
+                if (!string.Equals(organization.Status, "active", StringComparison.Ordinal))
+                {
+                    return Results.Conflict(new
+                    {
+                        error = $"Organization '{organizationId}' is {organization.Status} and cannot receive invitations.",
+                    });
+                }
+
+                var userId = (request.UserId ?? string.Empty).Trim();
+                var loginName = (request.LoginName ?? string.Empty).Trim();
+                UserRecord? target = null;
+                if (userId.Length > 0)
+                {
+                    target = rbac.Store.GetUser(userId);
+                }
+                else if (loginName.Length > 0)
+                {
+                    var login = rbac.Store.FindUserLogin(loginName);
+                    target = login is null ? null : rbac.Store.GetUser(login.UserId);
+                    if (target is null
+                        && string.Equals(
+                            rbac.Store.GetOwner()?.Name,
+                            loginName,
+                            StringComparison.Ordinal))
+                    {
+                        target = rbac.Store.GetUser(UserIds.LocalOwner);
+                    }
+                }
+
+                if (target is null
+                    || !string.Equals(target.Status, "active", StringComparison.Ordinal))
+                {
+                    var lookup = userId.Length > 0 ? userId : loginName;
+                    return Results.NotFound(new
+                    {
+                        error = $"User '{lookup}' was not found.",
+                    });
+                }
+
+                string[] roles;
+                try
+                {
+                    roles = ValidateAssignableRoles(request.Roles, requireAtLeastOne: true);
+                }
+                catch (ArgumentException exception)
+                {
+                    return Results.BadRequest(new { error = exception.Message });
+                }
+
+                OrganizationInvitationRecord created;
+                try
+                {
+                    created = rbac.Store.CreateOrganizationInvitation(
+                        organizationId,
+                        target.UserId,
+                        roles,
+                        RbacEndpointSupport.OwnerIdOf(RbacEndpointSupport.Identity(context)));
+                }
+                catch (KeyNotFoundException exception)
+                {
+                    return Results.NotFound(new { error = exception.Message });
+                }
+                catch (InvalidOperationException exception)
+                {
+                    return Results.Conflict(new { error = exception.Message });
+                }
+
+                AuditEndpointSupport.Record(
+                    context,
+                    audit,
+                    "organization.invitation.created",
+                    "administration",
+                    "create_invitation",
+                    "success",
+                    "info",
+                    "organization",
+                    organizationId,
+                    new { invitationId = created.InvitationId, target.UserId, roles = created.Roles },
+                    rollback: () =>
+                        rbac.Store.DeleteOrganizationInvitationForRollback(created.InvitationId));
+                return Results.Created(
+                    $"/api/organizations/{organizationId}/invitations/{created.InvitationId}",
+                    InvitationDto(created));
+            });
+
+        app.MapDelete(
+            "/api/organizations/{organizationId}/invitations/{invitationId}",
+            (string organizationId, string invitationId, HttpContext context) =>
+            {
+                if (AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
+                {
+                    return unavailable;
+                }
+
+                var previous = rbac.Store.FindOrganizationInvitation(invitationId);
+                if (previous is null
+                    || !string.Equals(
+                        previous.OrganizationId,
+                        organizationId,
+                        StringComparison.Ordinal))
+                {
+                    return InvitationNotFound(invitationId);
+                }
+
+                OrganizationInvitationRecord? revoked;
+                try
+                {
+                    revoked = rbac.Store.RevokeOrganizationInvitation(
+                        organizationId,
+                        invitationId);
+                }
+                catch (InvalidOperationException exception)
+                {
+                    return Results.Conflict(new { error = exception.Message });
+                }
+
+                if (revoked is null)
+                {
+                    return InvitationNotFound(invitationId);
+                }
+
+                AuditEndpointSupport.Record(
+                    context,
+                    audit,
+                    "organization.invitation.revoked",
+                    "administration",
+                    "revoke_invitation",
+                    "success",
+                    "info",
+                    "organization",
+                    organizationId,
+                    new { invitationId, previous.InvitedUserId },
+                    rollback: () => rbac.Store.RestoreOrganizationInvitation(
+                        invitationId,
+                        previous.Status,
+                        previous.RespondedAt));
+                return Results.NoContent();
+            });
+
+        app.MapGet(
+            "/api/invitations",
+            (HttpContext context) =>
+            {
+                var principal = RbacEndpointSupport.Principal(context);
+                if (principal is null || !principal.IsUser)
+                {
+                    return Unauthorized();
+                }
+
+                return Results.Ok(rbac.Store.ListPendingInvitationsForUser(principal.Id)
+                    .Where(invitation =>
+                        principal.OrganizationId is null
+                        || string.Equals(
+                            invitation.OrganizationId,
+                            principal.OrganizationId,
+                            StringComparison.Ordinal))
+                    .Select(InvitationDto)
+                    .ToArray());
+            });
+
+        app.MapPost(
+            "/api/invitations/{invitationId}/accept",
+            (string invitationId, HttpContext context) => AcceptOrRejectInvitation(
+                rbac,
+                audit,
+                context,
+                invitationId,
+                accept: true));
+
+        app.MapPost(
+            "/api/invitations/{invitationId}/reject",
+            (string invitationId, HttpContext context) => AcceptOrRejectInvitation(
+                rbac,
+                audit,
+                context,
+                invitationId,
+                accept: false));
+    }
+
+    private static IResult AcceptOrRejectInvitation(
+        RbacService rbac,
+        AuditTrail? audit,
+        HttpContext context,
+        string invitationId,
+        bool accept)
+    {
+        if (AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
+        {
+            return unavailable;
+        }
+
+        var principal = RbacEndpointSupport.Principal(context);
+        if (principal is null || !principal.IsUser)
+        {
+            return Unauthorized();
+        }
+
+        var previous = rbac.Store.FindOrganizationInvitation(invitationId);
+        if (previous is null
+            || !string.Equals(previous.InvitedUserId, principal.Id, StringComparison.Ordinal)
+            || (principal.OrganizationId is not null
+                && !string.Equals(
+                    previous.OrganizationId,
+                    principal.OrganizationId,
+                    StringComparison.Ordinal)))
+        {
+            return InvitationNotFound(invitationId);
+        }
+
+        var previousRoles = rbac.Store.GetActiveOrganizationRoles(
+            previous.OrganizationId,
+            RbacPrincipal.UserType,
+            principal.Id);
+        var previousProjectRoles = SnapshotProjectRoles(
+            rbac,
+            previous.OrganizationId,
+            principal.Id);
+        OrganizationInvitationRecord? updated;
+        try
+        {
+            updated = accept
+                ? rbac.Store.AcceptOrganizationInvitation(invitationId, principal.Id)
+                : rbac.Store.RejectOrganizationInvitation(invitationId, principal.Id);
+        }
+        catch (InvalidOperationException exception)
+        {
+            return Results.Conflict(new { error = exception.Message });
+        }
+
+        if (updated is null)
+        {
+            return InvitationNotFound(invitationId);
+        }
+
+        AuditEndpointSupport.Record(
+            context,
+            audit,
+            accept
+                ? "organization.invitation.accepted"
+                : "organization.invitation.rejected",
+            "administration",
+            accept ? "accept_invitation" : "reject_invitation",
+            "success",
+            "info",
+            "organization",
+            updated.OrganizationId,
+            new { invitationId, roles = updated.Roles },
+            rollback: () =>
+            {
+                rbac.Store.RestoreOrganizationInvitation(
+                    invitationId,
+                    previous.Status,
+                    previous.RespondedAt);
+                if (accept)
+                {
+                    RestoreOrganizationMemberRoles(
+                        rbac,
+                        previous.OrganizationId,
+                        principal.Id,
+                        previousRoles,
+                        previousProjectRoles);
+                }
+            });
+        return Results.Ok(InvitationDto(updated));
     }
 
     private static void MapServiceIdentities(
@@ -1429,14 +1930,36 @@ internal static class RbacEndpoints
         {
             organizationId = organization.OrganizationId,
             name = organization.Name,
+            description = organization.Description,
             ownerUserId = organization.OwnerUserId,
             status = organization.Status,
+            isActive = string.Equals(
+                rbac.EffectiveActiveOrganizationId(principal),
+                organization.OrganizationId,
+                StringComparison.Ordinal),
             roles = rbac.OrganizationRoles(principal, organization.OrganizationId),
             permissions = rbac.OrganizationPermissions(principal, organization.OrganizationId)
                 .OrderBy(permission => permission, StringComparer.Ordinal)
                 .ToArray(),
             createdAt = organization.CreatedAt,
             updatedAt = organization.UpdatedAt,
+        };
+
+    private static object InvitationDto(OrganizationInvitationRecord invitation) =>
+        new
+        {
+            invitationId = invitation.InvitationId,
+            organizationId = invitation.OrganizationId,
+            organizationName = invitation.OrganizationName,
+            invitedUserId = invitation.InvitedUserId,
+            invitedDisplayName = invitation.InvitedDisplayName,
+            invitedLoginName = invitation.InvitedLoginName,
+            invitedByUserId = invitation.InvitedByUserId,
+            roles = invitation.Roles,
+            status = invitation.Status,
+            createdAt = invitation.CreatedAt,
+            updatedAt = invitation.UpdatedAt,
+            respondedAt = invitation.RespondedAt,
         };
 
     private static object MemberDto(OrganizationMemberRecord member) =>
@@ -1633,6 +2156,9 @@ internal static class RbacEndpoints
 
     private static IResult OrganizationNotFound(string organizationId) =>
         Results.NotFound(new { error = $"Organization '{organizationId}' was not found." });
+
+    private static IResult InvitationNotFound(string invitationId) =>
+        Results.NotFound(new { error = $"Invitation '{invitationId}' was not found." });
 
     private static IResult ProjectNotFound(string projectId) =>
         Results.NotFound(new { error = $"Project '{projectId}' was not found." });

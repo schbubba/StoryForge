@@ -262,7 +262,12 @@ Network mode every route needs a session or token except the public routes
 | `GET` | `/api/workflows/{id}/{version}` | Inspect one package, its models and steps. |
 | `POST` | `/api/workflows/validate` | Validate a package directory below the workflow root. |
 | `GET` | `/api/workflow-contracts` | List supported step types and capabilities. |
-| `GET` | `/api/auth/me` | Current identity, including `userId` and `displayName`. |
+| `GET` | `/api/auth/me` | Current identity, `activeOrganizationId` and visible `organizations`. |
+| `GET` | `/api/organizations/active` | Read the active organization. |
+| `PUT` | `/api/organizations/active` | Select the active organization. |
+| `GET` | `/api/invitations` | List the current user's pending organization invitations. |
+| `POST` | `/api/invitations/{invitationId}/accept` | Accept an organization invitation. |
+| `POST` | `/api/invitations/{invitationId}/reject` | Reject an organization invitation. |
 | `GET` | `/api/connections` | List visible user connections and read-only installation defaults (`read`). |
 | `POST` | `/api/connections` | Create a user connection with non-secret metadata (`admin`). |
 | `PATCH` | `/api/connections/{connectionId}` | Change label, account label, status or allowed public config (`admin`). |
