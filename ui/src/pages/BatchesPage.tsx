@@ -11,9 +11,11 @@ import {
   EmptyState,
   ErrorNotice,
   LoadingState,
+  PermissionDenied,
   errorState,
   type ErrorState,
 } from '../components/Feedback';
+import { hasPermission, permissionRequiredText } from '../lib/permissions';
 import { PageHeader } from '../components/PageHeader';
 import { StatusBadge } from '../components/StatusBadge';
 import { when } from '../lib/format';
@@ -51,6 +53,8 @@ export function BatchesPage() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [projectsLoading, setProjectsLoading] = useState(true);
+  const [scopes, setScopes] = useState<string[] | null>(null);
+  const [permissions, setPermissions] = useState<string[] | null>(null);
   const createOpen = search.get('create') === '1';
   const alive = useRef(true);
   const listRequest = useRef(0);
@@ -68,6 +72,19 @@ export function BatchesPage() {
     if (!alive.current) {
       return;
     }
+    void api
+      .me()
+      .then((identity) => {
+        if (alive.current) {
+          setScopes(Array.isArray(identity.scopes) ? identity.scopes : null);
+          setPermissions(
+            Array.isArray(identity.permissions) ? identity.permissions : null,
+          );
+        }
+      })
+      .catch(() => {
+        // Keep start controls available when the session cannot be read.
+      });
     void api
       .listProjects(false, 200)
       .then((result) => {
@@ -192,6 +209,9 @@ export function BatchesPage() {
     setSearchParams(next, { replace: true });
   };
 
+  const canStart =
+    scopes === null ||
+    hasPermission(permissions, scopes, 'workflow.execute', 'run');
   const hasFilters = Boolean(projectId || status);
   const activeCount = batches.filter((batch) => batchIsActive(batch.status)).length;
   const projectInList = projects.some((item) => item.projectId === projectId);
@@ -202,7 +222,7 @@ export function BatchesPage() {
         title="Batches"
         description="Groups of child runs started together from one workflow."
         actions={
-          !createOpen ? (
+          !createOpen && canStart ? (
             <BusyButton onClick={openCreate}>Start batch</BusyButton>
           ) : undefined
         }
@@ -210,12 +230,22 @@ export function BatchesPage() {
 
       {error !== null && <ErrorNotice error={error} />}
 
-      {createOpen && (
+      {createOpen && canStart && (
         <BatchCreateForm
           projects={projects}
           projectsLoading={projectsLoading}
           onClose={closeCreate}
         />
+      )}
+
+      {createOpen && scopes !== null && !canStart && (
+        <PermissionDenied>
+          {permissionRequiredText(
+            'Starting a batch',
+            'workflow.execute',
+            permissions,
+          ) ?? 'Starting a batch needs run access.'}
+        </PermissionDenied>
       )}
 
       <form
@@ -284,7 +314,7 @@ export function BatchesPage() {
         ) : (
           <div className="empty-state">
             <p className="muted">No batches yet.</p>
-            {!createOpen && (
+            {!createOpen && canStart && (
               <div className="actions">
                 <button type="button" onClick={openCreate}>
                   Start a batch

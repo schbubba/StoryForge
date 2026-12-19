@@ -6,10 +6,12 @@ import {
   EmptyState,
   ErrorNotice,
   LoadingState,
+  PermissionDenied,
   errorState,
   messageError,
   type ErrorState,
 } from '../components/Feedback';
+import { hasPermission, permissionRequiredText } from '../lib/permissions';
 import { PageHeader } from '../components/PageHeader';
 import { StatusBadge } from '../components/StatusBadge';
 import { when } from '../lib/format';
@@ -36,6 +38,8 @@ export function ProjectsPage() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [scopes, setScopes] = useState<string[] | null>(null);
+  const [permissions, setPermissions] = useState<string[] | null>(null);
   const formRef = useRef({ name, description });
   formRef.current = { name, description };
   const listRequest = useRef(0);
@@ -82,6 +86,19 @@ export function ProjectsPage() {
 
   useEffect(() => {
     alive.current = true;
+    api
+      .me()
+      .then((identity) => {
+        if (alive.current) {
+          setScopes(Array.isArray(identity.scopes) ? identity.scopes : null);
+          setPermissions(
+            Array.isArray(identity.permissions) ? identity.permissions : null,
+          );
+        }
+      })
+      .catch(() => {
+        // Keep the create form available when the session cannot be read.
+      });
     return () => {
       alive.current = false;
       listRequest.current += 1;
@@ -132,7 +149,14 @@ export function ProjectsPage() {
     }
   };
 
+  const canCreate =
+    scopes === null ||
+    hasPermission(permissions, scopes, 'project.create', 'run');
+
   const create = async () => {
+    if (!canCreate) {
+      return;
+    }
     const values = {
       name: formRef.current.name.trim(),
       description: formRef.current.description.trim() || null,
@@ -184,37 +208,47 @@ export function ProjectsPage() {
 
       {error !== null && <ErrorNotice error={error} />}
 
-      <form
-        className="card"
-        aria-busy={busy}
-        onSubmit={(event) => {
-          event.preventDefault();
-          void create();
-        }}
-      >
-        <h2>New project</h2>
-        <label className="field">
-          <span>Name</span>
-          <input
-            required
-            maxLength={200}
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-          />
-        </label>
-        <label className="field">
-          <span>Description</span>
-          <textarea
-            rows={3}
-            maxLength={2000}
-            value={description}
-            onChange={(event) => setDescription(event.target.value)}
-          />
-        </label>
-        <BusyButton type="submit" className="primary" busy={busy} busyLabel="Creating…">
-          Create project
-        </BusyButton>
-      </form>
+      {canCreate ? (
+        <form
+          className="card"
+          aria-busy={busy}
+          onSubmit={(event) => {
+            event.preventDefault();
+            void create();
+          }}
+        >
+          <h2>New project</h2>
+          <label className="field">
+            <span>Name</span>
+            <input
+              required
+              maxLength={200}
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+            />
+          </label>
+          <label className="field">
+            <span>Description</span>
+            <textarea
+              rows={3}
+              maxLength={2000}
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+            />
+          </label>
+          <BusyButton type="submit" className="primary" busy={busy} busyLabel="Creating…">
+            Create project
+          </BusyButton>
+        </form>
+      ) : (
+        <PermissionDenied>
+          {permissionRequiredText(
+            'Creating a project',
+            'project.create',
+            permissions,
+          ) ?? 'Creating a project needs run access.'}
+        </PermissionDenied>
+      )}
 
       <label className="field inline">
         <input
@@ -232,7 +266,9 @@ export function ProjectsPage() {
           <EmptyState>
             {includeArchived
               ? 'No projects yet.'
-              : 'No active projects. Create one above.'}
+              : canCreate
+                ? 'No active projects. Create one above.'
+                : 'No active projects.'}
           </EmptyState>
         )
       ) : (

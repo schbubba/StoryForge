@@ -34,9 +34,11 @@ const emptyCreateValues: CreateConnectionValues = {
 export function ConnectionsPanel({
   admin,
   scopes,
+  permissions = null,
 }: {
   admin: boolean;
   scopes: string[] | null;
+  permissions?: string[] | null;
 }) {
   const { data, setData, error: loadError, busy } = useAsyncLoad(
     api.listConnections,
@@ -421,7 +423,12 @@ export function ConnectionsPanel({
           ) : (
             scopes !== null && (
               <p className="muted small">
-                {adminPermissionText('Creating and changing connections', scopes)}
+                {adminPermissionText(
+                  'Creating and changing connections',
+                  scopes,
+                  'connection.manage',
+                  permissions,
+                )}
               </p>
             )
           )}

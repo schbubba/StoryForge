@@ -107,6 +107,54 @@ describe('CatalogPage', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
 
+  it('hides Start run when the session cannot execute workflows', async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/workflows') {
+        return Promise.resolve(reply({ packages: [summary], diagnostics: [] }));
+      }
+      if (url === '/api/workflows/short-drama-episode/1.0.0') {
+        return Promise.resolve(reply(detail));
+      }
+      if (url === '/api/projects?includeArchived=false&limit=200') {
+        return Promise.resolve(reply([]));
+      }
+      if (url === '/api/auth/me') {
+        return Promise.resolve(
+          reply({
+            mode: 'Network',
+            actor: 'viewer',
+            scopes: ['read', 'run', 'admin'],
+            permissions: ['project.read', 'workflow.read', 'artifact.read'],
+            kind: 'user',
+          }),
+        );
+      }
+      return Promise.resolve(reply({ error: 'not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <Routes>
+          <Route path="/" element={<CatalogPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: /short-drama episode/i }),
+    );
+    expect(
+      await screen.findByText(
+        'Starting a run needs the workflow.execute permission.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /start run/i }),
+    ).not.toBeInTheDocument();
+  });
+
   it('focuses and scrolls the opened package detail without moving on initial load', async () => {
     const fetchMock = vi.fn((input: RequestInfo | URL) => {
       const url = String(input);

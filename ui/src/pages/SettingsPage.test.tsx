@@ -411,6 +411,105 @@ describe('SettingsPage', () => {
     expect(fetchMock).not.toHaveBeenCalledWith('/api/auth/password', expect.anything());
   });
 
+  it('lets a human Viewer use self-service controls but not installation controls', async () => {
+    vi.stubGlobal(
+      'fetch',
+      settingsFetch([], {
+        me: {
+          mode: 'Network',
+          actor: 'viewer',
+          kind: 'user',
+          principalType: 'human',
+          scopes: ['read', 'run', 'approve', 'admin', 'audit-read', 'audit-export', 'audit-admin'],
+          permissions: [
+            'organization.read',
+            'project.read',
+            'project.connections.read',
+            'workflow.read',
+            'artifact.read',
+            'connection.read',
+          ],
+        },
+      }),
+    );
+
+    renderSettings();
+
+    expect(
+      await screen.findByRole('button', { name: 'Save preferences' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Change password' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Changing host settings needs the installation.manage permission.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Creating and changing connections needs the connection.manage permission.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'API tokens' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'Devices' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('hides installation controls from an organization administrator', async () => {
+    vi.stubGlobal(
+      'fetch',
+      settingsFetch([], {
+        me: {
+          mode: 'Network',
+          actor: 'org-admin',
+          kind: 'user',
+          principalType: 'human',
+          scopes: ['read', 'run', 'approve', 'admin', 'audit-read', 'audit-export', 'audit-admin'],
+          permissions: [
+            'organization.read',
+            'organization.members.manage',
+            'project.read',
+            'project.update',
+            'project.archive',
+            'project.export',
+            'connection.read',
+            'connection.manage',
+            'project.connections.manage',
+          ],
+        },
+      }),
+    );
+
+    renderSettings();
+
+    expect(
+      await screen.findByRole('button', { name: 'Create connection' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Save preferences' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Changing host settings needs the installation.manage permission.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Managing API tokens and devices needs the auth.manage permission.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'API tokens' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'Devices' }),
+    ).not.toBeInTheDocument();
+  });
+
   it('provides section links for settings sections and focuses the target heading', async () => {
     vi.stubGlobal('fetch', settingsFetch());
     vi.stubGlobal(

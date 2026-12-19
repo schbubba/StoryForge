@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api } from '../api/client';
-import { hasScope } from '../api/session';
+import { hasPermission } from '../lib/permissions';
 import type {
   ApprovalOutcome,
   ApprovedDecision,
@@ -33,6 +33,7 @@ export function ApprovalsPage() {
   const [loadError, setLoadError] = useState<ErrorState | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [scopes, setScopes] = useState<string[] | null>(null);
+  const [permissions, setPermissions] = useState<string[] | null>(null);
   const alive = useRef(true);
   const loadRequest = useRef(0);
   const selectedIdRef = useRef<string | null>(null);
@@ -159,6 +160,9 @@ export function ApprovalsPage() {
       .then((identity) => {
         if (active) {
           setScopes(Array.isArray(identity.scopes) ? identity.scopes : null);
+          setPermissions(
+            Array.isArray(identity.permissions) ? identity.permissions : null,
+          );
         }
       })
       .catch(() => {
@@ -208,7 +212,9 @@ export function ApprovalsPage() {
     setOutcome({ kind: 'closed', ...result });
   };
 
-  const canApprove = scopes === null || hasScope(scopes, 'approve');
+  const canApprove =
+    scopes === null ||
+    hasPermission(permissions, scopes, 'approval.review', 'approve');
   const selectedItem =
     selectedId === null
       ? null
@@ -267,6 +273,7 @@ export function ApprovalsPage() {
             selectedItem={selectedItem}
             canApprove={canApprove}
             scopes={scopes}
+            permissions={permissions}
             onDismiss={() => setOutcome(null)}
             onDecided={handleDecided}
             onClosed={handleClosed}

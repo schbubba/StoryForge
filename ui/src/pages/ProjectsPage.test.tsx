@@ -101,6 +101,46 @@ describe('ProjectsPage', () => {
     );
   });
 
+  it('hides the create form when the session cannot create projects', async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/auth/me') {
+        return Promise.resolve(
+          reply({
+            mode: 'Network',
+            actor: 'viewer',
+            scopes: ['read', 'run', 'admin'],
+            permissions: ['project.read', 'workflow.read', 'artifact.read'],
+            kind: 'user',
+          }),
+        );
+      }
+      if (url.startsWith('/api/projects?')) {
+        return Promise.resolve(reply([active]));
+      }
+      return Promise.resolve(reply({ error: 'not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/projects']}>
+        <Routes>
+          <Route path="/projects" element={<ProjectsPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('First project')).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        'Creating a project needs the project.create permission.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Create project' }),
+    ).not.toBeInTheDocument();
+  });
+
   it('shows a loading state and then the empty state', async () => {
     let resolveList: ((value: Response) => void) | undefined;
     const fetchMock = vi.fn(

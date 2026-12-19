@@ -766,8 +766,9 @@ describe('ProjectPage', () => {
         scopes: ['read', 'run', 'admin'],
         permissions: [
           'project.read',
-          'project.runs.read',
-          'project.runs.create',
+          'project.export',
+          'artifact.read',
+          'workflow.read',
           'project.connections.manage',
         ],
         kind: 'human',
@@ -777,6 +778,31 @@ describe('ProjectPage', () => {
     renderPage();
 
     expect(await screen.findByRole('button', { name: 'Export project' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Archive project' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Restore project' })).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Archiving and restoring needs the project.archive permission.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('hides archive controls when the credential lacks the admin scope', async () => {
+    stubFetch({
+      '/api/auth/me': {
+        mode: 'Network',
+        actor: 'readonly',
+        scopes: ['read'],
+        permissions: ['project.read', 'project.archive'],
+        kind: 'token',
+      },
+    });
+
+    renderPage();
+
+    expect(
+      await screen.findByRole('heading', { name: 'First project' }),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Archive project' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Restore project' })).not.toBeInTheDocument();
     expect(screen.getByText(/Archiving and restoring need admin access/)).toBeInTheDocument();

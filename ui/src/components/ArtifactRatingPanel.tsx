@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, type ArtifactRatingList } from '../api/client';
 import { when } from '../lib/format';
 import {
-  canUseScope,
+  canUsePermission,
   permissionMessage,
   reviewFailure,
   type ReviewFailure,
@@ -22,6 +22,7 @@ interface ArtifactRatingPanelProps {
   version: number;
   actor: string | null;
   scopes: string[] | null;
+  permissions?: string[] | null;
 }
 
 export function ArtifactRatingPanel({
@@ -30,6 +31,7 @@ export function ArtifactRatingPanel({
   version,
   actor,
   scopes,
+  permissions = null,
 }: ArtifactRatingPanelProps) {
   const [ratingList, setRatingList] = useState<ArtifactRatingList | null>(null);
   const [loading, setLoading] = useState(true);
@@ -42,12 +44,20 @@ export function ArtifactRatingPanel({
   const [success, setSuccess] = useState<string | null>(null);
   const alive = useRef(true);
   const submitting = useRef(false);
-  const canRate = canUseScope(scopes, actor, 'run');
+  const canRate = canUsePermission(
+    permissions,
+    scopes,
+    actor,
+    'artifact.write',
+    'run',
+  );
   const permission = permissionMessage(
     'Adding a rating',
     'run',
     scopes,
     actor,
+    'artifact.write',
+    permissions,
   );
 
   useEffect(() => {

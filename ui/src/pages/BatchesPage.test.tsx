@@ -165,6 +165,43 @@ describe('BatchesPage', () => {
     );
   });
 
+  it('hides batch start controls when the session cannot execute workflows', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === '/api/auth/me') {
+          return Promise.resolve(
+            reply({
+              mode: 'Network',
+              actor: 'viewer',
+              scopes: ['read', 'run', 'admin'],
+              permissions: ['project.read', 'workflow.read', 'artifact.read'],
+              kind: 'user',
+            }),
+          );
+        }
+        return commonReply(url, init, { batches: [] });
+      }),
+    );
+
+    render(
+      <MemoryRouter initialEntries={['/batches']}>
+        <Routes>
+          <Route path="/batches" element={<BatchesPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('No batches yet.')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Start batch' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Start a batch' }),
+    ).not.toBeInTheDocument();
+  });
+
   it('applies project and status filters to the API query', async () => {
     const fetchMock = vi.fn((input: RequestInfo | URL) => replyFor(String(input)));
     vi.stubGlobal('fetch', fetchMock);

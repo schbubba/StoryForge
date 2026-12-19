@@ -1,10 +1,16 @@
 export const adminPermissionText = (
   action: string,
   scopes: string[] | null,
+  permission?: string,
+  permissions?: string[] | null,
 ) =>
-  `${action} needs the admin scope. This session has: ${
-    scopes?.join(', ') || 'unknown scopes'
-  }.`;
+  permission &&
+  Array.isArray(permissions) &&
+  !permissions.includes(permission)
+    ? `${action} needs the ${permission} permission.`
+    : `${action} needs the admin scope. This session has: ${
+        scopes?.join(', ') || 'unknown scopes'
+      }.`;
 
 export const modelStateLabel = (state: string) => {
   switch (state) {

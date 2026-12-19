@@ -305,6 +305,7 @@ const artifactPage = (items: ArtifactFamily[], offset = 0, hasMore = false): Art
 
 interface StubOptions {
   scopes?: string[];
+  permissions?: string[];
   decide?: () => Promise<Response> | Response;
   runs?: Record<string, WorkflowRunDetail>;
 }
@@ -325,6 +326,7 @@ function stubFetch(options: StubOptions = {}) {
           mode: 'Network',
           actor: 'owner',
           scopes: options.scopes ?? ['read', 'run', 'approve'],
+          permissions: options.permissions,
           kind: 'owner',
         }),
       );
@@ -720,6 +722,26 @@ describe('ApprovalsPage', () => {
     expect(screen.getByText(/read, run/)).toBeInTheDocument();
     expect(screen.queryByRole('radio', { name: 'Approve' })).not.toBeInTheDocument();
     expect(screen.queryByRole('radio', { name: 'Reject' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Submit decision' })).not.toBeInTheDocument();
+  });
+
+  it('uses approval.review permission when the API returns permissions', async () => {
+    stubFetch({
+      scopes: ['read', 'run', 'approve', 'admin'],
+      permissions: ['project.read', 'workflow.read', 'artifact.read'],
+    });
+    renderPage();
+
+    await screen.findByText('2 pending approvals, oldest first.');
+    await userEvent.click(screen.getByRole('button', { name: /run_early/ }));
+
+    expect(await screen.findByText('Permission required')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Approving or rejecting needs the approval.review permission.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: 'Approve' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Submit decision' })).not.toBeInTheDocument();
   });
 

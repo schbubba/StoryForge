@@ -30,6 +30,7 @@ interface ArtifactDetailProps {
   onCompareVersionChange?: (version: number | null) => void;
   actor?: string | null;
   scopes?: string[] | null;
+  permissions?: string[] | null;
   onReviewChanged?: () => void;
 }
 
@@ -43,6 +44,7 @@ export function ArtifactDetail({
   onCompareVersionChange,
   actor = null,
   scopes = null,
+  permissions = null,
   onReviewChanged,
 }: ArtifactDetailProps) {
   const [detail, setDetail] = useState<ArtifactVersionDetail | null>(null);
@@ -289,6 +291,7 @@ export function ArtifactDetail({
               decision={detail.decision ?? null}
               actor={actor}
               scopes={scopes}
+              permissions={permissions}
               onDecisionRecorded={(decision: ArtifactDecision) => {
                 setDetail((current) =>
                   current ? { ...current, decision } : current,

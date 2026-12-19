@@ -288,6 +288,7 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
               projectId={projectId}
               uploads={uploads}
               scopes={scopes}
+              permissions={permissions}
               canUseInRuns={project.status === 'active'}
               onUploaded={onUploaded}
             />
@@ -320,12 +321,14 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
             projectId={projectId}
             project={project}
             scopes={scopes}
+            permissions={permissions}
             refreshToken={qaRefresh}
           />
 
           <ProjectQaPanel
             projectId={projectId}
             scopes={scopes}
+            permissions={permissions}
             refreshToken={qaRefresh}
           />
 
@@ -340,6 +343,7 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
             selected={selected}
             actor={actor}
             scopes={scopes}
+            permissions={permissions}
             onSelect={setSelected}
             onVersionSelect={(selection) => {
               setArtifactError(null);

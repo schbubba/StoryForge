@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { WorkflowRunDetail } from '../api/client';
+import { permissionRequiredText } from '../lib/permissions';
 import { BusyButton, PermissionDenied } from './Feedback';
 
 interface RunApprovalCardProps {
   run: WorkflowRunDetail;
   canApprove: boolean;
   scopes: string[] | null;
+  permissions?: string[] | null;
   busy: boolean;
   onDecide: (decision: 'approved' | 'rejected', note: string) => Promise<boolean>;
 }
@@ -15,6 +17,7 @@ export function RunApprovalCard({
   run,
   canApprove,
   scopes,
+  permissions = null,
   busy,
   onDecide,
 }: RunApprovalCardProps) {
@@ -27,8 +30,14 @@ export function RunApprovalCard({
   if (!canApprove) {
     return (
       <PermissionDenied>
-        Approving or rejecting needs the approve scope. This session has:{' '}
-        {scopes?.join(', ') ?? 'unknown scopes'}.
+        {permissionRequiredText(
+          'Approving or rejecting',
+          'approval.review',
+          permissions,
+        ) ??
+          `Approving or rejecting needs the approve scope. This session has: ${
+            scopes?.join(', ') ?? 'unknown scopes'
+          }.`}
       </PermissionDenied>
     );
   }

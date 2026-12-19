@@ -322,6 +322,32 @@ describe('ProjectConnectionsPanel', () => {
     ).not.toBeInTheDocument();
   });
 
+  it('requires the admin credential scope even when the permission is present', async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/projects/project_1/connections') {
+        return Promise.resolve(reply({ grants: [grant()] }));
+      }
+      if (url === '/api/connections') {
+        return Promise.resolve(reply({ connections: [connection()] }));
+      }
+      return Promise.reject(new Error(`Unexpected request: ${url}`));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderPanel(['read'], ['project.connections.manage']);
+    await screen.findByRole('heading', { name: 'Work account' });
+
+    expect(
+      screen.queryByRole('button', { name: 'Grant connection' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Changing project connections needs the admin scope. This session has: read.',
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('shows a grant error with its request id', async () => {
     const fetchMock = vi.fn(
       (input: RequestInfo | URL, init?: RequestInit) => {

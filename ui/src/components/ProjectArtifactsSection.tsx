@@ -27,6 +27,7 @@ interface ProjectArtifactsSectionProps {
   selected: ArtifactSelection | null;
   actor: string | null;
   scopes: string[] | null;
+  permissions?: string[] | null;
   onSelect: (selection: ArtifactSelection) => void;
   onVersionSelect: (selection: ArtifactSelection) => void;
   onLoadOlder: () => void;
@@ -44,6 +45,7 @@ export function ProjectArtifactsSection({
   selected,
   actor,
   scopes,
+  permissions = null,
   onSelect,
   onVersionSelect,
   onLoadOlder,
@@ -183,6 +185,7 @@ export function ProjectArtifactsSection({
             }
             actor={actor}
             scopes={scopes}
+            permissions={permissions}
             onReviewChanged={onReviewChanged}
           />
         </section>

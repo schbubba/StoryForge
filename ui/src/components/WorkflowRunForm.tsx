@@ -8,10 +8,12 @@ import {
 import {
   BusyButton,
   ErrorNotice,
+  PermissionDenied,
   errorState,
   messageError,
   type ErrorState,
 } from './Feedback';
+import { hasPermission, permissionRequiredText } from '../lib/permissions';
 import { WorkflowInputEditor } from './WorkflowInputEditor';
 import { errorMessage } from '../lib/format';
 import { uploadDownloadUrl } from '../lib/projectUploads';
@@ -42,6 +44,8 @@ interface WorkflowRunFormProps {
   uploadId: string | null;
   onProjectChange: (projectId: string) => void;
   onError: (error: ErrorState | null) => void;
+  scopes?: string[] | null;
+  permissions?: string[] | null;
   children?: ReactNode;
 }
 
@@ -52,6 +56,8 @@ export function WorkflowRunForm({
   uploadId,
   onProjectChange,
   onError,
+  scopes = null,
+  permissions = null,
   children,
 }: WorkflowRunFormProps) {
   const navigate = useNavigate();
@@ -68,6 +74,9 @@ export function WorkflowRunForm({
   const [uploadError, setUploadError] = useState<ErrorState | null>(null);
   const [uploadNotice, setUploadNotice] = useState<string | null>(null);
   const [uploadBusy, setUploadBusy] = useState<string | null>(null);
+  const canStart =
+    scopes === null ||
+    hasPermission(permissions, scopes, 'workflow.execute', 'run');
   const alive = useRef(true);
   const busyRef = useRef(false);
   const idempotencyRef = useRef<{ signature: string; key: string } | null>(null);
@@ -260,7 +269,7 @@ export function WorkflowRunForm({
   };
 
   const start = async () => {
-    if (busyRef.current) {
+    if (!canStart || busyRef.current) {
       return;
     }
     const {
@@ -427,15 +436,25 @@ export function WorkflowRunForm({
 
       {children}
 
-      <BusyButton
-        className="primary"
-        busy={busy}
-        busyLabel="Starting…"
-        disabled={!projectId}
-        onClick={() => void start()}
-      >
-        Start run
-      </BusyButton>
+      {canStart ? (
+        <BusyButton
+          className="primary"
+          busy={busy}
+          busyLabel="Starting…"
+          disabled={!projectId}
+          onClick={() => void start()}
+        >
+          Start run
+        </BusyButton>
+      ) : (
+        <PermissionDenied>
+          {permissionRequiredText(
+            'Starting a run',
+            'workflow.execute',
+            permissions,
+          ) ?? 'Starting a run needs run access.'}
+        </PermissionDenied>
+      )}
     </>
   );
 }

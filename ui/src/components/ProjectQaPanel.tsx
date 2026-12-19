@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, type QaStatus } from '../api/client';
-import { hasScope } from '../api/session';
+import { hasPermission, permissionRequiredText } from '../lib/permissions';
 import { QaBlockerList } from './QaBlockerList';
 import { when } from '../lib/format';
 import {
@@ -26,10 +26,12 @@ function summaryText(summary: QaStatus['summary']) {
 export function ProjectQaPanel({
   projectId,
   scopes,
+  permissions = null,
   refreshToken = 0,
 }: {
   projectId: string;
   scopes: string[] | null;
+  permissions?: string[] | null;
   refreshToken?: number;
 }) {
   const [status, setStatus] = useState<QaStatus | null>(null);
@@ -42,7 +44,7 @@ export function ProjectQaPanel({
   const alive = useRef(true);
   const submittingReport = useRef(false);
   const scopesLoaded = scopes !== null;
-  const canRun = hasScope(scopes, 'run');
+  const canRun = hasPermission(permissions, scopes, 'workflow.execute', 'run');
 
   useEffect(() => {
     alive.current = true;
@@ -202,8 +204,16 @@ export function ProjectQaPanel({
                   </BusyButton>
                 ) : (
                   <PermissionDenied>
-                    Running a QA report needs the run scope. This session has:{' '}
-                    {scopes?.join(', ') || 'none'}.
+                    {permissionRequiredText(
+                      'Running a QA report',
+                      'workflow.execute',
+                      permissions,
+                    ) ?? (
+                      <>
+                        Running a QA report needs the run scope. This session has:{' '}
+                        {scopes?.join(', ') || 'none'}.
+                      </>
+                    )}
                   </PermissionDenied>
                 ))}
             </div>
