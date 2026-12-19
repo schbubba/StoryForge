@@ -15,8 +15,12 @@ import {
 
 export function HostBackupsPanel() {
   const { scopes, permissions, can } = useSessionPermissions();
+  const canRead = can('installation.read', 'read');
   const admin = can('installation.manage', 'admin');
-  const { data, setData, error, busy } = useAsyncLoad(api.listHostBackups);
+  const { data, setData, error, busy } = useAsyncLoad(
+    api.listHostBackups,
+    canRead,
+  );
   const alive = useAlive();
   const busyRef = useRef(false);
   const [createBusy, setCreateBusy] = useState(false);
@@ -66,9 +70,7 @@ export function HostBackupsPanel() {
         Host backups include the databases, host settings, and project files.
         They are stored on the host.
       </p>
-      {busy && data === null && <LoadingState label="Loading backups…" />}
-      {error !== null && <ErrorNotice error={error} />}
-      {!admin ? (
+      {!canRead && (
         <p className="muted small">
           {adminPermissionText(
             'Creating a backup',
@@ -77,7 +79,21 @@ export function HostBackupsPanel() {
             permissions,
           )}
         </p>
-      ) : (
+      )}
+      {canRead && busy && data === null && (
+        <LoadingState label="Loading backups…" />
+      )}
+      {canRead && error !== null && <ErrorNotice error={error} />}
+      {canRead && !admin ? (
+        <p className="muted small">
+          {adminPermissionText(
+            'Creating a backup',
+            scopes,
+            'installation.manage',
+            permissions,
+          )}
+        </p>
+      ) : canRead ? (
         <div className="actions">
           <BusyButton
             className="primary"
@@ -88,7 +104,7 @@ export function HostBackupsPanel() {
             Create backup
           </BusyButton>
         </div>
-      )}
+      ) : null}
       {actionError !== null && (
         <ErrorNotice title="Backup not created" error={actionError} />
       )}
@@ -97,7 +113,8 @@ export function HostBackupsPanel() {
           {created}
         </p>
       )}
-      {data !== null &&
+      {canRead &&
+        data !== null &&
         (data.backups.length === 0 ? (
           <EmptyState>No backups yet.</EmptyState>
         ) : (

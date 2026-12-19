@@ -19,8 +19,9 @@ import {
 
 export function HostTlsPanel() {
   const { scopes, permissions, can } = useSessionPermissions();
+  const canRead = can('installation.read', 'read');
   const admin = can('installation.manage', 'admin');
-  const { data, setData, error, busy } = useAsyncLoad(api.tlsStatus);
+  const { data, setData, error, busy } = useAsyncLoad(api.tlsStatus, canRead);
   const alive = useAlive();
   const busyRef = useRef(false);
   const submitting = useRef(false);
@@ -141,9 +142,21 @@ export function HostTlsPanel() {
       <h2 id="host-tls-heading" tabIndex={-1}>
         TLS and certificates
       </h2>
-      {busy && data === null && <LoadingState label="Loading TLS status…" />}
-      {error !== null && <ErrorNotice error={error} />}
-      {data !== null && (
+      {!canRead && (
+        <p className="muted small">
+          {adminPermissionText(
+            'Certificate management',
+            scopes,
+            'installation.manage',
+            permissions,
+          )}
+        </p>
+      )}
+      {canRead && busy && data === null && (
+        <LoadingState label="Loading TLS status…" />
+      )}
+      {canRead && error !== null && <ErrorNotice error={error} />}
+      {canRead && data !== null && (
         <>
           <dl className="facts">
             <dt>Mode</dt>

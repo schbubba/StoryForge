@@ -46,6 +46,9 @@ function settingsFetch(
         ),
       );
     }
+    if (url === '/api/health/ready/summary') {
+      return Promise.resolve(reply({ status: 'ready' }));
+    }
     if (url === '/api/auth/me') {
       return Promise.resolve(
         reply(
@@ -412,26 +415,24 @@ describe('SettingsPage', () => {
   });
 
   it('lets a human Viewer use self-service controls but not installation controls', async () => {
-    vi.stubGlobal(
-      'fetch',
-      settingsFetch([], {
-        me: {
-          mode: 'Network',
-          actor: 'viewer',
-          kind: 'user',
-          principalType: 'human',
-          scopes: ['read', 'run', 'approve', 'admin', 'audit-read', 'audit-export', 'audit-admin'],
-          permissions: [
-            'organization.read',
-            'project.read',
-            'project.connections.read',
-            'workflow.read',
-            'artifact.read',
-            'connection.read',
-          ],
-        },
-      }),
-    );
+    const fetchMock = settingsFetch([], {
+      me: {
+        mode: 'Network',
+        actor: 'viewer',
+        kind: 'user',
+        principalType: 'human',
+        scopes: ['read', 'run', 'approve', 'admin', 'audit-read', 'audit-export', 'audit-admin'],
+        permissions: [
+          'organization.read',
+          'project.read',
+          'project.connections.read',
+          'workflow.read',
+          'artifact.read',
+          'connection.read',
+        ],
+      },
+    });
+    vi.stubGlobal('fetch', fetchMock);
 
     renderSettings();
 
@@ -448,15 +449,114 @@ describe('SettingsPage', () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
+        'Provider management needs the installation.manage permission.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Certificate management needs the installation.manage permission.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Creating a backup needs the installation.manage permission.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
         'Creating and changing connections needs the connection.manage permission.',
       ),
     ).toBeInTheDocument();
+    const paths = fetchMock.mock.calls.map(([input]) => String(input));
+    for (const path of [
+      '/api/settings',
+      '/api/settings/providers',
+      '/api/settings/tls',
+      '/api/settings/backups',
+      '/api/health/ready',
+    ]) {
+      expect(paths).not.toContain(path);
+    }
+    expect(paths).toContain('/api/health/ready/summary');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(
       screen.queryByRole('heading', { name: 'API tokens' }),
     ).not.toBeInTheDocument();
     expect(
       screen.queryByRole('heading', { name: 'Devices' }),
     ).not.toBeInTheDocument();
+  });
+
+  it('keeps installation data readable for a read-only owner credential', async () => {
+    const fetchMock = settingsFetch([], {
+      me: {
+        mode: 'Network',
+        actor: 'read-only-tablet',
+        kind: 'device',
+        principalType: 'human',
+        scopes: ['read'],
+        permissions: [
+          'installation.read',
+          'installation.manage',
+          'auth.manage',
+          'connection.read',
+          'connection.manage',
+        ],
+      },
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderSettings();
+
+    expect(await screen.findByText('127.0.0.1:5180')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Changing host settings needs the admin scope. This session has: read.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Provider management needs the admin scope. This session has: read.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Certificate management needs the admin scope. This session has: read.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Creating a backup needs the admin scope. This session has: read.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Changing preferences needs the admin scope. This session has: read.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Save host settings' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Save preferences' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'Change password' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'API tokens' }),
+    ).not.toBeInTheDocument();
+    const paths = fetchMock.mock.calls.map(([input]) => String(input));
+    for (const path of [
+      '/api/settings',
+      '/api/settings/providers',
+      '/api/settings/tls',
+      '/api/settings/backups',
+      '/api/health/ready',
+    ]) {
+      expect(paths).toContain(path);
+    }
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('hides installation controls from an organization administrator', async () => {

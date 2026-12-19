@@ -10,8 +10,12 @@ import { ProviderCard } from './ProviderCard';
 
 export function ProviderSettingsPanel() {
   const { scopes, permissions, can } = useSessionPermissions();
+  const canRead = can('installation.read', 'read');
   const admin = can('installation.manage', 'admin');
-  const { data, setData, error, busy } = useAsyncLoad(api.listProviders);
+  const { data, setData, error, busy } = useAsyncLoad(
+    api.listProviders,
+    canRead,
+  );
   const {
     busyKey,
     actionError,
@@ -45,9 +49,7 @@ export function ProviderSettingsPanel() {
         Provider settings come from the host API. The host never returns API
         keys or credentials.
       </p>
-      {busy && data === null && <LoadingState label="Loading providers…" />}
-      {error !== null && <ErrorNotice error={error} />}
-      {!admin && (
+      {!canRead ? (
         <p className="muted small">
           {adminPermissionText(
             'Provider management',
@@ -56,51 +58,68 @@ export function ProviderSettingsPanel() {
             permissions,
           )}
         </p>
-      )}
-      {actionError !== null && (
-        <ErrorNotice title="Provider action failed" error={actionError} />
-      )}
-      {actionSuccess !== null && (
-        <p className="notice notice-success" role="status">
-          {actionSuccess}
-        </p>
-      )}
-      {data !== null && providers.length === 0 && (
-        <EmptyState>No providers are reported by the host.</EmptyState>
-      )}
-      {data !== null && providers.length > 0 && (
-        <div className="provider-list">
-          {providers.map((provider) => (
-            <ProviderCard
-              key={provider.providerId}
-              provider={provider}
-              admin={admin}
-              models={modelsByProvider[provider.providerId]}
-              verification={verifications[provider.providerId]}
-              modelError={modelErrors[provider.providerId] ?? null}
-              busyKey={busyKey}
-              credential={credentials[provider.providerId] ?? ''}
-              endpoint={endpoints[provider.providerId] ?? ''}
-              onCredentialChange={(value) =>
-                updateCredential(provider.providerId, value)
-              }
-              onEndpointChange={(value) =>
-                updateEndpoint(provider.providerId, value)
-              }
-              onSaveCredential={() => void saveCredential(provider.providerId)}
-              onRequestRemoveCredential={() =>
-                requestRemoveCredential(provider)
-              }
-              onVerify={() => void verify(provider.providerId)}
-              onSaveEndpoint={() => void saveEndpoint(provider.providerId)}
-              onToggle={() => void toggle(provider)}
-              onLoadModels={() => void loadModels(provider.providerId)}
-              onChangeModel={(modelId, action) =>
-                void changeModel(provider.providerId, modelId, action)
-              }
-            />
-          ))}
-        </div>
+      ) : (
+        <>
+          {busy && data === null && <LoadingState label="Loading providers…" />}
+          {error !== null && <ErrorNotice error={error} />}
+          {!admin && (
+            <p className="muted small">
+              {adminPermissionText(
+                'Provider management',
+                scopes,
+                'installation.manage',
+                permissions,
+              )}
+            </p>
+          )}
+          {actionError !== null && (
+            <ErrorNotice title="Provider action failed" error={actionError} />
+          )}
+          {actionSuccess !== null && (
+            <p className="notice notice-success" role="status">
+              {actionSuccess}
+            </p>
+          )}
+          {data !== null && providers.length === 0 && (
+            <EmptyState>No providers are reported by the host.</EmptyState>
+          )}
+          {data !== null && providers.length > 0 && (
+            <div className="provider-list">
+              {providers.map((provider) => (
+                <ProviderCard
+                  key={provider.providerId}
+                  provider={provider}
+                  admin={admin}
+                  models={modelsByProvider[provider.providerId]}
+                  verification={verifications[provider.providerId]}
+                  modelError={modelErrors[provider.providerId] ?? null}
+                  busyKey={busyKey}
+                  credential={credentials[provider.providerId] ?? ''}
+                  endpoint={endpoints[provider.providerId] ?? ''}
+                  onCredentialChange={(value) =>
+                    updateCredential(provider.providerId, value)
+                  }
+                  onEndpointChange={(value) =>
+                    updateEndpoint(provider.providerId, value)
+                  }
+                  onSaveCredential={() =>
+                    void saveCredential(provider.providerId)
+                  }
+                  onRequestRemoveCredential={() =>
+                    requestRemoveCredential(provider)
+                  }
+                  onVerify={() => void verify(provider.providerId)}
+                  onSaveEndpoint={() => void saveEndpoint(provider.providerId)}
+                  onToggle={() => void toggle(provider)}
+                  onLoadModels={() => void loadModels(provider.providerId)}
+                  onChangeModel={(modelId, action) =>
+                    void changeModel(provider.providerId, modelId, action)
+                  }
+                />
+              ))}
+            </div>
+          )}
+        </>
       )}
       <ConfirmDialog
         open={removeTarget !== null}

@@ -40,7 +40,7 @@ function SettingsPageContent() {
   const [documentError, setDocumentError] = useState<ErrorState | null>(null);
   const { identity: me, scopes, permissions, can, selfService } =
     useSessionPermissions();
-  const host = useHostStatus({ full: true });
+  const host = useHostStatus({ full: can('installation.read', 'read') });
   const [loggingOut, setLoggingOut] = useState(false);
   const [devicesRefresh, setDevicesRefresh] = useState(0);
   const alive = useRef(true);
