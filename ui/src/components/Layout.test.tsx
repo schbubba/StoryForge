@@ -12,6 +12,14 @@ function Shell() {
       <Route element={<Layout />}>
         <Route index element={<h1>Workflows</h1>} />
         <Route path="projects" element={<h1>Projects</h1>} />
+        <Route
+          path="projects/:projectId"
+          element={<h1>Project detail</h1>}
+        />
+        <Route path="runs" element={<h1>Runs</h1>} />
+        <Route path="runs/:runId" element={<h1>Run detail</h1>} />
+        <Route path="batches" element={<h1>Batches</h1>} />
+        <Route path="batches/:batchId" element={<h1>Batch detail</h1>} />
       </Route>
     </Routes>
   );
@@ -261,6 +269,101 @@ describe('Layout', () => {
       expect.anything(),
     );
   });
+
+  it.each([
+    ['/projects/project_one', 'Project detail', 'Projects'],
+    ['/runs/run_one', 'Run detail', 'Runs'],
+    ['/batches/batch_one', 'Batch detail', 'Batches'],
+  ])(
+    'redirects safely from %s when the active organization changes',
+    async (detailPath, detailHeading, listHeading) => {
+      const user = userEvent.setup();
+      let activeOrganizationId = 'org_one';
+      const organizations = [
+        {
+          organizationId: 'org_one',
+          name: 'First organization',
+          ownerUserId: 'u_owner',
+          status: 'active',
+          roles: ['owner'],
+        },
+        {
+          organizationId: 'org_two',
+          name: 'Second organization',
+          ownerUserId: 'u_owner',
+          status: 'active',
+          roles: ['owner'],
+        },
+      ];
+      const identity = {
+        mode: 'Network',
+        actor: 'owner',
+        scopes: ['read', 'admin'],
+        kind: 'owner',
+        userId: 'u_owner',
+        displayName: 'Owner',
+        activeOrganizationId,
+        organizations: organizations.map((item) => ({
+          ...item,
+          isActive: item.organizationId === activeOrganizationId,
+        })),
+      };
+      const fetchMock = vi.fn(
+        (input: RequestInfo | URL, init?: RequestInit) => {
+          const url = String(input);
+          if (url === '/api/organizations/active' && init?.method === 'PUT') {
+            const body = JSON.parse(String(init.body)) as {
+              organizationId: string;
+            };
+            activeOrganizationId = body.organizationId;
+            return Promise.resolve(
+              reply(
+                organizations.find(
+                  (item) => item.organizationId === activeOrganizationId,
+                ),
+              ),
+            );
+          }
+          if (url === '/api/auth/me') {
+            return Promise.resolve(
+              reply({
+                ...identity,
+                activeOrganizationId,
+                organizations: organizations.map((item) => ({
+                  ...item,
+                  isActive: item.organizationId === activeOrganizationId,
+                })),
+              }),
+            );
+          }
+          return Promise.resolve(reply({ error: 'not found' }, 404));
+        },
+      );
+      vi.stubGlobal('fetch', fetchMock);
+
+      render(
+        <MemoryRouter initialEntries={[detailPath]}>
+          <OrganizationProvider identity={identity}>
+            <Shell />
+          </OrganizationProvider>
+        </MemoryRouter>,
+      );
+
+      expect(
+        await screen.findByRole('heading', { name: detailHeading }),
+      ).toBeInTheDocument();
+      await user.selectOptions(
+        screen.getByLabelText('Active organization'),
+        'org_two',
+      );
+      expect(
+        await screen.findByRole('heading', { name: listHeading }),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole('heading', { name: detailHeading }),
+      ).not.toBeInTheDocument();
+    },
+  );
 
   it('announces offline and online changes', async () => {
     renderShell();

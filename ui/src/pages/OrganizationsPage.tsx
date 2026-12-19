@@ -65,6 +65,9 @@ function OrganizationsPageContent() {
   const { permissions, can } = useSessionPermissions();
   const organizationContext = useOrganization();
   const alive = useRef(true);
+  const lastActiveOrganizationId = useRef(
+    organizationContext.activeOrganizationId,
+  );
 
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -276,6 +279,22 @@ function OrganizationsPageContent() {
     ]);
     await refreshContext();
   };
+
+  useEffect(() => {
+    const nextActiveOrganizationId = organizationContext.activeOrganizationId;
+    if (lastActiveOrganizationId.current === nextActiveOrganizationId) {
+      return;
+    }
+    lastActiveOrganizationId.current = nextActiveOrganizationId;
+    if (nextActiveOrganizationId === null) {
+      return;
+    }
+    void refreshOrgData(nextActiveOrganizationId).catch((cause) => {
+      if (alive.current) {
+        setError(errorState(cause));
+      }
+    });
+  }, [organizationContext.activeOrganizationId]);
 
   const run = async (
     key: string,
