@@ -292,6 +292,7 @@ describe('RunPage', () => {
 
     renderRun();
     await screen.findByText('draft');
+    await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1));
     const source = FakeEventSource.instances[0];
     expect(source.url).toBe('/api/runs/run_1/events');
     act(() => source.open());
