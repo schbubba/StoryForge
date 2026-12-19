@@ -286,9 +286,14 @@ The installation has one stable local owner user id, `user_local_owner`. In
 projects and preferences have a real owner before an owner login exists. The
 existing `owners` row gains `user_id` and links to this user. Creating the
 owner account links the new login to the same user. `--reset-owner` removes the
-owner account, sessions, ordinary API tokens and pairings, but keeps user
-records, preferences, organizations, role assignments, service identities and
-service-identity tokens; the next setup links to the same owner user.
+owner account, additional user logins and user records, organizations, role
+assignments, service identities, service-identity tokens, connection records,
+project connection grants, sessions, ordinary API tokens and pairings. It keeps
+the local owner user record, local owner preferences and stored project records,
+runs and artifacts; the next setup links to the same owner user. Projects owned
+by removed users or organizations stay stored but are not visible to the new
+owner. Runtime vault secrets and the separate audit service are outside this
+command's scope.
 Additional users use generated `user_<opaque>` ids.
 
 ### 4.2 Credential scope and project permission
@@ -669,9 +674,15 @@ allowlist.
    Historical actor strings stay unchanged.
 5. Project backup keeps project rows, files and snapshots only. Restore assigns
    `owner_user_id` to the restoring local owner; grants, members and connections
-   need new grants. `--reset-owner` removes the owner account and sessions,
-   keeps user records, projects, preferences, organizations, roles and service
-   identities, and links the next setup to `user_local_owner`.
+   need new grants. `--reset-owner` removes the owner account, additional users,
+   organizations, role assignments, service identities, service-identity
+   tokens, connection records, project connection grants and all owner, user,
+   service-identity, API-token, session and pairing credentials, while keeping
+   stored project records, runs, artifacts and the
+   local owner user record and preferences, and links the next setup to
+   `user_local_owner`. Projects owned by removed users or organizations stay
+   stored but are not visible to the new owner. Runtime vault secrets and the
+   separate audit service are not changed.
 6. Schema additions are additive; older builds ignore new tables and columns.
    Once written, treat migration as forward-only like existing store migrations
    and do not delete user data on a downgrade.
@@ -860,8 +871,9 @@ Review this report, confirm section 12, and create issues only after acceptance.
   sessions, API tokens and pairing codes with `user_id`; add
   `projects.owner_user_id` and backfill every project including the legacy one.
 - Resolve `UserId` in `AuthIdentity`; keep scopes and local mode; check project
-  ownership beside scope; keep reset-owner preserving user, projects and
-  preferences; add migration tests from older `app.db` and `runs.db`.
+  ownership beside scope; keep reset-owner preserving the local owner user,
+  projects and preferences; add migration tests from older `app.db` and
+  `runs.db`.
 
 Acceptance: existing data, credentials, routes and behavior keep working; every
 request resolves one user.

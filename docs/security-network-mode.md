@@ -283,13 +283,17 @@ To reset the owner account and start setup again, stop the host and run:
 StoryForge.App web --data data --reset-owner
 ```
 
-This removes the owner account, all sessions, ordinary API tokens and pairing
-codes. It keeps `runs.db`, the artifacts, additional user login records,
-organizations, role assignments, service identities and service-identity
-tokens. Additional users can sign in again with their existing passwords, and
-service-identity tokens stay valid until they are revoked or expire. Revoke
-service identities and remove additional-user role assignments before reset
-when access must be removed. The command prints a new setup token and exits. Start the host normally to complete setup.
+This removes the owner account, additional users and login records,
+organizations, role assignments, service identities, service-identity tokens,
+sessions, ordinary API tokens, pairing codes, connection records, project
+connection grants and project connection defaults. It keeps project records,
+`runs.db`, artifacts, the local owner user record and the local owner's
+preferences; the next setup links to `user_local_owner`. Project records owned
+by removed users or organizations stay stored but are not visible to the new
+owner. Secrets in a separate runtime vault and the separate audit service,
+including its credentials and `audit.db`, are not changed by this command. The
+command prints a new setup token and exits. Start the host normally to complete
+setup.
 Remove `data/certs` only when the certificate must change. When stdout is
 redirected to a log, the host writes the setup token to `data/setup-token`
 instead, with owner-only permissions, and removes the file after setup.

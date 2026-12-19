@@ -289,8 +289,12 @@ internal sealed class SecurityService
     }
 
     /// <summary>
-    /// Local recovery: remove the owner, sessions, tokens and pairings, then
-    /// issue a fresh setup token. Runs and artifacts are kept.
+    /// Local recovery: remove the owner, additional users, organizations,
+    /// roles, service identities, connection records, connection grants and
+    /// all owner, user, service-identity, API-token, session and pairing
+    /// credentials, then issue a fresh setup token. Project records, runs,
+    /// artifacts and local owner preferences stay. Runtime vault secrets and
+    /// the separate audit service are not touched.
     /// </summary>
     public void ResetOwner()
     {

@@ -324,8 +324,12 @@ Every request resolves one user id (`user_local_owner` in local mode; the user
 linked to the session or token in Network mode). Projects carry an owner and a
 project owned by another user returns 404. Existing projects and credentials are
 backfilled to `user_local_owner` on startup. `--reset-owner` removes login
-credentials, sessions, devices, tokens and pairings but keeps the user record,
-preferences and projects.
+credentials, additional users, organizations, roles, service identities,
+connections, sessions, devices, tokens and pairings but keeps project records,
+runs, artifacts, the local owner user record and its preferences. Projects
+owned by removed users or organizations stay stored but are not visible to the
+new owner; secrets in a separate runtime vault and the separate audit service
+are not changed.
 
 Security-relevant actions also write to the isolated audit API and separate
 `audit.db` (its own loopback listener, `/v1` API, hashed service tokens and
