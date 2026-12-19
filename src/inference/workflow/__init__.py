@@ -14,6 +14,7 @@ from .artifacts import (
     WorkflowArtifactStore,
 )
 from .contracts import (
+    WORKFLOW_STEP_CONTRACT_VERSION,
     WorkflowEvaluationConditionResult,
     WorkflowEvaluationFeedback,
     WorkflowEvaluationResult,
@@ -31,6 +32,7 @@ __all__ = [
     "ArtifactReference",
     "HANDLERS",
     "StepContext",
+    "WORKFLOW_STEP_CONTRACT_VERSION",
     "WorkflowArtifactStore",
     "WorkflowEvaluationConditionResult",
     "WorkflowEvaluationFeedback",

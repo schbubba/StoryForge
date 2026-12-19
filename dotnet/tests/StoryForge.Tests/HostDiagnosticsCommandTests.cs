@@ -17,7 +17,7 @@ public sealed class HostDiagnosticsCommandTests
         using var data = new TempDirectory();
         await using var runtime = new RuntimeStubServer((path, _) =>
             path == "/v1/health"
-                ? (200, """{"status":"ok"}""")
+                ? (200, RuntimeStubServer.HealthyHealth)
                 : (404, """{"error":"not found"}"""));
         var output = new StringWriter();
 
@@ -399,6 +399,19 @@ public sealed class HostDiagnosticsCommandTests
 /// <summary>A tiny loopback HTTP responder for runtime health and admin routes.</summary>
 internal sealed class RuntimeStubServer : IAsyncDisposable
 {
+    public const string HealthyHealth = """
+        {
+          "status": "healthy",
+          "version": "0.1.0",
+          "contract_version": "1.0.0",
+          "catalog_hash": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "details": {
+            "provider_count": 1,
+            "workflow_step_contract_version": "1.1.0"
+          }
+        }
+        """;
+
     private readonly TcpListener _listener;
     private readonly CancellationTokenSource _cancellation = new();
     private readonly Task _loop;

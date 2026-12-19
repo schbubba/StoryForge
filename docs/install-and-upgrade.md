@@ -91,6 +91,16 @@ Build and install the new version the same way. Each version gets its own
 folder. User data in `<root>/data` is not changed, so runs, approvals and the
 owner account survive an upgrade.
 
+The host and the Python inference runtime must be paired. This host requires
+wire contract `1.0.0` and workflow step contract `1.1.0` (a compatible `1.x`
+runtime). `/v1/health` reports the step contract in
+`details.workflow_step_contract_version`. If an older runtime is still running,
+`/api/health/ready` reports `runtime` as `degraded` with the version mismatch
+and `diagnostics` prints the same detail. Runs also check this contract before
+they send a step and fail early with the same mismatch. Upgrade the host and
+runtime together, and roll both back together. Do not mix an older runtime with
+a newer host.
+
 ## Roll back
 
 Linux:

@@ -535,8 +535,16 @@ public sealed class HostDiagnosticsApiTests
         using var reader = Client(server);
         reader.DefaultRequestHeaders.Authorization =
             new AuthenticationHeaderValue("Bearer", readToken);
-        using var response = await reader.GetAsync("/api/diagnostics/occurrences");
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var readResponse = await reader.GetAsync("/api/diagnostics/occurrences");
+        Assert.Equal(HttpStatusCode.Forbidden, readResponse.StatusCode);
+
+        var adminToken = await CreateTokenAsync(owner, csrf, ["admin"]);
+        using var administrator = Client(server);
+        administrator.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", adminToken);
+        using var adminResponse = await administrator.GetAsync(
+            "/api/diagnostics/occurrences");
+        Assert.Equal(HttpStatusCode.OK, adminResponse.StatusCode);
     }
 
     [Fact]

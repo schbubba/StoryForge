@@ -16,7 +16,8 @@ namespace StoryForge.App.Workflows;
 /// request and maps the result.
 /// </summary>
 public sealed class WorkflowStepRuntimeClient
-    : IWorkflowStepRuntime, IWorkflowArtifactStager, IWorkflowArtifactReader, IDisposable
+    : IWorkflowStepRuntime, IWorkflowArtifactStager, IWorkflowArtifactReader,
+      IWorkflowRuntimeCompatibility, IDisposable
 {
     private readonly HttpClient _http;
     private readonly bool _ownsClient;
@@ -38,6 +39,31 @@ public sealed class WorkflowStepRuntimeClient
             _http.DefaultRequestHeaders.Authorization =
                 new AuthenticationHeaderValue("Bearer", bearerToken);
         }
+    }
+
+    public async Task<WorkflowRuntimeCompatibilityResult> CheckCompatibilityAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var health = await RuntimeHealthProbe
+            .ProbeAsync(_http.BaseAddress!, bearerToken: null, _http, cancellationToken)
+            .ConfigureAwait(false);
+        if (!health.Compatible)
+        {
+            return new WorkflowRuntimeCompatibilityResult(
+                false,
+                health.Detail ?? health.State);
+        }
+
+        if (!health.Healthy)
+        {
+            return new WorkflowRuntimeCompatibilityResult(
+                false,
+                health.StatusCode is not null
+                    ? $"the runtime health route answered {health.StatusCode}"
+                    : health.Detail ?? health.State);
+        }
+
+        return new WorkflowRuntimeCompatibilityResult(true, null);
     }
 
     public async Task<WorkflowStepResponse> ExecuteAsync(

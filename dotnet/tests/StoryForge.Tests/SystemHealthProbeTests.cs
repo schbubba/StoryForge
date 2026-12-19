@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using StoryForge.App.Web;
@@ -17,7 +18,7 @@ public sealed class SystemHealthProbeTests
         using var data = new TempDirectory();
         await using var runtime = new RuntimeStubServer((path, _) =>
             path == "/v1/health"
-                ? (200, """{"status":"ok"}""")
+                ? (200, RuntimeStubServer.HealthyHealth)
                 : (404, "{}"));
         await using var server = await StartAsync(data.Path, runtime.BaseAddress);
         using var client = server.CreateClient();
@@ -47,6 +48,146 @@ public sealed class SystemHealthProbeTests
         using var summaryJson = JsonDocument.Parse(
             await summary.Content.ReadAsStringAsync());
         Assert.Equal("ready", summaryJson.RootElement.GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task Host_reports_an_older_runtime_without_a_step_contract_as_degraded()
+    {
+        using var data = new TempDirectory();
+        await using var runtime = new RuntimeStubServer((path, _) =>
+            path == "/v1/health"
+                ? (200, """
+                    {
+                      "status": "healthy",
+                      "version": "0.1.0",
+                      "contract_version": "1.0.0",
+                      "catalog_hash": "1111111111111111111111111111111111111111111111111111111111111111",
+                      "details": { "provider_count": 2 }
+                    }
+                    """)
+                : (404, "{}"));
+        await using var server = await StartAsync(data.Path, runtime.BaseAddress);
+        using var client = server.CreateClient();
+
+        using var ready = await client.GetAsync("/api/health/ready");
+        Assert.Equal(HttpStatusCode.OK, ready.StatusCode);
+        using var document = JsonDocument.Parse(await ready.Content.ReadAsStringAsync());
+        Assert.Equal("degraded", document.RootElement.GetProperty("status").GetString());
+        var runtimeCheck = document.RootElement
+            .GetProperty("checks")
+            .EnumerateArray()
+            .Single(check => check.GetProperty("name").GetString() == "runtime");
+        Assert.Equal("degraded", runtimeCheck.GetProperty("status").GetString());
+        var detail = runtimeCheck.GetProperty("detail").GetString()!;
+        Assert.Contains("workflow step contract", detail, StringComparison.Ordinal);
+        Assert.Contains("1.1.0", detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Host_reports_an_explicitly_older_step_contract_as_degraded()
+    {
+        using var data = new TempDirectory();
+        await using var runtime = new RuntimeStubServer((path, _) =>
+            path == "/v1/health"
+                ? (200, """
+                    {
+                      "status": "healthy",
+                      "version": "0.1.0",
+                      "contract_version": "1.0.0",
+                      "catalog_hash": "2222222222222222222222222222222222222222222222222222222222222222",
+                      "details": { "workflow_step_contract_version": "1.0.0" }
+                    }
+                    """)
+                : (404, "{}"));
+        await using var server = await StartAsync(data.Path, runtime.BaseAddress);
+        using var client = server.CreateClient();
+
+        using var ready = await client.GetAsync("/api/health/ready");
+        using var document = JsonDocument.Parse(await ready.Content.ReadAsStringAsync());
+        Assert.Equal("degraded", document.RootElement.GetProperty("status").GetString());
+        var runtimeCheck = document.RootElement
+            .GetProperty("checks")
+            .EnumerateArray()
+            .Single(check => check.GetProperty("name").GetString() == "runtime");
+        Assert.Equal("degraded", runtimeCheck.GetProperty("status").GetString());
+        var detail = runtimeCheck.GetProperty("detail").GetString()!;
+        Assert.Contains("1.0.0", detail, StringComparison.Ordinal);
+        Assert.Contains("1.1.0", detail, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Host_rejects_a_run_before_dispatch_when_the_runtime_step_contract_is_older()
+    {
+        using var data = new TempDirectory();
+        var executeCalls = 0;
+        await using var runtime = new RuntimeStubServer((path, _) =>
+        {
+            if (path == "/v1/health")
+            {
+                return (503, """
+                    {
+                      "status": "unhealthy",
+                      "version": "0.1.0",
+                      "contract_version": "1.0.0",
+                      "catalog_hash": "3333333333333333333333333333333333333333333333333333333333333333",
+                      "details": { "workflow_step_contract_version": "1.0.0" }
+                    }
+                    """);
+            }
+
+            if (path.StartsWith("/v1/workflow/steps/execute", StringComparison.Ordinal))
+            {
+                Interlocked.Increment(ref executeCalls);
+                return (422, """{"error":"invalid_request","detail":[{"type":"extra_forbidden"}]}""");
+            }
+
+            return (404, "{}");
+        });
+        await using var server = await StartAsync(data.Path, runtime.BaseAddress);
+        using var client = server.CreateClient();
+
+        using var ready = await client.GetAsync("/api/health/ready");
+        using var readyJson = JsonDocument.Parse(await ready.Content.ReadAsStringAsync());
+        Assert.Equal("degraded", readyJson.RootElement.GetProperty("status").GetString());
+        var runtimeCheck = readyJson.RootElement
+            .GetProperty("checks")
+            .EnumerateArray()
+            .Single(check => check.GetProperty("name").GetString() == "runtime");
+        var readinessDetail = runtimeCheck.GetProperty("detail").GetString()!;
+        Assert.Contains("1.1.0", readinessDetail, StringComparison.Ordinal);
+        Assert.Contains("1.0.0", readinessDetail, StringComparison.Ordinal);
+
+        using var projectResponse = await client.PostAsJsonAsync(
+            "/api/projects",
+            new { name = "Compatibility" });
+        projectResponse.EnsureSuccessStatusCode();
+        using var projectJson = JsonDocument.Parse(
+            await projectResponse.Content.ReadAsStringAsync());
+        var projectId = projectJson.RootElement.GetProperty("projectId").GetString()!;
+
+        using var start = await client.PostAsJsonAsync(
+            "/api/runs",
+            new
+            {
+                projectId,
+                workflowId = "example-story",
+                version = "1.0.0",
+                inputs = new
+                {
+                    request = new { title = "Compatibility", premise = "Check the runtime contract." },
+                },
+            });
+        Assert.Equal(HttpStatusCode.Accepted, start.StatusCode);
+        using var startJson = JsonDocument.Parse(await start.Content.ReadAsStringAsync());
+        var runId = startJson.RootElement.GetProperty("runId").GetString()!;
+
+        using var detail = await WaitForRunAsync(client, runId);
+        Assert.Equal("failed", detail.RootElement.GetProperty("status").GetString());
+        var error = detail.RootElement.GetProperty("error").GetString()!;
+        Assert.Contains("cannot accept workflow steps", error, StringComparison.Ordinal);
+        Assert.Contains("1.1.0", error, StringComparison.Ordinal);
+        Assert.Contains("1.0.0", error, StringComparison.Ordinal);
+        Assert.Equal(0, Volatile.Read(ref executeCalls));
     }
 
     [Fact]
@@ -113,6 +254,29 @@ public sealed class SystemHealthProbeTests
         Assert.Equal("failed", withCleanupFailure.CleanupStatus);
         Assert.Equal(3, withCleanupFailure.LastCleanupDeleted);
         Assert.NotNull(withCleanupFailure.LastCleanupAt);
+    }
+
+    private static async Task<JsonDocument> WaitForRunAsync(
+        HttpClient client,
+        string runId)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (DateTime.UtcNow < deadline)
+        {
+            using var response = await client.GetAsync($"/api/runs/{runId}");
+            response.EnsureSuccessStatusCode();
+            var body = await response.Content.ReadAsStringAsync();
+            using var document = JsonDocument.Parse(body);
+            var status = document.RootElement.GetProperty("status").GetString();
+            if (status is "succeeded" or "failed" or "cancelled")
+            {
+                return JsonDocument.Parse(body);
+            }
+
+            await Task.Delay(50);
+        }
+
+        throw new InvalidOperationException($"Run '{runId}' did not finish.");
     }
 
     private static async Task<WebServerHandle> StartAsync(string data, Uri runtimeBase)

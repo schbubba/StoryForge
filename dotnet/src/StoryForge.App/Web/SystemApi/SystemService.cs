@@ -205,17 +205,25 @@ internal sealed class SystemService : IDisposable
                 _probe,
                 timeout.Token)
             .ConfigureAwait(false);
-        if (result.Healthy)
+        if (!result.Compatible)
         {
-            return new HealthCheckDto("runtime", "ok", null);
+            return new HealthCheckDto(
+                "runtime",
+                "degraded",
+                result.Detail ?? "the runtime contract is incompatible with this host");
         }
 
-        var detail = result.StatusCode is not null
-            ? $"the runtime health route answered {result.StatusCode}"
-            : result.Detail == "timeout"
-                ? "the runtime did not answer in time"
-                : "the runtime is unreachable";
-        return new HealthCheckDto("runtime", "degraded", detail);
+        if (!result.Healthy)
+        {
+            var detail = result.StatusCode is not null
+                ? $"the runtime health route answered {result.StatusCode}"
+                : result.Detail == "timeout"
+                    ? "the runtime did not answer in time"
+                    : "the runtime is unreachable";
+            return new HealthCheckDto("runtime", "degraded", detail);
+        }
+
+        return new HealthCheckDto("runtime", "ok", null);
     }
 
     private HealthCheckDto Diagnostics()

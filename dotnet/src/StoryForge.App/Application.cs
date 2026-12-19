@@ -184,7 +184,7 @@ public static class Application
         {
             if (parsed.Action is WorkflowAction.Run or WorkflowAction.Runs
                 or WorkflowAction.Approve or WorkflowAction.Cancel
-                or WorkflowAction.Batch)
+                or WorkflowAction.Artifacts or WorkflowAction.Batch)
             {
                 using var cancellation = new CancellationTokenSource();
                 ConsoleCancelEventHandler handler = (_, eventArgs) =>

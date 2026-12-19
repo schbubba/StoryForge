@@ -616,6 +616,11 @@ public sealed class WorkflowUploadInputTests
             builder.WebHost.UseUrls("http://127.0.0.1:0");
             var app = builder.Build();
             var runtime = new UploadRuntime(app);
+            app.MapGet(
+                "/v1/health",
+                () => Results.Text(
+                    RuntimeStubServer.HealthyHealth,
+                    "application/json"));
             app.MapPost(
                 "/v1/workflow/artifacts",
                 async (HttpContext context) =>

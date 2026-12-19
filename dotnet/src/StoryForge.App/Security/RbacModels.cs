@@ -1,7 +1,10 @@
 namespace StoryForge.App.Security;
 
 /// <summary>A human user or a service identity acting in an organization.</summary>
-internal sealed record RbacPrincipal(string Type, string Id)
+internal sealed record RbacPrincipal(
+    string Type,
+    string Id,
+    IReadOnlySet<string>? ScopePermissions = null)
 {
     public const string HumanType = "human";
     public const string UserType = "user";
@@ -17,10 +20,16 @@ internal sealed record RbacPrincipal(string Type, string Id)
         if (string.Equals(identity.PrincipalType, RbacPrincipal.ServiceType, StringComparison.Ordinal)
             && !string.IsNullOrWhiteSpace(identity.ServiceIdentityId))
         {
-            return new RbacPrincipal(ServiceType, identity.ServiceIdentityId);
+            return new RbacPrincipal(
+                ServiceType,
+                identity.ServiceIdentityId,
+                RbacCatalog.PermissionsForScopes(identity.Scopes));
         }
 
-        return new RbacPrincipal(UserType, identity.UserId);
+        return new RbacPrincipal(
+            UserType,
+            identity.UserId,
+            RbacCatalog.PermissionsForScopes(identity.Scopes));
     }
 
     public static RbacPrincipal FromContext(Microsoft.AspNetCore.Http.HttpContext context)
