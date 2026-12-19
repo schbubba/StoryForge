@@ -14,6 +14,7 @@ interface ProjectActionsProps {
   project: ProjectDetail;
   etag: string | null;
   scopes: string[] | null;
+  permissions?: string[] | null;
   onProjectChange: (project: ProjectDetail, etag: string | null) => void;
   onReload: () => void;
 }
@@ -25,11 +26,18 @@ export function ProjectActions({
   project,
   etag,
   scopes,
+  permissions = null,
   onProjectChange,
   onReload,
 }: ProjectActionsProps) {
   const scopesLoaded = scopes !== null;
   const canAdmin = scopes?.includes('admin') ?? false;
+  const canChangeStatus =
+    permissions !== null
+      ? permissions.includes(
+          project.status === 'active' ? 'project.archive' : 'project.restore',
+        )
+      : canAdmin;
   const [archiveError, setArchiveError] = useState<ArchiveErrorState | null>(
     null,
   );
@@ -116,7 +124,7 @@ export function ProjectActions({
   return (
     <section className="project-policy" aria-busy={projectBusy}>
       {scopesLoaded &&
-        (canAdmin ? (
+        (canChangeStatus ? (
           <>
             {project.status === 'active' ? (
               <BusyButton

@@ -3,6 +3,7 @@ using System.IO.Compression;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Data.Sqlite;
+using StoryForge.Core.Organizations;
 using StoryForge.Core.Users;
 
 namespace StoryForge.Conductor.Projects;
@@ -459,16 +460,31 @@ public static class ProjectBackup
         var packages = ProjectStorage.PackagesDirectory(databasePath, projectId);
         using var connection = Connect(databasePath);
         var hasOwner = HasColumn(connection, "projects", "owner_user_id");
+        var hasOrganization = HasColumn(connection, "projects", "organization_id");
         using (var root = connection.CreateCommand())
         {
-            root.CommandText = hasOwner
-                ? "UPDATE projects SET root_directory = $root, owner_user_id = $owner "
-                    + "WHERE project_id = $id;"
-                : "UPDATE projects SET root_directory = $root WHERE project_id = $id;";
+            var assignments = new List<string> { "root_directory = $root" };
+            if (hasOwner)
+            {
+                assignments.Add("owner_user_id = $owner");
+            }
+
+            if (hasOrganization)
+            {
+                assignments.Add("organization_id = $org");
+            }
+
+            root.CommandText =
+                $"UPDATE projects SET {string.Join(", ", assignments)} WHERE project_id = $id;";
             root.Parameters.AddWithValue("$root", projectDirectory);
             if (hasOwner)
             {
                 root.Parameters.AddWithValue("$owner", UserIds.LocalOwner);
+            }
+
+            if (hasOrganization)
+            {
+                root.Parameters.AddWithValue("$org", OrganizationIds.LocalOrganization);
             }
 
             root.Parameters.AddWithValue("$id", projectId);

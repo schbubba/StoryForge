@@ -8,8 +8,10 @@ validation and explicit user connection verification. Issue #715 adds step
 service declarations, run-start connection resolution, per-attempt capability
 tokens and runtime secret enforcement. Issue #719 adds project connection
 defaults and default grant selection. Issue #718 adds the Settings UI for
-connections, preferences and project grants. Membership and multi-user
-authentication remain future phases. The original design answers issue #632.
+connections, preferences and project grants. Issue #783 adds organizations,
+membership roles, multi-user login and service identities; see
+[`organization-rbac.md`](organization-rbac.md). The original design answers
+issue #632.
 
 Related research: [`project-model.md`](project-model.md) covers the project
 boundary, [`protected-workflows.md`](protected-workflows.md) covers actor
@@ -88,7 +90,8 @@ and `run`, and a token to `read`. `AuthEndpoints.cs` creates a synthetic
 Scopes are global and narrow what a credential may do. Every request also
 resolves one user id, and project routes check project ownership beside the
 scope. In phase 1 the local owner owns every project, so single-user behavior is
-unchanged. Membership roles and sharing are not exposed yet.
+unchanged. Issue #783 adds organization and project role assignments on top of
+these narrowing scopes; see [`organization-rbac.md`](organization-rbac.md).
 
 ### 2.2 Projects have an owner but no members
 
@@ -103,9 +106,10 @@ backfilled to `user_local_owner`. Pre-project runs are backfilled into
 `defaultProvider`, `defaultModel`, `requireApproval`, `reviewer`,
 `retentionPolicy`) and refuses unknown, host-setting or credential-like values.
 `ProjectEndpoints.cs` checks global scopes (`run` for create and change,
-`admin` for archive and restore) and project ownership. A project owned by
-another user returns 404 and is absent from the project list. Membership roles
-remain a future phase.
+`admin` for archive and restore) and project ownership. A project in another
+organization, or one the principal cannot see, returns 404 and is absent from
+the project list. Issue #783 adds project membership roles and ownership
+transfer; see [`organization-rbac.md`](organization-rbac.md).
 
 ### 2.3 Work and deliverables are project-scoped
 
@@ -517,8 +521,9 @@ Sharing rules:
 - Hard deletion of users or projects stays out of scope until a separate
   retention and audit decision, consistent with the project model.
 
-No organization, tenant, cloud identity provider or remote sharing model is
-introduced.
+This original phase kept cloud identity providers and remote sharing out of
+scope. Issue #783 later adds local organizations as the tenant boundary and
+role-based sharing; see [`organization-rbac.md`](organization-rbac.md).
 
 ## 7. Persistence and migration
 
@@ -606,7 +611,7 @@ CREATE TABLE project_connection_defaults (
     PRIMARY KEY (project_id, service_kind)
 );
 
-CREATE TABLE project_members (        -- future phase; not exposed yet
+CREATE TABLE project_members (        -- superseded by role_assignments in #783
     project_id TEXT NOT NULL,
     user_id TEXT NOT NULL,
     role TEXT NOT NULL CHECK (role IN ('editor', 'reviewer', 'viewer')),
@@ -889,11 +894,11 @@ is refused before side effects; the runtime is the only secret resolver.
 
 ### Phase 4: Additional local users, sharing and future vault decisions
 
-After a separate user-auth decision, add local users and sign-in, non-owner
-project roles, cross-user grants and ownership transfer. The runtime vault for
-user connections was accepted and implemented in #708; any OS key-store or
-encrypted vault export/restore follow-up remains a separate decision. Keep
-cloud multi-tenancy out of scope.
+Issue #783 delivers local users and sign-in, organization and project roles,
+cross-user grants and ownership transfer. The runtime vault for user
+connections was accepted and implemented in #708; any OS key-store or encrypted
+vault export/restore follow-up remains a separate decision. Cloud multi-tenancy
+stays out of scope.
 
 ### Dependencies
 
@@ -925,7 +930,7 @@ cloud multi-tenancy out of scope.
 |---|---|
 | `app.db` stores the local user, safe preferences, one owner, sessions and tokens with display actor names, pairing codes with device names, and scopes; every credential row links to `user_local_owner`. | `dotnet/src/StoryForge.App/Security/SecurityStore.cs`; `dotnet/src/StoryForge.App/Security/SecurityService.cs`; `dotnet/src/StoryForge.App/Security/PasswordHash.cs`; `dotnet/src/StoryForge.App/Security/UserPreferenceEndpoints.cs`. |
 | Local mode resolves the implicit local identity for `user_local_owner`; Network mode resolves credentials to `AuthIdentity` with a user id and display name. | `dotnet/src/StoryForge.App/Security/AuthEndpoints.cs`; `dotnet/src/StoryForge.App/Security/SecurityService.cs`. |
-| Host scopes stay global; project ownership is checked beside the scope, with no member roles yet. | `dotnet/src/StoryForge.App/Security/SecurityService.cs`; `dotnet/src/StoryForge.App/Web/Projects/ProjectAccess.cs`; `docs/security-network-mode.md`. |
+| Host scopes narrow credentials; organization and project roles grant permissions through the central RBAC policy. | `dotnet/src/StoryForge.App/Security/RbacAuthorization.cs`; `dotnet/src/StoryForge.App/Security/RbacCatalog.cs`; `docs/design/organization-rbac.md`. |
 | Projects have `owner_user_id`; older and legacy projects are backfilled to `user_local_owner`, and routes hide projects owned by another user with 404. | `dotnet/src/StoryForge.Conductor/Projects/ProjectStore.cs`; `dotnet/src/StoryForge.Core/Projects/ProjectRecord.cs`; `dotnet/src/StoryForge.App/Web/Projects/ProjectEndpoints.cs`; `dotnet/src/StoryForge.App/Web/Projects/ProjectAccess.cs`. |
 | Project settings allow only safe keys and refuse credential-like values. | `dotnet/src/StoryForge.Core/Projects/ProjectSettings.cs`. |
 | Run work is project-scoped directly or through `runs.project_id`; artifact, QA, upload and batch stores use `project_id`. | `dotnet/src/StoryForge.Conductor/Workflows/Runs/WorkflowRunRecords.cs`; `dotnet/src/StoryForge.Conductor/Workflows/Runs/WorkflowRunStore.cs`; `dotnet/src/StoryForge.Conductor/Workflows/Runs/WorkflowRunStore.Revisions.cs`; `dotnet/src/StoryForge.Conductor/Workflows/Runs/QaStore.cs`; `dotnet/src/StoryForge.App/Web/Batches/BatchStore.cs`; `dotnet/src/StoryForge.App/Web/Uploads/ProjectUploadStore.cs`. |

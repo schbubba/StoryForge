@@ -20,7 +20,9 @@ public sealed record WorkflowRunSeed(
     string? PackageHash,
     string? PackageSnapshotPath,
     string? OutPath,
-    string? ConnectionsJson = null);
+    string? ConnectionsJson = null,
+    string? InitiatedByUserId = null,
+    string? ExecutingServiceIdentityId = null);
 
 /// <summary>
 /// The durable run store. It is the only writer of runs, steps, events and
@@ -78,7 +80,9 @@ public partial class WorkflowRunStore
                 project_id TEXT NULL,
                 package_hash TEXT NULL,
                 package_snapshot_path TEXT NULL,
-                connections_json TEXT NULL
+                connections_json TEXT NULL,
+                initiated_by_user_id TEXT NULL,
+                executing_service_identity_id TEXT NULL
             );
             CREATE TABLE IF NOT EXISTS run_steps (
                 run_id TEXT NOT NULL,
@@ -211,6 +215,8 @@ public partial class WorkflowRunStore
         AddColumn(connection, "run_artifacts", "project_id", "TEXT NULL");
         AddColumn(connection, "run_steps", "evaluation_json", "TEXT NULL");
         AddColumn(connection, "runs", "connections_json", "TEXT NULL");
+        AddColumn(connection, "runs", "initiated_by_user_id", "TEXT NULL");
+        AddColumn(connection, "runs", "executing_service_identity_id", "TEXT NULL");
         AddColumn(connection, "run_steps", "service_kind", "TEXT NULL");
         AddColumn(connection, "run_steps", "connection_id", "TEXT NULL");
         AddColumn(connection, "run_steps", "operation", "TEXT NULL");
@@ -418,10 +424,11 @@ public partial class WorkflowRunStore
                         run_id, workflow_id, workflow_version, package_path, status,
                         provider, model, inputs_json, error, created_at, updated_at,
                         project_id, package_hash, package_snapshot_path, out_path,
-                        connections_json)
+                        connections_json, initiated_by_user_id,
+                        executing_service_identity_id)
                     VALUES ($id, $workflow, $version, $path, $status, $provider,
                         $model, $inputs, NULL, $now, $now, $project, $hash, $snapshot,
-                        $out, $connections);
+                        $out, $connections, $initiator, $service);
                     """;
                 command.Parameters.AddWithValue("$id", run.RunId);
                 command.Parameters.AddWithValue("$workflow", run.Package.Id);
@@ -440,6 +447,12 @@ public partial class WorkflowRunStore
                 command.Parameters.AddWithValue(
                     "$connections",
                     (object?)run.ConnectionsJson ?? DBNull.Value);
+                command.Parameters.AddWithValue(
+                    "$initiator",
+                    (object?)run.InitiatedByUserId ?? DBNull.Value);
+                command.Parameters.AddWithValue(
+                    "$service",
+                    (object?)run.ExecutingServiceIdentityId ?? DBNull.Value);
                 command.Parameters.AddWithValue("$now", now);
                 command.ExecuteNonQuery();
             }
@@ -2228,7 +2241,9 @@ public partial class WorkflowRunStore
         reader.FieldCount > 12 && !reader.IsDBNull(12) ? reader.GetString(12) : null,
         reader.FieldCount > 13 && !reader.IsDBNull(13) ? reader.GetString(13) : null,
         reader.FieldCount > 14 && !reader.IsDBNull(14) ? reader.GetString(14) : null,
-        reader.FieldCount > 15 && !reader.IsDBNull(15) ? reader.GetString(15) : null);
+        reader.FieldCount > 15 && !reader.IsDBNull(15) ? reader.GetString(15) : null,
+        reader.FieldCount > 16 && !reader.IsDBNull(16) ? reader.GetString(16) : null,
+        reader.FieldCount > 17 && !reader.IsDBNull(17) ? reader.GetString(17) : null);
 
     protected virtual SqliteConnection Open()
     {

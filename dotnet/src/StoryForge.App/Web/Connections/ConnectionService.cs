@@ -57,12 +57,18 @@ public sealed class ConnectionService
     }
 
     public async Task<ConnectionListDto> ListAsync(
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? ownerUserId = null)
     {
         var catalog = await _defaults.SyncAsync(cancellationToken)
             .ConfigureAwait(false);
+        var owner = string.IsNullOrWhiteSpace(ownerUserId)
+            ? LocalOwnerUserId
+            : ownerUserId.Trim();
         var items = new List<ConnectionDto>();
-        foreach (var record in _store.ListConnections())
+        foreach (var record in _store.ListConnections().Where(record =>
+            record.OwnerUserId is null
+            || string.Equals(record.OwnerUserId, owner, StringComparison.Ordinal)))
         {
             var secretSet = record.OwnerUserId is null
                 ? catalog.SecretSet.TryGetValue(record.ConnectionId, out var available)
@@ -77,7 +83,8 @@ public sealed class ConnectionService
 
     public async Task<ConnectionDto> CreateAsync(
         ConnectionCreateRequestDto request,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? ownerUserId = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         var (serviceKind, _) = ParseServiceKind(request.ServiceKind);
@@ -99,7 +106,7 @@ public sealed class ConnectionService
         var connectionId = "conn-" + Guid.NewGuid().ToString("N");
         var record = new ConnectionRecord(
             connectionId,
-            LocalOwnerUserId,
+            string.IsNullOrWhiteSpace(ownerUserId) ? LocalOwnerUserId : ownerUserId.Trim(),
             serviceKind,
             label,
             accountLabel,
@@ -117,7 +124,8 @@ public sealed class ConnectionService
     public async Task<ConnectionDto> UpdateAsync(
         string connectionId,
         ConnectionUpdateRequestDto request,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? ownerUserId = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (request.Label is null
@@ -130,7 +138,10 @@ public sealed class ConnectionService
                 "The body must set 'label', 'accountLabel', 'status' or 'publicConfig'.");
         }
 
-        var current = await RequireUserConnectionAsync(connectionId, cancellationToken)
+        var current = await RequireUserConnectionAsync(
+                connectionId,
+                cancellationToken,
+                ownerUserId)
             .ConfigureAwait(false);
         var label = request.Label is null
             ? current.Label
@@ -170,9 +181,10 @@ public sealed class ConnectionService
 
     public async Task DisableAsync(
         string connectionId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? ownerUserId = null)
     {
-        _ = await RequireUserConnectionAsync(connectionId, cancellationToken)
+        _ = await RequireUserConnectionAsync(connectionId, cancellationToken, ownerUserId)
             .ConfigureAwait(false);
         if (!_store.DisableUserConnection(connectionId, DateTimeOffset.UtcNow))
         {
@@ -182,9 +194,10 @@ public sealed class ConnectionService
 
     public async Task<ConnectionDto> VerifyAsync(
         string connectionId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? ownerUserId = null)
     {
-        var current = await RequireUserConnectionAsync(connectionId, cancellationToken)
+        var current = await RequireUserConnectionAsync(connectionId, cancellationToken, ownerUserId)
             .ConfigureAwait(false);
         ConnectionVerificationResponse response;
         try
@@ -237,7 +250,8 @@ public sealed class ConnectionService
     public async Task<ConnectionCredentialStatusDto> UpdateCredentialAsync(
         string connectionId,
         string? apiKey,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? ownerUserId = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionId);
         if (apiKey is not null && string.IsNullOrWhiteSpace(apiKey))
@@ -245,7 +259,7 @@ public sealed class ConnectionService
             throw new ConnectionException(400, "apiKey must not be blank.");
         }
 
-        _ = await RequireUserConnectionAsync(connectionId, cancellationToken)
+        _ = await RequireUserConnectionAsync(connectionId, cancellationToken, ownerUserId)
             .ConfigureAwait(false);
         IntegrationCredentialStatusResponse response;
         try
@@ -275,10 +289,18 @@ public sealed class ConnectionService
             string.IsNullOrWhiteSpace(response.Warning) ? null : response.Warning);
     }
 
-    public ProjectConnectionGrantListDto ListGrants(string projectId)
+    public ProjectConnectionGrantListDto ListGrants(
+        string projectId,
+        string? ownerUserId = null)
     {
         RequireProject(projectId);
+        var owner = string.IsNullOrWhiteSpace(ownerUserId)
+            ? LocalOwnerUserId
+            : ownerUserId.Trim();
         var connections = _store.ListConnections()
+            .Where(connection =>
+                connection.OwnerUserId is null
+                || string.Equals(connection.OwnerUserId, owner, StringComparison.Ordinal))
             .ToDictionary(connection => connection.ConnectionId, StringComparer.Ordinal);
         var defaults = _store.ListDefaults(projectId)
             .ToDictionary(defaultConnection => defaultConnection.ServiceKind, StringComparer.Ordinal);
@@ -300,13 +322,14 @@ public sealed class ConnectionService
         string projectId,
         string connectionId,
         ConnectionGrantRequestDto request,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? ownerUserId = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         RequireProject(projectId);
         var (connection, _) = await RequireConnectionAsync(connectionId, cancellationToken)
             .ConfigureAwait(false);
-        EnsureOwnedOrDefault(connection);
+        EnsureOwnedOrDefault(connection, ownerUserId);
         if (connection.Status != "active")
         {
             throw new ConnectionException(
@@ -320,7 +343,7 @@ public sealed class ConnectionService
             connection.ConnectionId,
             connection.ServiceKind,
             operations,
-            LocalOwnerUserId,
+            string.IsNullOrWhiteSpace(ownerUserId) ? LocalOwnerUserId : ownerUserId.Trim(),
             DateTimeOffset.UtcNow,
             request.Default);
         var isDefault = string.Equals(
@@ -330,9 +353,17 @@ public sealed class ConnectionService
         return ToGrantDto(grant, connection, isDefault);
     }
 
-    public void RevokeGrant(string projectId, string connectionId)
+    public void RevokeGrant(
+        string projectId,
+        string connectionId,
+        string? ownerUserId = null)
     {
         RequireProject(projectId);
+        if (_store.FindConnection(connectionId) is { } connection)
+        {
+            EnsureOwnedOrDefault(connection, ownerUserId);
+        }
+
         if (!_store.RevokeGrant(projectId, connectionId, DateTimeOffset.UtcNow))
         {
             throw new ConnectionException(
@@ -358,7 +389,6 @@ public sealed class ConnectionService
                 connectionId,
                 cancellationToken)
             .ConfigureAwait(false);
-        EnsureOwnedOrDefault(connection);
         if (!string.IsNullOrWhiteSpace(expectedServiceKind)
             && !string.Equals(
                 connection.ServiceKind,
@@ -500,7 +530,8 @@ public sealed class ConnectionService
 
     private async Task<ConnectionRecord> RequireUserConnectionAsync(
         string connectionId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? ownerUserId)
     {
         var (record, _) = await RequireConnectionAsync(connectionId, cancellationToken)
             .ConfigureAwait(false);
@@ -511,7 +542,7 @@ public sealed class ConnectionService
                 "Installation default connections are managed through provider settings.");
         }
 
-        EnsureOwnedOrDefault(record);
+        EnsureOwnedOrDefault(record, ownerUserId);
         return record;
     }
 
@@ -566,10 +597,15 @@ public sealed class ConnectionService
     internal static bool IsValidConnectionId(string connectionId) =>
         !string.IsNullOrWhiteSpace(connectionId) && ConnectionIdPattern.IsMatch(connectionId);
 
-    private static void EnsureOwnedOrDefault(ConnectionRecord record)
+    private static void EnsureOwnedOrDefault(
+        ConnectionRecord record,
+        string? ownerUserId = null)
     {
+        var owner = string.IsNullOrWhiteSpace(ownerUserId)
+            ? LocalOwnerUserId
+            : ownerUserId.Trim();
         if (record.OwnerUserId is not null
-            && !string.Equals(record.OwnerUserId, LocalOwnerUserId, StringComparison.Ordinal))
+            && !string.Equals(record.OwnerUserId, owner, StringComparison.Ordinal))
         {
             throw new ConnectionException(
                 404,

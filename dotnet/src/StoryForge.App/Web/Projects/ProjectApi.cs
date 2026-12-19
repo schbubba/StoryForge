@@ -36,15 +36,51 @@ public sealed class ProjectApi
         bool includeArchived = false,
         int limit = 50,
         int offset = 0,
-        string? ownerUserId = null)
+        string? ownerUserId = null,
+        IReadOnlySet<string>? accessibleProjectIds = null)
     {
-        var summaries = ownerUserId is null
-            ? _projects.List(includeArchived, limit, offset)
-            : _projects.List(includeArchived, 200, 0)
+        IReadOnlyList<ProjectSummaryRecord> summaries;
+        if (accessibleProjectIds is not null)
+        {
+            var all = new List<ProjectSummaryRecord>();
+            const int pageSize = 200;
+            var scanOffset = 0;
+            while (true)
+            {
+                var page = _projects.List(includeArchived, pageSize, scanOffset);
+                if (page.Count == 0)
+                {
+                    break;
+                }
+
+                all.AddRange(page.Where(summary =>
+                    accessibleProjectIds.Contains(summary.Project.ProjectId)));
+                if (page.Count < pageSize)
+                {
+                    break;
+                }
+
+                scanOffset += page.Count;
+            }
+
+            summaries = all
+                .Skip(Math.Max(0, offset))
+                .Take(Math.Clamp(limit, 1, 200))
+                .ToArray();
+        }
+        else if (ownerUserId is not null)
+        {
+            summaries = _projects.List(includeArchived, 200, 0)
                 .Where(summary => ProjectAccess.Owns(summary.Project, ownerUserId))
                 .Skip(Math.Max(0, offset))
                 .Take(Math.Clamp(limit, 1, 200))
                 .ToArray();
+        }
+        else
+        {
+            summaries = _projects.List(includeArchived, limit, offset);
+        }
+
         return summaries
             .Select(summary => new ProjectSummaryDto(
                 summary.Project.ProjectId,
@@ -53,23 +89,26 @@ public sealed class ProjectApi
                 summary.Project.Status,
                 summary.RunCount,
                 summary.Project.CreatedAt,
-                summary.Project.UpdatedAt))
+                summary.Project.UpdatedAt,
+                summary.Project.OrganizationId))
             .ToArray();
     }
 
     /// <summary>Creates one active project with validated safe settings.</summary>
     public ProjectDetailDto Create(
         ProjectCreateRequestDto request,
-        string? ownerUserId = null)
+        string? ownerUserId = null,
+        string? organizationId = null)
     {
         ArgumentNullException.ThrowIfNull(request);
 
         var settings = SettingsJson(request.Settings);
-        return Detail(_projects.Create(
+        return Detail(_projects.CreateInOrganization(
             request.Name,
             request.Description,
             settings,
-            ownerUserId));
+            ownerUserId,
+            organizationId ?? StoryForge.Core.Organizations.OrganizationIds.LocalOrganization));
     }
 
     internal ProjectRecord? Snapshot(string projectId) => _projects.Get(projectId);
@@ -288,7 +327,8 @@ public sealed class ProjectApi
         project.Status,
         StoredSettings(project.SettingsJson),
         project.CreatedAt,
-        project.UpdatedAt);
+        project.UpdatedAt,
+        project.OrganizationId);
 
     /// <summary>
     /// Shows stored settings as an object. A legacy or damaged value is shown

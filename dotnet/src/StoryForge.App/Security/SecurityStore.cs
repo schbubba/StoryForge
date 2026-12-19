@@ -54,7 +54,7 @@ internal sealed record UserPreferencesRecord(
     DateTimeOffset? UpdatedAt);
 
 /// <summary>The security tables. It holds hashes only; raw secrets never land here.</summary>
-internal sealed class SecurityStore
+internal sealed partial class SecurityStore
 {
     private const string DefaultDisplayName = "Local owner";
     private readonly string _connection;
@@ -136,6 +136,7 @@ internal sealed class SecurityStore
             EnsureUserColumns(connection);
             EnsureLocalOwner(connection);
             BackfillCredentialUsers(connection);
+            InitializeRbac(connection);
         }
     }
 

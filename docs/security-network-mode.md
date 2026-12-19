@@ -2,7 +2,9 @@
 
 The host has two access modes. The default is **local**. **Network** mode lets a
 tablet or another computer on the same network use the host. Network mode adds a
-sign-in, TLS and paired devices. It does not add cloud access or user roles.
+sign-in, TLS and paired devices. Organizations, roles and service identities are
+defined in [`design/organization-rbac.md`](design/organization-rbac.md); they do
+not add cloud access.
 
 ## Modes
 
@@ -14,11 +16,15 @@ sign-in, TLS and paired devices. It does not add cloud access or user roles.
 Local mode keeps the behaviour of earlier releases. A non-loopback bind is
 refused, so the workflow API cannot be exposed by accident.
 
-Each request acts for one user. Local mode resolves the local owner user
-`user_local_owner`. In Network mode the owner session, paired device session or
-bearer token resolves to the user linked to that credential. `GET /api/auth/me`
-returns `userId` and `displayName` beside the existing fields. A project owned by
-another user is reported as not found (404).
+Each request acts for one user or service identity. Local mode resolves the
+local owner user `user_local_owner`. In Network mode the owner session, paired
+device session or bearer token resolves to the user linked to that credential;
+a service token resolves to its service identity and delegating user.
+`GET /api/auth/me` returns `userId`, `displayName`, `permissions`,
+`principalType`, `serviceIdentityId`, `delegatedByUserId` and visible
+`organizations`. A project in another organization, or one the principal cannot
+see, is reported as not found (404). A visible project without the required
+permission returns 403.
 
 Network mode is stricter:
 

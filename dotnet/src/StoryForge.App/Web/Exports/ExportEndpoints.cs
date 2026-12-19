@@ -36,11 +36,20 @@ internal static class ExportEndpoints
         app.MapGet(
                 "/api/exports/{exportId}",
                 (string exportId, HttpContext context) =>
-                    exports.Get(exportId, ProjectAccess.UserId(context)) is { } file
+                {
+                    var identity = RbacEndpointSupport.Identity(context);
+                    var owner = identity is null
+                        ? ProjectAccess.UserId(context)
+                        : RbacEndpointSupport.OwnerIdOf(identity);
+                    return exports.Get(
+                            exportId,
+                            owner,
+                            allowAuthorizedProject: identity is not null) is { } file
                         ? Results.File(file.Bytes, file.MediaType, file.FileName)
                         : Results.NotFound(new WorkflowErrorResponseDto(
                             $"Export '{exportId}' was not found.",
-                            [])))
+                            []));
+                })
             .WithMetadata(new RequiredScope("read"));
     }
 

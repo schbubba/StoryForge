@@ -111,7 +111,9 @@ public sealed class WorkflowRunApi
         string workflowsDirectory,
         WorkflowRunStartRequestDto request,
         CancellationToken cancellationToken = default,
-        string? ownerUserId = null)
+        string? ownerUserId = null,
+        string? initiatedByUserId = null,
+        string? executingServiceIdentityId = null)
     {
         ArgumentNullException.ThrowIfNull(request);
 
@@ -185,7 +187,9 @@ public sealed class WorkflowRunApi
             provider,
             model,
             projectId,
-            connections);
+            connections,
+            initiatedByUserId,
+            executingServiceIdentityId);
         if (_autoRun)
         {
             RunInBackground(runId);
@@ -202,7 +206,8 @@ public sealed class WorkflowRunApi
         string? status = null,
         string? workflowId = null,
         string? workflowVersion = null,
-        string? ownerUserId = null)
+        string? ownerUserId = null,
+        IReadOnlySet<string>? accessibleProjectIds = null)
     {
         var runs = _runs.Store.ListRuns(
             limit,
@@ -218,6 +223,14 @@ public sealed class WorkflowRunApi
                 .ToArray();
         }
 
+        if (accessibleProjectIds is not null)
+        {
+            runs = runs
+                .Where(run => run.ProjectId is not null
+                    && accessibleProjectIds.Contains(run.ProjectId))
+                .ToArray();
+        }
+
         return runs.Select(Summary).ToArray();
     }
 
@@ -227,14 +240,21 @@ public sealed class WorkflowRunApi
         int limit = 50,
         int offset = 0,
         string? status = null,
-        string? ownerUserId = null)
+        string? ownerUserId = null,
+        IReadOnlySet<string>? accessibleProjectIds = null)
     {
         if (OwnedProject(projectId, ownerUserId) is null)
         {
             return null;
         }
 
-        return List(limit, offset, projectId, status, ownerUserId: ownerUserId);
+        return List(
+            limit,
+            offset,
+            projectId,
+            status,
+            ownerUserId: ownerUserId,
+            accessibleProjectIds: accessibleProjectIds);
     }
 
     private ProjectRecord? OwnedProject(string? projectId, string? ownerUserId) =>
@@ -555,7 +575,9 @@ public sealed class WorkflowRunApi
         run.Error,
         run.CreatedAt,
         run.UpdatedAt,
-        run.ProjectId);
+        run.ProjectId,
+        run.InitiatedByUserId,
+        run.ExecutingServiceIdentityId);
 
     private WorkflowRunDetailDto Detail(WorkflowRunRecord run)
     {
@@ -618,7 +640,9 @@ public sealed class WorkflowRunApi
             run.PackageHash,
             run.Provider,
             run.Model,
-            Connections(run.ConnectionsJson));
+            Connections(run.ConnectionsJson),
+            run.InitiatedByUserId,
+            run.ExecutingServiceIdentityId);
     }
 
     private static IReadOnlyDictionary<string, string>? Connections(string? connectionsJson)

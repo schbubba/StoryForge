@@ -19,11 +19,13 @@ internal static class ConnectionEndpoints
 
         app.MapGet(
                 "/api/connections",
-                async (CancellationToken cancellationToken) =>
+                async (HttpContext context, CancellationToken cancellationToken) =>
                 {
                     try
                     {
-                        return Results.Ok(await service.ListAsync(cancellationToken));
+                        return Results.Ok(await service.ListAsync(
+                            cancellationToken,
+                            RbacEndpointSupport.UserId(context)));
                     }
                     catch (ConnectionException exception)
                     {
@@ -34,10 +36,10 @@ internal static class ConnectionEndpoints
 
         app.MapPost(
                 "/api/connections",
-                async (HttpRequest http, CancellationToken cancellationToken) =>
+                async (HttpContext context, CancellationToken cancellationToken) =>
                 {
                     var (request, error) = await ReadBodyAsync<ConnectionCreateRequestDto>(
-                            http,
+                            context.Request,
                             cancellationToken)
                         .ConfigureAwait(false);
                     if (error is not null)
@@ -52,7 +54,10 @@ internal static class ConnectionEndpoints
 
                     try
                     {
-                        var created = await service.CreateAsync(request, cancellationToken)
+                        var created = await service.CreateAsync(
+                                request,
+                                cancellationToken,
+                                RbacEndpointSupport.UserId(context))
                             .ConfigureAwait(false);
                         return Results.Created("/api/connections", created);
                     }
@@ -67,7 +72,7 @@ internal static class ConnectionEndpoints
                 "/api/connections/{connectionId}",
                 async (
                     string connectionId,
-                    HttpRequest http,
+                    HttpContext context,
                     CancellationToken cancellationToken) =>
                 {
                     if (string.IsNullOrWhiteSpace(connectionId))
@@ -76,7 +81,7 @@ internal static class ConnectionEndpoints
                     }
 
                     var (request, error) = await ReadBodyAsync<ConnectionUpdateRequestDto>(
-                            http,
+                            context.Request,
                             cancellationToken)
                         .ConfigureAwait(false);
                     if (error is not null)
@@ -94,7 +99,8 @@ internal static class ConnectionEndpoints
                         return Results.Ok(await service.UpdateAsync(
                             connectionId,
                             request,
-                            cancellationToken));
+                            cancellationToken,
+                            RbacEndpointSupport.UserId(context)));
                     }
                     catch (ConnectionException exception)
                     {
@@ -105,7 +111,7 @@ internal static class ConnectionEndpoints
 
         app.MapDelete(
                 "/api/connections/{connectionId}",
-                async (string connectionId, CancellationToken cancellationToken) =>
+                async (string connectionId, HttpContext context, CancellationToken cancellationToken) =>
                 {
                     if (string.IsNullOrWhiteSpace(connectionId))
                     {
@@ -114,7 +120,10 @@ internal static class ConnectionEndpoints
 
                     try
                     {
-                        await service.DisableAsync(connectionId, cancellationToken);
+                        await service.DisableAsync(
+                            connectionId,
+                            cancellationToken,
+                            RbacEndpointSupport.UserId(context));
                         return Results.NoContent();
                     }
                     catch (ConnectionException exception)
@@ -128,7 +137,7 @@ internal static class ConnectionEndpoints
                 "/api/connections/{connectionId}/credential",
                 async (
                     string connectionId,
-                    HttpRequest http,
+                    HttpContext context,
                     CancellationToken cancellationToken) =>
                 {
                     if (string.IsNullOrWhiteSpace(connectionId))
@@ -137,7 +146,7 @@ internal static class ConnectionEndpoints
                     }
 
                     var (apiKey, error) = await ReadCredentialBodyAsync(
-                            http,
+                            context.Request,
                             cancellationToken)
                         .ConfigureAwait(false);
                     if (error is not null)
@@ -150,7 +159,8 @@ internal static class ConnectionEndpoints
                         return Results.Ok(await service.UpdateCredentialAsync(
                             connectionId,
                             apiKey,
-                            cancellationToken));
+                            cancellationToken,
+                            RbacEndpointSupport.UserId(context)));
                     }
                     catch (ConnectionException exception)
                     {
@@ -161,7 +171,7 @@ internal static class ConnectionEndpoints
 
         app.MapPost(
                 "/api/connections/{connectionId}/verify",
-                async (string connectionId, CancellationToken cancellationToken) =>
+                async (string connectionId, HttpContext context, CancellationToken cancellationToken) =>
                 {
                     if (string.IsNullOrWhiteSpace(connectionId))
                     {
@@ -172,7 +182,8 @@ internal static class ConnectionEndpoints
                     {
                         return Results.Ok(await service.VerifyAsync(
                             connectionId,
-                            cancellationToken));
+                            cancellationToken,
+                            RbacEndpointSupport.UserId(context)));
                     }
                     catch (ConnectionException exception)
                     {
@@ -183,11 +194,13 @@ internal static class ConnectionEndpoints
 
         app.MapGet(
                 "/api/projects/{projectId}/connections",
-                (string projectId) =>
+                (string projectId, HttpContext context) =>
                 {
                     try
                     {
-                        return Results.Ok(service.ListGrants(projectId));
+                        return Results.Ok(service.ListGrants(
+                            projectId,
+                            RbacEndpointSupport.UserId(context)));
                     }
                     catch (ConnectionException exception)
                     {
@@ -201,7 +214,7 @@ internal static class ConnectionEndpoints
                 async (
                     string projectId,
                     string connectionId,
-                    HttpRequest http,
+                    HttpContext context,
                     CancellationToken cancellationToken) =>
                 {
                     if (string.IsNullOrWhiteSpace(connectionId))
@@ -210,7 +223,7 @@ internal static class ConnectionEndpoints
                     }
 
                     var (request, error) = await ReadBodyAsync<ConnectionGrantRequestDto>(
-                            http,
+                            context.Request,
                             cancellationToken)
                         .ConfigureAwait(false);
                     if (error is not null)
@@ -229,7 +242,8 @@ internal static class ConnectionEndpoints
                             projectId,
                             connectionId,
                             request,
-                            cancellationToken));
+                            cancellationToken,
+                            RbacEndpointSupport.UserId(context)));
                     }
                     catch (ConnectionException exception)
                     {
@@ -240,7 +254,7 @@ internal static class ConnectionEndpoints
 
         app.MapDelete(
                 "/api/projects/{projectId}/connections/{connectionId}",
-                (string projectId, string connectionId) =>
+                (string projectId, string connectionId, HttpContext context) =>
                 {
                     if (string.IsNullOrWhiteSpace(connectionId))
                     {
@@ -249,7 +263,10 @@ internal static class ConnectionEndpoints
 
                     try
                     {
-                        service.RevokeGrant(projectId, connectionId);
+                        service.RevokeGrant(
+                            projectId,
+                            connectionId,
+                            RbacEndpointSupport.UserId(context));
                         return Results.NoContent();
                     }
                     catch (ConnectionException exception)

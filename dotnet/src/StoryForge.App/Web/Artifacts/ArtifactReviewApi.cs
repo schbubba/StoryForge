@@ -74,7 +74,8 @@ public sealed class ArtifactReviewApi
         int version,
         string? projectId,
         ArtifactDecisionRequestDto request,
-        string? ownerUserId = null)
+        string? ownerUserId = null,
+        IReadOnlySet<string>? accessibleProjectIds = null)
     {
         ArgumentNullException.ThrowIfNull(request);
 
@@ -86,7 +87,7 @@ public sealed class ArtifactReviewApi
 
         var actor = RequiredActor(request.Actor);
         var comment = OptionalText(request.Comment, "comment");
-        var artifact = Resolve(artifactId, version, projectId, ownerUserId);
+        var artifact = Resolve(artifactId, version, projectId, ownerUserId, accessibleProjectIds);
         if (artifact is null)
         {
             return null;
@@ -119,9 +120,10 @@ public sealed class ArtifactReviewApi
         string artifactId,
         int version,
         string? projectId,
-        string? ownerUserId = null)
+        string? ownerUserId = null,
+        IReadOnlySet<string>? accessibleProjectIds = null)
     {
-        var artifact = Resolve(artifactId, version, projectId, ownerUserId);
+        var artifact = Resolve(artifactId, version, projectId, ownerUserId, accessibleProjectIds);
         if (artifact is null)
         {
             return null;
@@ -150,7 +152,8 @@ public sealed class ArtifactReviewApi
         int version,
         string? projectId,
         ArtifactRatingRequestDto request,
-        string? ownerUserId = null)
+        string? ownerUserId = null,
+        IReadOnlySet<string>? accessibleProjectIds = null)
     {
         ArgumentNullException.ThrowIfNull(request);
 
@@ -161,7 +164,7 @@ public sealed class ArtifactReviewApi
 
         var actor = RequiredActor(request.Actor);
         var note = OptionalText(request.Note, "note");
-        var artifact = Resolve(artifactId, version, projectId, ownerUserId);
+        var artifact = Resolve(artifactId, version, projectId, ownerUserId, accessibleProjectIds);
         if (artifact is null)
         {
             return null;
@@ -191,7 +194,8 @@ public sealed class ArtifactReviewApi
         string artifactId,
         int version,
         string? projectId,
-        string? ownerUserId)
+        string? ownerUserId,
+        IReadOnlySet<string>? accessibleProjectIds)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(artifactId);
         var artifacts = _store.FindArtifacts(
@@ -202,6 +206,13 @@ public sealed class ArtifactReviewApi
         {
             artifacts = artifacts
                 .Where(artifact => Owns(artifact.ProjectId, ownerUserId))
+                .ToArray();
+        }
+
+        if (accessibleProjectIds is not null)
+        {
+            artifacts = artifacts
+                .Where(artifact => accessibleProjectIds.Contains(artifact.ProjectId))
                 .ToArray();
         }
 

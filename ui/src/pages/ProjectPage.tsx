@@ -47,6 +47,7 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
   const [runs, setRuns] = useState<WorkflowRunSummary[]>([]);
   const [approvals, setApprovals] = useState<ProjectApproval[]>([]);
   const [scopes, setScopes] = useState<string[] | null>(null);
+  const [permissions, setPermissions] = useState<string[] | null>(null);
   const [actor, setActor] = useState<string | null>(null);
   const [qaRefresh, setQaRefresh] = useState(0);
   const [artifacts, setArtifacts] = useState<ArtifactFamily[]>([]);
@@ -115,6 +116,9 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
       .then((identity) => {
         if (active) {
           setScopes(Array.isArray(identity.scopes) ? identity.scopes : null);
+          setPermissions(
+            Array.isArray(identity.permissions) ? identity.permissions : null,
+          );
           setActor(typeof identity.actor === 'string' ? identity.actor : null);
         }
       })
@@ -253,6 +257,7 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
             project={project}
             etag={etag}
             scopes={scopes}
+            permissions={permissions}
             onProjectChange={onProjectChange}
             onReload={() => void loadProject()}
           />
@@ -268,7 +273,11 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
               Grant service connections to this project and choose its default
               connection for each service kind.
             </p>
-            <ProjectConnectionsPanel projectId={projectId} scopes={scopes} />
+            <ProjectConnectionsPanel
+              projectId={projectId}
+              scopes={scopes}
+              permissions={permissions}
+            />
           </section>
 
           <section className="card project-section" aria-labelledby="project-uploads">

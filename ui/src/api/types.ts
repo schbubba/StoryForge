@@ -193,6 +193,16 @@ export type Me = {
   kind: string;
   userId: string;
   displayName: string;
+  principalType?: string;
+  serviceIdentityId?: string | null;
+  delegatedByUserId?: string | null;
+  permissions?: string[];
+  organizations?: {
+    organizationId: string;
+    name: string;
+    ownerUserId: string;
+    roles: string[];
+  }[];
 };
 export type Device = {
   id: string;

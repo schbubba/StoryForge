@@ -38,7 +38,9 @@ public sealed record WorkflowRunRecord(
     string? ProjectId = null,
     string? PackageHash = null,
     string? PackageSnapshotPath = null,
-    string? ConnectionsJson = null)
+    string? ConnectionsJson = null,
+    string? InitiatedByUserId = null,
+    string? ExecutingServiceIdentityId = null)
 {
     /// <summary>
     /// The package directory to load for this run: the stored snapshot when it

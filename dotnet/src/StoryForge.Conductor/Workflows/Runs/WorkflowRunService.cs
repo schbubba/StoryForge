@@ -93,13 +93,17 @@ public sealed class WorkflowRunService
         string? provider = null,
         string? model = null,
         string? projectId = null,
-        IReadOnlyDictionary<string, string>? connections = null) =>
+        IReadOnlyDictionary<string, string>? connections = null,
+        string? initiatedByUserId = null,
+        string? executingServiceIdentityId = null) =>
         StartBatch(
             [new WorkflowBatchStart(package, inputs)],
             provider,
             model,
             projectId,
-            connections: connections)[0];
+            connections: connections,
+            initiatedByUserId: initiatedByUserId,
+            executingServiceIdentityId: executingServiceIdentityId)[0];
 
     /// <summary>Creates every queued run in one transaction, or none.</summary>
     public IReadOnlyList<string> StartBatch(
@@ -108,7 +112,9 @@ public sealed class WorkflowRunService
         string? model = null,
         string? projectId = null,
         string? outRoot = null,
-        IReadOnlyDictionary<string, string>? connections = null)
+        IReadOnlyDictionary<string, string>? connections = null,
+        string? initiatedByUserId = null,
+        string? executingServiceIdentityId = null)
     {
         ArgumentNullException.ThrowIfNull(runs);
         ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
@@ -173,7 +179,9 @@ public sealed class WorkflowRunService
                 string.IsNullOrWhiteSpace(outRoot)
                     ? null
                     : Path.GetFullPath(Path.Combine(outRoot, runId)),
-                connectionsJson));
+                connectionsJson,
+                initiatedByUserId,
+                executingServiceIdentityId));
         }
 
         _store.CreateRuns(seeds);

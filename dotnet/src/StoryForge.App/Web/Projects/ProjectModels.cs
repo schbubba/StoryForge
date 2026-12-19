@@ -7,7 +7,8 @@ namespace StoryForge.App.Web.Projects;
 public sealed record ProjectCreateRequestDto(
     string Name,
     string? Description,
-    JsonElement? Settings = null);
+    JsonElement? Settings = null,
+    string? OrganizationId = null);
 
 /// <summary>Changes a project. A null field stays unchanged.</summary>
 public sealed record ProjectUpdateRequestDto(
@@ -23,7 +24,8 @@ public sealed record ProjectSummaryDto(
     string Status,
     int RunCount,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    string? OrganizationId = null);
 
 /// <summary>One project. It never carries an absolute path.</summary>
 public sealed record ProjectDetailDto(
@@ -33,7 +35,8 @@ public sealed record ProjectDetailDto(
     string Status,
     JsonNode Settings,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    string? OrganizationId = null);
 
 /// <summary>One pending approval across the project's runs.</summary>
 public sealed record ProjectApprovalDto(

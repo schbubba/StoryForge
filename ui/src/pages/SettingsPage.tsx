@@ -32,6 +32,10 @@ export function SettingsPage() {
   const alive = useRef(true);
 
   const admin = me?.scopes.includes('admin') ?? false;
+  const installationAdmin =
+    me?.permissions !== undefined
+      ? me.permissions.includes('installation.manage')
+      : admin;
   const network = me?.mode === 'Network';
 
   const loadDocument = async () => {
@@ -82,8 +86,10 @@ export function SettingsPage() {
     { id: 'host-diagnostics-heading', label: 'Diagnostics' },
     { id: 'diagnostics-occurrences-heading', label: 'Errors and warnings' },
     ...(network && admin
+      ? [{ id: 'settings-password', label: 'Change password' }]
+      : []),
+    ...(network && installationAdmin
       ? [
-          { id: 'settings-password', label: 'Change password' },
           { id: 'api-tokens-heading', label: 'API tokens' },
           { id: 'settings-devices', label: 'Device access' },
         ]
@@ -122,23 +128,23 @@ export function SettingsPage() {
         onSignOut={() => void logout()}
       />
 
-      <HostSettingsPanel admin={admin} scopes={me?.scopes ?? null} />
-      <ProviderSettingsPanel admin={admin} scopes={me?.scopes ?? null} />
+      <HostSettingsPanel admin={installationAdmin} scopes={me?.scopes ?? null} />
+      <ProviderSettingsPanel admin={installationAdmin} scopes={me?.scopes ?? null} />
       <ConnectionsPanel admin={admin} scopes={me?.scopes ?? null} />
       <UserPreferencesPanel admin={admin} scopes={me?.scopes ?? null} />
-      <HostTlsPanel admin={admin} scopes={me?.scopes ?? null} />
-      <HostBackupsPanel admin={admin} scopes={me?.scopes ?? null} />
-      <HostDiagnosticsPanel admin={admin} scopes={me?.scopes ?? null} />
-      <DiagnosticOccurrencesPanel />
+      <HostTlsPanel admin={installationAdmin} scopes={me?.scopes ?? null} />
+      <HostBackupsPanel admin={installationAdmin} scopes={me?.scopes ?? null} />
+      <HostDiagnosticsPanel admin={installationAdmin} scopes={me?.scopes ?? null} />
+      {installationAdmin && <DiagnosticOccurrencesPanel />}
 
       {network && admin && (
         <PasswordChange
           onChanged={() => setDevicesRefresh((current) => current + 1)}
         />
       )}
-      {network && admin && <ApiTokensPanel />}
+      {network && installationAdmin && <ApiTokensPanel />}
 
-      {network && !admin && (
+      {network && !installationAdmin && (
         <PermissionDenied>
           API token management, device pairing and device management need admin
           access. This session has:{' '}
@@ -146,7 +152,9 @@ export function SettingsPage() {
         </PermissionDenied>
       )}
 
-      {network && admin && <DeviceAccessPanel refreshToken={devicesRefresh} />}
+      {network && installationAdmin && (
+        <DeviceAccessPanel refreshToken={devicesRefresh} />
+      )}
 
       {document?.info && (
         <section className="card" aria-labelledby="settings-api">

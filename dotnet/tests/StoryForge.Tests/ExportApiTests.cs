@@ -155,7 +155,7 @@ public sealed class ExportApiTests
                 connection.Open();
                 using var command = connection.CreateCommand();
                 command.CommandText =
-                    "UPDATE projects SET owner_user_id = 'user_other' WHERE project_id = $id;";
+                    "UPDATE projects SET owner_user_id = 'user_other', organization_id = 'org_other' WHERE project_id = $id;";
                 command.Parameters.AddWithValue("$id", project.ProjectId);
                 command.ExecuteNonQuery();
             }
