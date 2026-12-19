@@ -9,9 +9,6 @@ interface ArtifactReviewPanelProps {
   artifactId: string;
   version: number;
   decision: ArtifactDecision | null;
-  actor: string | null;
-  scopes: string[] | null;
-  permissions?: string[] | null;
   onDecisionRecorded: (decision: ArtifactDecision) => void;
   onDecisionConflict?: () => void;
   onOpenVersion: (version: number) => void;
@@ -24,9 +21,6 @@ export function ArtifactReviewPanel({
   artifactId,
   version,
   decision,
-  actor,
-  scopes,
-  permissions = null,
   onDecisionRecorded,
   onDecisionConflict,
   onOpenVersion,
@@ -49,9 +43,6 @@ export function ArtifactReviewPanel({
         artifactId={artifactId}
         version={version}
         decision={decision}
-        actor={actor}
-        scopes={scopes}
-        permissions={permissions}
         onRecorded={onDecisionRecorded}
         onConflict={onDecisionConflict}
       />
@@ -59,17 +50,11 @@ export function ArtifactReviewPanel({
         projectId={projectId}
         artifactId={artifactId}
         version={version}
-        actor={actor}
-        scopes={scopes}
-        permissions={permissions}
       />
       <ArtifactRevisionPanel
         projectId={projectId}
         artifactId={artifactId}
         currentVersion={version}
-        actor={actor}
-        scopes={scopes}
-        permissions={permissions}
         onOpenVersion={onOpenVersion}
         onRevisionChanged={onRevisionChanged}
         onArtifactsChanged={onArtifactsChanged}

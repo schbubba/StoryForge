@@ -7,8 +7,6 @@ interface ProjectOverviewSectionProps {
   projectId: string;
   project: ProjectDetail;
   etag: string | null;
-  scopes: string[] | null;
-  permissions: string[] | null;
   onProjectChange: (project: ProjectDetail, etag: string | null) => void;
   onReload: () => void;
 }
@@ -17,8 +15,6 @@ export function ProjectOverviewSection({
   projectId,
   project,
   etag,
-  scopes,
-  permissions,
   onProjectChange,
   onReload,
 }: ProjectOverviewSectionProps) {
@@ -34,8 +30,6 @@ export function ProjectOverviewSection({
         projectId={projectId}
         project={project}
         etag={etag}
-        scopes={scopes}
-        permissions={permissions}
         onProjectChange={onProjectChange}
         onReload={onReload}
       />
@@ -43,8 +37,6 @@ export function ProjectOverviewSection({
         projectId={projectId}
         project={project}
         etag={etag}
-        scopes={scopes}
-        permissions={permissions}
         onProjectChange={onProjectChange}
         onReload={onReload}
       />

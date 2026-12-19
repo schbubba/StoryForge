@@ -21,8 +21,17 @@ import { WorkflowPackageReference } from '../components/WorkflowPackageReference
 import { WorkflowPackageTags } from '../components/WorkflowPackageTags';
 import { WorkflowRunForm } from '../components/WorkflowRunForm';
 import { focusDetailElement } from '../lib/detailFocus';
+import { SessionPermissionsBoundary } from '../lib/sessionPermissions';
 
 export function CatalogPage() {
+  return (
+    <SessionPermissionsBoundary>
+      <CatalogPageContent />
+    </SessionPermissionsBoundary>
+  );
+}
+
+function CatalogPageContent() {
   const [search] = useSearchParams();
   const [packages, setPackages] = useState<WorkflowSummary[]>([]);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
@@ -32,8 +41,6 @@ export function CatalogPage() {
   const [error, setError] = useState<ErrorState | null>(null);
   const [loading, setLoading] = useState(true);
   const [openingId, setOpeningId] = useState<string | null>(null);
-  const [scopes, setScopes] = useState<string[] | null>(null);
-  const [permissions, setPermissions] = useState<string[] | null>(null);
   const uploadId = search.get('upload');
   const alive = useRef(true);
   const loadRequest = useRef(0);
@@ -98,19 +105,6 @@ export function CatalogPage() {
   useEffect(() => {
     alive.current = true;
     void load();
-    api
-      .me()
-      .then((identity) => {
-        if (alive.current) {
-          setScopes(Array.isArray(identity.scopes) ? identity.scopes : null);
-          setPermissions(
-            Array.isArray(identity.permissions) ? identity.permissions : null,
-          );
-        }
-      })
-      .catch(() => {
-        // Keep start controls available when the session cannot be read.
-      });
     return () => {
       alive.current = false;
       loadRequest.current += 1;
@@ -204,8 +198,6 @@ export function CatalogPage() {
                 uploadId={uploadId}
                 onProjectChange={setProjectId}
                 onError={(next) => setError(next)}
-                scopes={scopes}
-                permissions={permissions}
               >
                 <WorkflowPackageReference
                   workflow={selected}

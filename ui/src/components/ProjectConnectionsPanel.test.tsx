@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { reply } from '../test/reply';
+import { SessionPermissionsProvider } from '../lib/sessionPermissions';
 import { ProjectConnectionsPanel } from './ProjectConnectionsPanel';
 
 function connection(overrides: Record<string, unknown> = {}) {
@@ -44,11 +45,9 @@ function renderPanel(
 ) {
   return render(
     <MemoryRouter>
-      <ProjectConnectionsPanel
-        projectId="project_1"
-        scopes={scopes}
-        permissions={permissions}
-      />
+      <SessionPermissionsProvider identity={{ actor: 'owner', scopes, permissions: permissions ?? undefined }}>
+        <ProjectConnectionsPanel projectId="project_1" />
+      </SessionPermissionsProvider>
     </MemoryRouter>,
   );
 }

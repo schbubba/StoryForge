@@ -11,7 +11,11 @@ import {
   messageError,
   type ErrorState,
 } from '../components/Feedback';
-import { hasPermission, permissionRequiredText } from '../lib/permissions';
+import { permissionRequiredText } from '../lib/permissions';
+import {
+  SessionPermissionsBoundary,
+  useSessionPermissions,
+} from '../lib/sessionPermissions';
 import { PageHeader } from '../components/PageHeader';
 import { StatusBadge } from '../components/StatusBadge';
 import { when } from '../lib/format';
@@ -28,6 +32,14 @@ function pageOf(list: ProjectSummary[]) {
 }
 
 export function ProjectsPage() {
+  return (
+    <SessionPermissionsBoundary>
+      <ProjectsPageContent />
+    </SessionPermissionsBoundary>
+  );
+}
+
+function ProjectsPageContent() {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [includeArchived, setIncludeArchived] = useState(false);
   const [hasMore, setHasMore] = useState(false);
@@ -38,8 +50,7 @@ export function ProjectsPage() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [scopes, setScopes] = useState<string[] | null>(null);
-  const [permissions, setPermissions] = useState<string[] | null>(null);
+  const { scopes, permissions, can } = useSessionPermissions();
   const formRef = useRef({ name, description });
   formRef.current = { name, description };
   const listRequest = useRef(0);
@@ -86,19 +97,6 @@ export function ProjectsPage() {
 
   useEffect(() => {
     alive.current = true;
-    api
-      .me()
-      .then((identity) => {
-        if (alive.current) {
-          setScopes(Array.isArray(identity.scopes) ? identity.scopes : null);
-          setPermissions(
-            Array.isArray(identity.permissions) ? identity.permissions : null,
-          );
-        }
-      })
-      .catch(() => {
-        // Keep the create form available when the session cannot be read.
-      });
     return () => {
       alive.current = false;
       listRequest.current += 1;
@@ -149,9 +147,7 @@ export function ProjectsPage() {
     }
   };
 
-  const canCreate =
-    scopes === null ||
-    hasPermission(permissions, scopes, 'project.create', 'run');
+  const canCreate = scopes === null || can('project.create', 'run');
 
   const create = async () => {
     if (!canCreate) {

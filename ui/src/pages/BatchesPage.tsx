@@ -15,7 +15,11 @@ import {
   errorState,
   type ErrorState,
 } from '../components/Feedback';
-import { hasPermission, permissionRequiredText } from '../lib/permissions';
+import { permissionRequiredText } from '../lib/permissions';
+import {
+  SessionPermissionsBoundary,
+  useSessionPermissions,
+} from '../lib/sessionPermissions';
 import { PageHeader } from '../components/PageHeader';
 import { StatusBadge } from '../components/StatusBadge';
 import { when } from '../lib/format';
@@ -42,6 +46,14 @@ function pageOf(list: BatchSummary[]) {
 }
 
 export function BatchesPage() {
+  return (
+    <SessionPermissionsBoundary>
+      <BatchesPageContent />
+    </SessionPermissionsBoundary>
+  );
+}
+
+function BatchesPageContent() {
   const [search, setSearchParams] = useSearchParams();
   const projectId = search.get('project') ?? '';
   const status = search.get('status') ?? '';
@@ -53,8 +65,7 @@ export function BatchesPage() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [projectsLoading, setProjectsLoading] = useState(true);
-  const [scopes, setScopes] = useState<string[] | null>(null);
-  const [permissions, setPermissions] = useState<string[] | null>(null);
+  const { scopes, permissions, can } = useSessionPermissions();
   const createOpen = search.get('create') === '1';
   const alive = useRef(true);
   const listRequest = useRef(0);
@@ -72,19 +83,6 @@ export function BatchesPage() {
     if (!alive.current) {
       return;
     }
-    void api
-      .me()
-      .then((identity) => {
-        if (alive.current) {
-          setScopes(Array.isArray(identity.scopes) ? identity.scopes : null);
-          setPermissions(
-            Array.isArray(identity.permissions) ? identity.permissions : null,
-          );
-        }
-      })
-      .catch(() => {
-        // Keep start controls available when the session cannot be read.
-      });
     void api
       .listProjects(false, 200)
       .then((result) => {
@@ -209,9 +207,7 @@ export function BatchesPage() {
     setSearchParams(next, { replace: true });
   };
 
-  const canStart =
-    scopes === null ||
-    hasPermission(permissions, scopes, 'workflow.execute', 'run');
+  const canStart = scopes === null || can('workflow.execute', 'run');
   const hasFilters = Boolean(projectId || status);
   const activeCount = batches.filter((batch) => batchIsActive(batch.status)).length;
   const projectInList = projects.some((item) => item.projectId === projectId);

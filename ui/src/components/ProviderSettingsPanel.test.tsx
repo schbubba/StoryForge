@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { reply } from '../test/reply';
+import { SessionPermissionsProvider } from '../lib/sessionPermissions';
 import { ProviderSettingsPanel } from './ProviderSettingsPanel';
 
 const secret = 'sk-new-provider-secret';
@@ -25,8 +26,12 @@ function provider(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function renderPanel(admin = true, scopes = ['read', 'admin']) {
-  return render(<ProviderSettingsPanel admin={admin} scopes={scopes} />);
+function renderPanel(scopes = ['read', 'admin']) {
+  return render(
+    <SessionPermissionsProvider identity={{ actor: 'owner', scopes }}>
+      <ProviderSettingsPanel />
+    </SessionPermissionsProvider>,
+  );
 }
 
 function providerSection() {
@@ -564,7 +569,7 @@ describe('ProviderSettingsPanel credentials', () => {
       }),
     );
 
-    renderPanel(false, ['read']);
+    renderPanel(['read']);
     const section = await waitFor(providerSection);
 
     expect(await within(section).findByText('API key set')).toBeInTheDocument();

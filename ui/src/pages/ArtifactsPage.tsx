@@ -19,8 +19,17 @@ import {
 import { PageHeader } from '../components/PageHeader';
 import { loadProjectFamilies } from '../lib/artifactFamilies';
 import { focusDetailElement } from '../lib/detailFocus';
+import { SessionPermissionsBoundary } from '../lib/sessionPermissions';
 
 export function ArtifactsPage() {
+  return (
+    <SessionPermissionsBoundary>
+      <ArtifactsPageContent />
+    </SessionPermissionsBoundary>
+  );
+}
+
+function ArtifactsPageContent() {
   const [searchParams, setSearchParams] = useSearchParams();
   const projectId = searchParams.get('project') ?? '';
   const query = searchParams.get('q') ?? '';
@@ -31,11 +40,6 @@ export function ArtifactsPage() {
   const compareVersion = compareText ? Number(compareText) : null;
 
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
-  const [identity, setIdentity] = useState<{
-    actor: string;
-    scopes: string[];
-    permissions: string[] | null;
-  } | null>(null);
   const [projectsLoading, setProjectsLoading] = useState(true);
   const [projectsError, setProjectsError] = useState<ErrorState | null>(null);
   const [families, setFamilies] = useState<ArtifactFamily[]>([]);
@@ -101,24 +105,8 @@ export function ArtifactsPage() {
 
   useEffect(() => {
     alive.current = true;
-    let active = true;
     void loadProjects();
-    api
-      .me()
-      .then((me) => {
-        if (active) {
-          setIdentity({
-            actor: typeof me.actor === 'string' ? me.actor : '',
-            scopes: Array.isArray(me.scopes) ? me.scopes : [],
-            permissions: Array.isArray(me.permissions) ? me.permissions : null,
-          });
-        }
-      })
-      .catch(() => {
-        // Keep review actions unavailable when the session cannot be read.
-      });
     return () => {
-      active = false;
       alive.current = false;
       projectsRequest.current += 1;
       artifactsRequest.current += 1;
@@ -282,9 +270,6 @@ export function ArtifactsPage() {
             selectedVersion={selectedVersion}
             versions={selectedFamily?.versions ?? []}
             compareVersion={compareVersion}
-            actor={identity?.actor ?? null}
-            scopes={identity?.scopes ?? null}
-            permissions={identity?.permissions ?? null}
             onSelect={selectVersion}
             onCompareVersionChange={setCompareVersion}
             onReviewChanged={() => void loadFamilies(projectId, true)}

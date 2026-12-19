@@ -1,4 +1,4 @@
-import type { Me } from '../api/client';
+import type { SessionIdentity } from '../lib/sessionPermissions';
 import type { HostStatus } from '../lib/useHostStatus';
 import { BusyButton, ErrorNotice, LoadingState } from './Feedback';
 
@@ -10,7 +10,7 @@ export function SettingsHostCard({
   onSignOut,
 }: {
   host: HostStatus;
-  me: Me | null;
+  me: SessionIdentity | null;
   network: boolean;
   loggingOut: boolean;
   onSignOut: () => void;
@@ -38,7 +38,7 @@ export function SettingsHostCard({
         {me && (
           <>
             <dt>Signed in as</dt>
-            <dd>{me.actor} ({me.scopes.join(', ')})</dd>
+            <dd>{me.actor ?? 'unknown'} ({me.scopes.join(', ')})</dd>
           </>
         )}
         <dt>Readiness</dt>

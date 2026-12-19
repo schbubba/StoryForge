@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
 import { adminPermissionText, hostSecurityModeLabel } from '../lib/hostOperations';
 import { formatBytes } from '../lib/format';
+import { useSessionPermissions } from '../lib/sessionPermissions';
 import { useAlive, useAsyncLoad } from '../lib/useAsyncLoad';
 import {
   BusyButton,
@@ -12,15 +13,9 @@ import {
   type ErrorState,
 } from './Feedback';
 
-export function HostSettingsPanel({
-  admin,
-  scopes,
-  permissions = null,
-}: {
-  admin: boolean;
-  scopes: string[] | null;
-  permissions?: string[] | null;
-}) {
+export function HostSettingsPanel() {
+  const { scopes, permissions, can } = useSessionPermissions();
+  const admin = can('installation.manage', 'admin');
   const { data, setData, error, busy } = useAsyncLoad(api.hostSettings);
   const alive = useAlive();
   const [mode, setMode] = useState<'local' | 'network'>('local');

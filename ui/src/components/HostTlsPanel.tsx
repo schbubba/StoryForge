@@ -6,6 +6,7 @@ import {
   adminPermissionText,
   hostSecurityModeLabel,
 } from '../lib/hostOperations';
+import { useSessionPermissions } from '../lib/sessionPermissions';
 import { useAlive, useAsyncLoad } from '../lib/useAsyncLoad';
 import {
   BusyButton,
@@ -16,15 +17,9 @@ import {
   type ErrorState,
 } from './Feedback';
 
-export function HostTlsPanel({
-  admin,
-  scopes,
-  permissions = null,
-}: {
-  admin: boolean;
-  scopes: string[] | null;
-  permissions?: string[] | null;
-}) {
+export function HostTlsPanel() {
+  const { scopes, permissions, can } = useSessionPermissions();
+  const admin = can('installation.manage', 'admin');
   const { data, setData, error, busy } = useAsyncLoad(api.tlsStatus);
   const alive = useAlive();
   const busyRef = useRef(false);

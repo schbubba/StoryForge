@@ -143,12 +143,14 @@ describe('ProjectsPage', () => {
 
   it('shows a loading state and then the empty state', async () => {
     let resolveList: ((value: Response) => void) | undefined;
-    const fetchMock = vi.fn(
-      () =>
-        new Promise<Response>((resolve) => {
-          resolveList = resolve;
-        }),
-    );
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      if (String(input) === '/api/auth/me') {
+        return Promise.resolve(reply({ mode: 'Local', actor: 'owner', scopes: ['read', 'run'], kind: 'owner' }));
+      }
+      return new Promise<Response>((resolve) => {
+        resolveList = resolve;
+      });
+    });
     vi.stubGlobal('fetch', fetchMock);
 
     render(

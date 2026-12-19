@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { api } from '../api/client';
 import { formatBytes, when } from '../lib/format';
 import { adminPermissionText } from '../lib/hostOperations';
+import { useSessionPermissions } from '../lib/sessionPermissions';
 import { useAlive, useAsyncLoad } from '../lib/useAsyncLoad';
 import {
   BusyButton,
@@ -12,15 +13,9 @@ import {
   type ErrorState,
 } from './Feedback';
 
-export function HostBackupsPanel({
-  admin,
-  scopes,
-  permissions = null,
-}: {
-  admin: boolean;
-  scopes: string[] | null;
-  permissions?: string[] | null;
-}) {
+export function HostBackupsPanel() {
+  const { scopes, permissions, can } = useSessionPermissions();
+  const admin = can('installation.manage', 'admin');
   const { data, setData, error, busy } = useAsyncLoad(api.listHostBackups);
   const alive = useAlive();
   const busyRef = useRef(false);

@@ -1,12 +1,10 @@
 import type { RecoveryAction } from '../lib/runs';
 import { permissionRequiredText } from '../lib/permissions';
+import { useSessionPermissions } from '../lib/sessionPermissions';
 import { BusyButton, PermissionDenied } from './Feedback';
 
 interface RunRecoveryCardProps {
   recovery: RecoveryAction;
-  canRun: boolean;
-  scopes: string[] | null;
-  permissions?: string[] | null;
   busy: boolean;
   onRetryRun: () => void;
   onRetryStep: (stepId: string) => void;
@@ -15,14 +13,13 @@ interface RunRecoveryCardProps {
 
 export function RunRecoveryCard({
   recovery,
-  canRun,
-  scopes,
-  permissions = null,
   busy,
   onRetryRun,
   onRetryStep,
   onResume,
 }: RunRecoveryCardProps) {
+  const { scopes, permissions, can } = useSessionPermissions();
+  const canRun = scopes === null || can('workflow.execute', 'run');
   return (
     <section className="card recovery" aria-labelledby="run-recovery" aria-busy={busy}>
       <h2 id="run-recovery" tabIndex={-1}>

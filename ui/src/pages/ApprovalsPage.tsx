@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { api } from '../api/client';
-import { hasPermission } from '../lib/permissions';
+import { SessionPermissionsBoundary } from '../lib/sessionPermissions';
 import type {
   ApprovalOutcome,
   ApprovedDecision,
@@ -25,6 +24,14 @@ import {
 } from '../lib/approvals';
 
 export function ApprovalsPage() {
+  return (
+    <SessionPermissionsBoundary>
+      <ApprovalsPageContent />
+    </SessionPermissionsBoundary>
+  );
+}
+
+function ApprovalsPageContent() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [items, setItems] = useState<ApprovalItem[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -32,8 +39,6 @@ export function ApprovalsPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<ErrorState | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [scopes, setScopes] = useState<string[] | null>(null);
-  const [permissions, setPermissions] = useState<string[] | null>(null);
   const alive = useRef(true);
   const loadRequest = useRef(0);
   const selectedIdRef = useRef<string | null>(null);
@@ -153,23 +158,8 @@ export function ApprovalsPage() {
 
   useEffect(() => {
     alive.current = true;
-    let active = true;
     void loadQueue();
-    api
-      .me()
-      .then((identity) => {
-        if (active) {
-          setScopes(Array.isArray(identity.scopes) ? identity.scopes : null);
-          setPermissions(
-            Array.isArray(identity.permissions) ? identity.permissions : null,
-          );
-        }
-      })
-      .catch(() => {
-        // Keep approval controls when the session cannot be read.
-      });
     return () => {
-      active = false;
       alive.current = false;
       loadRequest.current += 1;
     };
@@ -212,9 +202,6 @@ export function ApprovalsPage() {
     setOutcome({ kind: 'closed', ...result });
   };
 
-  const canApprove =
-    scopes === null ||
-    hasPermission(permissions, scopes, 'approval.review', 'approve');
   const selectedItem =
     selectedId === null
       ? null
@@ -271,9 +258,6 @@ export function ApprovalsPage() {
             ref={reviewPaneRef}
             outcome={outcome}
             selectedItem={selectedItem}
-            canApprove={canApprove}
-            scopes={scopes}
-            permissions={permissions}
             onDismiss={() => setOutcome(null)}
             onDecided={handleDecided}
             onClosed={handleClosed}

@@ -14,11 +14,19 @@ import { PageHeader } from '../components/PageHeader';
 import { StatusBadge } from '../components/StatusBadge';
 import { when } from '../lib/format';
 import { batchCanCancel, batchIsActive } from '../lib/runs';
-import { hasPermission, permissionRequiredText } from '../lib/permissions';
+import { permissionRequiredText } from '../lib/permissions';
+import {
+  SessionPermissionsBoundary,
+  useSessionPermissions,
+} from '../lib/sessionPermissions';
 
 export function BatchPage() {
   const { batchId = '' } = useParams();
-  return <BatchPageContent key={batchId} batchId={batchId} />;
+  return (
+    <SessionPermissionsBoundary>
+      <BatchPageContent key={batchId} batchId={batchId} />
+    </SessionPermissionsBoundary>
+  );
 }
 
 function BatchPageContent({ batchId }: { batchId: string }) {
@@ -28,27 +36,13 @@ function BatchPageContent({ batchId }: { batchId: string }) {
   const [busy, setBusy] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
-  const [scopes, setScopes] = useState<string[] | null>(null);
-  const [permissions, setPermissions] = useState<string[] | null>(null);
+  const { scopes, permissions, can } = useSessionPermissions();
   const alive = useRef(true);
   const loadRequest = useRef(0);
   const actionRequest = useRef(0);
 
   useEffect(() => {
     alive.current = true;
-    api
-      .me()
-      .then((identity) => {
-        if (alive.current) {
-          setScopes(Array.isArray(identity.scopes) ? identity.scopes : null);
-          setPermissions(
-            Array.isArray(identity.permissions) ? identity.permissions : null,
-          );
-        }
-      })
-      .catch(() => {
-        // Keep controls available when the session cannot be read.
-      });
     return () => {
       alive.current = false;
       loadRequest.current += 1;
@@ -94,9 +88,7 @@ function BatchPageContent({ batchId }: { batchId: string }) {
     return undefined;
   }, [batchId, batch?.status]);
 
-  const canRun =
-    scopes === null ||
-    hasPermission(permissions, scopes, 'workflow.execute', 'run');
+  const canRun = scopes === null || can('workflow.execute', 'run');
   const active = batch ? batchIsActive(batch.status) : false;
   const canCancel = batch ? batchCanCancel(batch.status) : false;
 

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ApiError, api, type ArtifactDecision } from '../api/client';
 import { when } from '../lib/format';
+import { useSessionPermissions } from '../lib/sessionPermissions';
 import {
   canUsePermission,
   permissionMessage,
@@ -21,9 +22,6 @@ interface ArtifactDecisionPanelProps {
   artifactId: string;
   version: number;
   decision: ArtifactDecision | null;
-  actor: string | null;
-  scopes: string[] | null;
-  permissions?: string[] | null;
   onRecorded: (decision: ArtifactDecision) => void;
   onConflict?: () => void;
 }
@@ -33,12 +31,10 @@ export function ArtifactDecisionPanel({
   artifactId,
   version,
   decision,
-  actor,
-  scopes,
-  permissions = null,
   onRecorded,
   onConflict,
 }: ArtifactDecisionPanelProps) {
+  const { actor, scopes, permissions } = useSessionPermissions();
   const [choice, setChoice] = useState<'' | 'approved' | 'rejected'>('');
   const [note, setNote] = useState('');
   const [confirmOpen, setConfirmOpen] = useState(false);

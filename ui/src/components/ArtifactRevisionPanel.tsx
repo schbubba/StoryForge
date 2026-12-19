@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, type ArtifactRevision } from '../api/client';
 import { when } from '../lib/format';
+import { useSessionPermissions } from '../lib/sessionPermissions';
 import {
   canUsePermission,
   permissionMessage,
@@ -25,9 +26,6 @@ interface ArtifactRevisionPanelProps {
   projectId: string;
   artifactId: string;
   currentVersion: number;
-  actor: string | null;
-  scopes: string[] | null;
-  permissions?: string[] | null;
   onOpenVersion: (version: number) => void;
   onRevisionChanged: () => void;
   onArtifactsChanged?: () => void;
@@ -37,13 +35,11 @@ export function ArtifactRevisionPanel({
   projectId,
   artifactId,
   currentVersion,
-  actor,
-  scopes,
-  permissions = null,
   onOpenVersion,
   onRevisionChanged,
   onArtifactsChanged,
 }: ArtifactRevisionPanelProps) {
+  const { actor, scopes, permissions } = useSessionPermissions();
   const [revisions, setRevisions] = useState<ArtifactRevision[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<ErrorState | null>(null);

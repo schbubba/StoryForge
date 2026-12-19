@@ -3,6 +3,7 @@ import { api, type DiagnosticsBundle } from '../api/client';
 import { saveTextFile } from '../lib/download';
 import { formatBytes, when } from '../lib/format';
 import { adminPermissionText } from '../lib/hostOperations';
+import { useSessionPermissions } from '../lib/sessionPermissions';
 import { useAlive } from '../lib/useAsyncLoad';
 import {
   BusyButton,
@@ -11,15 +12,9 @@ import {
   type ErrorState,
 } from './Feedback';
 
-export function HostDiagnosticsPanel({
-  admin,
-  scopes,
-  permissions = null,
-}: {
-  admin: boolean;
-  scopes: string[] | null;
-  permissions?: string[] | null;
-}) {
+export function HostDiagnosticsPanel() {
+  const { scopes, permissions, can } = useSessionPermissions();
+  const admin = can('installation.manage', 'admin');
   const alive = useAlive();
   const busyRef = useRef(false);
   const [bundle, setBundle] = useState<DiagnosticsBundle | null>(null);

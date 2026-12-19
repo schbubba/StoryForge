@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, ApiError, type ProjectDetail } from '../api/client';
-import { hasPermission, permissionRequiredText } from '../lib/permissions';
+import { permissionRequiredText } from '../lib/permissions';
+import { useSessionPermissions } from '../lib/sessionPermissions';
 import {
   BusyButton,
   ErrorNotice,
@@ -14,8 +15,6 @@ interface ProjectActionsProps {
   projectId: string;
   project: ProjectDetail;
   etag: string | null;
-  scopes: string[] | null;
-  permissions?: string[] | null;
   onProjectChange: (project: ProjectDetail, etag: string | null) => void;
   onReload: () => void;
 }
@@ -26,20 +25,14 @@ export function ProjectActions({
   projectId,
   project,
   etag,
-  scopes,
-  permissions = null,
   onProjectChange,
   onReload,
 }: ProjectActionsProps) {
+  const { scopes, permissions, can } = useSessionPermissions();
   const scopesLoaded = scopes !== null;
   const statusPermission =
     project.status === 'active' ? 'project.archive' : 'project.restore';
-  const canChangeStatus = hasPermission(
-    permissions,
-    scopes,
-    statusPermission,
-    'admin',
-  );
+  const canChangeStatus = can(statusPermission, 'admin');
   const permissionNotice = permissionRequiredText(
     'Archiving and restoring',
     statusPermission,

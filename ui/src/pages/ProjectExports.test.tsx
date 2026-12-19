@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { reply } from '../test/reply';
+import { SessionPermissionsProvider } from '../lib/sessionPermissions';
 import { ProjectExportPanel } from '../components/ProjectExportPanel';
 import { ProjectPage } from './ProjectPage';
 
@@ -637,12 +638,13 @@ describe('Project deliverables and exports', () => {
 
     const { rerender } = render(
       <MemoryRouter>
-        <ProjectExportPanel
-          projectId="project_1"
-          project={detail}
-          scopes={['read', 'run']}
-          refreshToken={0}
-        />
+        <SessionPermissionsProvider identity={{ scopes: ['read', 'run'] }}>
+          <ProjectExportPanel
+            projectId="project_1"
+            project={detail}
+            refreshToken={0}
+          />
+        </SessionPermissionsProvider>
       </MemoryRouter>,
     );
     expect(
@@ -651,12 +653,13 @@ describe('Project deliverables and exports', () => {
 
     rerender(
       <MemoryRouter>
-        <ProjectExportPanel
-          projectId="project_1"
-          project={detail}
-          scopes={['read', 'run']}
-          refreshToken={1}
-        />
+        <SessionPermissionsProvider identity={{ scopes: ['read', 'run'] }}>
+          <ProjectExportPanel
+            projectId="project_1"
+            project={detail}
+            refreshToken={1}
+          />
+        </SessionPermissionsProvider>
       </MemoryRouter>,
     );
 
