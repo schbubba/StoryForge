@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { BrandHeading } from '../components/BrandMark';
 import { BusyButton, ErrorNotice } from '../components/Feedback';
 import { ConnectHost } from '../components/ConnectHost';
 import { normalizeFingerprint } from '../lib/certificate';
@@ -137,7 +138,7 @@ export function ConnectPage({
 
   return (
     <main className="connect auth-shell">
-      <h1>StoryForge</h1>
+      <BrandHeading title="StoryForge" />
       <p className="muted">
         Connect to the StoryForge host on your computer. The shell loads the
         host UI after it connects.

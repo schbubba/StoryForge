@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 640" fill="none" role="img" aria-labelledby="sf-hammer-title">
+  <title id="sf-hammer-title">StoryForge holographic hammer</title>
+  <defs>
+    <linearGradient id="sf-hammer-head" x1="0.03" y1="0.92" x2="0.97" y2="0.12">
+      <stop offset="0" stop-color="#C17AFF"/>
+      <stop offset="0.3" stop-color="#496BFF"/>
+      <stop offset="0.55" stop-color="#17B9F5"/>
+      <stop offset="0.76" stop-color="#F247A2"/>
+      <stop offset="1" stop-color="#FF9638"/>
+    </linearGradient>
+    <linearGradient id="sf-hammer-handle" x1="0.05" y1="0.05" x2="0.9" y2="0.95">
+      <stop offset="0" stop-color="#FF8B3F"/>
+      <stop offset="0.28" stop-color="#F9439F"/>
+      <stop offset="0.52" stop-color="#6F4DF2"/>
+      <stop offset="0.76" stop-color="#23BDF2"/>
+      <stop offset="1" stop-color="#6A91FF"/>
+    </linearGradient>
+    <linearGradient id="sf-hammer-edge" x1="0.05" y1="0.05" x2="0.95" y2="0.95">
+      <stop offset="0" stop-color="#FFD2A1"/>
+      <stop offset="0.28" stop-color="#FF9BE0"/>
+      <stop offset="0.52" stop-color="#B3A2FF"/>
+      <stop offset="0.76" stop-color="#9BEFFF"/>
+      <stop offset="1" stop-color="#E5C8FF"/>
+    </linearGradient>
+    <filter id="sf-hammer-glow" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
+      <feGaussianBlur stdDeviation="17" result="glow-wide"/>
+      <feComponentTransfer in="glow-wide" result="glow-wide-soft">
+        <feFuncA type="linear" slope="0.45"/>
+      </feComponentTransfer>
+      <feGaussianBlur in="SourceGraphic" stdDeviation="6" result="glow-near"/>
+      <feComponentTransfer in="glow-near" result="glow-near-soft">
+        <feFuncA type="linear" slope="0.75"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="glow-wide-soft"/>
+        <feMergeNode in="glow-near-soft"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <g filter="url(#sf-hammer-glow)" stroke="url(#sf-hammer-edge)" stroke-width="7" stroke-linejoin="round" paint-order="stroke fill">
+    <path d="M3050 5489 c-403 -36 -813 -220 -1043 -468 -106 -115 -115 -243 -25 -346 46 -53 78 -71 145 -85 51 -11 72 -7 268 43 230 59 541 80 705 48 126 -25 290 -100 290 -133 0 -4 -38 -104 -84 -221 -104 -262 -119 -318 -114 -419 9 -146 24 -167 387 -529 424 -424 407 -417 785 -340 231 47 216 49 315 -53 64 -67 64 -67 57 -139 -3 -40 -9 -124 -13 -189 -8 -156 -3 -165 185 -349 157 -155 180 -169 274 -169 118 0 141 17 503 390 394 406 431 454 428 557 -2 110 -50 175 -253 344 -131 108 -120 106 -455 84 -80 -6 -80 -6 -141 52 -104 100 -101 85 -54 275 60 247 52 346 -40 504 -42 70 -610 649 -733 747 -367 291 -890 440 -1387 396z" transform="matrix(0.09627 0 0 -0.09627 14.82 584.74)" fill="url(#sf-hammer-head)"/>
+    <path d="M2949 3491 c-13 -10 -37 -25 -54 -34 -32 -16 -157 -124 -289 -248 -45 -42 -93 -83 -108 -90 -14 -8 -60 -45 -101 -84 -41 -38 -89 -83 -108 -100 -19 -16 -80 -70 -136 -120 -56 -49 -142 -124 -191 -165 -49 -41 -104 -94 -123 -118 -19 -23 -54 -56 -79 -74 -25 -17 -68 -54 -96 -82 -28 -28 -97 -91 -153 -141 -57 -49 -169 -151 -250 -225 -162 -148 -266 -237 -381 -328 -41 -33 -124 -100 -185 -149 -60 -49 -146 -118 -190 -153 -128 -103 -185 -168 -237 -269 -48 -91 -48 -93 -48 -190 0 -152 51 -271 152 -356 18 -15 87 -87 153 -159 206 -225 302 -313 405 -371 62 -35 62 -35 189 -35 111 0 128 2 138 18 6 10 42 34 79 53 74 37 288 238 372 349 22 30 53 64 67 74 15 11 33 31 40 45 7 15 51 65 97 112 107 111 218 234 270 301 72 91 171 203 211 238 21 18 47 49 57 69 10 20 44 61 75 91 31 30 62 66 69 80 8 14 48 61 90 105 41 44 82 95 91 112 9 18 29 40 45 48 16 8 31 23 34 33 4 11 39 52 79 93 39 41 93 100 118 132 26 32 75 89 110 126 92 99 170 189 200 231 15 20 73 87 130 147 284 302 292 321 180 450 -84 98 -507 518 -567 564 -59 45 -114 52 -155 20z" transform="matrix(0.09627 0 0 -0.09627 14.82 584.74)" fill="url(#sf-hammer-handle)"/>
+  </g>
+</svg>

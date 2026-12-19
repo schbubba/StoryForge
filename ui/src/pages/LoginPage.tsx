@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api, ApiError } from '../api/client';
+import { BrandHeading } from '../components/BrandMark';
 import { BusyButton, ErrorNotice, messageError, type ErrorState } from '../components/Feedback';
 import { HostSummary } from '../components/HostSummary';
 import { authFailureMessage } from '../lib/format';
@@ -47,7 +48,7 @@ export function LoginPage({ notice }: { notice?: string | null }) {
 
   return (
     <main className="connect auth-shell">
-      <h1>StoryForge</h1>
+      <BrandHeading title="StoryForge" />
       <p className="muted">Sign in to this host.</p>
       <HostSummary />
       {notice && (
