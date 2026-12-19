@@ -6,6 +6,10 @@ This is the current visual baseline for issue #801. It covers the running StoryF
 
 The previous 2026-12-16 screenshot set was replaced by this one. It remains in git history at commit `6b30308` (and earlier).
 
+> The brand marks added in #807 postdate this #801 baseline. See
+> [UI icon system](ui-icons.md) for representative views of the updated header,
+> sign-in, setup, and connect screens.
+
 ## Capture setup
 
 | Item | Value |

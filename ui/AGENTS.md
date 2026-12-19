@@ -83,7 +83,7 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   use `connect error-shell`.
 - `src/components/` holds shared primitives (`Layout`, `PageHeader`,
   `Feedback`, `HostSummary`, `PasswordChange`, `ConfirmDialog`,
-  `ErrorBoundary`, `StatusBadge`) and focused project children
+  `ErrorBoundary`, `BrandMark`, `StatusBadge`) and focused project children
   (`ProjectActions`, `ProjectEditForm`, `ProjectUploads`, `ProjectDeliverables`,
   `DeliverableList`, `ProjectExportPanel`, `ProjectQaPanel`, `ArtifactDetail`,
   `ArtifactPreview`, `ArtifactDiff`, `ArtifactReviewPanel`,
@@ -453,6 +453,16 @@ open list. Do not copy generic React advice or duplicate the root process rules.
 
 - Styling is one stylesheet, `src/styles.css`, with light/dark custom
   properties via `prefers-color-scheme` and reduced-motion overrides.
+- `BrandMark` in `src/components/BrandMark.tsx` is the shared brand asset
+  component. It renders `/brand/storyforge-emblem.svg` (compact mark; header and
+  favicon) or `/brand/storyforge-hammer.svg` (sign-in, setup and connect
+  screens). Both are transparent SVG files under `ui/public/brand/`. The
+  component is decorative by default (`alt=""`, `aria-hidden="true"`) and
+  accepts `label` for a meaningful image. Use `framed="sm" | "lg"` for the
+  shared `.brand-mark-tile` dark tile and `BrandHeading` for auth screens; keep
+  the brand link's accessible name `StoryForge` and do not add ad hoc icon
+  image markup. `index.html` and `connect.html` set the emblem as the SVG
+  favicon.
 - `Layout` provides a skip link (`#main-content`), a labeled primary `<nav>`
   with active `NavLink` state, and `<main id="main-content" tabIndex={-1}>`.
   The skip link is off-screen with `translateY` and becomes visible on focus.

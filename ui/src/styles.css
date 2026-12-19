@@ -141,9 +141,62 @@ pre {
 }
 
 .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
   font-weight: 700;
   text-decoration: none;
   color: var(--text);
+}
+
+.brand-mark {
+  display: block;
+  flex: none;
+}
+
+.brand-mark-tile {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  background: radial-gradient(circle at 50% 35%, #252846 0%, #10111b 60%, #090a10 100%);
+  border: 1px solid #363a59;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 5px 14px rgba(35, 27, 105, 0.22);
+}
+
+.brand-mark-tile .brand-mark {
+  width: 100%;
+  height: 100%;
+}
+
+.brand-mark-tile-sm {
+  width: 2rem;
+  height: 2rem;
+  padding: 0.1875rem;
+  border-radius: 9px;
+}
+
+.brand-mark-tile-lg {
+  width: 4.25rem;
+  height: 4.25rem;
+  padding: 0.5rem;
+  border-radius: 18px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 10px 28px rgba(58, 44, 180, 0.28);
+}
+
+.auth-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  min-width: 0;
+}
+
+.auth-brand h1 {
+  margin: 0;
 }
 
 .primary-nav {
@@ -1949,6 +2002,17 @@ ul.outputs {
   .connect {
     margin: 4vh auto;
     padding: 1.15rem;
+  }
+
+  .auth-brand {
+    gap: 0.65rem;
+  }
+
+  .brand-mark-tile-lg {
+    width: 3.5rem;
+    height: 3.5rem;
+    padding: 0.4rem;
+    border-radius: 14px;
   }
 
   .facts {

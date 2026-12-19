@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api } from '../api/client';
+import { BrandHeading } from '../components/BrandMark';
 import {
   BusyButton,
   ErrorNotice,
@@ -49,7 +50,7 @@ export function SetupPage() {
 
   return (
     <main className="connect auth-shell">
-      <h1>First setup</h1>
+      <BrandHeading title="First setup" />
       <p className="muted">
         Start the host in local mode and read the setup token from its output.
         This page works over loopback only. The token expires after 15 minutes.

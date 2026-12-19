@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { errorMessage } from '../lib/format';
 import { useOrganization } from '../lib/organizationContext';
+import { BrandMark } from './BrandMark';
 
 const links = [
   { to: '/', label: 'Workflows', end: true },
@@ -137,7 +138,8 @@ export function Layout() {
       </a>
       <header className="topbar">
         <Link to="/" className="brand">
-          StoryForge
+          <BrandMark framed="sm" />
+          <span>StoryForge</span>
         </Link>
         {organization.organizations.length > 0 && (
           <div className="organization-switcher">

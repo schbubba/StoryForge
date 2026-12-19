@@ -36,6 +36,22 @@ committed file.
 `npm run dev` reads `STORIVARA_HOST` to change the proxy target. The variable
 name is historical; the default is `http://127.0.0.1:5180`.
 
+## Icons and brand marks
+
+`src/components/BrandMark.tsx` is the shared SVG mark component.
+`public/brand/storyforge-emblem.svg` is the compact flame-and-hammer mark used
+in the app header and browser favicon. `public/brand/storyforge-hammer.svg` is
+the holographic hammer used on the sign-in, setup and mobile connect screens.
+Both SVGs have transparent backgrounds and include their own gradients and
+glow filter. Use `BrandMark` instead of adding ad hoc icon image markup. Pass
+`framed="sm"` or `framed="lg"` to place a mark in the shared dark tile; use
+`BrandHeading` for the auth heading row with the large hammer tile. A mark is
+decorative by default (`alt=""`, `aria-hidden="true"`); pass `label` only when
+the icon carries meaning on its own. The tile keeps neon colors legible in
+light and dark themes. See
+[`docs/reports/ui-icons.md`](../docs/reports/ui-icons.md) for representative
+screenshots.
+
 ## Serving the build
 
 Stop the dev server, then start the host with the build directory:
