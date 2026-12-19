@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using StoryForge.Core.Organizations;
 using StoryForge.Core.Users;
@@ -26,6 +27,7 @@ internal sealed partial class SecurityStore
                 CREATE TABLE IF NOT EXISTS organizations (
                     organization_id TEXT PRIMARY KEY,
                     name TEXT NOT NULL,
+                    description TEXT NULL,
                     owner_user_id TEXT NOT NULL,
                     status TEXT NOT NULL,
                     created_at TEXT NOT NULL,
@@ -89,8 +91,31 @@ internal sealed partial class SecurityStore
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS organization_invitations (
+                    invitation_id TEXT PRIMARY KEY,
+                    organization_id TEXT NOT NULL,
+                    invited_user_id TEXT NOT NULL,
+                    invited_by_user_id TEXT NULL,
+                    roles_json TEXT NOT NULL,
+                    status TEXT NOT NULL CHECK (
+                        status IN ('pending', 'accepted', 'rejected', 'revoked')),
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    responded_at TEXT NULL
+                );
+                CREATE UNIQUE INDEX IF NOT EXISTS active_organization_invitation
+                    ON organization_invitations (organization_id, invited_user_id)
+                    WHERE status = 'pending';
+                CREATE INDEX IF NOT EXISTS organization_invitations_user
+                    ON organization_invitations (invited_user_id, status);
+                CREATE TABLE IF NOT EXISTS user_active_organizations (
+                    user_id TEXT PRIMARY KEY,
+                    organization_id TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
                 """;
             command.ExecuteNonQuery();
+            EnsureOrganizationColumns(connection, transaction);
         }
 
         var nowText = Now();
@@ -99,8 +124,8 @@ internal sealed partial class SecurityStore
             org.Transaction = transaction;
             org.CommandText = """
                 INSERT OR IGNORE INTO organizations (
-                    organization_id, name, owner_user_id, status, created_at, updated_at)
-                VALUES ($id, $name, $owner, 'active', $now, $now);
+                    organization_id, name, description, owner_user_id, status, created_at, updated_at)
+                VALUES ($id, $name, NULL, $owner, 'active', $now, $now);
                 """;
             Add(org, "$id", OrganizationIds.LocalOrganization);
             Add(org, "$name", LocalOrganizationName);
@@ -129,6 +154,33 @@ internal sealed partial class SecurityStore
         }
 
         transaction.Commit();
+    }
+
+    private static void EnsureOrganizationColumns(
+        SqliteConnection connection,
+        SqliteTransaction transaction)
+    {
+        var columns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        using (var info = connection.CreateCommand())
+        {
+            info.Transaction = transaction;
+            info.CommandText = "PRAGMA table_info(organizations)";
+            using var reader = info.ExecuteReader();
+            while (reader.Read())
+            {
+                columns.Add(reader.GetString(1));
+            }
+        }
+
+        if (columns.Contains("description"))
+        {
+            return;
+        }
+
+        using var alter = connection.CreateCommand();
+        alter.Transaction = transaction;
+        alter.CommandText = "ALTER TABLE organizations ADD COLUMN description TEXT NULL";
+        alter.ExecuteNonQuery();
     }
 
     private static void EnsureOwnerAssignment(
@@ -378,7 +430,7 @@ internal sealed partial class SecurityStore
             using var connection = Open();
             using var command = connection.CreateCommand();
             command.CommandText = """
-                SELECT organization_id, name, owner_user_id, status, created_at, updated_at
+                SELECT organization_id, name, description, owner_user_id, status, created_at, updated_at
                 FROM organizations ORDER BY created_at, organization_id;
                 """;
             using var reader = command.ExecuteReader();
@@ -392,9 +444,10 @@ internal sealed partial class SecurityStore
         }
     }
 
-    public OrganizationRecord CreateOrganization(string name, string ownerUserId)
+    public OrganizationRecord CreateOrganization(string name, string? description, string ownerUserId)
     {
         var cleanName = name.Trim();
+        var cleanDescription = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
         var organizationId = $"org_{Guid.NewGuid():N}";
         var nowValue = DateTimeOffset.UtcNow;
         var now = Timestamp(nowValue);
@@ -407,11 +460,12 @@ internal sealed partial class SecurityStore
                 insert.Transaction = transaction;
                 insert.CommandText = """
                     INSERT INTO organizations (
-                        organization_id, name, owner_user_id, status, created_at, updated_at)
-                    VALUES ($id, $name, $owner, 'active', $now, $now);
+                        organization_id, name, description, owner_user_id, status, created_at, updated_at)
+                    VALUES ($id, $name, $description, $owner, 'active', $now, $now);
                     """;
                 Add(insert, "$id", organizationId);
                 Add(insert, "$name", cleanName);
+                Add(insert, "$description", cleanDescription);
                 Add(insert, "$owner", ownerUserId);
                 Add(insert, "$now", now);
                 insert.ExecuteNonQuery();
@@ -422,6 +476,7 @@ internal sealed partial class SecurityStore
             return new OrganizationRecord(
                 organizationId,
                 cleanName,
+                cleanDescription,
                 ownerUserId,
                 "active",
                 nowValue,
@@ -429,9 +484,13 @@ internal sealed partial class SecurityStore
         }
     }
 
-    public OrganizationRecord? UpdateOrganizationName(string organizationId, string name)
+    public OrganizationRecord? UpdateOrganization(
+        string organizationId,
+        string name,
+        string? description)
     {
         var cleanName = name.Trim();
+        var cleanDescription = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
         var nowValue = DateTimeOffset.UtcNow;
         lock (_gate)
         {
@@ -439,10 +498,11 @@ internal sealed partial class SecurityStore
             using var command = connection.CreateCommand();
             command.CommandText = """
                 UPDATE organizations
-                SET name = $name, updated_at = $updated
-                WHERE organization_id = $id AND status = 'active';
+                SET name = $name, description = $description, updated_at = $updated
+                WHERE organization_id = $id AND status != 'removed';
                 """;
             Add(command, "$name", cleanName);
+            Add(command, "$description", cleanDescription);
             Add(command, "$updated", Timestamp(nowValue));
             Add(command, "$id", organizationId);
             if (command.ExecuteNonQuery() == 0)
@@ -903,6 +963,27 @@ internal sealed partial class SecurityStore
                 }
             }
 
+            if (!string.Equals(organization.OwnerUserId, newOwnerUserId, StringComparison.Ordinal))
+            {
+                using var membership = connection.CreateCommand();
+                membership.Transaction = transaction;
+                membership.CommandText = """
+                    SELECT COUNT(*) FROM role_assignments
+                    WHERE organization_id = $org
+                      AND scope_type = 'organization'
+                      AND principal_type = 'user'
+                      AND principal_id = $principal
+                      AND revoked_at IS NULL;
+                    """;
+                Add(membership, "$org", organizationId);
+                Add(membership, "$principal", newOwnerUserId);
+                if (Convert.ToInt64(membership.ExecuteScalar(), CultureInfo.InvariantCulture) == 0)
+                {
+                    throw new InvalidOperationException(
+                        "Transfer ownership to an active organization member.");
+                }
+            }
+
             if (!RbacRoles.TryNormalize(previousOwnerRole, out var normalizedPrevious)
                 || normalizedPrevious == RbacRoles.Owner)
             {
@@ -1319,6 +1400,8 @@ internal sealed partial class SecurityStore
             using var command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
+                DELETE FROM organization_invitations WHERE organization_id = $org;
+                DELETE FROM user_active_organizations WHERE organization_id = $org;
                 DELETE FROM role_assignments WHERE organization_id = $org;
                 DELETE FROM organizations WHERE organization_id = $org;
                 """;
@@ -1342,6 +1425,9 @@ internal sealed partial class SecurityStore
                 DELETE FROM sessions WHERE user_id = $id;
                 DELETE FROM api_tokens WHERE user_id = $id;
                 DELETE FROM pairing_codes WHERE user_id = $id;
+                DELETE FROM organization_invitations
+                    WHERE invited_user_id = $id OR invited_by_user_id = $id;
+                DELETE FROM user_active_organizations WHERE user_id = $id;
                 DELETE FROM role_assignments
                     WHERE principal_type = 'user' AND principal_id = $id;
                 DELETE FROM users WHERE user_id = $id;
@@ -1558,6 +1644,682 @@ internal sealed partial class SecurityStore
         }
     }
 
+    public string? GetUserActiveOrganization(string userId)
+    {
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var command = connection.CreateCommand();
+            command.CommandText =
+                "SELECT organization_id FROM user_active_organizations WHERE user_id = $id;";
+            Add(command, "$id", userId);
+            return command.ExecuteScalar() as string;
+        }
+    }
+
+    public void SetUserActiveOrganization(string userId, string organizationId)
+    {
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                INSERT INTO user_active_organizations (user_id, organization_id, updated_at)
+                VALUES ($user, $org, $updated)
+                ON CONFLICT(user_id) DO UPDATE SET
+                    organization_id = excluded.organization_id,
+                    updated_at = excluded.updated_at;
+                """;
+            Add(command, "$user", userId);
+            Add(command, "$org", organizationId);
+            Add(command, "$updated", Timestamp(DateTimeOffset.UtcNow));
+            command.ExecuteNonQuery();
+        }
+    }
+
+    public IReadOnlyList<OrganizationInvitationRecord> ListOrganizationInvitations(
+        string organizationId)
+    {
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                SELECT i.invitation_id, i.organization_id, o.name, i.invited_user_id,
+                    i.invited_by_user_id, i.roles_json, i.status, i.created_at,
+                    i.updated_at, i.responded_at, u.display_name,
+                    COALESCE(l.login_name, '')
+                FROM organization_invitations i
+                JOIN organizations o ON o.organization_id = i.organization_id
+                JOIN users u ON u.user_id = i.invited_user_id
+                LEFT JOIN user_logins l ON l.user_id = i.invited_user_id
+                WHERE i.organization_id = $org
+                ORDER BY i.created_at DESC, i.invitation_id;
+                """;
+            Add(command, "$org", organizationId);
+            return ReadInvitations(command);
+        }
+    }
+
+    public IReadOnlyList<OrganizationInvitationRecord> ListPendingInvitationsForUser(
+        string userId)
+    {
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                SELECT i.invitation_id, i.organization_id, o.name, i.invited_user_id,
+                    i.invited_by_user_id, i.roles_json, i.status, i.created_at,
+                    i.updated_at, i.responded_at, u.display_name,
+                    COALESCE(l.login_name, '')
+                FROM organization_invitations i
+                JOIN organizations o ON o.organization_id = i.organization_id
+                JOIN users u ON u.user_id = i.invited_user_id
+                LEFT JOIN user_logins l ON l.user_id = i.invited_user_id
+                WHERE i.invited_user_id = $user
+                  AND i.status = 'pending'
+                  AND o.status = 'active'
+                ORDER BY i.created_at DESC, i.invitation_id;
+                """;
+            Add(command, "$user", userId);
+            return ReadInvitations(command);
+        }
+    }
+
+    public OrganizationInvitationRecord? FindOrganizationInvitation(string invitationId)
+    {
+        lock (_gate)
+        {
+            using var connection = Open();
+            return FindInvitation(connection, invitationId);
+        }
+    }
+
+    public OrganizationInvitationRecord CreateOrganizationInvitation(
+        string organizationId,
+        string invitedUserId,
+        IReadOnlyList<string> roles,
+        string? invitedByUserId)
+    {
+        var nowValue = DateTimeOffset.UtcNow;
+        var now = Timestamp(nowValue);
+        var invitationId = $"inv_{Guid.NewGuid():N}";
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var transaction = connection.BeginTransaction(deferred: false);
+            var organization = FindOrganization(connection, organizationId, transaction)
+                ?? throw new KeyNotFoundException($"Organization '{organizationId}' was not found.");
+            if (!string.Equals(organization.Status, "active", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    $"Organization '{organizationId}' is {organization.Status} and cannot receive invitations.");
+            }
+
+            string invitedDisplayName;
+            string invitedLoginName;
+            using (var user = connection.CreateCommand())
+            {
+                user.Transaction = transaction;
+                user.CommandText = """
+                    SELECT u.display_name, COALESCE(l.login_name, '')
+                    FROM users u
+                    LEFT JOIN user_logins l ON l.user_id = u.user_id
+                    WHERE u.user_id = $id AND u.status = 'active';
+                    """;
+                Add(user, "$id", invitedUserId);
+                using var reader = user.ExecuteReader();
+                if (!reader.Read())
+                {
+                    throw new KeyNotFoundException($"User '{invitedUserId}' was not found.");
+                }
+
+                invitedDisplayName = reader.GetString(0);
+                invitedLoginName = reader.GetString(1);
+            }
+
+            if (string.Equals(organization.OwnerUserId, invitedUserId, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("That user is already a member of this organization.");
+            }
+
+            using (var member = connection.CreateCommand())
+            {
+                member.Transaction = transaction;
+                member.CommandText = """
+                    SELECT COUNT(*) FROM role_assignments
+                    WHERE organization_id = $org
+                      AND scope_type = 'organization'
+                      AND principal_type = 'user'
+                      AND principal_id = $user
+                      AND revoked_at IS NULL;
+                    """;
+                Add(member, "$org", organizationId);
+                Add(member, "$user", invitedUserId);
+                if (Convert.ToInt64(member.ExecuteScalar(), CultureInfo.InvariantCulture) > 0)
+                {
+                    throw new InvalidOperationException(
+                        "That user is already a member of this organization.");
+                }
+            }
+
+            using (var pending = connection.CreateCommand())
+            {
+                pending.Transaction = transaction;
+                pending.CommandText = """
+                    SELECT COUNT(*) FROM organization_invitations
+                    WHERE organization_id = $org
+                      AND invited_user_id = $user
+                      AND status = 'pending';
+                    """;
+                Add(pending, "$org", organizationId);
+                Add(pending, "$user", invitedUserId);
+                if (Convert.ToInt64(pending.ExecuteScalar(), CultureInfo.InvariantCulture) > 0)
+                {
+                    throw new InvalidOperationException(
+                        "A pending invitation already exists for that user.");
+                }
+            }
+
+            using (var insert = connection.CreateCommand())
+            {
+                insert.Transaction = transaction;
+                insert.CommandText = """
+                    INSERT INTO organization_invitations (
+                        invitation_id, organization_id, invited_user_id,
+                        invited_by_user_id, roles_json, status, created_at, updated_at)
+                    VALUES ($id, $org, $user, $by, $roles, 'pending', $now, $now);
+                    """;
+                Add(insert, "$id", invitationId);
+                Add(insert, "$org", organizationId);
+                Add(insert, "$user", invitedUserId);
+                Add(insert, "$by", invitedByUserId);
+                Add(insert, "$roles", JsonSerializer.Serialize(roles));
+                Add(insert, "$now", now);
+                insert.ExecuteNonQuery();
+            }
+
+            transaction.Commit();
+            return new OrganizationInvitationRecord(
+                invitationId,
+                organizationId,
+                organization.Name,
+                invitedUserId,
+                invitedByUserId ?? string.Empty,
+                roles.ToArray(),
+                "pending",
+                nowValue,
+                nowValue,
+                null,
+                invitedDisplayName,
+                invitedLoginName);
+        }
+    }
+
+    public OrganizationInvitationRecord? RevokeOrganizationInvitation(
+        string organizationId,
+        string invitationId)
+    {
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var transaction = connection.BeginTransaction(deferred: false);
+            var invitation = FindInvitation(connection, invitationId, transaction);
+            if (invitation is null
+                || !string.Equals(invitation.OrganizationId, organizationId, StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            if (!string.Equals(invitation.Status, "pending", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    $"Invitation '{invitationId}' is {invitation.Status}.");
+            }
+
+            var nowValue = DateTimeOffset.UtcNow;
+            using (var update = connection.CreateCommand())
+            {
+                update.Transaction = transaction;
+                update.CommandText = """
+                    UPDATE organization_invitations
+                    SET status = 'revoked', updated_at = $now, responded_at = $now
+                    WHERE invitation_id = $id AND status = 'pending';
+                    """;
+                Add(update, "$now", Timestamp(nowValue));
+                Add(update, "$id", invitationId);
+                update.ExecuteNonQuery();
+            }
+
+            transaction.Commit();
+            return invitation with
+            {
+                Status = "revoked",
+                UpdatedAt = nowValue,
+                RespondedAt = nowValue,
+            };
+        }
+    }
+
+    public OrganizationInvitationRecord? AcceptOrganizationInvitation(
+        string invitationId,
+        string userId)
+    {
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var transaction = connection.BeginTransaction(deferred: false);
+            var invitation = FindInvitation(connection, invitationId, transaction);
+            if (invitation is null
+                || !string.Equals(invitation.InvitedUserId, userId, StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            if (!string.Equals(invitation.Status, "pending", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    $"Invitation '{invitationId}' is {invitation.Status}.");
+            }
+
+            var organization = FindOrganization(connection, invitation.OrganizationId, transaction);
+            if (organization is null
+                || !string.Equals(organization.Status, "active", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    "The organization is not active, so the invitation cannot be accepted.");
+            }
+
+            using (var user = connection.CreateCommand())
+            {
+                user.Transaction = transaction;
+                user.CommandText =
+                    "SELECT COUNT(*) FROM users WHERE user_id = $id AND status = 'active';";
+                Add(user, "$id", userId);
+                if (Convert.ToInt64(user.ExecuteScalar(), CultureInfo.InvariantCulture) == 0)
+                {
+                    throw new InvalidOperationException(
+                        "The invited user is not active.");
+                }
+            }
+
+            var nowValue = DateTimeOffset.UtcNow;
+            var now = Timestamp(nowValue);
+            foreach (var role in invitation.Roles)
+            {
+                InsertRoleAssignment(
+                    connection,
+                    transaction,
+                    invitation.OrganizationId,
+                    "organization",
+                    invitation.OrganizationId,
+                    RbacPrincipal.UserType,
+                    userId,
+                    role,
+                    userId,
+                    now);
+            }
+
+            using (var update = connection.CreateCommand())
+            {
+                update.Transaction = transaction;
+                update.CommandText = """
+                    UPDATE organization_invitations
+                    SET status = 'accepted', updated_at = $now, responded_at = $now
+                    WHERE invitation_id = $id AND status = 'pending';
+                    """;
+                Add(update, "$now", now);
+                Add(update, "$id", invitationId);
+                update.ExecuteNonQuery();
+            }
+
+            transaction.Commit();
+            return invitation with
+            {
+                Status = "accepted",
+                UpdatedAt = nowValue,
+                RespondedAt = nowValue,
+            };
+        }
+    }
+
+    public OrganizationInvitationRecord? RejectOrganizationInvitation(
+        string invitationId,
+        string userId)
+    {
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var transaction = connection.BeginTransaction(deferred: false);
+            var invitation = FindInvitation(connection, invitationId, transaction);
+            if (invitation is null
+                || !string.Equals(invitation.InvitedUserId, userId, StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            if (!string.Equals(invitation.Status, "pending", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    $"Invitation '{invitationId}' is {invitation.Status}.");
+            }
+
+            var nowValue = DateTimeOffset.UtcNow;
+            using (var update = connection.CreateCommand())
+            {
+                update.Transaction = transaction;
+                update.CommandText = """
+                    UPDATE organization_invitations
+                    SET status = 'rejected', updated_at = $now, responded_at = $now
+                    WHERE invitation_id = $id AND status = 'pending';
+                    """;
+                Add(update, "$now", Timestamp(nowValue));
+                Add(update, "$id", invitationId);
+                update.ExecuteNonQuery();
+            }
+
+            transaction.Commit();
+            return invitation with
+            {
+                Status = "rejected",
+                UpdatedAt = nowValue,
+                RespondedAt = nowValue,
+            };
+        }
+    }
+
+    public void DeleteOrganizationInvitationForRollback(string invitationId)
+    {
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var command = connection.CreateCommand();
+            command.CommandText =
+                "DELETE FROM organization_invitations WHERE invitation_id = $id;";
+            Add(command, "$id", invitationId);
+            command.ExecuteNonQuery();
+        }
+    }
+
+    public void RestoreOrganizationInvitation(
+        string invitationId,
+        string status,
+        DateTimeOffset? respondedAt)
+    {
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                UPDATE organization_invitations
+                SET status = $status, updated_at = $now, responded_at = $responded
+                WHERE invitation_id = $id;
+                """;
+            Add(command, "$status", status);
+            Add(command, "$now", Timestamp(DateTimeOffset.UtcNow));
+            Add(command, "$responded", respondedAt);
+            Add(command, "$id", invitationId);
+            command.ExecuteNonQuery();
+        }
+    }
+
+    public OrganizationLifecycleSnapshot SnapshotOrganizationLifecycle(string organizationId)
+    {
+        lock (_gate)
+        {
+            using var connection = Open();
+            var organization = FindOrganization(connection, organizationId)
+                ?? throw new KeyNotFoundException($"Organization '{organizationId}' was not found.");
+            var invitations = new List<string>();
+            using (var command = connection.CreateCommand())
+            {
+                command.CommandText = """
+                    SELECT invitation_id FROM organization_invitations
+                    WHERE organization_id = $org AND status = 'pending';
+                    """;
+                Add(command, "$org", organizationId);
+                using var reader = command.ExecuteReader();
+                while (reader.Read())
+                {
+                    invitations.Add(reader.GetString(0));
+                }
+            }
+
+            var tokens = new List<string>();
+            using (var command = connection.CreateCommand())
+            {
+                command.CommandText = """
+                    SELECT token_id FROM service_identity_tokens
+                    WHERE organization_id = $org AND revoked_at IS NULL;
+                    """;
+                Add(command, "$org", organizationId);
+                using var reader = command.ExecuteReader();
+                while (reader.Read())
+                {
+                    tokens.Add(reader.GetString(0));
+                }
+            }
+
+            var identities = new List<string>();
+            using (var command = connection.CreateCommand())
+            {
+                command.CommandText = """
+                    SELECT service_identity_id FROM service_identities
+                    WHERE organization_id = $org AND status = 'active';
+                    """;
+                Add(command, "$org", organizationId);
+                using var reader = command.ExecuteReader();
+                while (reader.Read())
+                {
+                    identities.Add(reader.GetString(0));
+                }
+            }
+
+            return new OrganizationLifecycleSnapshot(
+                organization,
+                invitations,
+                tokens,
+                identities);
+        }
+    }
+
+    public OrganizationRecord? SetOrganizationStatus(string organizationId, string status)
+    {
+        if (status is not ("active" or "disabled" or "removed"))
+        {
+            throw new ArgumentException("Unsupported organization status.", nameof(status));
+        }
+
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var transaction = connection.BeginTransaction(deferred: false);
+            var organization = FindOrganization(connection, organizationId, transaction);
+            if (organization is null)
+            {
+                return null;
+            }
+
+            if (string.Equals(organization.Status, "removed", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    "A removed organization cannot change state.");
+            }
+
+            var now = Timestamp(DateTimeOffset.UtcNow);
+            using (var update = connection.CreateCommand())
+            {
+                update.Transaction = transaction;
+                update.CommandText = """
+                    UPDATE organizations
+                    SET status = $status, updated_at = $now
+                    WHERE organization_id = $id AND status != 'removed';
+                    """;
+                Add(update, "$status", status);
+                Add(update, "$now", now);
+                Add(update, "$id", organizationId);
+                update.ExecuteNonQuery();
+            }
+
+            if (status is "disabled" or "removed")
+            {
+                using var revokeTokens = connection.CreateCommand();
+                revokeTokens.Transaction = transaction;
+                revokeTokens.CommandText = """
+                    UPDATE service_identity_tokens SET revoked_at = $now
+                    WHERE organization_id = $org AND revoked_at IS NULL;
+                    """;
+                Add(revokeTokens, "$now", now);
+                Add(revokeTokens, "$org", organizationId);
+                revokeTokens.ExecuteNonQuery();
+            }
+
+            if (status == "removed")
+            {
+                using var revokeInvitations = connection.CreateCommand();
+                revokeInvitations.Transaction = transaction;
+                revokeInvitations.CommandText = """
+                    UPDATE organization_invitations
+                    SET status = 'revoked', updated_at = $now, responded_at = $now
+                    WHERE organization_id = $org AND status = 'pending';
+                    """;
+                Add(revokeInvitations, "$now", now);
+                Add(revokeInvitations, "$org", organizationId);
+                revokeInvitations.ExecuteNonQuery();
+
+                using var revokeIdentities = connection.CreateCommand();
+                revokeIdentities.Transaction = transaction;
+                revokeIdentities.CommandText = """
+                    UPDATE service_identities
+                    SET status = 'revoked', updated_at = $now,
+                        revoked_at = COALESCE(revoked_at, $now)
+                    WHERE organization_id = $org AND status != 'revoked';
+                    """;
+                Add(revokeIdentities, "$now", now);
+                Add(revokeIdentities, "$org", organizationId);
+                revokeIdentities.ExecuteNonQuery();
+            }
+
+            transaction.Commit();
+            return FindOrganization(connection, organizationId);
+        }
+    }
+
+    public void RestoreOrganizationLifecycle(OrganizationLifecycleSnapshot snapshot)
+    {
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var transaction = connection.BeginTransaction(deferred: false);
+            using (var restore = connection.CreateCommand())
+            {
+                restore.Transaction = transaction;
+                restore.CommandText = """
+                    UPDATE organizations
+                    SET name = $name, description = $description, status = $status,
+                        updated_at = $updated
+                    WHERE organization_id = $id;
+                    """;
+                Add(restore, "$name", snapshot.Organization.Name);
+                Add(restore, "$description", snapshot.Organization.Description);
+                Add(restore, "$status", snapshot.Organization.Status);
+                Add(restore, "$updated", Timestamp(snapshot.Organization.UpdatedAt));
+                Add(restore, "$id", snapshot.Organization.OrganizationId);
+                restore.ExecuteNonQuery();
+            }
+
+            foreach (var invitationId in snapshot.ActiveInvitationIds)
+            {
+                using var restore = connection.CreateCommand();
+                restore.Transaction = transaction;
+                restore.CommandText = """
+                    UPDATE organization_invitations
+                    SET status = 'pending', responded_at = NULL, updated_at = $now
+                    WHERE invitation_id = $id AND status = 'revoked';
+                    """;
+                Add(restore, "$now", Timestamp(DateTimeOffset.UtcNow));
+                Add(restore, "$id", invitationId);
+                restore.ExecuteNonQuery();
+            }
+
+            foreach (var tokenId in snapshot.ActiveServiceTokenIds)
+            {
+                using var restore = connection.CreateCommand();
+                restore.Transaction = transaction;
+                restore.CommandText =
+                    "UPDATE service_identity_tokens SET revoked_at = NULL WHERE token_id = $id;";
+                Add(restore, "$id", tokenId);
+                restore.ExecuteNonQuery();
+            }
+
+            foreach (var identityId in snapshot.ActiveServiceIdentityIds)
+            {
+                using var restore = connection.CreateCommand();
+                restore.Transaction = transaction;
+                restore.CommandText = """
+                    UPDATE service_identities
+                    SET status = 'active', revoked_at = NULL, updated_at = $now
+                    WHERE service_identity_id = $id;
+                    """;
+                Add(restore, "$now", Timestamp(DateTimeOffset.UtcNow));
+                Add(restore, "$id", identityId);
+                restore.ExecuteNonQuery();
+            }
+
+            transaction.Commit();
+        }
+    }
+
+    private static OrganizationInvitationRecord? FindInvitation(
+        SqliteConnection connection,
+        string invitationId,
+        SqliteTransaction? transaction = null)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT i.invitation_id, i.organization_id, o.name, i.invited_user_id,
+                i.invited_by_user_id, i.roles_json, i.status, i.created_at,
+                i.updated_at, i.responded_at, u.display_name,
+                COALESCE(l.login_name, '')
+            FROM organization_invitations i
+            JOIN organizations o ON o.organization_id = i.organization_id
+            JOIN users u ON u.user_id = i.invited_user_id
+            LEFT JOIN user_logins l ON l.user_id = i.invited_user_id
+            WHERE i.invitation_id = $id;
+            """;
+        Add(command, "$id", invitationId);
+        var rows = ReadInvitations(command);
+        return rows.Count == 0 ? null : rows[0];
+    }
+
+    private static IReadOnlyList<OrganizationInvitationRecord> ReadInvitations(
+        SqliteCommand command)
+    {
+        using var reader = command.ExecuteReader();
+        var rows = new List<OrganizationInvitationRecord>();
+        while (reader.Read())
+        {
+            var roles = JsonSerializer.Deserialize<string[]>(reader.GetString(5)) ?? [];
+            rows.Add(new OrganizationInvitationRecord(
+                reader.GetString(0),
+                reader.GetString(1),
+                reader.GetString(2),
+                reader.GetString(3),
+                reader.IsDBNull(4) ? string.Empty : reader.GetString(4),
+                roles,
+                reader.GetString(6),
+                Parse(reader.GetString(7)),
+                Parse(reader.GetString(8)),
+                reader.IsDBNull(9) ? null : Parse(reader.GetString(9)),
+                reader.GetString(10),
+                reader.GetString(11)));
+        }
+
+        return rows;
+    }
+
     private static void ReplaceRoleAssignments(
         SqliteConnection connection,
         SqliteTransaction transaction,
@@ -1749,7 +2511,7 @@ internal sealed partial class SecurityStore
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
-            SELECT organization_id, name, owner_user_id, status, created_at, updated_at
+            SELECT organization_id, name, description, owner_user_id, status, created_at, updated_at
             FROM organizations WHERE organization_id = $id;
             """;
         Add(command, "$id", organizationId);
@@ -1761,10 +2523,11 @@ internal sealed partial class SecurityStore
         new(
             reader.GetString(0),
             reader.GetString(1),
-            reader.GetString(2),
+            reader.IsDBNull(2) ? null : reader.GetString(2),
             reader.GetString(3),
-            Parse(reader.GetString(4)),
-            Parse(reader.GetString(5)));
+            reader.GetString(4),
+            Parse(reader.GetString(5)),
+            Parse(reader.GetString(6)));
 
     private static ServiceIdentityRecord ReadServiceIdentity(SqliteDataReader reader) =>
         new(

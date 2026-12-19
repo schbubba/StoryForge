@@ -23,10 +23,12 @@ that credential; a service token resolves to its service identity and
 delegating user. Authorization checks the principal's role permissions and then
 narrows them by the credential scopes.
 `GET /api/auth/me` returns `userId`, `displayName`, `permissions`,
-`principalType`, `serviceIdentityId`, `delegatedByUserId` and visible
-`organizations`. A project in another organization, or one the principal cannot
-see, is reported as not found (404). A visible project without the required
-permission returns 403.
+`principalType`, `serviceIdentityId`, `delegatedByUserId`,
+`activeOrganizationId` and visible `organizations` with `status` and
+`isActive`. Project and work resources are restricted to the active
+organization. A resource in another organization, a removed organization, or a
+project outside the active organization is reported as not found (404). A
+visible resource without the required permission returns 403.
 
 Network mode is stricter:
 
@@ -187,42 +189,53 @@ model, permission names and built-in role matrix are in
 
 - The installation owner is `user_local_owner`. The default organization is
   `org_local`, and existing projects are backfilled to it. A project belongs to
-  exactly one organization.
+  exactly one organization. Any active human user can create an organization and
+  becomes its initial owner. Organizations can be active, disabled or removed;
+  `org_local` cannot be removed.
 - The built-in roles are `owner`, `administrator`, `manager`, `contributor` and
   `viewer`. The same role names work at organization and project scope.
   Organization roles apply to every project in that organization; project roles
   add permissions on one project. Grants are additive and there are no explicit
-  deny grants.
+  deny grants. Only Owners can remove an organization.
 - Roles cover organization and project permissions only. Installation
-  permissions (`organization.create`, `installation.read`, `installation.manage`,
-  `auth.manage`, `audit.read`, `audit.export`, `audit.manage`) belong only to the
-  installation owner. Organization and project roles never grant them.
+  permissions (`installation.read`, `installation.manage`, `auth.manage`,
+  `audit.read`, `audit.export`, `audit.manage`) belong only to the installation
+  owner. Organization and project roles never grant them.
 - Credential scopes narrow role permissions. They never grant a permission that
   the role does not have. Human login sessions carry the full scope set, and
   RBAC still decides what they can do; paired devices and API tokens use only
   the scopes chosen when they are created. Audit access also needs explicit
-  audit scopes.
+  audit scopes. API tokens and paired devices are bound to the active
+  organization when created and cannot switch organizations, create
+  organizations, or see, accept or reject invitations for another organization.
 - Additional human users can be created in an organization with a login name
   and password of 12 or more characters. `POST /api/organizations/{organizationId}/users`
-  creates a user, and organization owners and administrators manage members and
-  roles through the organization and project member routes. An organization and
-  each project keep at least one owner.
+  creates a user. Owners and administrators invite existing users, manage
+  members and roles, and transfer ownership through the organization and project
+  member routes. An invitation can be accepted, rejected or revoked; ownership
+  transfer requires an active member. Pending invitations for a disabled
+  organization stay hidden until the organization is enabled again. An
+  organization and each project keep at least one owner.
 - Service identities are non-human principals owned by one organization. Their
   own `sf_svc_...` tokens can carry only `read`, `run` and `approve` scopes
   (default `read run`) and expire after 90 days by default. They cannot receive
   `admin` or audit scopes and cannot use human-only routes such as connections,
-  token management, pairing, preferences, organization creation, membership
-  management, ownership transfer or service-identity management. A run started
-  by a service token records the delegating human separately from the service
-  identity.
-- A resource in another organization, or a project the principal cannot see,
-  returns 404 so the API does not reveal that it exists. A visible resource
-  without the required permission returns 403. Denied requests are recorded in
-  the security audit trail.
+  token management, pairing, preferences, organization creation, lifecycle,
+  invitations, membership management, ownership transfer or service-identity
+  management. A run started by a service token records the delegating human
+  separately from the service identity.
+- A resource in another organization, a removed organization, or a project
+  outside the active organization returns 404 so the API does not reveal that it
+  exists. A visible resource without the required permission returns 403. Denied
+  requests are recorded in the security audit trail. Security-relevant
+  organization and membership changes are audited.
 
 The UI uses the permissions returned by `GET /api/auth/me` to show or hide
-actions. It does not yet have screens to manage organizations, members, roles or
-service identities; use the API for those operations.
+actions. The **Organizations** page manages organization creation, active
+organization switching, profiles, lifecycle, members and roles, invitations
+and ownership transfer. Human users can switch the active organization from
+the header selector; the active organization filters projects and work routes.
+Service-identity management is available through the API.
 
 ## Change the owner password
 
@@ -266,8 +279,10 @@ is not a public service:
   shows recovery guidance; certificate rotation needs a new pairing.
 - The installation owner is the only account with installation and audit
   authority. Additional human users and service identities act through
-  organization and project roles. There is no role-management screen in the UI
-  yet, and no real-time shared editing or cloud sharing.
+  organization and project roles. Organizations, membership, roles, invitations
+  and lifecycle are managed in the **Organizations** page; service-identity
+  management uses the API. There is no real-time shared editing or cloud
+  sharing.
 - The login limiter is in memory. A host restart clears every lockout; the
   authentication log keeps the earlier failures.
 - Cloud access, a public CA and remote access from outside the LAN are out of

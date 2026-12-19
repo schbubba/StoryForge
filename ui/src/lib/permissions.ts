@@ -15,6 +15,8 @@ const permissionScopes: Record<string, string> = {
   'workflow.execute': 'run',
   'artifact.write': 'run',
   'approval.review': 'approve',
+  'organization.create': 'admin',
+  'organization.remove': 'admin',
   'organization.update': 'admin',
   'organization.members.manage': 'admin',
   'organization.ownership.transfer': 'admin',

@@ -67,26 +67,32 @@ internal sealed class RbacService
         }
 
         var user = _store.GetUser(principal.Id);
-        return user is not null
-            && string.Equals(user.Status, "active", StringComparison.Ordinal);
+        if (user is null
+            || !string.Equals(user.Status, "active", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(principal.OrganizationId))
+        {
+            var bound = _store.GetOrganization(principal.OrganizationId);
+            return bound is not null
+                && string.Equals(bound.Status, "active", StringComparison.Ordinal);
+        }
+
+        return true;
     }
 
     public IReadOnlySet<string> OrganizationPermissions(
         RbacPrincipal principal,
         string organizationId)
     {
-        if (!IsActive(principal))
+        if (!CanSeeOrganization(principal, organizationId))
         {
             return EmptySet();
         }
 
-        var organization = _store.GetOrganization(organizationId);
-        if (organization is null
-            || !string.Equals(organization.Status, "active", StringComparison.Ordinal))
-        {
-            return EmptySet();
-        }
-
+        var organization = _store.GetOrganization(organizationId)!;
         var permissions = new HashSet<string>(StringComparer.Ordinal);
         if (principal.IsUser
             && string.Equals(organization.OwnerUserId, principal.Id, StringComparison.Ordinal))
@@ -99,6 +105,13 @@ internal sealed class RbacService
             principal.Type,
             principal.Id);
         permissions.UnionWith(RbacCatalog.PermissionsForRoles(roles));
+        if (!string.Equals(organization.Status, "active", StringComparison.Ordinal))
+        {
+            permissions.RemoveWhere(permission =>
+                permission == RbacPermissions.ProjectCreate
+                || RbacPermissions.ProjectScoped.Contains(permission));
+        }
+
         return FilterByScope(principal, permissions);
     }
 
@@ -111,7 +124,16 @@ internal sealed class RbacService
 
         var organization = _store.GetOrganization(organizationId);
         if (organization is null
-            || !string.Equals(organization.Status, "active", StringComparison.Ordinal))
+            || string.Equals(organization.Status, "removed", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(principal.OrganizationId)
+            && !string.Equals(
+                principal.OrganizationId,
+                organization.OrganizationId,
+                StringComparison.Ordinal))
         {
             return false;
         }
@@ -120,6 +142,12 @@ internal sealed class RbacService
             && string.Equals(organization.OwnerUserId, principal.Id, StringComparison.Ordinal))
         {
             return true;
+        }
+
+        if (principal.IsService
+            && !string.Equals(organization.Status, "active", StringComparison.Ordinal))
+        {
+            return false;
         }
 
         return _store.HasActiveOrganizationRole(
@@ -139,6 +167,14 @@ internal sealed class RbacService
         }
 
         var organization = _store.GetOrganization(organizationId);
+        if (organization is not null
+            && !string.Equals(organization.Status, "active", StringComparison.Ordinal)
+            && (permission == RbacPermissions.ProjectCreate
+                || RbacPermissions.ProjectScoped.Contains(permission)))
+        {
+            return false;
+        }
+
         if (principal.IsUser
             && organization is not null
             && string.Equals(organization.OwnerUserId, principal.Id, StringComparison.Ordinal))
@@ -164,9 +200,86 @@ internal sealed class RbacService
     public IReadOnlyList<OrganizationRecord> ListOrganizations(RbacPrincipal principal) =>
         _store.ListOrganizations()
             .Where(organization =>
-                string.Equals(organization.Status, "active", StringComparison.Ordinal)
+                !string.Equals(organization.Status, "removed", StringComparison.Ordinal)
                 && CanSeeOrganization(principal, organization.OrganizationId))
             .ToArray();
+
+    public string? EffectiveActiveOrganizationId(RbacPrincipal principal)
+    {
+        if (!IsActive(principal))
+        {
+            return null;
+        }
+
+        if (principal.IsService)
+        {
+            var service = _store.GetServiceIdentityById(principal.Id);
+            if (service is null)
+            {
+                return null;
+            }
+
+            var serviceOrganization = _store.GetOrganization(service.OrganizationId);
+            return serviceOrganization is not null
+                && string.Equals(serviceOrganization.Status, "active", StringComparison.Ordinal)
+                && CanSeeOrganization(principal, service.OrganizationId)
+                    ? service.OrganizationId
+                    : null;
+        }
+
+        if (!string.IsNullOrWhiteSpace(principal.OrganizationId))
+        {
+            var bound = _store.GetOrganization(principal.OrganizationId);
+            return bound is not null
+                && string.Equals(bound.Status, "active", StringComparison.Ordinal)
+                && CanSeeOrganization(principal, principal.OrganizationId)
+                    ? principal.OrganizationId
+                    : null;
+        }
+
+        var stored = _store.GetUserActiveOrganization(principal.Id);
+        if (!string.IsNullOrWhiteSpace(stored))
+        {
+            var organization = _store.GetOrganization(stored);
+            if (organization is not null
+                && string.Equals(organization.Status, "active", StringComparison.Ordinal)
+                && CanSeeOrganization(principal, stored))
+            {
+                return stored;
+            }
+        }
+
+        return _store.ListOrganizations()
+            .FirstOrDefault(organization =>
+                string.Equals(organization.Status, "active", StringComparison.Ordinal)
+                && CanSeeOrganization(principal, organization.OrganizationId))
+            ?.OrganizationId;
+    }
+
+    public OrganizationRecord? ActiveOrganization(RbacPrincipal principal)
+    {
+        var organizationId = EffectiveActiveOrganizationId(principal);
+        return organizationId is null ? null : _store.GetOrganization(organizationId);
+    }
+
+    public bool TrySetActiveOrganization(RbacPrincipal principal, string organizationId)
+    {
+        if (!principal.IsUser || !string.IsNullOrWhiteSpace(principal.OrganizationId))
+        {
+            return false;
+        }
+
+        var organization = _store.GetOrganization(organizationId);
+        if (organization is null
+            || !string.Equals(organization.Status, "active", StringComparison.Ordinal)
+            || !CanSeeOrganization(principal, organizationId))
+        {
+            return false;
+        }
+
+        _store.SetUserActiveOrganization(principal.Id, organizationId);
+        return true;
+    }
 
     public bool IsProjectVisible(RbacPrincipal principal, ProjectRecord project)
     {
@@ -177,6 +290,21 @@ internal sealed class RbacService
 
         var organizationId = EffectiveOrganizationId(project);
         if (!CanSeeOrganization(principal, organizationId))
+        {
+            return false;
+        }
+
+        var organization = _store.GetOrganization(organizationId);
+        if (organization is null
+            || !string.Equals(organization.Status, "active", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (!string.Equals(
+                EffectiveActiveOrganizationId(principal),
+                organizationId,
+                StringComparison.Ordinal))
         {
             return false;
         }
@@ -319,22 +447,29 @@ internal sealed class RbacService
             return false;
         }
 
+        if (permission == RbacPermissions.OrganizationCreate)
+        {
+            return principal.IsUser;
+        }
+
         if (RbacPermissions.InstallationScoped.Contains(permission))
         {
             return IsInstallationOwner(principal);
         }
 
+        var activeOrganizationId = EffectiveActiveOrganizationId(principal);
+        if (activeOrganizationId is null)
+        {
+            return false;
+        }
+
         if (RbacPermissions.OrganizationScoped.Contains(permission)
             || !RbacPermissions.ProjectScoped.Contains(permission))
         {
-            return _store.ListOrganizations().Any(organization =>
-                string.Equals(organization.Status, "active", StringComparison.Ordinal)
-                && HasOrganizationPermission(principal, organization.OrganizationId, permission));
+            return HasOrganizationPermission(principal, activeOrganizationId, permission);
         }
 
-        if (_store.ListOrganizations().Any(organization =>
-                string.Equals(organization.Status, "active", StringComparison.Ordinal)
-                && HasOrganizationPermission(principal, organization.OrganizationId, permission)))
+        if (HasOrganizationPermission(principal, activeOrganizationId, permission))
         {
             return true;
         }
@@ -344,16 +479,10 @@ internal sealed class RbacService
             principal.Id);
         foreach (var assignment in assignments)
         {
-            if (!string.Equals(assignment.ScopeType, "project", StringComparison.Ordinal)
+            if (!string.Equals(assignment.OrganizationId, activeOrganizationId, StringComparison.Ordinal)
+                || !string.Equals(assignment.ScopeType, "project", StringComparison.Ordinal)
                 || !RbacCatalog.PermissionsForRoles([assignment.RoleId])
                     .Contains(permission, StringComparer.Ordinal))
-            {
-                continue;
-            }
-
-            var organization = _store.GetOrganization(assignment.OrganizationId);
-            if (organization is null
-                || !string.Equals(organization.Status, "active", StringComparison.Ordinal))
             {
                 continue;
             }
@@ -385,6 +514,10 @@ internal sealed class RbacService
             foreach (var summary in page)
             {
                 if (string.Equals(
+                        EffectiveOrganizationId(summary.Project),
+                        activeOrganizationId,
+                        StringComparison.Ordinal)
+                    && string.Equals(
                         EffectiveProjectOwner(summary.Project),
                         principal.Id,
                         StringComparison.Ordinal)
@@ -413,47 +546,58 @@ internal sealed class RbacService
             return permissions;
         }
 
+        if (principal.IsUser)
+        {
+            permissions.Add(RbacPermissions.OrganizationCreate);
+        }
+
         if (IsInstallationOwner(principal))
         {
             permissions.UnionWith(RbacPermissions.InstallationScoped);
         }
 
-        foreach (var organization in _store.ListOrganizations())
+        var activeOrganizationId = EffectiveActiveOrganizationId(principal);
+        if (activeOrganizationId is not null)
         {
-            if (!string.Equals(organization.Status, "active", StringComparison.Ordinal)
-                || !CanSeeOrganization(principal, organization.OrganizationId))
-            {
-                continue;
-            }
-
             permissions.UnionWith(
-                OrganizationPermissions(principal, organization.OrganizationId));
-        }
-
-        const int pageSize = 200;
-        var offset = 0;
-        while (true)
-        {
-            var page = _projects.List(includeArchived: true, pageSize, offset);
-            if (page.Count == 0)
+                OrganizationPermissions(principal, activeOrganizationId));
+            const int pageSize = 200;
+            var offset = 0;
+            while (true)
             {
-                break;
-            }
-
-            foreach (var summary in page)
-            {
-                if (IsProjectVisible(principal, summary.Project))
+                var page = _projects.List(includeArchived: true, pageSize, offset);
+                if (page.Count == 0)
                 {
-                    permissions.UnionWith(ProjectPermissions(principal, summary.Project));
+                    break;
+                }
+
+                foreach (var summary in page)
+                {
+                    if (IsProjectVisible(principal, summary.Project))
+                    {
+                        permissions.UnionWith(ProjectPermissions(principal, summary.Project));
+                    }
+                }
+
+                if (page.Count < pageSize)
+                {
+                    break;
+                }
+
+                offset += page.Count;
+            }
+        }
+        else
+        {
+            foreach (var organization in _store.ListOrganizations())
+            {
+                if (string.Equals(organization.Status, "disabled", StringComparison.Ordinal)
+                    && CanSeeOrganization(principal, organization.OrganizationId))
+                {
+                    permissions.UnionWith(
+                        OrganizationPermissions(principal, organization.OrganizationId));
                 }
             }
-
-            if (page.Count < pageSize)
-            {
-                break;
-            }
-
-            offset += page.Count;
         }
 
         return FilterByScope(principal, permissions);

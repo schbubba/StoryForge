@@ -152,6 +152,35 @@ pre {
   min-width: 0;
 }
 
+.organization-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.organization-switcher label {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.organization-switcher select {
+  max-width: 14rem;
+}
+
+.role-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.85rem;
+}
+
+.role-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-weight: 400;
+}
+
 .nav-menu-toggle {
   display: none;
   align-items: center;

@@ -33,9 +33,18 @@ public sealed class OrganizationRbacTests
         Assert.DoesNotContain(
             RbacPermissions.AuditRead,
             RbacCatalog.PermissionsForRole(RbacRoles.Administrator));
-        Assert.Contains(
+        Assert.DoesNotContain(
             RbacPermissions.OrganizationCreate,
             RbacPermissions.InstallationScoped);
+        Assert.Contains(
+            RbacPermissions.OrganizationRemove,
+            RbacCatalog.PermissionsForRole(RbacRoles.Owner));
+        Assert.DoesNotContain(
+            RbacPermissions.OrganizationRemove,
+            RbacCatalog.PermissionsForRole(RbacRoles.Administrator));
+        Assert.Contains(
+            RbacPermissions.OrganizationCreate,
+            RbacCatalog.PermissionsForRole(RbacRoles.Viewer));
         Assert.Contains(
             RbacPermissions.OrganizationMembersManage,
             RbacCatalog.PermissionsForRole(RbacRoles.Administrator));
@@ -53,6 +62,109 @@ public sealed class OrganizationRbacTests
             RbacCatalog.PermissionsForRole(RbacRoles.Viewer));
         Assert.Throws<ArgumentException>(() =>
             RbacCatalog.ValidateRoles(["superuser"], requireAtLeastOne: true));
+    }
+
+    [Fact]
+    public void Migration_adds_organization_and_credential_columns_to_legacy_database()
+    {
+        using var data = new TempDirectory();
+        var appDb = Path.Combine(data.Path, "app.db");
+        using (var connection = new SqliteConnection($"Data Source={appDb}"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                CREATE TABLE organizations (
+                    organization_id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    owner_user_id TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE sessions (
+                    id_hash TEXT PRIMARY KEY,
+                    actor TEXT NOT NULL,
+                    scopes TEXT NOT NULL,
+                    csrf_hash TEXT NULL,
+                    kind TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    expires_at TEXT NOT NULL,
+                    revoked_at TEXT NULL
+                );
+                CREATE TABLE api_tokens (
+                    token_id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    prefix TEXT NOT NULL,
+                    hash TEXT NOT NULL UNIQUE,
+                    scopes TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    expires_at TEXT NULL,
+                    last_used_at TEXT NULL,
+                    revoked_at TEXT NULL,
+                    user_id TEXT NULL
+                );
+                CREATE TABLE pairing_codes (
+                    code_hash TEXT PRIMARY KEY,
+                    scopes TEXT NOT NULL,
+                    device_name TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    expires_at TEXT NOT NULL,
+                    used_at TEXT NULL,
+                    user_id TEXT NULL
+                );
+                INSERT INTO organizations (
+                    organization_id, name, owner_user_id, status, created_at, updated_at)
+                VALUES ('org_legacy', 'Legacy org', 'user_legacy', 'active',
+                    '2026-01-01T00:00:00.0000000+00:00',
+                    '2026-01-01T00:00:00.0000000+00:00');
+                """;
+            command.ExecuteNonQuery();
+        }
+
+        var store = new SecurityStore(appDb);
+        var legacy = Assert.Single(
+            store.ListOrganizations(),
+            organization => organization.OrganizationId == "org_legacy");
+        Assert.Null(legacy.Description);
+        Assert.Contains(
+            RbacRoles.Owner,
+            store.GetActiveOrganizationRoles(
+                "org_legacy",
+                RbacPrincipal.UserType,
+                "user_legacy"));
+        Assert.Contains(
+            store.ListOrganizations(),
+            organization => organization.OrganizationId == OrganizationIds.LocalOrganization);
+
+        using (var connection = new SqliteConnection($"Data Source={appDb}"))
+        {
+            connection.Open();
+            foreach (var (table, column) in new[]
+            {
+                ("organizations", "description"),
+                ("sessions", "organization_id"),
+                ("api_tokens", "organization_id"),
+                ("pairing_codes", "organization_id"),
+            })
+            {
+                using var command = connection.CreateCommand();
+                command.CommandText = $"PRAGMA table_info({table});";
+                using var reader = command.ExecuteReader();
+                var columns = new List<string>();
+                while (reader.Read())
+                {
+                    columns.Add(reader.GetString(1));
+                }
+
+                Assert.Contains(column, columns);
+            }
+        }
+
+        var reopened = new SecurityStore(appDb);
+        Assert.Single(
+            reopened.ListOrganizations(),
+            organization => organization.OrganizationId == "org_legacy");
     }
 
     [Fact]
@@ -296,9 +408,22 @@ public sealed class OrganizationRbacTests
             adminClient,
             HttpMethod.Post,
             "/api/organizations",
-            new { name = "Not allowed" },
+            new { name = "Self service organization" },
             adminCsrf);
-        Assert.Equal(HttpStatusCode.Forbidden, adminCreateOrg.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, adminCreateOrg.StatusCode);
+        using var adminOrgJson = JsonDocument.Parse(
+            await adminCreateOrg.Content.ReadAsStringAsync());
+        Assert.Equal(
+            adminId,
+            adminOrgJson.RootElement.GetProperty("ownerUserId").GetString());
+        Assert.True(adminOrgJson.RootElement.GetProperty("isActive").GetBoolean());
+        using var adminRemoveLocal = await SendAsync(
+            adminClient,
+            HttpMethod.Post,
+            $"/api/organizations/{OrganizationIds.LocalOrganization}/remove",
+            null,
+            adminCsrf);
+        Assert.Equal(HttpStatusCode.Forbidden, adminRemoveLocal.StatusCode);
         using var adminPatchOrg = await SendAsync(
             adminClient,
             HttpMethod.Patch,
@@ -1168,6 +1293,973 @@ public sealed class OrganizationRbacTests
         command.CommandText =
             "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'service_connections';";
         Assert.Equal(0, Convert.ToInt64(command.ExecuteScalar()));
+    }
+
+    [Fact]
+    public async Task Self_service_organization_creation_active_switch_and_direct_id_isolation()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+
+        using var owner = Client(server);
+        var (_, ownerCsrf) = await LoginAsync(owner, "owner", "correct horse battery");
+        using var ownerMe = JsonDocument.Parse(await owner.GetStringAsync("/api/auth/me"));
+        var ownerId = ownerMe.RootElement.GetProperty("userId").GetString()!;
+        Assert.Equal(
+            OrganizationIds.LocalOrganization,
+            ownerMe.RootElement.GetProperty("activeOrganizationId").GetString());
+        var localProject = await CreateProjectAsync(owner, ownerCsrf, "Local project");
+
+        using var createOrg = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            "/api/organizations",
+            new { name = "Second tenant", description = "Second organization profile" },
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.Created, createOrg.StatusCode);
+        using var orgJson = JsonDocument.Parse(await createOrg.Content.ReadAsStringAsync());
+        var secondOrgId = orgJson.RootElement.GetProperty("organizationId").GetString()!;
+        Assert.NotEqual(OrganizationIds.LocalOrganization, secondOrgId);
+        Assert.Equal(ownerId, orgJson.RootElement.GetProperty("ownerUserId").GetString());
+        Assert.Equal(
+            "Second organization profile",
+            orgJson.RootElement.GetProperty("description").GetString());
+        Assert.Equal("active", orgJson.RootElement.GetProperty("status").GetString());
+        Assert.True(orgJson.RootElement.GetProperty("isActive").GetBoolean());
+
+        using var clearDescription = await SendAsync(
+            owner,
+            HttpMethod.Patch,
+            $"/api/organizations/{secondOrgId}",
+            new { description = "" },
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.OK, clearDescription.StatusCode);
+        using (var cleared = JsonDocument.Parse(
+            await clearDescription.Content.ReadAsStringAsync()))
+        {
+            Assert.Equal(
+                JsonValueKind.Null,
+                cleared.RootElement.GetProperty("description").ValueKind);
+        }
+
+        using var meAfterCreate = JsonDocument.Parse(
+            await owner.GetStringAsync("/api/auth/me"));
+        Assert.Equal(
+            secondOrgId,
+            meAfterCreate.RootElement.GetProperty("activeOrganizationId").GetString());
+        var organizations = meAfterCreate.RootElement.GetProperty("organizations")
+            .EnumerateArray().ToArray();
+        Assert.Contains(
+            organizations,
+            item => item.GetProperty("organizationId").GetString() == secondOrgId
+                && item.GetProperty("isActive").GetBoolean()
+                && item.GetProperty("status").GetString() == "active");
+        Assert.Contains(
+            organizations,
+            item => item.GetProperty("organizationId").GetString()
+                    == OrganizationIds.LocalOrganization
+                && !item.GetProperty("isActive").GetBoolean());
+
+        var secondProject = await CreateProjectAsync(owner, ownerCsrf, "Second project");
+        using (var listB = JsonDocument.Parse(
+            await owner.GetStringAsync("/api/projects")))
+        {
+            var ids = listB.RootElement.EnumerateArray()
+                .Select(item => item.GetProperty("projectId").GetString())
+                .ToArray();
+            Assert.Contains(secondProject, ids);
+            Assert.DoesNotContain(localProject, ids);
+        }
+
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await owner.GetAsync($"/api/projects/{localProject}")).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await owner.GetAsync($"/api/projects/{secondProject}")).StatusCode);
+        using var mismatchedCreate = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            "/api/projects",
+            new { name = "Wrong tenant", organizationId = OrganizationIds.LocalOrganization },
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.BadRequest, mismatchedCreate.StatusCode);
+
+        using var switchBack = await SendAsync(
+            owner,
+            HttpMethod.Put,
+            "/api/organizations/active",
+            new { organizationId = OrganizationIds.LocalOrganization },
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.OK, switchBack.StatusCode);
+        using var activeLocal = JsonDocument.Parse(
+            await owner.GetStringAsync("/api/organizations/active"));
+        Assert.Equal(
+            OrganizationIds.LocalOrganization,
+            activeLocal.RootElement.GetProperty("organizationId").GetString());
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await owner.GetAsync($"/api/projects/{localProject}")).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await owner.GetAsync($"/api/projects/{secondProject}")).StatusCode);
+        using (var listLocal = JsonDocument.Parse(
+            await owner.GetStringAsync("/api/projects")))
+        {
+            var ids = listLocal.RootElement.EnumerateArray()
+                .Select(item => item.GetProperty("projectId").GetString())
+                .ToArray();
+            Assert.Contains(localProject, ids);
+            Assert.DoesNotContain(secondProject, ids);
+        }
+
+        using var missingActive = await SendAsync(
+            owner,
+            HttpMethod.Put,
+            "/api/organizations/active",
+            new { organizationId = "org_missing" },
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.NotFound, missingActive.StatusCode);
+    }
+
+    [Fact]
+    public async Task Invitations_accept_reject_revoke_duplicate_and_audit()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+
+        using var owner = Client(server);
+        var (_, ownerCsrf) = await LoginAsync(owner, "owner", "correct horse battery");
+        await CreateUserAsync(
+            owner,
+            ownerCsrf,
+            OrganizationIds.LocalOrganization,
+            "invitee1",
+            "invitee-pass-12345",
+            ["viewer"]);
+        await CreateUserAsync(
+            owner,
+            ownerCsrf,
+            OrganizationIds.LocalOrganization,
+            "invitee2",
+            "invitee-pass-12345",
+            ["viewer"]);
+        using var createOrg = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            "/api/organizations",
+            new { name = "Invitation tenant" },
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.Created, createOrg.StatusCode);
+        using var orgJson = JsonDocument.Parse(await createOrg.Content.ReadAsStringAsync());
+        var secondOrgId = orgJson.RootElement.GetProperty("organizationId").GetString()!;
+
+        using var invite1 = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            $"/api/organizations/{secondOrgId}/invitations",
+            new { loginName = "invitee1", roles = new[] { "manager", "contributor" } },
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.Created, invite1.StatusCode);
+        using var invite1Json = JsonDocument.Parse(await invite1.Content.ReadAsStringAsync());
+        var invitation1 = invite1Json.RootElement.GetProperty("invitationId").GetString()!;
+        Assert.Equal("pending", invite1Json.RootElement.GetProperty("status").GetString());
+        Assert.Equal(
+            "invitee1",
+            invite1Json.RootElement.GetProperty("invitedDisplayName").GetString());
+        Assert.Equal(
+            "invitee1",
+            invite1Json.RootElement.GetProperty("invitedLoginName").GetString());
+
+        using var invite2 = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            $"/api/organizations/{secondOrgId}/invitations",
+            new { loginName = "invitee2", roles = new[] { "viewer" } },
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.Created, invite2.StatusCode);
+        using var invite2Json = JsonDocument.Parse(await invite2.Content.ReadAsStringAsync());
+        var invitation2 = invite2Json.RootElement.GetProperty("invitationId").GetString()!;
+
+        using var duplicateInvite = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            $"/api/organizations/{secondOrgId}/invitations",
+            new { loginName = "invitee2", roles = new[] { "viewer" } },
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.Conflict, duplicateInvite.StatusCode);
+
+        using var invitee1 = Client(server);
+        var (_, invitee1Csrf) = await LoginAsync(
+            invitee1,
+            "invitee1",
+            "invitee-pass-12345");
+        using (var pending = JsonDocument.Parse(
+            await invitee1.GetStringAsync("/api/invitations")))
+        {
+            Assert.Equal(1, pending.RootElement.GetArrayLength());
+            Assert.Equal(
+                invitation1,
+                pending.RootElement[0].GetProperty("invitationId").GetString());
+            Assert.Equal(
+                secondOrgId,
+                pending.RootElement[0].GetProperty("organizationId").GetString());
+        }
+
+        using var accept = await SendAsync(
+            invitee1,
+            HttpMethod.Post,
+            $"/api/invitations/{invitation1}/accept",
+            null,
+            invitee1Csrf);
+        Assert.Equal(HttpStatusCode.OK, accept.StatusCode);
+        using (var accepted = JsonDocument.Parse(await accept.Content.ReadAsStringAsync()))
+        {
+            Assert.Equal("accepted", accepted.RootElement.GetProperty("status").GetString());
+        }
+
+        using (var pendingAfter = JsonDocument.Parse(
+            await invitee1.GetStringAsync("/api/invitations")))
+        {
+            Assert.Equal(0, pendingAfter.RootElement.GetArrayLength());
+        }
+
+        using var switchToSecond = await SendAsync(
+            invitee1,
+            HttpMethod.Put,
+            "/api/organizations/active",
+            new { organizationId = secondOrgId },
+            invitee1Csrf);
+        Assert.Equal(HttpStatusCode.OK, switchToSecond.StatusCode);
+        using (var me = JsonDocument.Parse(await invitee1.GetStringAsync("/api/auth/me")))
+        {
+            Assert.Equal(
+                secondOrgId,
+                me.RootElement.GetProperty("activeOrganizationId").GetString());
+            var tenant = me.RootElement.GetProperty("organizations")
+                .EnumerateArray()
+                .Single(item => item.GetProperty("organizationId").GetString() == secondOrgId);
+            var roles = tenant.GetProperty("roles").EnumerateArray()
+                .Select(item => item.GetString())
+                .ToArray();
+            Assert.Contains(RbacRoles.Manager, roles);
+            Assert.Contains(RbacRoles.Contributor, roles);
+        }
+
+        using var invitee2 = Client(server);
+        var (_, invitee2Csrf) = await LoginAsync(
+            invitee2,
+            "invitee2",
+            "invitee-pass-12345");
+        using (var pending = JsonDocument.Parse(
+            await invitee2.GetStringAsync("/api/invitations")))
+        {
+            Assert.Equal(1, pending.RootElement.GetArrayLength());
+            Assert.Equal(
+                invitation2,
+                pending.RootElement[0].GetProperty("invitationId").GetString());
+        }
+
+        using var reject = await SendAsync(
+            invitee2,
+            HttpMethod.Post,
+            $"/api/invitations/{invitation2}/reject",
+            null,
+            invitee2Csrf);
+        Assert.Equal(HttpStatusCode.OK, reject.StatusCode);
+        using (var rejected = JsonDocument.Parse(await reject.Content.ReadAsStringAsync()))
+        {
+            Assert.Equal("rejected", rejected.RootElement.GetProperty("status").GetString());
+        }
+
+        using var wrongInvitee = await SendAsync(
+            invitee1,
+            HttpMethod.Post,
+            $"/api/invitations/{invitation2}/accept",
+            null,
+            invitee1Csrf);
+        Assert.Equal(HttpStatusCode.NotFound, wrongInvitee.StatusCode);
+
+        using var nonMemberList = await invitee2.GetAsync(
+            $"/api/organizations/{secondOrgId}/invitations");
+        Assert.Equal(HttpStatusCode.NotFound, nonMemberList.StatusCode);
+
+        using var reInvite = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            $"/api/organizations/{secondOrgId}/invitations",
+            new { loginName = "invitee2", roles = new[] { "viewer" } },
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.Created, reInvite.StatusCode);
+        using var reInviteJson = JsonDocument.Parse(await reInvite.Content.ReadAsStringAsync());
+        var invitation3 = reInviteJson.RootElement.GetProperty("invitationId").GetString()!;
+        using var revoke = await SendAsync(
+            owner,
+            HttpMethod.Delete,
+            $"/api/organizations/{secondOrgId}/invitations/{invitation3}",
+            null,
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.NoContent, revoke.StatusCode);
+        using (var pendingAfterRevoke = JsonDocument.Parse(
+            await invitee2.GetStringAsync("/api/invitations")))
+        {
+            Assert.Equal(0, pendingAfterRevoke.RootElement.GetArrayLength());
+        }
+
+        using var existingMemberInvite = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            $"/api/organizations/{secondOrgId}/invitations",
+            new { loginName = "invitee1", roles = new[] { "viewer" } },
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.Conflict, existingMemberInvite.StatusCode);
+
+        foreach (var action in new[]
+        {
+            "organization.created",
+            "organization.invitation.created",
+            "organization.invitation.accepted",
+            "organization.invitation.rejected",
+            "organization.invitation.revoked",
+        })
+        {
+            var auditText = await owner.GetStringAsync(
+                $"/api/audit/events?eventType={action}");
+            Assert.Contains(action, auditText, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task Ownership_transfer_requires_active_member_and_org_lifecycle_disables_and_removes()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+
+        using var owner = Client(server);
+        var (_, ownerCsrf) = await LoginAsync(owner, "owner", "correct horse battery");
+        await CreateUserAsync(
+            owner,
+            ownerCsrf,
+            OrganizationIds.LocalOrganization,
+            "member1",
+            "member-pass-12345",
+            ["viewer"]);
+        await CreateUserAsync(
+            owner,
+            ownerCsrf,
+            OrganizationIds.LocalOrganization,
+            "outsider2",
+            "outsider-pass-12345",
+            ["viewer"]);
+        using var createOrg = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            "/api/organizations",
+            new { name = "Lifecycle tenant" },
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.Created, createOrg.StatusCode);
+        using var orgJson = JsonDocument.Parse(await createOrg.Content.ReadAsStringAsync());
+        var secondOrgId = orgJson.RootElement.GetProperty("organizationId").GetString()!;
+        var project = await CreateProjectAsync(owner, ownerCsrf, "Lifecycle project");
+
+        using var localRemove = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            $"/api/organizations/{OrganizationIds.LocalOrganization}/remove",
+            null,
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.Conflict, localRemove.StatusCode);
+
+        using var createService = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            $"/api/organizations/{secondOrgId}/service-identities",
+            new
+            {
+                name = "lifecycle-service",
+                roles = new[] { "viewer" },
+                scopes = new[] { "read" },
+            },
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.Created, createService.StatusCode);
+        using var serviceJson = JsonDocument.Parse(
+            await createService.Content.ReadAsStringAsync());
+        var serviceToken = serviceJson.RootElement.GetProperty("token").GetString()!;
+
+        using var inviteMember = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            $"/api/organizations/{secondOrgId}/invitations",
+            new { loginName = "member1", roles = new[] { "viewer" } },
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.Created, inviteMember.StatusCode);
+        using var inviteMemberJson = JsonDocument.Parse(
+            await inviteMember.Content.ReadAsStringAsync());
+        var memberInviteId = inviteMemberJson.RootElement
+            .GetProperty("invitationId").GetString()!;
+
+        using var disable = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            $"/api/organizations/{secondOrgId}/disable",
+            null,
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.OK, disable.StatusCode);
+        using (var disabled = JsonDocument.Parse(await disable.Content.ReadAsStringAsync()))
+        {
+            Assert.Equal("disabled", disabled.RootElement.GetProperty("status").GetString());
+        }
+
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await owner.GetAsync($"/api/projects/{project}")).StatusCode);
+        using var serviceClient = Client(server);
+        serviceClient.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", serviceToken);
+        Assert.Equal(
+            HttpStatusCode.Unauthorized,
+            (await serviceClient.GetAsync("/api/auth/me")).StatusCode);
+        using var disabledInvite = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            $"/api/organizations/{secondOrgId}/invitations",
+            new { loginName = "outsider2", roles = new[] { "viewer" } },
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.Conflict, disabledInvite.StatusCode);
+
+        using var member = Client(server);
+        var (_, memberCsrf) = await LoginAsync(member, "member1", "member-pass-12345");
+        using (var hiddenInvitations = JsonDocument.Parse(
+            await member.GetStringAsync("/api/invitations")))
+        {
+            Assert.Equal(0, hiddenInvitations.RootElement.GetArrayLength());
+        }
+
+        using var acceptWhileDisabled = await SendAsync(
+            member,
+            HttpMethod.Post,
+            $"/api/invitations/{memberInviteId}/accept",
+            null,
+            memberCsrf);
+        Assert.Equal(HttpStatusCode.Conflict, acceptWhileDisabled.StatusCode);
+
+        using var enable = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            $"/api/organizations/{secondOrgId}/enable",
+            null,
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.OK, enable.StatusCode);
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await owner.GetAsync($"/api/projects/{project}")).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.Unauthorized,
+            (await serviceClient.GetAsync("/api/auth/me")).StatusCode);
+        using (var visibleInvitations = JsonDocument.Parse(
+            await member.GetStringAsync("/api/invitations")))
+        {
+            Assert.Equal(1, visibleInvitations.RootElement.GetArrayLength());
+            Assert.Equal(
+                memberInviteId,
+                visibleInvitations.RootElement[0].GetProperty("invitationId").GetString());
+        }
+
+        using var accept = await SendAsync(
+            member,
+            HttpMethod.Post,
+            $"/api/invitations/{memberInviteId}/accept",
+            null,
+            memberCsrf);
+        Assert.Equal(HttpStatusCode.OK, accept.StatusCode);
+
+        using var outsider2 = Client(server);
+        using var outsider2Login = await outsider2.PostAsJsonAsync(
+            "/api/auth/login",
+            new { name = "outsider2", password = "outsider-pass-12345" });
+        Assert.Equal(HttpStatusCode.OK, outsider2Login.StatusCode);
+        using var outsider2Me = JsonDocument.Parse(
+            await outsider2.GetStringAsync("/api/auth/me"));
+        var outsider2Id = outsider2Me.RootElement.GetProperty("userId").GetString()!;
+        var memberMe = JsonDocument.Parse(
+            await member.GetStringAsync("/api/auth/me"));
+        var memberId = memberMe.RootElement.GetProperty("userId").GetString()!;
+
+        using var nonMemberTransfer = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            $"/api/organizations/{secondOrgId}/ownership",
+            new { newOwnerUserId = outsider2Id, previousOwnerRole = "administrator" },
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.NotFound, nonMemberTransfer.StatusCode);
+        using (var unchanged = JsonDocument.Parse(
+            await owner.GetStringAsync($"/api/organizations/{secondOrgId}")))
+        {
+            Assert.NotEqual(
+                outsider2Id,
+                unchanged.RootElement.GetProperty("ownerUserId").GetString());
+        }
+
+        using var transfer = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            $"/api/organizations/{secondOrgId}/ownership",
+            new { newOwnerUserId = memberId, previousOwnerRole = "administrator" },
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.OK, transfer.StatusCode);
+        using (var transferred = JsonDocument.Parse(await transfer.Content.ReadAsStringAsync()))
+        {
+            Assert.Equal(
+                memberId,
+                transferred.RootElement.GetProperty("ownerUserId").GetString());
+        }
+
+        using var oldOwnerDisable = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            $"/api/organizations/{secondOrgId}/disable",
+            null,
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.Forbidden, oldOwnerDisable.StatusCode);
+
+        using var memberSwitch = await SendAsync(
+            member,
+            HttpMethod.Put,
+            "/api/organizations/active",
+            new { organizationId = secondOrgId },
+            memberCsrf);
+        Assert.Equal(HttpStatusCode.OK, memberSwitch.StatusCode);
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await member.GetAsync($"/api/projects/{project}")).StatusCode);
+
+        using var pendingInviteOutsider = await SendAsync(
+            member,
+            HttpMethod.Post,
+            $"/api/organizations/{secondOrgId}/invitations",
+            new { loginName = "outsider2", roles = new[] { "viewer" } },
+            memberCsrf);
+        Assert.Equal(HttpStatusCode.Created, pendingInviteOutsider.StatusCode);
+
+        using var memberDisable = await SendAsync(
+            member,
+            HttpMethod.Post,
+            $"/api/organizations/{secondOrgId}/disable",
+            null,
+            memberCsrf);
+        Assert.Equal(HttpStatusCode.OK, memberDisable.StatusCode);
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await member.GetAsync($"/api/projects/{project}")).StatusCode);
+        using var memberEnable = await SendAsync(
+            member,
+            HttpMethod.Post,
+            $"/api/organizations/{secondOrgId}/enable",
+            null,
+            memberCsrf);
+        Assert.Equal(HttpStatusCode.OK, memberEnable.StatusCode);
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await member.GetAsync($"/api/projects/{project}")).StatusCode);
+
+        using var remove = await SendAsync(
+            member,
+            HttpMethod.Post,
+            $"/api/organizations/{secondOrgId}/remove",
+            null,
+            memberCsrf);
+        Assert.Equal(HttpStatusCode.OK, remove.StatusCode);
+        using (var removed = JsonDocument.Parse(await remove.Content.ReadAsStringAsync()))
+        {
+            Assert.Equal("removed", removed.RootElement.GetProperty("status").GetString());
+        }
+
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await owner.GetAsync($"/api/organizations/{secondOrgId}")).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await member.GetAsync($"/api/projects/{project}")).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.Unauthorized,
+            (await serviceClient.GetAsync("/api/auth/me")).StatusCode);
+        using (var outsiderInvitations = JsonDocument.Parse(
+            await outsider2.GetStringAsync("/api/invitations")))
+        {
+            Assert.Equal(0, outsiderInvitations.RootElement.GetArrayLength());
+        }
+
+        using (var ownerMeAfter = JsonDocument.Parse(
+            await owner.GetStringAsync("/api/auth/me")))
+        {
+            var ids = ownerMeAfter.RootElement.GetProperty("organizations")
+                .EnumerateArray()
+                .Select(item => item.GetProperty("organizationId").GetString())
+                .ToArray();
+            Assert.DoesNotContain(secondOrgId, ids);
+            Assert.Contains(OrganizationIds.LocalOrganization, ids);
+        }
+
+        foreach (var action in new[]
+        {
+            "organization.disabled",
+            "organization.enabled",
+            "organization.removed",
+            "organization.ownership.transferred",
+            "organization.invitation.accepted",
+        })
+        {
+            var auditText = await owner.GetStringAsync(
+                $"/api/audit/events?eventType={action}");
+            Assert.Contains(action, auditText, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task Credential_organization_binding_limits_tokens_and_paired_devices()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+
+        using var owner = Client(server);
+        var (_, ownerCsrf) = await LoginAsync(owner, "owner", "correct horse battery");
+        var localProject = await CreateProjectAsync(owner, ownerCsrf, "Bound local project");
+        using var createOrg = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            "/api/organizations",
+            new { name = "Bound tenant" },
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.Created, createOrg.StatusCode);
+        using var orgJson = JsonDocument.Parse(await createOrg.Content.ReadAsStringAsync());
+        var secondOrgId = orgJson.RootElement.GetProperty("organizationId").GetString()!;
+        var secondProject = await CreateProjectAsync(owner, ownerCsrf, "Bound tenant project");
+
+        using var tokenResponse = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            "/api/auth/tokens",
+            new { name = "bound-read", scopes = new[] { "read", "run" } },
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.OK, tokenResponse.StatusCode);
+        using var tokenJson = JsonDocument.Parse(await tokenResponse.Content.ReadAsStringAsync());
+        var token = tokenJson.RootElement.GetProperty("token").GetString()!;
+
+        using var switchLocal = await SendAsync(
+            owner,
+            HttpMethod.Put,
+            "/api/organizations/active",
+            new { organizationId = OrganizationIds.LocalOrganization },
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.OK, switchLocal.StatusCode);
+
+        using var tokenClient = Client(server);
+        tokenClient.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", token);
+        using var tokenMe = await tokenClient.GetAsync("/api/auth/me");
+        Assert.Equal(HttpStatusCode.OK, tokenMe.StatusCode);
+        using (var meJson = JsonDocument.Parse(await tokenMe.Content.ReadAsStringAsync()))
+        {
+            Assert.Equal(
+                secondOrgId,
+                meJson.RootElement.GetProperty("activeOrganizationId").GetString());
+            var organizations = meJson.RootElement.GetProperty("organizations")
+                .EnumerateArray().ToArray();
+            Assert.Single(organizations);
+            Assert.Equal(
+                secondOrgId,
+                organizations[0].GetProperty("organizationId").GetString());
+        }
+
+        using (var tokenProjects = JsonDocument.Parse(
+            await tokenClient.GetStringAsync("/api/projects")))
+        {
+            var ids = tokenProjects.RootElement.EnumerateArray()
+                .Select(item => item.GetProperty("projectId").GetString())
+                .ToArray();
+            Assert.Contains(secondProject, ids);
+            Assert.DoesNotContain(localProject, ids);
+        }
+
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await tokenClient.GetAsync($"/api/projects/{secondProject}")).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await tokenClient.GetAsync($"/api/projects/{localProject}")).StatusCode);
+        using var tokenSwitch = await tokenClient.PutAsJsonAsync(
+            "/api/organizations/active",
+            new { organizationId = OrganizationIds.LocalOrganization });
+        Assert.Equal(HttpStatusCode.Forbidden, tokenSwitch.StatusCode);
+
+        using var disableSecond = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            $"/api/organizations/{secondOrgId}/disable",
+            null,
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.OK, disableSecond.StatusCode);
+        Assert.Equal(
+            HttpStatusCode.Unauthorized,
+            (await tokenClient.GetAsync("/api/auth/me")).StatusCode);
+        using var enableSecond = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            $"/api/organizations/{secondOrgId}/enable",
+            null,
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.OK, enableSecond.StatusCode);
+        using var selectSecond = await SendAsync(
+            owner,
+            HttpMethod.Put,
+            "/api/organizations/active",
+            new { organizationId = secondOrgId },
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.OK, selectSecond.StatusCode);
+
+        using var pairingResponse = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            "/api/auth/pairing-codes",
+            new { scopes = new[] { "read" }, deviceName = "bound-device" },
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.OK, pairingResponse.StatusCode);
+        using var pairingJson = JsonDocument.Parse(await pairingResponse.Content.ReadAsStringAsync());
+        var code = pairingJson.RootElement.GetProperty("code").GetString()!;
+
+        var handler = new HttpClientHandler
+        {
+            CookieContainer = new CookieContainer(),
+            AllowAutoRedirect = false,
+            ServerCertificateCustomValidationCallback = (_, certificate, _, _) =>
+                certificate is not null
+                && string.Equals(
+                    TlsCertificate.Fingerprint(
+                        new System.Security.Cryptography.X509Certificates.X509Certificate2(
+                            certificate)),
+                    server.Fingerprint,
+                    StringComparison.Ordinal),
+        };
+        using var device = new HttpClient(handler) { BaseAddress = server.BaseAddress };
+        using var pairForm = new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["code"] = code,
+            ["deviceName"] = "bound-device",
+        });
+        using var pairPost = await device.PostAsync("/pair", pairForm);
+        Assert.Equal(HttpStatusCode.Redirect, pairPost.StatusCode);
+        using var deviceMe = await device.GetAsync("/api/auth/me");
+        Assert.Equal(HttpStatusCode.OK, deviceMe.StatusCode);
+        using (var meJson = JsonDocument.Parse(await deviceMe.Content.ReadAsStringAsync()))
+        {
+            Assert.Equal(
+                secondOrgId,
+                meJson.RootElement.GetProperty("activeOrganizationId").GetString());
+        }
+
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await device.GetAsync($"/api/projects/{secondProject}")).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await device.GetAsync($"/api/projects/{localProject}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Invitation_by_login_name_resolves_installation_owner()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+
+        using var owner = Client(server);
+        var (_, ownerCsrf) = await LoginAsync(owner, "owner", "correct horse battery");
+        await CreateUserAsync(
+            owner,
+            ownerCsrf,
+            OrganizationIds.LocalOrganization,
+            "orgadmin",
+            "orgadmin-pass-12345",
+            ["administrator"]);
+
+        using var admin = Client(server);
+        var (_, adminCsrf) = await LoginAsync(
+            admin,
+            "orgadmin",
+            "orgadmin-pass-12345");
+        using var createOrg = await SendAsync(
+            admin,
+            HttpMethod.Post,
+            "/api/organizations",
+            new { name = "Inviting tenant" },
+            adminCsrf);
+        Assert.Equal(HttpStatusCode.Created, createOrg.StatusCode);
+        using var orgJson = JsonDocument.Parse(
+            await createOrg.Content.ReadAsStringAsync());
+        var organizationId = orgJson.RootElement.GetProperty("organizationId").GetString()!;
+
+        using var inviteOwner = await SendAsync(
+            admin,
+            HttpMethod.Post,
+            $"/api/organizations/{organizationId}/invitations",
+            new { loginName = "owner", roles = new[] { "viewer" } },
+            adminCsrf);
+        Assert.True(
+            inviteOwner.StatusCode == HttpStatusCode.Created,
+            await inviteOwner.Content.ReadAsStringAsync());
+        using var inviteJson = JsonDocument.Parse(
+            await inviteOwner.Content.ReadAsStringAsync());
+        var invitationId = inviteJson.RootElement.GetProperty("invitationId").GetString()!;
+        Assert.Equal(
+            UserIds.LocalOwner,
+            inviteJson.RootElement.GetProperty("invitedUserId").GetString());
+        Assert.False(string.IsNullOrWhiteSpace(
+            inviteJson.RootElement.GetProperty("invitedDisplayName").GetString()));
+        using (var pending = JsonDocument.Parse(
+            await owner.GetStringAsync("/api/invitations")))
+        {
+            Assert.Contains(
+                pending.RootElement.EnumerateArray(),
+                item => item.GetProperty("invitationId").GetString() == invitationId);
+        }
+    }
+
+    [Fact]
+    public async Task Bound_credential_cannot_cross_organization_invitations_or_create_organizations()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+
+        using var owner = Client(server);
+        var (_, ownerCsrf) = await LoginAsync(owner, "owner", "correct horse battery");
+        using var createBoundOrg = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            "/api/organizations",
+            new { name = "Bound credential tenant" },
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.Created, createBoundOrg.StatusCode);
+        using var boundOrgJson = JsonDocument.Parse(
+            await createBoundOrg.Content.ReadAsStringAsync());
+        var boundOrgId = boundOrgJson.RootElement.GetProperty("organizationId").GetString()!;
+        using var createInvitee = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            $"/api/organizations/{boundOrgId}/users",
+            new
+            {
+                displayName = "Invitee",
+                loginName = "invitee",
+                password = "invitee-pass-12345",
+                roles = new[] { "viewer" },
+            },
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.Created, createInvitee.StatusCode);
+
+        using var invitee = Client(server);
+        await LoginAsync(invitee, "invitee", "invitee-pass-12345");
+        using var inviteeMe = JsonDocument.Parse(
+            await invitee.GetStringAsync("/api/auth/me"));
+        var inviteeId = inviteeMe.RootElement.GetProperty("userId").GetString()!;
+        var store = new SecurityStore(Path.Combine(data.Path, "app.db"));
+        var token = "sf_" + Guid.NewGuid().ToString("N");
+        var now = DateTimeOffset.UtcNow;
+        store.CreateToken(
+            new TokenRecord(
+                "tok_" + Guid.NewGuid().ToString("N"),
+                "bound-admin",
+                token[..11],
+                new[] { "read", "run", "admin" },
+                now,
+                now.AddDays(1),
+                null,
+                null,
+                inviteeId,
+                boundOrgId),
+            PasswordHash.Hash(token));
+
+        using var createInvitingOrg = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            "/api/organizations",
+            new { name = "Inviting tenant" },
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.Created, createInvitingOrg.StatusCode);
+        using var invitingOrgJson = JsonDocument.Parse(
+            await createInvitingOrg.Content.ReadAsStringAsync());
+        var invitingOrgId = invitingOrgJson.RootElement
+            .GetProperty("organizationId").GetString()!;
+        using var inviteInvitee = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            $"/api/organizations/{invitingOrgId}/invitations",
+            new { loginName = "invitee", roles = new[] { "viewer" } },
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.Created, inviteInvitee.StatusCode);
+        using var inviteJson = JsonDocument.Parse(
+            await inviteInvitee.Content.ReadAsStringAsync());
+        var invitationId = inviteJson.RootElement.GetProperty("invitationId").GetString()!;
+
+        using (var userInvitations = JsonDocument.Parse(
+            await invitee.GetStringAsync("/api/invitations")))
+        {
+            Assert.Contains(
+                userInvitations.RootElement.EnumerateArray(),
+                item => item.GetProperty("invitationId").GetString() == invitationId);
+        }
+
+        using var bound = Client(server);
+        bound.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", token);
+        using (var boundMeResponse = await bound.GetAsync("/api/auth/me"))
+        {
+            var boundMeText = await boundMeResponse.Content.ReadAsStringAsync();
+            Assert.True(
+                boundMeResponse.StatusCode == HttpStatusCode.OK,
+                boundMeText + " user=" + store.GetUser(inviteeId)?.Status
+                    + " org=" + store.GetOrganization(boundOrgId)?.Status
+                    + " invitee=" + inviteeId);
+            using var boundMe = JsonDocument.Parse(boundMeText);
+            Assert.Equal(
+                boundOrgId,
+                boundMe.RootElement.GetProperty("activeOrganizationId").GetString());
+        }
+        using (var boundInvitationsResponse = await bound.GetAsync("/api/invitations"))
+        {
+            var boundInvitationsText =
+                await boundInvitationsResponse.Content.ReadAsStringAsync();
+            Assert.True(
+                boundInvitationsResponse.StatusCode == HttpStatusCode.OK,
+                boundInvitationsText);
+            using var boundInvitations = JsonDocument.Parse(boundInvitationsText);
+            Assert.Equal(0, boundInvitations.RootElement.GetArrayLength());
+        }
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await bound.PostAsync(
+                $"/api/invitations/{invitationId}/accept",
+                content: null)).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await bound.PostAsync(
+                $"/api/invitations/{invitationId}/reject",
+                content: null)).StatusCode);
+        using var boundCreate = await bound.PostAsJsonAsync(
+            "/api/organizations",
+            new { name = "Bound create must fail" });
+        Assert.Equal(HttpStatusCode.Forbidden, boundCreate.StatusCode);
+        using (var stillPending = JsonDocument.Parse(
+            await invitee.GetStringAsync("/api/invitations")))
+        {
+            Assert.Contains(
+                stillPending.RootElement.EnumerateArray(),
+                item => item.GetProperty("invitationId").GetString() == invitationId);
+        }
     }
 
     private static async Task<string> CreateProjectAsync(

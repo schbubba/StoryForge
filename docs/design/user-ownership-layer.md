@@ -155,12 +155,14 @@ no OAuth handshake. Connections, account labels, project connection grants and
 operation allowlists exist for inference and media definitions; OAuth and tool
 integrations are not implemented.
 
-### 2.6 The UI uses returned permissions and has no role administration screens
+### 2.6 The UI uses returned permissions and the Organizations page
 
 The UI has pages for workflows, projects, project detail, runs, run detail,
-settings, setup, login and connect (`ui/src/pages/`). It uses the permissions
-returned by `GET /api/auth/me` to show or hide actions. It has no organization,
-member, role or service-identity management screen. Hiding a control does not
+organizations, settings, setup, login and connect (`ui/src/pages/`). It uses the
+permissions returned by `GET /api/auth/me` to show or hide actions. Issue #797
+adds the **Organizations** page for organization creation, active organization
+switching, lifecycle, profiles, members and roles, invitations and ownership
+transfer; service-identity management uses the API. Hiding a control does not
 replace the API authorization check.
 
 ## 3. Ownership model
@@ -958,6 +960,6 @@ stays out of scope.
 | Integration definitions declare capabilities and auth fields but no credentials or accounts. | `docs/design/declarative-integrations.md` §3 and §7; `src/inference/integrations/loader.py`; `src/inference/integrations/definition.py`. |
 | The current catalog has inference and media definitions; OAuth handshake is refused. | `integrations/inference/`; `integrations/media/`; `tests/unit/test_rest_definition.py` (`test_oauth2_is_refused`); `docs/design/declarative-integrations.md` §7. |
 | Host settings and runtime configuration are separate from project settings and secrets. | `dotnet/src/StoryForge.App/Web/Settings/HostSettingsService.cs`; `dotnet/src/StoryForge.App/Web/Settings/HostSettingsModels.cs`; `docs/design/architecture.md` §5.9. |
-| The UI uses `/api/auth/me` permissions and has no organization, member, role or service-identity management screen. | `ui/src/lib/permissions.ts`; `ui/src/pages/`; `ui/src/components/`; `docs/security-network-mode.md`. |
+| The UI uses `/api/auth/me` permissions and has an Organizations page for organization, membership, role, invitation and lifecycle management. | `ui/src/lib/permissions.ts`; `ui/src/lib/organizationContext.tsx`; `ui/src/pages/OrganizationsPage.tsx`; `ui/src/components/Layout.tsx`; `docs/security-network-mode.md`. |
 | Project and package trust research leaves room for roles and step permissions. | `docs/design/project-model.md`; `docs/design/protected-workflows.md` §4 and §11. |
 | The host supports local users, organization/project roles and service identities, with installation and audit authority reserved to the installation owner. | `docs/security-network-mode.md`; `docs/design/organization-rbac.md`; `dotnet/src/StoryForge.App/Security/RbacAuthorization.cs`; `dotnet/src/StoryForge.App/Security/RbacCatalog.cs`. |

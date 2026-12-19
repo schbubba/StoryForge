@@ -79,7 +79,7 @@ The facts below come from the repository at this design.
 | Conductor | Discovers and validates packages, stores runs, executes steps, pauses for approval, snapshots packages and stores artifacts under the project directory. | It runs one package at a time; there is no parallel scheduler. |
 | Python | FastAPI service for inference, media, providers, auth, admin settings and the workflow step runtime. It has an OpenAPI document and a generated C# client. | The text handlers have a real model run; the media handlers have fake-engine coverage only. |
 | Storage | SQLite `runs.db` for projects (with `owner_user_id` and `organization_id`), runs, steps, events, artifacts and approvals, `app.db` for users, organizations, role assignments, service identities, safe user preferences, the owner account and linked credentials, tokens, connection metadata and project connection grants, and `audit.db` as the separate append-only hash-chained security audit store. Artifact files and package snapshots live under `projects/<projectId>/`. A project backup is one zip. | The target per-project `project.db` and temporary run workspaces are not built. |
-| Security | `web` in `LocalOwner` mode is loopback only and checks Host and Origin. `Network` mode adds TLS, user login, sessions, CSRF, login limits and device pairing. Organization and project roles, service identities and narrowing credential scopes are enforced by RBAC; see [organization-rbac.md](organization-rbac.md). Bearer tokens have scopes, including separate `audit-read`, `audit-export` and `audit-admin` scopes. Every request resolves a user or service identity; other-organization or invisible resources return 404 and visible resources without permission return 403. A dedicated loopback audit API and hash-chained `audit.db` record security events; see [security-audit.md](security-audit.md). The Python service has optional Bearer keys and TLS rules. | The host has no CORS middleware; the Vite development server proxies `/api`. There is no general rate limit. The UI does not yet have organization, member, role or service-identity management screens. |
+| Security | `web` in `LocalOwner` mode is loopback only and checks Host and Origin. `Network` mode adds TLS, user login, sessions, CSRF, login limits and device pairing. Organization and project roles, service identities and narrowing credential scopes are enforced by RBAC; see [organization-rbac.md](organization-rbac.md). Bearer tokens have scopes, including separate `audit-read`, `audit-export` and `audit-admin` scopes. Every request resolves a user or service identity; other-organization or invisible resources return 404 and visible resources without permission return 403. A dedicated loopback audit API and hash-chained `audit.db` record security events; see [security-audit.md](security-audit.md). The Python service has optional Bearer keys and TLS rules. | The host has no CORS middleware; the Vite development server proxies `/api`. There is no general rate limit. The UI has an **Organizations** page for organization creation, active organization switching, lifecycle, profiles, members and roles, invitations and ownership transfer; service-identity management stays on the API. |
 | Packaging | `package.sh` and `package.ps1` build a folder distribution with a self-contained .NET runtime. `install.sh` and `install.ps1` install, upgrade and roll back. | No code signing key and no automatic update check. |
 | Workflow I/O | Packages declare workflow inputs and outputs; a run validates its inputs before any step runs, and a declared output marks the final artifact of its step. The workflow detail lists the declared outputs, and the run page shows output references with their declared output names. | Media playback depends on browser codec support; the artifact browser shows a clear message and download link for unsupported media. |
 
@@ -367,14 +367,16 @@ Scope rules:
 | `audit-admin` | Change audit retention and use every audit operation; includes `audit-export` and `audit-read`. |
 
 Issue #783 adds organizations, built-in organization and project roles,
-additional local user sign-in and service identities; see
-[organization-rbac.md](organization-rbac.md). Credential scopes narrow role
-permissions; they never grant a permission that the role lacks. The installation
-owner (`user_local_owner`) is the only principal with installation permissions
-(`organization.create`, `installation.read`, `installation.manage`,
-`auth.manage`, `audit.read`, `audit.export`, `audit.manage`). Additional local
-users and service identities use organization and project roles. Service tokens
-carry only `read`, `run` or `approve` scopes and cannot use human-only routes.
+additional local user sign-in and service identities; issue #797 adds
+organization lifecycle, invitations, active organization context and credential
+binding; see [organization-rbac.md](organization-rbac.md). Credential scopes
+narrow role permissions; they never grant a permission that the role lacks. The
+installation owner (`user_local_owner`) is the only principal with installation
+permissions (`installation.read`, `installation.manage`, `auth.manage`,
+`audit.read`, `audit.export`, `audit.manage`). Any active human user can create
+an organization and becomes its Owner. Additional local users and service
+identities use organization and project roles. Service tokens carry only `read`,
+`run` or `approve` scopes and cannot use human-only routes.
 
 A paired device gets `read` and `run` by default, so it can start and cancel a
 run but cannot approve one. Granting `approve` or `admin` to a device needs the
@@ -625,7 +627,7 @@ Section 2.1 lists the current host API and the gaps.
 | `POST` | `/api/auth/login` | Owner or additional local user login. Sets a session cookie. |
 | `POST` | `/api/auth/logout` | Revoke the session. |
 | `POST` | `/api/auth/password` | Change the current user's password. Owner change revokes all other sessions. |
-| `GET` | `/api/auth/me` | Current user, device or service identity, with `userId`, `displayName`, `principalType`, `permissions` and visible `organizations`. |
+| `GET` | `/api/auth/me` | Current user, device or service identity, with `userId`, `displayName`, `principalType`, `permissions`, `activeOrganizationId` and visible `organizations`. |
 | `GET` | `/api/user/preferences` | Current human user's safe preferences. Read scope; human only. |
 | `PATCH` | `/api/user/preferences` | Merge safe preferences; refuse unknown, host-setting or secret-like keys and values. Admin scope; human only. |
 | `POST` | `/api/auth/pairing-codes` | Create a one-time pairing code with allowed scopes and a QR payload. Installation owner; admin scope; human only. |
@@ -635,8 +637,8 @@ Section 2.1 lists the current host API and the gaps.
 | `GET` | `/api/auth/devices` | List paired device sessions. Installation owner; admin scope; human only. |
 | `DELETE` | `/api/auth/devices/{deviceId}` | Revoke a device. Installation owner; admin scope; human only. |
 
-Organization, member, role, service-identity and project-member routes are listed
-in [organization-rbac.md](organization-rbac.md).
+Organization lifecycle, invitation, member, role, service-identity and
+project-member routes are listed in [organization-rbac.md](organization-rbac.md).
 
 #### Pairing page
 
