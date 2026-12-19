@@ -21,7 +21,10 @@ import { WorkflowPackageReference } from '../components/WorkflowPackageReference
 import { WorkflowPackageTags } from '../components/WorkflowPackageTags';
 import { WorkflowRunForm } from '../components/WorkflowRunForm';
 import { focusDetailElement } from '../lib/detailFocus';
-import { SessionPermissionsBoundary } from '../lib/sessionPermissions';
+import {
+  SessionPermissionsBoundary,
+  useSessionPermissions,
+} from '../lib/sessionPermissions';
 
 export function CatalogPage() {
   return (
@@ -32,6 +35,8 @@ export function CatalogPage() {
 }
 
 function CatalogPageContent() {
+  const { can } = useSessionPermissions();
+  const canBuild = can('workflow.write', 'admin');
   const [search] = useSearchParams();
   const [packages, setPackages] = useState<WorkflowSummary[]>([]);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
@@ -147,15 +152,18 @@ function CatalogPageContent() {
         title="Workflows"
         description="Packages this host can run."
         actions={
-          <Link
-            to={
-              selected
-                ? `/runs?workflow=${encodeURIComponent(`${selected.id}@${selected.version}`)}`
-                : '/runs'
-            }
-          >
-            Recent runs
-          </Link>
+          <>
+            {canBuild && <Link to="/workflow-builder">New workflow</Link>}
+            <Link
+              to={
+                selected
+                  ? `/runs?workflow=${encodeURIComponent(`${selected.id}@${selected.version}`)}`
+                  : '/runs'
+              }
+            >
+              Recent runs
+            </Link>
+          </>
         }
       />
 
@@ -186,6 +194,15 @@ function CatalogPageContent() {
                 category={selected.category}
                 subcategory={selected.subcategory}
               />
+              {canBuild && (
+                <p>
+                  <Link
+                    to={`/workflow-builder?copy=${encodeURIComponent(`${selected.id}@${selected.version}`)}`}
+                  >
+                    Copy this package to the workflow builder
+                  </Link>
+                </p>
+              )}
               <WorkflowPackageReference
                 workflow={selected}
                 parts={['metadata']}

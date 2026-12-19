@@ -6,6 +6,7 @@ const permissionScopes: Record<string, string> = {
   'project.members.read': 'read',
   'project.connections.read': 'read',
   'workflow.read': 'read',
+  'workflow.write': 'admin',
   'artifact.read': 'read',
   'connection.read': 'read',
   'installation.read': 'read',

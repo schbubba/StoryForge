@@ -214,8 +214,21 @@ internal static class RbacRoutePolicy
         // Workflows and connections.
         Any("GET", "/api/workflows", RbacPermissions.WorkflowRead);
         Any("GET", "/api/workflows/{id}/{version}", RbacPermissions.WorkflowRead);
+        Any("GET", "/api/workflows/{id}/{version}/export", RbacPermissions.WorkflowRead);
         Any("POST", "/api/workflows/validate", RbacPermissions.WorkflowRead);
         Any("GET", "/api/workflow-contracts", RbacPermissions.WorkflowRead);
+        Any("GET", "/api/workflow-builder/templates", RbacPermissions.WorkflowRead);
+        Any("GET", "/api/workflow-builder/drafts", RbacPermissions.WorkflowRead);
+        Any("POST", "/api/workflow-builder/drafts", RbacPermissions.WorkflowWrite);
+        Any("GET", "/api/workflow-builder/drafts/{draftId}", RbacPermissions.WorkflowRead);
+        Any("PUT", "/api/workflow-builder/drafts/{draftId}", RbacPermissions.WorkflowWrite);
+        Any("DELETE", "/api/workflow-builder/drafts/{draftId}", RbacPermissions.WorkflowWrite);
+        Any("POST", "/api/workflow-builder/drafts/{draftId}/validate", RbacPermissions.WorkflowRead);
+        Any("GET", "/api/workflow-builder/drafts/{draftId}/export", RbacPermissions.WorkflowRead);
+        Any("POST", "/api/workflow-builder/drafts/{draftId}/publish", RbacPermissions.WorkflowWrite);
+        Any("POST", "/api/workflow-builder/import", RbacPermissions.WorkflowWrite);
+        Any("GET", "/api/workflow-builder/versions/{id}", RbacPermissions.WorkflowRead);
+        Any("POST", "/api/workflow-builder/drafts/{draftId}/test", RbacPermissions.WorkflowExecute);
         Any("GET", "/api/connections", RbacPermissions.ConnectionRead, humanOnly: true);
         Any("POST", "/api/connections", RbacPermissions.ConnectionManage, humanOnly: true);
         Any("PATCH", "/api/connections/{connectionId}", RbacPermissions.ConnectionManage,

@@ -2184,6 +2184,182 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/workflow-builder/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List workflow builder starter templates */
+        get: operations["listWorkflowBuilderTemplates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workflow-builder/drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List saved workflow builder drafts */
+        get: operations["listWorkflowBuilderDrafts"];
+        put?: never;
+        /** Create a draft from a starter or a package copy */
+        post: operations["createWorkflowBuilderDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workflow-builder/drafts/{draftId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one workflow builder draft */
+        get: operations["getWorkflowBuilderDraft"];
+        /** Save workflow builder draft content */
+        put: operations["updateWorkflowBuilderDraft"];
+        post?: never;
+        /** Delete one workflow builder draft */
+        delete: operations["deleteWorkflowBuilderDraft"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workflow-builder/drafts/{draftId}/validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Validate a workflow builder draft */
+        post: operations["validateWorkflowBuilderDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workflow-builder/drafts/{draftId}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export a draft as a portable workflow package */
+        get: operations["exportWorkflowBuilderDraft"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workflow-builder/drafts/{draftId}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish a draft as an immutable workflow version */
+        post: operations["publishWorkflowBuilderDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workflow-builder/drafts/{draftId}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start a draft test run through the normal run pipeline */
+        post: operations["testWorkflowBuilderDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workflow-builder/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Import a workflow package as a draft */
+        post: operations["importWorkflowBuilderPackage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workflow-builder/versions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List published versions of one workflow id */
+        get: operations["listWorkflowBuilderVersions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workflows/{id}/{version}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export one published workflow package
+         * @description Returns a portable zip archive of the canonical workflow package, encoded as base64 JSON.
+         */
+        get: operations["exportPublishedWorkflow"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2428,6 +2604,8 @@ export interface components {
             serviceKindPrefix?: string | null;
             /** @description Operation required for a step type that uses a connection. */
             operation?: string | null;
+            /** @description Template placeholder names the step type provides. */
+            templateNames?: string[] | null;
         };
         WorkflowPort: {
             name: string;
@@ -2442,6 +2620,12 @@ export interface components {
             type: "string" | "integer" | "number" | "boolean" | "array" | "object" | "reference";
             required: boolean;
             description: string;
+            /** @description Default value filled by the conductor when omitted. */
+            default?: string | null;
+            /** @description Smallest allowed value for a numeric configuration. */
+            minimum?: number | null;
+            /** @description Largest allowed value for a numeric configuration. */
+            maximum?: number | null;
         };
         WorkflowExecution: {
             runtime: string;
@@ -3399,6 +3583,107 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
             runs: components["schemas"]["BatchChild"][];
+        };
+        WorkflowBuilderTemplate: {
+            id: string;
+            name: string;
+            description: string;
+        };
+        WorkflowBuilderDraftSummary: {
+            draftId: string;
+            id: string;
+            name: string;
+            version: string;
+            description: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            publishedVersions: string[];
+        };
+        WorkflowBuilderDraft: {
+            draftId: string;
+            schema: string;
+            id: string;
+            name: string;
+            version: string;
+            description: string;
+            category: string | null;
+            subcategory: string | null;
+            metadata: {
+                [key: string]: string;
+            };
+            requiredCapabilities: string[];
+            inputs: components["schemas"]["WorkflowInput"][];
+            outputs: components["schemas"]["WorkflowOutput"][];
+            models: components["schemas"]["WorkflowModel"][];
+            steps: components["schemas"]["WorkflowStep"][];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            publishedVersions: string[];
+        };
+        WorkflowBuilderDraftContent: {
+            schema?: string | null;
+            id?: string | null;
+            name?: string | null;
+            version?: string | null;
+            description?: string | null;
+            category?: string | null;
+            subcategory?: string | null;
+            metadata?: {
+                [key: string]: string;
+            } | null;
+            requiredCapabilities?: string[] | null;
+            inputs?: components["schemas"]["WorkflowInput"][] | null;
+            outputs?: components["schemas"]["WorkflowOutput"][] | null;
+            models?: components["schemas"]["WorkflowModel"][] | null;
+            steps?: components["schemas"]["WorkflowStep"][] | null;
+        };
+        WorkflowBuilderCreateRequest: {
+            template?: string | null;
+            copyFromId?: string | null;
+            copyFromVersion?: string | null;
+        };
+        WorkflowBuilderDiagnostic: {
+            code: string;
+            /** @enum {string} */
+            severity: "error" | "warning";
+            message: string;
+            stepId?: string | null;
+            modelId?: string | null;
+            file?: string | null;
+        };
+        WorkflowBuilderValidationResponse: {
+            valid: boolean;
+            diagnostics: components["schemas"]["WorkflowBuilderDiagnostic"][];
+        };
+        WorkflowBuilderExport: {
+            fileName: string;
+            contentType: string;
+            contentBase64: string;
+        };
+        WorkflowBuilderImportRequest: {
+            fileName: string;
+            contentBase64: string;
+        };
+        WorkflowBuilderPublishResponse: {
+            id: string;
+            version: string;
+            name: string;
+            path: string;
+        };
+        WorkflowBuilderTestRunRequest: {
+            projectId: string;
+            inputs?: {
+                [key: string]: unknown;
+            } | null;
+            provider?: string | null;
+            model?: string | null;
+            connections?: {
+                [key: string]: string;
+            } | null;
         };
     };
     responses: never;
@@ -9282,6 +9567,425 @@ export interface operations {
             };
             /** @description The audit store is unavailable. */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    listWorkflowBuilderTemplates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Available starter templates. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowBuilderTemplate"][];
+                };
+            };
+        };
+    };
+    listWorkflowBuilderDrafts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Saved drafts, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowBuilderDraftSummary"][];
+                };
+            };
+        };
+    };
+    createWorkflowBuilderDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["WorkflowBuilderCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The created draft. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowBuilderDraft"];
+                };
+            };
+            /** @description The template or copy source is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+            /** @description The package to copy was not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    getWorkflowBuilderDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draftId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The saved draft. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowBuilderDraft"];
+                };
+            };
+            /** @description The draft was not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    updateWorkflowBuilderDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draftId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkflowBuilderDraftContent"];
+            };
+        };
+        responses: {
+            /** @description The saved draft. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowBuilderDraft"];
+                };
+            };
+            /** @description The draft content is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+            /** @description The draft was not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteWorkflowBuilderDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draftId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The draft was deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The draft was not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    validateWorkflowBuilderDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draftId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The validation result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowBuilderValidationResponse"];
+                };
+            };
+            /** @description The draft was not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    exportWorkflowBuilderDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draftId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The package archive. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowBuilderExport"];
+                };
+            };
+            /** @description The draft was not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    publishWorkflowBuilderDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draftId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The published workflow version. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowBuilderPublishResponse"];
+                };
+            };
+            /** @description The draft does not pass validation. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+            /** @description The workflow id and version are already published. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    testWorkflowBuilderDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draftId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkflowBuilderTestRunRequest"];
+            };
+        };
+        responses: {
+            /** @description The queued draft test run. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowRunStartResponse"];
+                };
+            };
+            /** @description The request or draft is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+            /** @description The draft or project was not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    importWorkflowBuilderPackage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkflowBuilderImportRequest"];
+            };
+        };
+        responses: {
+            /** @description The imported draft. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowBuilderDraft"];
+                };
+            };
+            /** @description The archive or package is not valid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    listWorkflowBuilderVersions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Published versions, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowPackageSummary"][];
+                };
+            };
+        };
+    };
+    exportPublishedWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                version: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The package archive. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowBuilderExport"];
+                };
+            };
+            /** @description No valid package has this identity. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

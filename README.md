@@ -127,6 +127,8 @@ StoryForge.App (.NET 8 host)
   data contracts, contain no executable code and are not tied to a provider. See
   the [package specification](docs/design/declarative-workflows.md).
 
+User-facing workflow authoring, validation, versioning and execution in the
+app are described in the [workflow builder guide](docs/workflow-builder.md).
 Detailed command and storage documentation is in the
 [.NET application README](dotnet/README.md). Provider adapters, the wire contract
 and the inference API are in the

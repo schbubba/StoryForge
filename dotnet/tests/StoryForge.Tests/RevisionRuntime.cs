@@ -66,6 +66,11 @@ internal sealed class RevisionRuntime : IAsyncDisposable
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         var app = builder.Build();
         var mode = new RevisionRuntimeModeHolder();
+        app.MapGet(
+            "/v1/health",
+            () => Results.Text(
+                RuntimeStubServer.HealthyHealth,
+                "application/json"));
         app.MapPost(
             "/v1/workflow/steps/execute",
             async (HttpContext context) =>

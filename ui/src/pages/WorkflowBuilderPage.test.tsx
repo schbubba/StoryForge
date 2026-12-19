@@ -1,0 +1,685 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { reply } from '../test/reply';
+import { WorkflowBuilderPage } from './WorkflowBuilderPage';
+
+const permissions = [
+  'project.read',
+  'workflow.read',
+  'workflow.write',
+  'workflow.execute',
+];
+
+const draft = {
+  draftId: 'draft-0123456789abcdef',
+  schema: 'storyforge.workflow/v2',
+  id: 'text-workflow',
+  name: 'Text workflow',
+  version: '1.0.0',
+  description: 'Generates a text response from a short brief.',
+  category: 'general',
+  subcategory: null,
+  metadata: {},
+  requiredCapabilities: ['text-generation@1.0.0'],
+  inputs: [
+    {
+      name: 'brief',
+      model: 'models/request.yaml',
+      required: true,
+      description: 'The brief for the generated text.',
+    },
+  ],
+  outputs: [
+    {
+      name: 'text',
+      model: 'models/response.yaml',
+      from: 'generate.text',
+    },
+  ],
+  models: [
+    {
+      id: 'request',
+      name: 'Request',
+      version: '1.0.0',
+      kind: 'object',
+      description: 'The brief supplied to the text step.',
+      path: 'models/request.yaml',
+      fields: [
+        {
+          name: 'topic',
+          type: 'string',
+          required: true,
+          description: 'What the output should cover.',
+          constraints: {},
+        },
+      ],
+    },
+    {
+      id: 'response',
+      name: 'Response text',
+      version: '1.0.0',
+      kind: 'text',
+      description: 'Generated response text.',
+      path: 'models/response.yaml',
+      fields: [],
+    },
+  ],
+  steps: [
+    {
+      id: 'generate',
+      type: 'text.generate',
+      version: '1.0.0',
+      description: 'Generate the response from the brief.',
+      metadata: {},
+      configuration: {
+        instruction: 'Write a clear response from the brief.',
+        template: '{{instruction}}\n\nBrief:\n{{request}}',
+        format: 'text',
+      },
+      inputs: [
+        {
+          name: 'request',
+          model: 'models/request.yaml',
+          from: 'inputs.brief',
+        },
+      ],
+      outputs: [{ name: 'text', model: 'models/response.yaml' }],
+      dependsOn: [],
+      when: null,
+    },
+  ],
+  createdAt: '2026-12-19T00:00:00Z',
+  updatedAt: '2026-12-19T00:00:00Z',
+  publishedVersions: [],
+};
+
+const contracts = {
+  stepTypes: [
+    {
+      id: 'text.generate',
+      version: '1.0.0',
+      purpose: 'Generate text',
+      description: 'Generates text from a template.',
+      inputs: [
+        {
+          name: 'request',
+          kind: 'object',
+          required: true,
+          description: 'The request data for the template.',
+        },
+      ],
+      outputs: [
+        {
+          name: 'text',
+          kind: 'text',
+          required: true,
+          description: 'Generated text.',
+        },
+      ],
+      configuration: [
+        {
+          name: 'instruction',
+          type: 'string',
+          required: true,
+          description: 'Instruction for the model.',
+          default: null,
+          minimum: null,
+          maximum: null,
+        },
+        {
+          name: 'template',
+          type: 'string',
+          required: true,
+          description: 'Prompt template with placeholders.',
+          default: null,
+          minimum: null,
+          maximum: null,
+        },
+        {
+          name: 'format',
+          type: 'string',
+          required: false,
+          description: 'Expected response format: json or text.',
+          default: 'text',
+          minimum: null,
+          maximum: null,
+        },
+        {
+          name: 'maxTokens',
+          type: 'integer',
+          required: false,
+          description: 'Maximum tokens in the response.',
+          default: '1024',
+          minimum: 256,
+          maximum: 65536,
+        },
+      ],
+      execution: { runtime: 'python', capabilities: ['text-generation'] },
+      validation: [
+        {
+          id: 'template-placeholders',
+          description: 'Template placeholders must name an input or config value.',
+        },
+      ],
+      serviceKindPrefix: 'inference',
+      operation: 'chat',
+      templateNames: ['instruction'],
+    },
+  ],
+  capabilities: [
+    {
+      id: 'text-generation',
+      version: '1.0.0',
+      description: 'Text generation through a provider or connection.',
+    },
+  ],
+};
+
+const summary = {
+  id: 'text-workflow',
+  name: 'Text workflow',
+  version: '1.0.0',
+  description: 'Generates a text response from a short brief.',
+  category: 'general',
+  subcategory: null,
+  path: 'text-workflow-v1.0.0',
+  metadata: {},
+};
+
+const templates = [
+  {
+    id: 'blank',
+    name: 'Blank workflow',
+    description: 'Start with no models, inputs or steps.',
+  },
+  {
+    id: 'text-generation',
+    name: 'Text generation starter',
+    description: 'One input, one model, one text.generate step.',
+  },
+];
+
+function baseFetch(overrides?: {
+  state?: { validation?: unknown; drafts?: unknown[]; published?: boolean };
+  permissions?: string[];
+  scopes?: string[];
+}) {
+  const state = overrides?.state ?? {};
+  state.validation ??= { valid: true, diagnostics: [] };
+  state.drafts ??= [];
+  const calls: { url: string; method: string; body: unknown }[] = [];
+  const fetchMock = vi.fn(
+    (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      const body =
+        typeof init?.body === 'string' ? JSON.parse(init.body) : init?.body;
+      calls.push({ url, method, body });
+      if (url === '/api/auth/me') {
+        return Promise.resolve(
+          reply({
+            mode: 'Local',
+            actor: 'owner',
+            scopes: overrides?.scopes ?? ['read', 'run', 'approve', 'admin'],
+            permissions: overrides?.permissions ?? permissions,
+            kind: 'user',
+          }),
+        );
+      }
+      if (url === '/api/workflow-builder/templates') {
+        return Promise.resolve(reply(templates));
+      }
+      if (url === '/api/workflow-builder/drafts' && method === 'GET') {
+        return Promise.resolve(reply(state.drafts));
+      }
+      if (url === '/api/workflow-builder/drafts' && method === 'POST') {
+        state.drafts = [
+          {
+            draftId: draft.draftId,
+            id: draft.id,
+            name: draft.name,
+            version: draft.version,
+            description: draft.description,
+            createdAt: draft.createdAt,
+            updatedAt: draft.updatedAt,
+            publishedVersions: [],
+          },
+        ];
+        return Promise.resolve(reply(draft, 201));
+      }
+      if (url === '/api/workflow-builder/drafts/draft-0123456789abcdef' && method === 'GET') {
+        return Promise.resolve(reply(draft));
+      }
+      if (url === '/api/workflow-builder/drafts/draft-0123456789abcdef' && method === 'PUT') {
+        return Promise.resolve(reply({ ...draft, ...(body as object) }));
+      }
+      if (url === '/api/workflow-builder/drafts/draft-0123456789abcdef/validate') {
+        return Promise.resolve(reply(state.validation));
+      }
+      if (url === '/api/workflow-builder/drafts/draft-0123456789abcdef/publish') {
+        state.published = true;
+        return Promise.resolve(
+          reply(
+            {
+              id: draft.id,
+              version: draft.version,
+              name: draft.name,
+              path: 'text-workflow-v1.0.0',
+            },
+            201,
+          ),
+        );
+      }
+      if (url === '/api/workflow-builder/drafts/draft-0123456789abcdef/test') {
+        return Promise.resolve(
+          reply({ runId: 'run_test', status: 'queued' }, 202),
+        );
+      }
+      if (
+        url === '/api/workflow-builder/drafts/draft-0123456789abcdef/export'
+      ) {
+        return Promise.resolve(
+          reply({
+            fileName: 'text-workflow-1.0.0.zip',
+            contentType: 'application/zip',
+            contentBase64: btoa('PK'),
+          }),
+        );
+      }
+      if (url === '/api/workflow-builder/versions/text-workflow') {
+        return Promise.resolve(
+          reply(state.published ? [summary] : []),
+        );
+      }
+      if (url === '/api/workflows') {
+        return Promise.resolve(reply({ packages: [], diagnostics: [] }));
+      }
+      if (url === '/api/workflow-contracts') {
+        return Promise.resolve(reply(contracts));
+      }
+      if (url.startsWith('/api/projects?')) {
+        return Promise.resolve(
+          reply([
+            {
+              projectId: 'project_1',
+              name: 'First project',
+              description: null,
+              status: 'active',
+              runCount: 0,
+              createdAt: '2026-12-19T00:00:00Z',
+              updatedAt: '2026-12-19T00:00:00Z',
+            },
+          ]),
+        );
+      }
+      return Promise.resolve(reply({ error: 'not found' }, 404));
+    },
+  );
+  vi.stubGlobal('fetch', fetchMock);
+  return { fetchMock, calls, state };
+}
+
+function renderPage(entry = '/workflow-builder') {
+  return render(
+    <MemoryRouter initialEntries={[entry]}>
+      <Routes>
+        <Route path="/workflow-builder" element={<WorkflowBuilderPage />} />
+        <Route path="/runs/:runId" element={<p>run page</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('WorkflowBuilderPage', () => {
+  it('creates a draft, saves it, shows validation diagnostics and publishes a version', async () => {
+    const state = {
+      validation: {
+        valid: false,
+        diagnostics: [
+          {
+            code: 'step.config-missing',
+            severity: 'error',
+            message: "Step 'generate' needs configuration 'instruction'.",
+            stepId: 'generate',
+            modelId: null,
+            file: 'workflow.yaml',
+          },
+          {
+            code: 'builder.credential-field',
+            severity: 'warning',
+            message: 'Model description looks like a credential field.',
+            stepId: null,
+            modelId: 'request',
+            file: null,
+          },
+        ],
+      },
+    } as { validation: unknown; drafts: unknown[]; published?: boolean };
+    const { calls } = baseFetch({ state });
+
+    renderPage();
+
+    await screen.findByRole('button', { name: 'Create draft' });
+    await userEvent.click(screen.getByRole('button', { name: 'Create draft' }));
+
+    expect(
+      await screen.findByRole('heading', { name: 'Text workflow' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/1\. generate/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Template placeholders must name an input or config value\./),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Credentials are stored in Connections, never in this workflow\./),
+    ).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Validate' }));
+
+    expect(await screen.findByText('Validation failed')).toBeInTheDocument();
+    const stepDiagnostics = await screen.findAllByText(
+      /Step 'generate' needs configuration 'instruction'\./,
+    );
+    expect(stepDiagnostics.length).toBeGreaterThanOrEqual(2);
+    expect(
+      screen.getAllByText(/Model description looks like a credential field\./).length,
+    ).toBeGreaterThanOrEqual(1);
+    const savedCall = calls.find(
+      (call) =>
+        call.url === '/api/workflow-builder/drafts/draft-0123456789abcdef' &&
+        call.method === 'PUT',
+    );
+    expect(savedCall).toBeDefined();
+    expect((savedCall!.body as { id: string }).id).toBe('text-workflow');
+
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Publish version' }),
+    );
+    expect(
+      await screen.findByText(/Published text-workflow@1\.0\.0\./),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText(/text-workflow@1\.0\.0 — Text workflow/),
+    ).toBeInTheDocument();
+    expect(
+      calls.some(
+        (call) =>
+          call.url === '/api/workflow-builder/drafts/draft-0123456789abcdef/publish' &&
+          call.method === 'POST',
+      ),
+    ).toBe(true);
+  });
+
+  it('starts a draft test run with typed inputs and reports input errors first', async () => {
+    const state = {
+      drafts: [
+        {
+          draftId: draft.draftId,
+          id: draft.id,
+          name: draft.name,
+          version: draft.version,
+          description: draft.description,
+          createdAt: draft.createdAt,
+          updatedAt: draft.updatedAt,
+          publishedVersions: [],
+        },
+      ],
+    } as { drafts: unknown[]; validation?: unknown; published?: boolean };
+    const { calls } = baseFetch({ state });
+
+    renderPage();
+
+    const savedDraft = await screen.findByRole('button', {
+      name: /Text workflow/i,
+    });
+    await userEvent.click(savedDraft);
+    await screen.findByRole('heading', { name: 'Text workflow' });
+
+    const testInput = screen.getByLabelText(/^brief required/);
+    await userEvent.clear(testInput);
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Start draft test run' }),
+    );
+    expect(
+      await screen.findByText('Input "brief" is required.'),
+    ).toBeInTheDocument();
+    expect(
+      calls.some((call) => call.url.endsWith('/test')),
+    ).toBe(false);
+
+    await userEvent.type(testInput, '{{"topic":"Tides"}');
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Start draft test run' }),
+    );
+
+    expect(
+      await screen.findByText(
+        'Draft test run started for 1.0.0 with a draft test version.',
+      ),
+    ).toBeInTheDocument();
+    const openRun = await screen.findByRole('link', {
+      name: 'Open test run',
+    });
+    expect(openRun).toHaveAttribute('href', '/runs/run_test');
+    const testCall = calls.find((call) => call.url.endsWith('/test'));
+    expect(testCall).toBeDefined();
+    expect(testCall!.body).toEqual({
+      projectId: 'project_1',
+      inputs: { brief: { topic: 'Tides' } },
+    });
+  });
+
+  it('imports a package archive as a draft and exports a canonical draft zip', async () => {
+    const state = { drafts: [] } as {
+      drafts: unknown[];
+      validation?: unknown;
+      published?: boolean;
+    };
+    const { calls } = baseFetch({ state });
+    const createObjectURL = vi.fn(() => 'blob:builder-export');
+    const revokeObjectURL = vi.fn();
+    const anchorClick = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      value: createObjectURL,
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      configurable: true,
+      value: revokeObjectURL,
+    });
+    const fetchStub = vi.mocked(globalThis.fetch);
+    const base = fetchStub.getMockImplementation()!;
+    fetchStub.mockImplementation((input, init) => {
+      const url = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      const body =
+        typeof init?.body === 'string' ? JSON.parse(init.body) : init?.body;
+      if (url === '/api/workflow-builder/import' && method === 'POST') {
+        calls.push({ url, method, body });
+        return Promise.resolve(
+          reply(
+            {
+              ...draft,
+              draftId: 'draft-fedcba9876543210',
+              name: 'Imported workflow',
+            },
+            201,
+          ),
+        );
+      }
+      if (
+        url === '/api/workflow-builder/drafts/draft-fedcba9876543210' &&
+        method === 'PUT'
+      ) {
+        calls.push({ url, method, body });
+        return Promise.resolve(
+          reply({ ...draft, ...(body as object), draftId: 'draft-fedcba9876543210' }),
+        );
+      }
+      if (
+        url === '/api/workflow-builder/drafts/draft-fedcba9876543210/export' &&
+        method === 'GET'
+      ) {
+        calls.push({ url, method, body: null });
+        return Promise.resolve(
+          reply({
+            fileName: 'imported-workflow.zip',
+            contentType: 'application/zip',
+            contentBase64: btoa('PK'),
+          }),
+        );
+      }
+      return base(input, init);
+    });
+
+    renderPage();
+    await screen.findByRole('button', { name: 'Import as draft' });
+
+    const bytes = new TextEncoder().encode('PK');
+    const file = new File([bytes], 'package.zip', {
+      type: 'application/zip',
+    });
+    Object.defineProperty(file, 'arrayBuffer', {
+      value: async () =>
+        bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+    });
+    const input = screen.getByLabelText(/Workflow package zip archive/i);
+    await userEvent.upload(input, file);
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Import as draft' }),
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: 'Imported workflow' }),
+    ).toBeInTheDocument();
+    const importCall = calls.find(
+      (call) => call.url === '/api/workflow-builder/import',
+    );
+    expect(importCall?.body).toEqual({
+      fileName: 'package.zip',
+      contentBase64: 'UEs=',
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Export zip' }));
+    await waitFor(() => expect(anchorClick).toHaveBeenCalled());
+    expect(createObjectURL).toHaveBeenCalled();
+    expect(calls.some((call) => call.url.endsWith('/draft-fedcba9876543210/export'))).toBe(
+      true,
+    );
+    anchorClick.mockRestore();
+  });
+
+  it('validates and exports a saved draft in read-only mode without saving', async () => {
+    const state = {
+      drafts: [
+        {
+          draftId: draft.draftId,
+          id: draft.id,
+          name: draft.name,
+          version: draft.version,
+          description: draft.description,
+          createdAt: draft.createdAt,
+          updatedAt: draft.updatedAt,
+          publishedVersions: [],
+        },
+      ],
+    } as { drafts: unknown[]; validation?: unknown; published?: boolean };
+    const { calls } = baseFetch({
+      state,
+      permissions: ['workflow.read', 'project.read'],
+      scopes: ['read'],
+    });
+    const anchorClick = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      value: vi.fn(() => 'blob:builder-export'),
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      configurable: true,
+      value: vi.fn(),
+    });
+
+    renderPage();
+
+    const savedDraft = await screen.findByRole('button', {
+      name: /Text workflow/i,
+    });
+    await userEvent.click(savedDraft);
+    await screen.findByRole('heading', { name: 'Text workflow' });
+
+    expect(
+      screen
+        .getAllByRole('button', { name: 'Save draft' })
+        .every((button) => button.hasAttribute('disabled')),
+    ).toBe(true);
+    expect(
+      screen.getByRole('button', { name: 'Publish version' }),
+    ).toBeDisabled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Validate' }));
+    expect(await screen.findByText('Validation passed')).toBeInTheDocument();
+    expect(calls.some((call) => call.method === 'PUT')).toBe(false);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Export zip' }));
+    await waitFor(() =>
+      expect(
+        calls.some((call) => call.url.endsWith('/export')),
+      ).toBe(true),
+    );
+    expect(anchorClick).toHaveBeenCalled();
+    expect(calls.some((call) => call.method === 'PUT')).toBe(false);
+    anchorClick.mockRestore();
+  });
+
+  it('shows a read-only session without write controls when workflow.write is absent', async () => {
+    const baseFetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/auth/me') {
+        return Promise.resolve(
+          reply({
+            mode: 'Local',
+            actor: 'viewer',
+            scopes: ['read'],
+            permissions: ['workflow.read', 'project.read'],
+            kind: 'user',
+          }),
+        );
+      }
+      if (url === '/api/workflow-builder/templates') {
+        return Promise.resolve(reply(templates));
+      }
+      if (url === '/api/workflow-builder/drafts') {
+        return Promise.resolve(reply([]));
+      }
+      if (url === '/api/workflows') {
+        return Promise.resolve(reply({ packages: [], diagnostics: [] }));
+      }
+      if (url === '/api/workflow-contracts') {
+        return Promise.resolve(reply(contracts));
+      }
+      if (url.startsWith('/api/projects?')) {
+        return Promise.resolve(reply([]));
+      }
+      return Promise.resolve(reply({ error: 'not found' }, 404));
+    });
+    vi.stubGlobal('fetch', baseFetchMock);
+
+    renderPage();
+
+    expect(
+      await screen.findByText(/Read-only session/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Create draft' }),
+    ).not.toBeInTheDocument();
+  });
+});
