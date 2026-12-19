@@ -216,6 +216,255 @@ describe('App', () => {
     ).toHaveLength(2);
   });
 
+  it('keeps organization notices when the active organization changes from the header', async () => {
+    const user = userEvent.setup();
+    let activeOrganizationId = 'org_one';
+    const organizationPermissions = [
+      'organization.create',
+      'organization.read',
+      'organization.update',
+      'organization.remove',
+      'organization.members.read',
+      'organization.members.manage',
+    ];
+    const organizations = [
+      {
+        organizationId: 'org_one',
+        name: 'First organization',
+        description: null,
+        ownerUserId: 'u_owner',
+        status: 'active',
+        roles: ['owner'],
+        permissions: organizationPermissions,
+        createdAt: '2026-12-19T00:00:00Z',
+        updatedAt: '2026-12-19T00:00:00Z',
+      },
+      {
+        organizationId: 'org_two',
+        name: 'Second organization',
+        description: null,
+        ownerUserId: 'u_owner',
+        status: 'active',
+        roles: ['owner'],
+        permissions: organizationPermissions,
+        createdAt: '2026-12-19T00:00:00Z',
+        updatedAt: '2026-12-19T00:00:00Z',
+      },
+    ];
+    const identity = {
+      mode: 'Network',
+      actor: 'owner',
+      scopes: ['read', 'run', 'approve', 'admin'],
+      permissions: organizationPermissions,
+      kind: 'owner',
+      userId: 'u_owner',
+      displayName: 'Owner',
+      organizations: organizations.map((item) => ({
+        organizationId: item.organizationId,
+        name: item.name,
+        ownerUserId: item.ownerUserId,
+        status: item.status,
+        roles: item.roles,
+        isActive: item.organizationId === activeOrganizationId,
+      })),
+    };
+    const currentOrganizations = () =>
+      organizations.map((item) => ({
+        ...item,
+        isActive: item.organizationId === activeOrganizationId,
+      }));
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === '/api/auth/me') {
+        return Promise.resolve(
+          reply({
+            ...identity,
+            activeOrganizationId,
+            organizations: identity.organizations.map((item) => ({
+              ...item,
+              isActive: item.organizationId === activeOrganizationId,
+            })),
+          }),
+        );
+      }
+      if (url === '/api/organizations/active' && init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body)) as {
+          organizationId: string;
+        };
+        activeOrganizationId = body.organizationId;
+        return Promise.resolve(
+          reply(
+            currentOrganizations().find(
+              (item) => item.organizationId === activeOrganizationId,
+            ),
+          ),
+        );
+      }
+      if (url === '/api/organizations') {
+        return Promise.resolve(reply(currentOrganizations()));
+      }
+      if (url === '/api/invitations') {
+        return Promise.resolve(reply([]));
+      }
+      const membersMatch = /^\/api\/organizations\/([^/]+)\/members$/.exec(url);
+      if (membersMatch) {
+        return Promise.resolve(
+          reply({
+            organizationId: membersMatch[1],
+            members: [
+              {
+                organizationId: membersMatch[1],
+                userId: 'u_owner',
+                displayName: 'Owner',
+                loginName: 'owner',
+                status: 'active',
+                isOwner: true,
+                roles: ['owner'],
+              },
+            ],
+          }),
+        );
+      }
+      if (/^\/api\/organizations\/[^/]+\/invitations$/.test(url)) {
+        return Promise.resolve(reply([]));
+      }
+      return Promise.resolve(reply({ error: 'not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/organizations']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    const secondItem = (
+      await screen.findByText('Second organization', { selector: 'strong' })
+    ).closest('li')!;
+    await user.click(
+      within(secondItem).getByRole('button', { name: 'Make active' }),
+    );
+    expect(
+      await screen.findByText(
+        'Active organization changed to Second organization.',
+      ),
+    ).toBeInTheDocument();
+    const select = screen.getByLabelText('Active organization');
+    await waitFor(() => expect(select).toHaveValue('org_two'));
+
+    await user.selectOptions(select, 'org_one');
+    await waitFor(() => expect(select).toHaveValue('org_one'));
+    expect(
+      screen.getByText('Active organization changed to Second organization.'),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      const firstItem = screen
+        .getByText('First organization', { selector: 'strong' })
+        .closest('li')!;
+      expect(within(firstItem).getByText('Active')).toBeInTheDocument();
+    });
+  });
+
+  it('redirects from an organization detail route when the active organization changes', async () => {
+    const user = userEvent.setup();
+    let activeOrganizationId = 'org_one';
+    const identity = {
+      mode: 'Network',
+      actor: 'owner',
+      scopes: ['read', 'run', 'approve', 'admin'],
+      permissions: ['project.read', 'project.create'],
+      kind: 'owner',
+      userId: 'u_owner',
+      displayName: 'Owner',
+      organizations: [
+        {
+          organizationId: 'org_one',
+          name: 'First organization',
+          ownerUserId: 'u_owner',
+          status: 'active',
+          roles: ['owner'],
+        },
+        {
+          organizationId: 'org_two',
+          name: 'Second organization',
+          ownerUserId: 'u_owner',
+          status: 'active',
+          roles: ['owner'],
+        },
+      ],
+    };
+    const projectFor = (organizationId: string) => ({
+      projectId: `project_${organizationId}`,
+      name:
+        organizationId === 'org_one' ? 'First project' : 'Second project',
+      description: null,
+      status: 'active',
+      runCount: 0,
+      createdAt: '2026-12-19T00:00:00Z',
+      updatedAt: '2026-12-19T00:00:00Z',
+    });
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === '/api/auth/me') {
+        return Promise.resolve(
+          reply({
+            ...identity,
+            activeOrganizationId,
+            organizations: identity.organizations.map((item) => ({
+              ...item,
+              isActive: item.organizationId === activeOrganizationId,
+            })),
+          }),
+        );
+      }
+      if (url === '/api/organizations/active' && init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body)) as {
+          organizationId: string;
+        };
+        activeOrganizationId = body.organizationId;
+        return Promise.resolve(
+          reply(
+            identity.organizations.find(
+              (item) => item.organizationId === activeOrganizationId,
+            ),
+          ),
+        );
+      }
+      if (url.startsWith('/api/projects?')) {
+        return Promise.resolve(reply([projectFor(activeOrganizationId)]));
+      }
+      return Promise.resolve(reply({ error: 'not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/projects/project_one']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([input]) => String(input) === '/api/projects/project_one',
+        ),
+      ).toBe(true),
+    );
+    await user.selectOptions(
+      screen.getByLabelText('Active organization'),
+      'org_two',
+    );
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Projects' }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText('Second project')).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.filter(
+        ([input]) => String(input) === '/api/projects/project_one',
+      ),
+    ).toHaveLength(1);
+  });
+
   it('navigates the primary routes with one h1, empty states and route focus', async () => {
     const user = userEvent.setup();
     const identity = {

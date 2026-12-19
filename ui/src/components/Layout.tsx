@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { Link, Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { errorMessage } from '../lib/format';
 import { useOrganization } from '../lib/organizationContext';
 
@@ -14,6 +14,11 @@ const links = [
   { to: '/settings', label: 'Settings' },
 ];
 
+function organizationDetailBasePath(pathname: string): string | null {
+  const match = /^\/(projects|runs|batches)\/[^/]+/.exec(pathname);
+  return match ? `/${match[1]}` : null;
+}
+
 export function Layout() {
   const location = useLocation();
   const organization = useOrganization();
@@ -22,6 +27,13 @@ export function Layout() {
   );
   const mainRef = useRef<HTMLElement>(null);
   const previousPath = useRef(location.pathname);
+  const activeOrganizationId = organization.activeOrganizationId ?? null;
+  const renderedOrganizationId = useRef(activeOrganizationId);
+  const detailBasePath = organizationDetailBasePath(location.pathname);
+  const outletKey =
+    location.pathname.replace(/\/+$/, '') === '/organizations'
+      ? 'organizations'
+      : (activeOrganizationId ?? 'no-organization');
   const navMenuRef = useRef<HTMLDivElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -62,6 +74,10 @@ export function Layout() {
     setMenuOpen(false);
     mainRef.current?.focus();
   }, [location.pathname]);
+
+  useEffect(() => {
+    renderedOrganizationId.current = activeOrganizationId;
+  }, [activeOrganizationId]);
 
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') {
@@ -222,7 +238,12 @@ export function Layout() {
         </div>
       )}
       <main className="content" id="main-content" tabIndex={-1} ref={mainRef}>
-        <Outlet key={organization.activeOrganizationId ?? 'no-organization'} />
+        {renderedOrganizationId.current !== activeOrganizationId &&
+        detailBasePath !== null ? (
+          <Navigate to={detailBasePath} replace />
+        ) : (
+          <Outlet key={outletKey} />
+        )}
       </main>
     </div>
   );
