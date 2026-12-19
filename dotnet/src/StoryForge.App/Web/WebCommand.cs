@@ -75,8 +75,9 @@ public sealed record WebCommandOptions
     public string? CertificatePasswordFile { get; init; }
 
     /// <summary>
-    /// Remove the owner, sessions, tokens and pairings, then print a new setup
-    /// token. Local mode only; the run database and artifacts are kept.
+    /// Remove the owner, additional users, organizations, roles, service
+    /// identities, connections and credentials, then print a new setup token.
+    /// Local mode only; project records, the run database and artifacts stay.
     /// </summary>
     public bool ResetOwner { get; init; }
 
@@ -366,8 +367,11 @@ public sealed class WebCommand
     }
 
     /// <summary>
-    /// Local recovery without a server: remove the owner, sessions, tokens and
-    /// pairings, then print a setup token. Runs and artifacts are kept.
+    /// Local recovery without a server: remove the owner, additional users,
+    /// organizations, roles, service identities, connections and all owner,
+    /// user, service-identity, API-token, session and pairing credentials, then
+    /// print a setup token. Project records, runs, artifacts and local owner
+    /// preferences stay.
     /// </summary>
     internal static async Task<int> ResetOwnerAsync(
         WebCommandOptions options,
@@ -400,8 +404,10 @@ public sealed class WebCommand
 
         await output
             .WriteLineAsync(
-                "owner reset: sessions, tokens and pairings removed; "
-                + "runs and artifacts kept. Start the host again to set up.")
+                "owner reset: owner, additional users, organizations, roles, "
+                + "service identities, connections and credentials removed; "
+                + "project records, runs, artifacts and local owner preferences kept. "
+                + "Start the host again to set up.")
             .ConfigureAwait(false);
         await output
             .WriteLineAsync(SetupMessage(security.SetupToken, setupTokenFile))

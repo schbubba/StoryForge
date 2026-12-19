@@ -923,6 +923,253 @@ public sealed class OrganizationRbacTests
                 user.UserId));
     }
 
+    [Fact]
+    public async Task Reset_owner_removes_additional_users_roles_organizations_and_service_credentials()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        var project = string.Empty;
+        var serviceToken = string.Empty;
+        var ownerToken = string.Empty;
+        await using (var initialServer = await StartNetworkAsync(data.Path))
+        {
+            using var initialOwner = Client(initialServer);
+            var (_, ownerCsrf) = await LoginAsync(
+                initialOwner,
+                "owner",
+                "correct horse battery");
+            project = await CreateProjectAsync(
+                initialOwner,
+                ownerCsrf,
+                "Reset cleanup project");
+            var viewer = await CreateUserAsync(
+                initialOwner,
+                ownerCsrf,
+                OrganizationIds.LocalOrganization,
+                "viewer1",
+                "viewer-pass-12345",
+                ["viewer"]);
+            var viewerId = viewer.GetProperty("userId").GetString()!;
+            using var projectRole = await SendAsync(
+                initialOwner,
+                HttpMethod.Put,
+                $"/api/projects/{project}/members/{viewerId}",
+                new { roles = new[] { "manager" } },
+                ownerCsrf);
+            Assert.Equal(HttpStatusCode.OK, projectRole.StatusCode);
+
+            var now = DateTimeOffset.UtcNow;
+            var connectionId = "conn-reset-cleanup";
+            var connectionStore = new ConnectionStore(Path.Combine(data.Path, "app.db"));
+            connectionStore.CreateUserConnection(new ConnectionRecord(
+                connectionId,
+                viewerId,
+                "inference:openai",
+                "Reset cleanup connection",
+                null,
+                "bearer",
+                "{}",
+                "connection-" + connectionId,
+                "active",
+                now,
+                now,
+                null));
+            connectionStore.UpsertGrant(
+                project,
+                connectionId,
+                "inference:openai",
+                ["chat"],
+                viewerId,
+                now,
+                isDefault: true);
+            Assert.NotNull(connectionStore.FindActiveGrant(project, connectionId));
+            Assert.NotNull(connectionStore.FindDefault(project, "inference:openai"));
+
+            using var createOrg = await SendAsync(
+                initialOwner,
+                HttpMethod.Post,
+                "/api/organizations",
+                new { name = "Second organization" },
+                ownerCsrf);
+            Assert.Equal(HttpStatusCode.Created, createOrg.StatusCode);
+            using var orgJson = JsonDocument.Parse(
+                await createOrg.Content.ReadAsStringAsync());
+            var secondOrgId = orgJson.RootElement
+                .GetProperty("organizationId").GetString()!;
+            await CreateUserAsync(
+                initialOwner,
+                ownerCsrf,
+                secondOrgId,
+                "outsider1",
+                "outsider-pass-12345",
+                ["administrator"]);
+
+            using var createService = await SendAsync(
+                initialOwner,
+                HttpMethod.Post,
+                $"/api/organizations/{OrganizationIds.LocalOrganization}/service-identities",
+                new
+                {
+                    name = "reset-worker",
+                    roles = new[] { "viewer" },
+                    scopes = new[] { "read" },
+                },
+                ownerCsrf);
+            Assert.Equal(HttpStatusCode.Created, createService.StatusCode);
+            using var serviceJson = JsonDocument.Parse(
+                await createService.Content.ReadAsStringAsync());
+            serviceToken = serviceJson.RootElement.GetProperty("token").GetString()!;
+
+            using var tokenResponse = await SendAsync(
+                initialOwner,
+                HttpMethod.Post,
+                "/api/auth/tokens",
+                new { name = "reset-read", scopes = new[] { "read" } },
+                ownerCsrf);
+            Assert.Equal(HttpStatusCode.OK, tokenResponse.StatusCode);
+            using var tokenJson = JsonDocument.Parse(
+                await tokenResponse.Content.ReadAsStringAsync());
+            ownerToken = tokenJson.RootElement.GetProperty("token").GetString()!;
+
+            using var pairing = await SendAsync(
+                initialOwner,
+                HttpMethod.Post,
+                "/api/auth/pairing-codes",
+                new
+                {
+                    scopes = new[] { "read" },
+                    deviceName = "reset-tablet",
+                },
+                ownerCsrf);
+            Assert.Equal(HttpStatusCode.OK, pairing.StatusCode);
+        }
+
+        using var output = new StringWriter();
+        var code = await WebCommand.ResetOwnerAsync(
+            new WebCommandOptions
+            {
+                Host = "127.0.0.1",
+                DataDirectory = data.Path,
+                ResetOwner = true,
+            },
+            output,
+            outputRedirected: false);
+        Assert.Equal(0, code);
+        Assert.Contains("owner reset", output.ToString(), StringComparison.Ordinal);
+
+        var appDb = Path.Combine(data.Path, "app.db");
+        using (var connection = new SqliteConnection($"Data Source={appDb}"))
+        {
+            connection.Open();
+            long Count(string sql)
+            {
+                using var command = connection.CreateCommand();
+                command.CommandText = sql;
+                return Convert.ToInt64(command.ExecuteScalar());
+            }
+
+            Assert.Equal(0, Count("SELECT COUNT(*) FROM owners"));
+            Assert.Equal(0, Count("SELECT COUNT(*) FROM sessions"));
+            Assert.Equal(0, Count("SELECT COUNT(*) FROM api_tokens"));
+            Assert.Equal(0, Count("SELECT COUNT(*) FROM pairing_codes"));
+            Assert.Equal(0, Count("SELECT COUNT(*) FROM user_logins"));
+            Assert.Equal(0, Count("SELECT COUNT(*) FROM service_identities"));
+            Assert.Equal(0, Count("SELECT COUNT(*) FROM service_identity_tokens"));
+            Assert.Equal(0, Count("SELECT COUNT(*) FROM service_connections"));
+            Assert.Equal(0, Count("SELECT COUNT(*) FROM project_connection_grants"));
+            Assert.Equal(0, Count("SELECT COUNT(*) FROM project_connection_defaults"));
+            Assert.Equal(
+                1,
+                Count($"SELECT COUNT(*) FROM users WHERE user_id = '{UserIds.LocalOwner}'"));
+            Assert.Equal(
+                0,
+                Count($"SELECT COUNT(*) FROM users WHERE user_id <> '{UserIds.LocalOwner}'"));
+            Assert.Equal(
+                1,
+                Count($"SELECT COUNT(*) FROM organizations WHERE organization_id = '{OrganizationIds.LocalOrganization}'"));
+            Assert.Equal(1, Count("SELECT COUNT(*) FROM organizations"));
+            Assert.Equal(
+                1,
+                Count($"SELECT COUNT(*) FROM role_assignments WHERE organization_id = '{OrganizationIds.LocalOrganization}' AND principal_type = 'user' AND principal_id = '{UserIds.LocalOwner}' AND role_id = 'owner' AND revoked_at IS NULL"));
+            Assert.Equal(1, Count("SELECT COUNT(*) FROM role_assignments"));
+        }
+
+        await using (var local = await StartLocalAsync(data.Path))
+        {
+            using var client = local.CreateClient();
+            Assert.False(string.IsNullOrWhiteSpace(local.SetupToken));
+            var setup = await client.PostAsJsonAsync(
+                "/api/auth/setup",
+                new
+                {
+                    token = local.SetupToken,
+                    name = "owner2",
+                    password = "new correct horse battery",
+                });
+            Assert.Equal(HttpStatusCode.OK, setup.StatusCode);
+        }
+
+        await using var restartedServer = await StartNetworkAsync(data.Path);
+        using var oldViewer = Client(restartedServer);
+        using var viewerLogin = await oldViewer.PostAsJsonAsync(
+            "/api/auth/login",
+            new { name = "viewer1", password = "viewer-pass-12345" });
+        Assert.Equal(HttpStatusCode.Unauthorized, viewerLogin.StatusCode);
+
+        using var oldService = Client(restartedServer);
+        oldService.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", serviceToken);
+        Assert.Equal(
+            HttpStatusCode.Unauthorized,
+            (await oldService.GetAsync($"/api/projects/{project}")).StatusCode);
+
+        using var oldToken = Client(restartedServer);
+        oldToken.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", ownerToken);
+        Assert.Equal(
+            HttpStatusCode.Unauthorized,
+            (await oldToken.GetAsync($"/api/projects/{project}")).StatusCode);
+
+        using var newOwner = Client(restartedServer);
+        _ = await LoginAsync(newOwner, "owner2", "new correct horse battery");
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await newOwner.GetAsync($"/api/projects/{project}")).StatusCode);
+        using var connections = JsonDocument.Parse(
+            await newOwner.GetStringAsync($"/api/projects/{project}/connections"));
+        Assert.Equal(
+            0,
+            connections.RootElement.GetProperty("grants").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task Reset_owner_works_when_connection_tables_do_not_exist()
+    {
+        using var data = new TempDirectory();
+        var appDb = Path.Combine(data.Path, "app.db");
+        _ = new SecurityStore(appDb);
+
+        using var output = new StringWriter();
+        var code = await WebCommand.ResetOwnerAsync(
+            new WebCommandOptions
+            {
+                Host = "127.0.0.1",
+                DataDirectory = data.Path,
+                ResetOwner = true,
+            },
+            output,
+            outputRedirected: false);
+
+        Assert.Equal(0, code);
+        Assert.Contains("owner reset", output.ToString(), StringComparison.Ordinal);
+        using var connection = new SqliteConnection($"Data Source={appDb}");
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText =
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'service_connections';";
+        Assert.Equal(0, Convert.ToInt64(command.ExecuteScalar()));
+    }
+
     private static async Task<string> CreateProjectAsync(
         HttpClient owner,
         string csrf,

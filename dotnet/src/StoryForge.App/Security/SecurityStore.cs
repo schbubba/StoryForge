@@ -405,8 +405,13 @@ internal sealed partial class SecurityStore
     }
 
     /// <summary>
-    /// Remove the security state so setup can run again. The user record,
-    /// preferences, run database and artifacts are separate and stay.
+    /// Remove host access and credential state so setup can run again.
+    /// Additional users, organizations, role assignments, service identities,
+    /// connection records, project connection grants and all owner, user,
+    /// service-identity, API-token, session and pairing credentials are removed.
+    /// The local owner user record, local owner preferences, run database and
+    /// artifacts stay. Runtime vault secrets and the separate audit service are
+    /// not touched.
     /// </summary>
     public void ResetSecurity()
     {
@@ -421,10 +426,42 @@ internal sealed partial class SecurityStore
                 DELETE FROM sessions;
                 DELETE FROM api_tokens;
                 DELETE FROM pairing_codes;
+                DELETE FROM user_logins;
+                DELETE FROM user_preferences WHERE user_id <> $owner;
+                DELETE FROM role_assignments;
+                DELETE FROM service_identity_tokens;
+                DELETE FROM service_identities;
+                DELETE FROM organizations;
+                DELETE FROM users WHERE user_id <> $owner;
+                UPDATE users
+                SET display_name = $default, status = 'active', disabled_at = NULL
+                WHERE user_id = $owner;
                 """;
+            Add(command, "$owner", UserIds.LocalOwner);
+            Add(command, "$default", DefaultDisplayName);
             command.ExecuteNonQuery();
+
+            foreach (var table in new[]
+                     {
+                         "project_connection_defaults",
+                         "project_connection_grants",
+                         "service_connections",
+                     })
+            {
+                if (!TableExists(connection, transaction, table))
+                {
+                    continue;
+                }
+
+                using var clear = connection.CreateCommand();
+                clear.Transaction = transaction;
+                clear.CommandText = $"DELETE FROM {table};";
+                clear.ExecuteNonQuery();
+            }
+
             transaction.Commit();
             EnsureLocalOwner(connection);
+            InitializeRbac(connection);
         }
     }
 
@@ -850,6 +887,19 @@ internal sealed partial class SecurityStore
         var connection = new SqliteConnection(_connection);
         connection.Open();
         return connection;
+    }
+
+    private static bool TableExists(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string name)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText =
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = $name;";
+        command.Parameters.AddWithValue("$name", name);
+        return Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture) > 0;
     }
 
     private static void Add(SqliteCommand command, string name, object? value) =>
