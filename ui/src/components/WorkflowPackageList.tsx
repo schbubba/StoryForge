@@ -1,5 +1,6 @@
 import type { WorkflowDetail, WorkflowSummary } from '../api/client';
 import { BusyButton, EmptyState } from './Feedback';
+import { WorkflowPackageScopeLabel } from './WorkflowPackageScopeLabel';
 import { WorkflowPackageTags } from './WorkflowPackageTags';
 
 interface WorkflowPackageListProps {
@@ -35,6 +36,9 @@ export function WorkflowPackageList({
               <span className="package-name">{item.name}</span>
               <span className="muted">
                 {item.id}@{item.version}
+              </span>
+              <span className="package-scope-row">
+                <WorkflowPackageScopeLabel scope={item.scope} />
               </span>
               <span className="package-description">{item.description}</span>
               <WorkflowPackageTags

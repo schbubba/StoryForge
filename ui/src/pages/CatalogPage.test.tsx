@@ -14,6 +14,7 @@ const summary = {
   subcategory: 'episode',
   path: 'short-drama-episode',
   metadata: { domain: 'short-drama' },
+  scope: 'installation' as const,
 };
 
 const detail = {
@@ -1487,5 +1488,103 @@ describe('CatalogPage', () => {
     expect(keys).toHaveLength(2);
     expect(keys[0]).toBeTruthy();
     expect(keys[0]).toBe(keys[1]);
+  });
+
+  it('labels installation and organization package scopes', async () => {
+    const organizationSummary = {
+      ...summary,
+      id: 'organization-package',
+      name: 'Organization package',
+      path: 'organization-package-v1.0.0',
+      scope: 'organization' as const,
+    };
+    const organizationDetail = {
+      ...detail,
+      ...organizationSummary,
+    };
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/workflows') {
+        return Promise.resolve(
+          reply({
+            packages: [summary, organizationSummary],
+            diagnostics: [],
+          }),
+        );
+      }
+      if (url === '/api/workflows/organization-package/1.0.0') {
+        return Promise.resolve(reply(organizationDetail));
+      }
+      if (url === '/api/projects?includeArchived=false&limit=200') {
+        return Promise.resolve(reply([]));
+      }
+      return Promise.resolve(reply({ error: 'not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <Routes>
+          <Route path="/" element={<CatalogPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const installationCard = await screen.findByRole('button', {
+      name: /short-drama episode/i,
+    });
+    expect(installationCard).toHaveTextContent('Installation');
+    const organizationCard = screen.getByRole('button', {
+      name: /organization package/i,
+    });
+    expect(organizationCard).toHaveTextContent('Organization');
+    await userEvent.click(organizationCard);
+    const heading = await screen.findByRole('heading', {
+      name: 'Organization package',
+    });
+    const detailPanel = heading.closest('.package-detail');
+    expect(detailPanel).toHaveTextContent('Organization');
+    expect(detailPanel).not.toHaveTextContent('Installation');
+  });
+
+  it('shows a 404 package as not found in the active organization', async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/workflows') {
+        return Promise.resolve(reply({ packages: [summary], diagnostics: [] }));
+      }
+      if (url === '/api/workflows/short-drama-episode/1.0.0') {
+        return Promise.resolve(
+          reply(
+            { error: "Workflow 'short-drama-episode@1.0.0' was not found." },
+            404,
+            { 'X-Request-Id': 'req_missing_package' },
+          ),
+        );
+      }
+      if (url === '/api/projects?includeArchived=false&limit=200') {
+        return Promise.resolve(reply([]));
+      }
+      return Promise.resolve(reply({ error: 'not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <Routes>
+          <Route path="/" element={<CatalogPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: /short-drama episode/i }),
+    );
+    expect(
+      await screen.findByText(
+        'This workflow package was not found in the active organization.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/req_missing_package/)).toBeInTheDocument();
   });
 });

@@ -11,16 +11,17 @@ import {
   EmptyState,
   ErrorNotice,
   LoadingState,
-  errorState,
   type ErrorState,
 } from '../components/Feedback';
 import { PageHeader } from '../components/PageHeader';
 import { PackageDiagnostics } from '../components/PackageDiagnostics';
 import { WorkflowPackageList } from '../components/WorkflowPackageList';
 import { WorkflowPackageReference } from '../components/WorkflowPackageReference';
+import { WorkflowPackageScopeLabel } from '../components/WorkflowPackageScopeLabel';
 import { WorkflowPackageTags } from '../components/WorkflowPackageTags';
 import { WorkflowRunForm } from '../components/WorkflowRunForm';
 import { focusDetailElement } from '../lib/detailFocus';
+import { workflowErrorState } from '../lib/workflowErrors';
 import {
   SessionPermissionsBoundary,
   useSessionPermissions,
@@ -98,7 +99,7 @@ function CatalogPageContent() {
       );
     } catch (cause) {
       if (alive.current && request === loadRequest.current) {
-        setError(errorState(cause, () => void load()));
+        setError(workflowErrorState(cause, () => void load()));
       }
     } finally {
       if (alive.current && request === loadRequest.current) {
@@ -129,7 +130,7 @@ function CatalogPageContent() {
       setSelected(detail);
     } catch (cause) {
       if (alive.current) {
-        setError(errorState(cause, () => void open(summary)));
+        setError(workflowErrorState(cause, () => void open(summary)));
       }
     } finally {
       if (alive.current) {
@@ -150,7 +151,7 @@ function CatalogPageContent() {
     <section className="page">
       <PageHeader
         title="Workflows"
-        description="Packages this host can run."
+        description="Packages available to the active organization."
         actions={
           <>
             {canBuild && <Link to="/workflow-builder">New workflow</Link>}
@@ -189,6 +190,9 @@ function CatalogPageContent() {
               <p className="muted">
                 {selected.id}@{selected.version} · {selected.schema} · {selected.runtimeContract}
               </p>
+              <p>
+                <WorkflowPackageScopeLabel scope={selected.scope} />
+              </p>
               <p>{selected.description}</p>
               <WorkflowPackageTags
                 category={selected.category}
@@ -199,7 +203,7 @@ function CatalogPageContent() {
                   <Link
                     to={`/workflow-builder?copy=${encodeURIComponent(`${selected.id}@${selected.version}`)}`}
                   >
-                    Copy this package to the workflow builder
+                    Copy this package to this organization's workflow builder
                   </Link>
                 </p>
               )}

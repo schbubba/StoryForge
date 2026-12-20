@@ -468,6 +468,26 @@ code {
   margin-right: 0;
 }
 
+.package-scope-row {
+  display: flex;
+  align-items: center;
+}
+
+.scope-label {
+  display: inline-block;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 0.05rem 0.55rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.scope-organization {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 .inputs {
   display: flex;
   flex-direction: column;

@@ -31,6 +31,9 @@ export function Layout() {
   const activeOrganizationId = organization.activeOrganizationId ?? null;
   const renderedOrganizationId = useRef(activeOrganizationId);
   const detailBasePath = organizationDetailBasePath(location.pathname);
+  // Pages keep their data in component state. Remount the outlet when the
+  // active organization changes so catalog, draft and version views refetch
+  // from an empty state instead of showing the previous organization's data.
   const outletKey =
     location.pathname.replace(/\/+$/, '') === '/organizations'
       ? 'organizations'
