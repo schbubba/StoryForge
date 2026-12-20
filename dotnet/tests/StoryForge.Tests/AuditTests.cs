@@ -188,6 +188,79 @@ public sealed class AuditTests
     }
 
     [Fact]
+    public void Integrity_verifier_checks_connection_file_and_hash_chain()
+    {
+        using var data = new TempDirectory();
+        var database = Path.Combine(data.Path, "audit.db");
+        var store = new AuditStore(database);
+        store.Append(
+            Submission("project.created", "projects", "create"),
+            AuditService.HostProducer,
+            out _);
+
+        using (var connection = new SqliteConnection($"Data Source={database}"))
+        {
+            connection.Open();
+            var report = AuditIntegrityVerifier.VerifyConnection(connection);
+            Assert.True(report.Valid, report.Failure);
+            Assert.Equal(1, report.EventsChecked);
+        }
+
+        var fileReport = AuditIntegrityVerifier.VerifyFile(database);
+        Assert.True(fileReport.Valid, fileReport.Failure);
+        Assert.Equal(1, fileReport.EventsChecked);
+
+        using (var connection = new SqliteConnection($"Data Source={database}"))
+        {
+            connection.Open();
+            using var tamper = connection.CreateCommand();
+            tamper.CommandText = """
+                DROP TRIGGER audit_events_no_update;
+                UPDATE audit_events SET action = 'tampered' WHERE sequence = 1;
+                """;
+            tamper.ExecuteNonQuery();
+        }
+
+        var tampered = AuditIntegrityVerifier.VerifyFile(database);
+        Assert.False(tampered.Valid);
+        Assert.Contains("Hash mismatch", tampered.Failure, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Audit_backup_unit_restores_and_rejects_invalid_paths()
+    {
+        using var data = new TempDirectory();
+        var database = Path.Combine(data.Path, "audit.db");
+        var store = new AuditStore(database);
+        store.Append(
+            Submission("project.created", "projects", "create"),
+            AuditService.HostProducer,
+            out _);
+
+        var backup = Path.Combine(data.Path, "nested", "audit-backup.db");
+        AuditBackup.BackupTo(store, backup);
+        Assert.True(AuditIntegrityVerifier.VerifyFile(backup).Valid);
+
+        var restoredPath = Path.Combine(data.Path, "restored", "audit.db");
+        AuditBackup.RestoreFrom(backup, restoredPath, force: false);
+        var restored = new AuditStore(restoredPath);
+        Assert.True(restored.VerifyIntegrity().Valid);
+        Assert.Equal(1, restored.Query(new AuditQuery()).Count);
+
+        Assert.Throws<InvalidOperationException>(
+            () => AuditBackup.BackupTo(store, database));
+        Assert.Throws<ArgumentException>(
+            () => AuditBackup.RestoreFrom(backup, backup, force: true));
+        Assert.Throws<IOException>(
+            () => AuditBackup.RestoreFrom(backup, restoredPath, force: false));
+        Assert.Throws<FileNotFoundException>(
+            () => AuditBackup.RestoreFrom(
+                Path.Combine(data.Path, "missing.db"),
+                Path.Combine(data.Path, "missing-restore.db"),
+                force: true));
+    }
+
+    [Fact]
     public async Task Audit_server_enforces_roles_and_keeps_access_evidence()
     {
         using var data = new TempDirectory();
