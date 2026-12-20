@@ -744,6 +744,194 @@ public sealed class WorkflowOrganizationScopingTests
     }
 
     [Fact]
+    public async Task Host_two_organizations_isolate_list_detail_and_run_start_but_share_installation()
+    {
+        using var temp = new ScopedTemp();
+        CopyExamplePackage(temp);
+        await SetupOwnerAsync(temp);
+        await using var server = await StartNetworkAsync(temp);
+
+        using var owner = Client(server);
+        var (_, csrf) = await LoginAsync(
+            owner,
+            "owner",
+            "correct horse battery");
+
+        var alphaWorkflowId = $"host-alpha-{temp.Id}";
+        var alphaDraft = await CreateDraftAsync(owner, csrf, "text-generation");
+        using (var update = await SendAsync(
+            owner,
+            HttpMethod.Put,
+            $"/api/workflow-builder/drafts/{alphaDraft.DraftId}",
+            ToContent(alphaDraft) with
+            {
+                Id = alphaWorkflowId,
+                Version = "1.0.0",
+                Description = "Alpha tenant workflow",
+            },
+            csrf))
+        {
+            Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+        }
+
+        using (var publish = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            $"/api/workflow-builder/drafts/{alphaDraft.DraftId}/publish",
+            null,
+            csrf))
+        {
+            Assert.Equal(HttpStatusCode.Created, publish.StatusCode);
+        }
+
+        using (var list = JsonDocument.Parse(await owner.GetStringAsync("/api/workflows")))
+        {
+            var packages = list.RootElement.GetProperty("packages")
+                .EnumerateArray()
+                .ToArray();
+            Assert.Contains(
+                packages,
+                package => package.GetProperty("id").GetString() == "example-story"
+                    && package.GetProperty("scope").GetString() == "installation");
+            Assert.Contains(
+                packages,
+                package => package.GetProperty("id").GetString() == alphaWorkflowId
+                    && package.GetProperty("scope").GetString() == "organization");
+        }
+
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await owner.GetAsync("/api/workflows/example-story/1.0.0")).StatusCode);
+        using (var detail = await owner.GetAsync($"/api/workflows/{alphaWorkflowId}/1.0.0"))
+        {
+            Assert.Equal(HttpStatusCode.OK, detail.StatusCode);
+            using var json = JsonDocument.Parse(await detail.Content.ReadAsStringAsync());
+            Assert.Equal(
+                "Alpha tenant workflow",
+                json.RootElement.GetProperty("description").GetString());
+        }
+
+        string alphaProjectId;
+        using (var createProject = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            "/api/projects",
+            new { name = "Alpha tenant project" },
+            csrf))
+        {
+            Assert.Equal(HttpStatusCode.Created, createProject.StatusCode);
+            using var json = JsonDocument.Parse(
+                await createProject.Content.ReadAsStringAsync());
+            alphaProjectId = json.RootElement.GetProperty("projectId").GetString()!;
+        }
+
+        using (var startRun = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            "/api/runs",
+            new
+            {
+                projectId = alphaProjectId,
+                workflowId = alphaWorkflowId,
+                version = "1.0.0",
+                inputs = new { brief = new { topic = "Alpha tenant run" } },
+            },
+            csrf))
+        {
+            Assert.Equal(HttpStatusCode.Accepted, startRun.StatusCode);
+        }
+
+        using var createOrganization = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            "/api/organizations",
+            new { name = "Beta workflow tenant" },
+            csrf);
+        Assert.Equal(HttpStatusCode.Created, createOrganization.StatusCode);
+        string betaOrganizationId;
+        using (var organization = JsonDocument.Parse(
+            await createOrganization.Content.ReadAsStringAsync()))
+        {
+            betaOrganizationId = organization.RootElement
+                .GetProperty("organizationId")
+                .GetString()!;
+        }
+
+        Assert.NotEqual(OrganizationIds.LocalOrganization, betaOrganizationId);
+        using (var switchBeta = await SendAsync(
+            owner,
+            HttpMethod.Put,
+            "/api/organizations/active",
+            new { organizationId = betaOrganizationId },
+            csrf))
+        {
+            Assert.Equal(HttpStatusCode.OK, switchBeta.StatusCode);
+        }
+
+        using (var list = JsonDocument.Parse(await owner.GetStringAsync("/api/workflows")))
+        {
+            var packages = list.RootElement.GetProperty("packages")
+                .EnumerateArray()
+                .ToArray();
+            var installation = Assert.Single(packages);
+            Assert.Equal("example-story", installation.GetProperty("id").GetString());
+            Assert.Equal("installation", installation.GetProperty("scope").GetString());
+        }
+
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await owner.GetAsync("/api/workflows/example-story/1.0.0")).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await owner.GetAsync($"/api/workflows/{alphaWorkflowId}/1.0.0")).StatusCode);
+
+        string betaProjectId;
+        using (var createProject = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            "/api/projects",
+            new { name = "Beta tenant project" },
+            csrf))
+        {
+            Assert.Equal(HttpStatusCode.Created, createProject.StatusCode);
+            using var json = JsonDocument.Parse(
+                await createProject.Content.ReadAsStringAsync());
+            betaProjectId = json.RootElement.GetProperty("projectId").GetString()!;
+        }
+
+        using (var startRun = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            "/api/runs",
+            new
+            {
+                projectId = betaProjectId,
+                workflowId = alphaWorkflowId,
+                version = "1.0.0",
+                inputs = new { brief = new { topic = "Cross-tenant run" } },
+            },
+            csrf))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, startRun.StatusCode);
+        }
+
+        using (var switchAlpha = await SendAsync(
+            owner,
+            HttpMethod.Put,
+            "/api/organizations/active",
+            new { organizationId = OrganizationIds.LocalOrganization },
+            csrf))
+        {
+            Assert.Equal(HttpStatusCode.OK, switchAlpha.StatusCode);
+        }
+
+        using (var detail = await owner.GetAsync($"/api/workflows/{alphaWorkflowId}/1.0.0"))
+        {
+            Assert.Equal(HttpStatusCode.OK, detail.StatusCode);
+        }
+    }
+
+    [Fact]
     public async Task Host_backup_restore_keeps_org_workflow_ownership_and_run_data()
     {
         using var source = new ScopedTemp();
