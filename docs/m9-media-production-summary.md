@@ -1,12 +1,18 @@
 # M9: Media Production — Capability and Coverage Summary
 
-**Status:** M9 media production merged on 2026-12-07 in #171, #172, #173, #174, #175
-and #176; #170, #167, #169, #162, #168 and #163 are complete. Generated video was
-removed from the milestone (#166) because it needs model weights and real GPU runs.
-No GPU or model weights are required: the default engines are deterministic fakes
-behind the real contract.
+**Status:** Historical snapshot. M9 media production merged on 2026-12-07 in
+#171, #172, #173, #174, #175 and #176; #170, #167, #169, #162, #168 and #163 are
+complete. Generated video was removed from the milestone (#166) because it needs
+model weights and real GPU runs. No GPU or model weights are required for the
+default engines, which are deterministic fakes behind the real contract.
 
-## What M9 delivered
+The old C# production commands (`episode shots`, `voice cast`, `voice lexicon`,
+`music plan`/`music render`, `sfx` and `episode assemble`) and their project
+pipeline were later removed. Current media production uses workflow packages
+such as `workflows/short-drama-production` with `media.generate`,
+`timeline.build`, `timeline.render` and `export.package` steps.
+
+## What M9 delivered (historical)
 
 ### Media contract (#170)
 
@@ -128,10 +134,12 @@ lead-in and 0.15 s between lines.
 
 - Generated video is not implemented. The video contract and `fake-video` exist, but
   no video engine has been run; generated video is tracked outside this milestone.
-- There is no real image engine either; stills come from `fake-image` unless an
-  operator supplies one.
-- Real Kokoro, ACE-Step and hosted speech runs are unverified. The test suites
-  exercise the deterministic fakes and the contracts they implement.
+- At M9 there was no real image engine; stills came from `fake-image` unless an
+  operator supplied one. OpenAI Images, Together Images and the REST media adapter
+  were added later.
+- At M9, only the deterministic fakes and the contracts they implement were
+  exercised by the test suites. Later releases added Kokoro, ACE-Step, Deepgram
+  speech and hosted image definitions.
 - Camera moves are single-layer zooms and pans over a still, not true parallax.
 - Ducking is speech-keyed gain automation, not a mix decision.
 - The cue sheet emits one cue per scene. The timeline builder places every cue it is

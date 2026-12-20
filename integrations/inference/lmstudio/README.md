@@ -47,7 +47,7 @@ surfaced with its status and message; it is never silently dropped.
 | `json_schema_supported` | no | no | Verify `json_schema` responses. Default: true. |
 | `degraded_on_503` | no | no | Treat a 503 from the health route as degraded. Default: false. |
 | `per_model_capabilities` | no | no | Gate optional features by model pattern. Default: false. |
-| `excluded_model_patterns` | no | no | `fnmatch` patterns hidden from the model list. |
+| `excluded_model_patterns` | no | no | `fnmatch` patterns hidden from the model list. Default: `*embedding*`, `*moderation*`, `*whisper*`, `*transcribe*`, `*tts*`, `*dall-e*`, `*gpt-image*`, `*realtime*`, `*computer-use*`, `*sora*`, `*diarize*`, `*codex*`, `*deep-research*`, `*-pro`, `gpt-*instruct*`, `davinci*` and `babbage*`. |
 
 The definition declares no secret or required settings. It supplies the wire
 defaults above. A group-less definition takes its tuning from the definition;
@@ -91,8 +91,10 @@ server are bounded by configuration, not by one engine slot.
 - LM Studio must be running. Health probes the model list. A server that
   answers is healthy even when no model is loaded, but this service advertises
   no chat capability until one appears, so load a model in the app first.
-- The model list is whatever LM Studio reports. To hide entries that are not
-  chat models, add an override definition with `excluded_model_patterns`.
+- The model list is whatever LM Studio reports. The definition hides common
+  non-chat model patterns by default (embedding, moderation, speech, image and
+  video families). Use an override definition to change
+  `excluded_model_patterns`.
 - The provider id is `lmstudio`. Provider health and error text uses the
   definition's display name, `LM Studio`.
 - This service does not load or unload models. A model is available only after

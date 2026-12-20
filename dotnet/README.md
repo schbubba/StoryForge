@@ -250,11 +250,21 @@ the certificate fingerprint. The trust boundary and the setup steps are in
 ## Workflow API
 
 `StoryForge.App web --workflows <dir> [--ui <dir>]` serves the core routes
-below. The full route list is in [`openapi.app.json`](../openapi.app.json). In
-Network mode every route needs a session or token except the public routes
-(`/api/health`, `/api/info`, `/openapi.app.json`, `/api/auth/setup`,
-`/api/auth/login` and `/pair`); see
+below. The application API route list is in
+[`openapi.app.json`](../openapi.app.json). In Network mode every `/api` route
+needs a session or token except the public routes (`/api/health`,
+`/api/health/ready/summary`, `/api/info`, `/openapi.app.json`,
+`/api/auth/setup`, `/api/auth/login` and `/pair`); see
 [Network security mode](../docs/security-network-mode.md).
+
+The Network listener also serves the OAuth routes and the MCP endpoint. The
+discovery routes are `GET /.well-known/oauth-protected-resource`,
+`GET /.well-known/oauth-protected-resource/mcp` and
+`GET /.well-known/oauth-authorization-server`. The flow routes are
+`GET` and `POST /oauth/authorize`, `POST /oauth/login`, `POST /oauth/token`
+and `POST /oauth/revoke`. `POST /mcp` accepts an audience-bound OAuth access
+token and relays through the loopback Python adapter bridge; see
+[MCP server](../docs/design/mcp-server.md).
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -302,6 +312,7 @@ Network mode every route needs a session or token except the public routes
 | `GET` | `/api/runs/{runId}/events` | Stream run events as SSE. |
 | `POST` | `/api/runs/{runId}/cancel` | Cancel a run. |
 | `POST` | `/api/runs/{runId}/steps/{stepId}/decision` | Approve or reject a step. |
+| `GET` | `/api/health/ready/summary` | Public readiness summary before sign-in. |
 | `GET` | `/openapi.app.json` | Read the application OpenAPI document. |
 
 The API calls `WorkflowPackageLoader` on the installation root and the active

@@ -1,10 +1,8 @@
-# Label taxonomy proposal
+# Label taxonomy
 
-Status: proposal for review. This document changes no GitHub label, issue,
-source file or repository layout. It records a recommended taxonomy so that a
-code, security or architecture review can name one system as its scope.
-
-The inventory was taken from the repository as it exists on 2026-12-14.
+Status: applied. The `system:*` labels listed here are active in GitHub, and
+this document is the reference for assigning them. The inventory was first
+taken on 2026-12-14 and updated on 2026-12-20.
 
 ## 1. Recommended taxonomy and naming convention
 
@@ -85,7 +83,10 @@ The Python step runtime for workflow packages.
 
 - `src/inference/workflow`: step handlers, the handler registry, the step
   runtime contract and its capabilities route.
-- Shipped packages under `workflows/` and the package and data-model formats.
+- Shipped packages under `workflows/` (`example-story`, `short-drama-episode`,
+  `short-drama-production`, `freelancer-onboarding-kit`,
+  `evaluate-retry-example` and `workflow-idea-research`) and the package and
+  data-model formats.
 - The agreement between `WorkflowStepTypeCatalog` in C# and the Python handler
   registry.
 - Step handlers in `handlers.py`, `text_handlers.py`, `packaging_handlers.py`
@@ -111,10 +112,12 @@ The generated and hand-written inference client.
 
 ### `system:ui`
 
-The local review interface.
+The web client and mobile connect shell.
 
-- `ui/src`: pages, components, API client, generated TypeScript types, host
-  detection and the connect-only shell.
+- `ui/src`: pages for the catalog, workflow builder, projects, artifacts, runs,
+  approvals, batches, organizations and settings; shared components, API
+  client, generated TypeScript types and host detection.
+- `ui/native` and `ui/src/connect.tsx`: the Capacitor connect-only shell.
 - `ui` tests and the Vite configuration.
 - Not the API it calls: a change to a route belongs to `system:host`.
 
@@ -132,7 +135,8 @@ Build, packaging, install, CI and repository automation.
 
 Design notes, guides and README files, when a change is documentation only.
 
-- `docs/`, `docs/design/`, the two README files.
+- `docs/` including `docs/design/` and `docs/research/`, and the 24 tracked
+  README files (`README.md`, `*/README.md` and package and integration READMEs).
 - Documentation-only pull requests can use `documentation` plus
   `system:docs`. A doc edit inside a code change does not need it.
 
@@ -149,7 +153,7 @@ Design notes, guides and README files, when a change is documentation only.
 | `system:client-sdk` | `dotnet/src/InferencePlatform.*`, `dotnet/tests/InferencePlatform.*` | C# |
 | `system:ui` | `ui/` | TypeScript, CSS |
 | `system:ops` | `.github/`, `scripts/`, `pyproject.toml`, `requirements-*.txt`, `ui/package*.json` | YAML, Python, shell, PowerShell |
-| `system:docs` | `docs/`, `README.md` | Markdown |
+| `system:docs` | `docs/`, `README.md`, `*/README.md` | Markdown |
 
 ## 4. Dependencies and cross-system relationships
 

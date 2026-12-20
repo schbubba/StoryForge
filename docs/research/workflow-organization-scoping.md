@@ -1,9 +1,10 @@
 # Define organization scoping for published workflows and drafts
 
-Status: decided design spike. Archived from GitHub issue
-[#816](https://github.com/schbubba/StoryForge/issues/816) on 2026-12-20.
-Related design: [workflow organization scoping](../design/workflow-organization-scoping.md)
-and [MCP server](../design/mcp-server.md).
+Status: decided design spike; implementation complete in #830-#835. Archived
+from GitHub issue [#816](https://github.com/schbubba/StoryForge/issues/816) on
+2026-12-20. Related design:
+[workflow organization scoping](../design/workflow-organization-scoping.md) and
+[MCP server](../design/mcp-server.md).
 
 ## Objective
 
@@ -42,8 +43,8 @@ This is part of the MCP server backlog from #811. The design is recorded in
 decides the rule. Installation packages stay shared. Workflow-builder packages
 and drafts belong to one organization and are visible only when that
 organization is active. The host catalog is authoritative; MCP adds no filter.
-The implementation is split into the follow-up issue proposals listed in the
-design. No GitHub issues were opened by this spike.
+The spike opened no issues itself. The follow-ups were later opened as
+#830-#835, implemented the design and are closed.
 
 ## Acceptance criteria
 

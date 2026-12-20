@@ -1,7 +1,7 @@
 # Review cadence and maintainability review
 
 Status: implemented for the first phase (#634, #638, #636, #637). The weekly
-cycle opens the six tracks in §3 and the nightly workflow updates one rolling
+cycle opens the six tracks in §2 and the nightly workflow updates one rolling
 report issue. The deferred candidates in §5 remain recommendations. See
 [`weekly-review-cycle.md`](weekly-review-cycle.md) for the weekly workflow.
 
