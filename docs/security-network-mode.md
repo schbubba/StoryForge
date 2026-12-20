@@ -4,7 +4,9 @@ The host has two access modes. The default is **local**. **Network** mode lets a
 tablet or another computer on the same network use the host. Network mode adds a
 sign-in, TLS and paired devices. Organizations, roles and service identities are
 defined in [`design/organization-rbac.md`](design/organization-rbac.md); they do
-not add cloud access.
+not add cloud access. The supported topologies, remote runtime configuration,
+threat model and risk register are in
+[`design/deployment-topologies.md`](design/deployment-topologies.md).
 
 ## Modes
 
@@ -339,8 +341,19 @@ is not a public service:
   sharing.
 - The login limiter is in memory. A host restart clears every lockout; the
   authentication log keeps the earlier failures.
-- Cloud access, a public CA and remote access from outside the LAN are out of
-  scope for this release.
+- Network mode accepts `0.0.0.0` and `::` as a bind address. That listens on
+  every interface on the machine. Prefer one explicit LAN or private-network
+  address and use an all-interface bind only when every network on the machine
+  is trusted.
+- Network mode is meant for a trusted LAN or a private network or VPN. A
+  self-hosted host on a reachable private network is supported when the user
+  turns on Network mode on purpose. Cloud access, a public CA, a reverse proxy
+  that forwards plain HTTP, and opening the host to the public internet are out
+  of scope for this release. A reverse proxy must forward HTTPS to the host,
+  because the host does not accept `X-Forwarded-*` headers in v1. Do not add a
+  router port forward for the host or runtime. See the threat model and risk
+  register in
+  [`design/deployment-topologies.md`](design/deployment-topologies.md).
 - The `data` directory holds the owner and user password hashes, roles,
   service identities, sessions, tokens, OAuth client configuration
   (`oauth-clients.json`), OAuth authorization codes, MCP tokens and delegations,

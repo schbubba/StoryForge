@@ -347,14 +347,46 @@ files; use the `audit` commands for a separate verified audit backup. See
 ## Configuration
 
 `appsettings.json` holds the inference connection. Environment variables
-override it:
+override it. The section is `StoryForge:Inference` and the keys are:
+
+| Key | Default | Rule |
+|---|---|---|
+| `BaseAddress` | `http://127.0.0.1:8080` | Absolute `http` or `https` address of the Python runtime. Plain `http` is accepted only for a loopback host. |
+| `BearerToken` | unset | Sent as `Authorization: Bearer` on every runtime call: steps, upload staging, provider settings, connections, readiness and diagnostics. Use an `admin`-scoped runtime key today, because the combined calls need `read`, `inference` and `admin`. Rejected at startup if it contains whitespace or control characters. |
+| `RequestTimeout` | `00:10:00` | Positive or infinite. Non-streaming call bound and the `web` step timeout. |
+| `StreamIdleTimeout` | `00:05:00` | Positive or infinite. Longest wait for the next stream event. |
+| `MaxResponseBodyBytes` | `67108864` | Positive response body cap in bytes. |
+
+Local loopback:
 
 ```bash
 STORYFORGE__INFERENCE__BASEADDRESS=http://127.0.0.1:8099
 ```
 
+Remote runtime over HTTPS:
+
+```bash
+STORYFORGE__INFERENCE__BASEADDRESS=https://runtime.example:8443
+STORYFORGE__INFERENCE__BEARERTOKEN=<runtime admin key>
+```
+
+The host does not create or store runtime keys. A narrower two-key model (one
+`inference` key for steps and one `admin` key for provider settings) is target
+architecture, not current behavior.
+
+`AppSetup.BindInferenceOptions` validates the settings at startup, so a bad
+address or token stops the host with exit code 3 instead of failing on the first
+step. The `web` host uses the same section; there is no `web --inference` flag.
+The endpoint and token are not stored in `data/host-settings.json`, so they are
+not changed from the Settings page.
+
 The host reads configuration from its own directory, not the working directory,
 so a package directory cannot redirect the inference endpoint.
+
+Keep the runtime key out of committed files, logs and diagnostics. One runtime
+endpoint serves inference, media and workflow steps today. For the supported
+topologies, remote runtime setup, TLS trust and threat model, see
+[Deployment topologies](../docs/design/deployment-topologies.md).
 
 ## Tests
 

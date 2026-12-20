@@ -51,6 +51,27 @@ public sealed class AppSetupTests
             AppSetup.BindInferenceOptions(configuration).BaseAddress);
     }
 
+    [Fact]
+    public void Binds_a_remote_https_runtime_with_bearer_and_timeouts()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["StoryForge:Inference:BaseAddress"] = "https://runtime.example:8443",
+                ["StoryForge:Inference:BearerToken"] = "inf_remote_key",
+                ["StoryForge:Inference:RequestTimeout"] = "00:20:00",
+                ["StoryForge:Inference:StreamIdleTimeout"] = "00:02:00",
+            })
+            .Build();
+
+        var options = AppSetup.BindInferenceOptions(configuration);
+
+        Assert.Equal(new Uri("https://runtime.example:8443"), options.BaseAddress);
+        Assert.Equal("inf_remote_key", options.BearerToken);
+        Assert.Equal(TimeSpan.FromMinutes(20), options.RequestTimeout);
+        Assert.Equal(TimeSpan.FromMinutes(2), options.StreamIdleTimeout);
+    }
+
     [Theory]
     [InlineData("ftp://example.test")]
     [InlineData("http://example.test:8080")]

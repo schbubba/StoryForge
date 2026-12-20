@@ -20,8 +20,10 @@ covers user ownership, service connections and project grants,
 and nightly review cadence, [`resource-aware-scheduling.md`](resource-aware-scheduling.md)
 covers deferred work and resource limits, [`provider-specialization.md`](provider-specialization.md)
 covers domain metadata and evaluation, [`vocabulary-frequency.md`](vocabulary-frequency.md)
-covers usage word counts, and [`mcp-server.md`](mcp-server.md) covers the MCP
-server plan.
+covers usage word counts, [`mcp-server.md`](mcp-server.md) covers the MCP
+server plan, and [`deployment-topologies.md`](deployment-topologies.md) covers
+the supported deployment topologies, remote Python service configuration,
+native client host selection, the deployment threat model and risk register.
 
 Checked against the merged implementation on 2026-12-16 and updated for
 organization management, the workflow builder and the current UI on 2026-12-20.
@@ -216,54 +218,92 @@ conductor's scheduler calls `IRunStore`.
 
 ## 4. Deployment topologies
 
+[`deployment-topologies.md`](deployment-topologies.md) has the full inventory of
+current deployment assumptions and endpoints, the configuration rules for a
+remote Python runtime, native client host selection, the threat model and risk
+register, and the phased implementation plan. The summary below matches the
+current code.
+
 ### 4.1 Desktop local (default)
 
 ```text
 Desktop browser -> http://127.0.0.1:<port> -> Host
-Host -> 127.0.0.1:<python-port> -> Runtime
+Host -> http://127.0.0.1:<python-port> -> Runtime
 ```
 
-- The host starts the runtime as a child process.
-- Both bind loopback only.
+- The runtime is a separate process. The host does not start the main runtime;
+  the installer or the operator starts it. The host runs its loopback audit
+  listener in process and starts one optional loopback MCP adapter bridge
+  process in Network mode.
+- Both bind loopback only. The host default is `127.0.0.1:5180`; the runtime
+  default is `127.0.0.1:8080`.
+- The host calls one configured runtime endpoint. Inference, media and workflow
+  steps share that endpoint today. `StoryForge:Inference:BaseAddress` accepts a
+  remote `https` address, and plaintext `http` only for a loopback host.
 - Security mode is `LocalOwner`. No login. Host and Origin checks protect the
   browser boundary.
-- The host writes `data/host.json` with the URL and instance id. The CLI and the
-  browser use it to find a running host.
-- One host per data directory. A file lock prevents a second instance.
+- One host per data directory. A lease on each run stops a second host from
+  running the same run, and the resume sweep takes over after a crash.
 
 This is the normal install. It needs no certificate and no account.
 
-### 4.2 Desktop with tablet or phone access
+### 4.2 Remote Python services
 
 ```text
-Capacitor app -> https://<host>:<port> -> Host
-Host -> loopback -> Runtime
+Host -> https://<runtime-host>:<port> -> Runtime
+```
+
+- The runtime runs on another machine. The host points to it with
+  `StoryForge:Inference:BaseAddress` and `StoryForge:Inference:BearerToken`.
+- The runtime needs authentication, TLS and its own keys, database, vault and
+  artifact root. A non-loopback runtime bind is refused without auth and TLS.
+- The host still runs its own API, state and UI. The shared step capability
+  public key and the audit service restriction are described in
+  [`deployment-topologies.md`](deployment-topologies.md).
+
+### 4.3 Local host with remote clients
+
+```text
+Capacitor app or LAN browser -> https://<host>:<port> -> Host
+Host -> loopback or HTTPS -> Runtime
 ```
 
 - Security mode is `Network`.
-- The host binds an explicit LAN address with TLS.
-- The owner enables Network mode in the host settings.
-- A device pairs with a QR code. The shell pins the host certificate and gets
-  its own 30-day session.
-- The tablet or phone runs only the client. The host stays on the desktop.
+- The host binds an explicit LAN or private-network address with TLS.
+- The owner enables Network mode in the host settings. A device pairs with a QR
+  code, the shell pins the host certificate and gets its own 30-day session.
+- The tablet or phone runs only the client. The host stays on the user's
+  machine. The .NET host does not run on Android or iOS. If the host is off, the
+  client cannot run a workflow.
+- Public internet exposure is out of scope. Use a private network or VPN and do
+  not forward a router port.
 
-This is the supported mobile topology. The .NET host does not run on Android or
-iOS. If the host is off, the client cannot run a workflow.
-
-### 4.3 Headless or server
+### 4.4 Remote StoryForge host (headless or server)
 
 ```text
-Browser / Capacitor / CLI -> HTTPS reverse proxy -> HTTPS -> Host
-Host -> loopback -> Runtime
+Browser / Capacitor / CLI -> HTTPS -> Host
+Host -> loopback or HTTPS -> Runtime
 ```
 
-- Same host and API. No desktop shell.
+- Same host and API. No desktop shell required.
 - TLS terminates at the host. A reverse proxy must forward HTTPS to the host.
-  The host does not accept forwarded headers in v1.
+  The host does not accept `X-Forwarded-*` headers in v1.
 - Network mode is mandatory.
-- Backups and service supervision are the operator's responsibility.
+- Backups, service supervision, firewall rules and certificate renewal are the
+  operator's responsibility.
 
-### 4.4 Development
+### 4.5 Distributed deployment
+
+```text
+Clients -> HTTPS -> Host -> HTTPS -> Runtime
+```
+
+- The host and runtime run on separate machines; clients connect only to the
+  host.
+- One runtime endpoint serves inference, media and workflow steps today. More
+  than one runtime instance or separate role endpoints is follow-up work.
+
+### 4.6 Development
 
 ```text
 Vite dev server -> proxy /api -> Host -> loopback -> fake or real Runtime
@@ -273,6 +313,16 @@ Vite dev server -> proxy /api -> Host -> loopback -> fake or real Runtime
 - The Vite proxy keeps every API call same-origin. The host sends no CORS headers.
 - The fake runtime returns deterministic step outputs.
 - No provider key is needed for the full run path.
+
+### 4.7 Native client host selection
+
+- The native shell stores one host origin and its confirmed leaf fingerprint
+  (`storivara.host` and `storivara.hostFingerprint`). A user enters a manual URL,
+  a pairing link or a one-time code. No fixed or vendor-hosted endpoint is
+  assumed.
+- A failed resume clears the saved pairing and returns to the connect screen.
+  Multiple saved hosts and switching are follow-up work.
+- Native clients do not run or embed the host or the runtime.
 
 ## 5. Security model
 
@@ -490,9 +540,12 @@ import one; in Network mode a change needs a host restart.
 - The host sends the token on every runtime request.
 - The runtime refuses a non-loopback client when authentication is off. The host
   never disables authentication.
-- On first start, the host uses the runtime bootstrap token to create one
-  `admin` key and one `inference` key. It stores their raw values in `app.db`
-  with owner-only permissions, then discards the bootstrap value.
+- Target: on first start, the host uses the runtime bootstrap token to create
+  one `admin` key and one `inference` key. It stores their raw values in
+  `app.db` with owner-only permissions, then discards the bootstrap value. The
+  host today sends one configured bearer token (`StoryForge:Inference:BearerToken`)
+  on every runtime call, so a current deployment needs an `admin` runtime key;
+  see [deployment-topologies.md](deployment-topologies.md) §3.4.
 - The runtime owns provider and media credentials in a managed encrypted vault;
   they are never stored in SQLite or returned by a read route. The host and UI
   may forward a write-only credential update in memory through the runtime admin
