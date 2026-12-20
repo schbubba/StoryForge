@@ -1,8 +1,9 @@
 # Platform diagnostics: errors, warnings, debug records and error history
 
-**Status:** research and design only (issue #739). No runtime behavior changes.
-Implementation is split into focused follow-up issues; §10 defines the minimum
-first slice and the first issue to land.
+**Status:** implemented for issue #739 and its follow-ups (#763, #777, #778).
+This document keeps the original research and design as the design record;
+current capabilities are described in the README and the .NET application
+README.
 
 **Scope:** local operational diagnostics across the .NET host, conductor, Python
 workflow runtime, inference service, integrations and persistence. Opt-in
@@ -11,12 +12,13 @@ not part of this design.
 
 ## 1. Decision summary
 
-StoryForge already has useful pieces: typed Python inference errors, stable
-package validation codes, structured run events, JSON host logs, secret
-redaction, a diagnostics bundle and an authentication log. They do not yet form
-one diagnostic system. Errors are mostly strings in `runs.db`, runtime errors
-are logged to stdout or dropped, host background failures are swallowed, and no
-record is classified, fingerprinted or queryable across boundaries.
+At design time StoryForge had useful pieces: typed Python inference errors,
+stable package validation codes, structured run events, JSON host logs, secret
+redaction, a diagnostics bundle and an authentication log. They did not yet
+form one diagnostic system. Errors were mostly strings in `runs.db`, runtime
+errors were logged to stdout or dropped, host background failures were
+swallowed, and no record was classified, fingerprinted or queryable across
+boundaries.
 
 This design proposes:
 
@@ -801,7 +803,7 @@ follow-up.
 ## 10. Phased implementation plan
 
 Each phase must be a focused follow-up issue (or small set of issues) with its
-own tests and review; this design issue changes no runtime behavior.
+own tests and review; the original design issue changed no runtime behavior.
 
 **First concrete follow-up:** the Phase 1 item 1 contract/code-registry issue
 must land first; it defines the shared envelope, fixtures, redaction and

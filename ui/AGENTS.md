@@ -71,12 +71,31 @@ open list. Do not copy generic React advice or duplicate the root process rules.
     `/batches/{batchId}` after success. `BatchPage` (`/batches/:batchId`):
     batch details, child-run links, cancel for queued children, and a link to
     start a new batch.
+  - `WorkflowBuilderPage` (`/workflow-builder`): starter templates, copy a
+    published package or import a package zip; edits workflow profile, required
+    capabilities, models and typed fields, inputs, final outputs, steps
+    (contract-driven configuration, inputs, outputs, dependencies, conditions
+    and connection binding) and structure order; saves, validates, exports and
+    deletes drafts; starts draft test runs; lists, inspects, exports and
+    publishes versions. `?draft=` selects a draft and `?copy=` preloads a copy.
+    It needs `workflow.read`; without `workflow.write` it shows a read-only
+    notice and disabled edit controls but still validates and exports saved
+    drafts, and draft test runs need `workflow.execute` with the `run` scope.
+  - `OrganizationsPage` (`/organizations`): pending invitations with
+    accept/reject; organization list with active badge, status, roles and
+    Make active/Manage actions; create organization; organization profile and
+    lifecycle (disable/enable/remove, except `org_local`); members and role
+    drafts with save/remove; create local user; invitations with create/revoke;
+    and ownership transfer. Controls follow the selected organization's
+    permissions; refreshes use an alive guard and an incrementing generation so
+    older responses after rapid active-organization changes are ignored.
   - `SettingsPage` (`/settings`): host info/readiness, safe host settings,
-    providers and models, TLS, backups, diagnostics bundle, queryable
-    errors/warnings (`DiagnosticOccurrencesPanel` with filters, fingerprint
-    groups, pagination, details and run/step links), password change, document,
-    API tokens, devices/pairing, API details, sign-out. `NotFoundPage`: `*` route
-    in shell.
+    providers and models, user connections and installation defaults,
+    preferences, TLS, backups, diagnostics bundle, queryable errors/warnings
+    (`DiagnosticOccurrencesPanel` with filters, fingerprint groups, pagination,
+    details and run/step links), password change, document, API tokens,
+    devices/pairing, API details, data summary and sign-out. `NotFoundPage`: `*`
+    route in shell.
 - Auth/connect shells also live in `src/pages/`: `LoginPage`, `SetupPage`, and
   `ConnectPage` render `<main className="connect auth-shell">` with their own
   heading, not `Layout` or `PageHeader`. `ErrorBoundary` and session loading
@@ -92,7 +111,14 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   `HostBackupsPanel`, `HostDiagnosticsPanel`, `DiagnosticOccurrencesPanel`,
   `ApiTokensPanel`, `RunHistory`,
   `RunDeliverables`, `QaBlockerList`, `ApprovalReviewPanel`,
-  `ApprovalOutcomeCard`, `BatchCreateForm`, `SectionNav`). `RunHistory` is
+  `ApprovalOutcomeCard`, `BatchCreateForm`, `SectionNav`, the connection and
+  preference panels (`ConnectionsPanel`, `ConnectionCard`,
+  `CreateConnectionForm`, `ConnectionCredentialForm`, `GrantCard`, `GrantForm`,
+  `ProjectConnectionsPanel`, `UserPreferencesPanel`) and the workflow builder
+  components (`WorkflowBuilderControls`, `WorkflowBuilderModelEditor`,
+  `WorkflowBuilderStepEditor`, `WorkflowPackageList`, `WorkflowPackageReference`,
+  `WorkflowPackageTags`, `WorkflowRunForm`, `WorkflowInputEditor`,
+  `PackageDiagnostics`)). `RunHistory` is
   presentational and renders step attempts and artifact references; the focused
   project children own their fetch, error, retry, and busy state; do not move
   that state back into `ProjectPage`. `ApprovalReviewPanel` owns approval
@@ -113,7 +139,8 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   protocol, host and path. `src/lib/download.ts` saves downloaded text as a
   browser file.
 - `src/api/client.ts` is the main-app API facade: it composes domain modules
-  (`authApi`, `settingsApi`, `connectionsApi`, `workflowsApi`, `runsApi`,
+  (`authApi`, `settingsApi`, `diagnosticsApi`, `connectionsApi`,
+  `organizationsApi`, `workflowsApi`, `workflowBuilderApi`, `runsApi`,
   `projectsApi`, `artifactsApi`, `batchesApi`) and re-exports API types.
   Transport and shared error handling live in `src/api/http.ts`; type aliases
   live in `src/api/types.ts`. `src/lib/` holds formatting,
@@ -123,12 +150,18 @@ open list. Do not copy generic React advice or duplicate the root process rules.
 
 ## State, routing, async ownership
 
-- Routes inside `Layout`: `/`, `/projects`, `/projects/:projectId`, `/artifacts`,
-  `/runs`, `/runs/:runId`, `/approvals`, `/batches`, `/batches/:batchId`,
-  `/settings`, `*`; the app root wraps content in
-  `ErrorBoundary`. `/setup` is special: `App.tsx` checks
+- Routes inside `Layout`: `/`, `/workflow-builder`, `/projects`,
+  `/projects/:projectId`, `/artifacts`, `/runs`, `/runs/:runId`, `/approvals`,
+  `/batches`, `/batches/:batchId`, `/organizations`, `/settings`, `*`; the app
+  root wraps content in `ErrorBoundary`. `/setup` is special: `App.tsx` checks
   `window.location.pathname === '/setup'` before the session check and renders
   `SetupPage` outside the main routes.
+- `App.tsx` wraps the routes in `SessionPermissionsProvider` and
+  `OrganizationProvider`. `Layout` reads the active organization from that
+  context and keys the outlet by active organization (except `/organizations`).
+  The header `Active organization` selector is shown when the session has
+  visible organizations; switching reloads organization-scoped data and sends
+  `/projects/:id`, `/runs/:id` and `/batches/:id` back to their list routes.
 - Route-parameter pages use a thin wrapper that reads the parameter and keys
   the inner component: `ProjectPage` keys `ProjectPageContent` by `projectId`;
   `RunPage` keys `RunPageContent` by `runId`; `BatchPage` keys `BatchPageContent`
@@ -149,7 +182,9 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   `ProjectQaPanel`, `ApprovalsPage`, `ApprovalReviewPanel`,
   `ApprovalOutcomeCard`, `BatchCreateForm`, `HostSettingsPanel`,
   `ProviderSettingsPanel`, `HostTlsPanel`, `HostBackupsPanel`,
-  `HostDiagnosticsPanel`, `DiagnosticOccurrencesPanel` and `ApiTokensPanel` use
+  `HostDiagnosticsPanel`, `DiagnosticOccurrencesPanel`, `ApiTokensPanel`,
+  `ConnectionsPanel`, `ProjectConnectionsPanel`, `UserPreferencesPanel`,
+  `WorkflowBuilderPageContent` and `OrganizationsPageContent` use
   `alive`/`active` refs or local flags. `BatchCreateForm` owns workflow list/detail loading, item drafts,
   validation, submit error retry with the latest values and the synchronous
   duplicate-submit guard; `BatchesPage` keeps the form open state in the URL
@@ -244,10 +279,13 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   `partial`; `empty` still offers cancel. Batch statuses `partial` and `empty`
   have `StatusBadge` labels and styles.
 - `SettingsPage` owns independent state for document, devices/access, pairing,
-  and password change, and passes `admin` plus current scopes to the settings
-  panels. `ApiTokensPanel` and the devices form render only for Network admins;
-  read-scope panels show data and clear permission notes when admin actions are
-  unavailable. `HostSettingsPanel` keeps its draft on save errors and shows
+  and password change, and picks section links from `can(...)` permissions.
+  Settings panels read permissions via `useSessionPermissions`; admin controls
+  are gated by the permission each panel needs, and read-only sessions see data
+  with clear permission notes when an action is unavailable. `ApiTokensPanel`
+  and `DeviceAccessPanel` render only in Network mode with `auth.manage`;
+  `PasswordChange` renders for Network self-service sessions.
+  `HostSettingsPanel` keeps its draft on save errors and shows
   `restartRequired`; `ProviderSettingsPanel` composes `ProviderCard` and
   `useProviderActions` in `src/lib/useProviderActions.ts`, which owns the
   provider action busy/error/success lifecycle and per-provider credential,
@@ -267,11 +305,15 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   the public readiness summary; `SettingsPage` passes `{ full: true }` to keep
   the full component check details. `PasswordChange` refreshes the device list
   after a successful change.
-- No global state library/context. Session state is server cookies; the only
-  persistent UI values are `storivara.host` and `storivara.hostFingerprint` in
-  `localStorage` (`src/lib/host.ts`), plus the native pinned host store.
-  `api.me()` records the current scopes in `src/api/session.ts` for scope-error
-  text; `src/api/session.ts` also owns the session-expiry listener set.
+- No global state library. Session state is server cookies;
+  `SessionPermissionsProvider` supplies the session actor, scopes and
+  permissions, and `OrganizationProvider` supplies visible organizations,
+  active organization and switching state. The only persistent UI values are
+  `storivara.host` and `storivara.hostFingerprint` in `localStorage`
+  (`src/lib/host.ts`), the native pinned host store, and the export
+  session-storage key in `src/lib/exportStorage.ts`. `api.me()` records the
+  current scopes in `src/api/session.ts` for scope-error text;
+  `src/api/session.ts` also owns the session-expiry listener set.
 
 ## API client and generated types
 
@@ -372,21 +414,32 @@ open list. Do not copy generic React advice or duplicate the root process rules.
 - Setup is loopback-only on `/setup`; it validates the token, a two-character
   owner name, and a 12-character password before sending. Success shows the
   restart instruction and does not navigate automatically.
-- Password change is available in Settings for a Network admin session. It
-  requires the current password, a 12-character new password, and a matching
-  confirmation. A wrong current password is a 401 but is not treated as session
-  expiry. Success keeps the current session, clears the fields, and refreshes
-  the device list.
-- Admin capabilities are hidden without an `admin` scope: `ProjectPage`
-  silently hides archive/restore if `api.me()` fails or lacks `admin`;
-  `SettingsPage` hides admin settings controls, tokens, devices and password
-  change and shows `PermissionDenied` plus per-section permission notes with
-  the current scopes for network non-admins.
-  `ProjectActions` renders archive/restore only for admins. `ProjectExportPanel`
-  shows export only with `run` scope, hides it while the review gate is open or
-  no artifact is approved, hides it for archived projects until restored, and
-  gates download on `read` scope. `ProjectEditForm` and `ProjectUploads` render
-  only with `run` scope; uploads show `PermissionDenied` without it.
+- Password change is available in Settings for a Network self-service session
+  (a human session with admin credentials). It requires the current password, a
+  12-character new password, and a matching confirmation. A wrong current
+  password is a 401 but is not treated as session expiry. Success keeps the
+  current session, clears the fields, and refreshes the device list.
+- Role- and scope-gated controls use `useSessionPermissions` (`can(permission,
+  fallbackScope)`). The permission matrix lives in
+  `docs/design/organization-rbac.md` and route policies; UI components check the
+  permission each action needs. `ProjectActions` uses `project.archive` or
+  `project.restore`; `ProjectEditForm` uses `project.update`; `ProjectUploads`
+  uses `artifact.write`; `ProjectExportPanel` uses `project.export` to show
+  export and `artifact.read` for download; `ProjectConnectionsPanel` uses
+  `project.connections.manage`. Settings: `HostSettingsPanel`,
+  `ProviderSettingsPanel`, `HostTlsPanel` and `HostBackupsPanel` read with
+  `installation.read` and change with `installation.manage`;
+  `HostDiagnosticsPanel` needs `installation.manage` for the whole card.
+  `DiagnosticOccurrencesPanel` renders only when `installation.manage` is
+  allowed, with no separate permission message. `ConnectionsPanel` gates
+  management with `connection.manage`; `UserPreferencesPanel` uses the
+  self-service session rule; `ApiTokensPanel` and `DeviceAccessPanel` render
+  only in Network mode with `auth.manage`; `PasswordChange` renders for Network
+  self-service sessions. `WorkflowBuilderPage` shows a read-only notice without
+  `workflow.write`; `OrganizationsPage` gates each action with the selected
+  organization's permissions. `ProjectExportPanel` hides export while the review
+  gate is open or no artifact is approved and hides it for archived projects
+  until restored.
 
 ## Errors, loading, busy, and confirmation
 
@@ -463,13 +516,14 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   the brand link's accessible name `StoryForge` and do not add ad hoc icon
   image markup. `index.html` and `connect.html` set the emblem as the SVG
   favicon.
-- `Layout` provides a skip link (`#main-content`), a labeled primary `<nav>`
-  with active `NavLink` state, and `<main id="main-content" tabIndex={-1}>`.
+- `Layout` provides a skip link (`#main-content`), the organization selector
+  when the session has visible organizations, a labeled primary `<nav>` with
+  active `NavLink` state, and `<main id="main-content" tabIndex={-1}>`.
   The skip link is off-screen with `translateY` and becomes visible on focus.
   Preserve the target id and tabIndex when changing the shell. Route path
   changes focus `<main>` after the first render; the offline/online window
   events drive a `role="status"` `.offline-notice` in the shell. At or below
-  800 px the seven primary links collapse into a labelled `Menu` disclosure
+  800 px the eight primary links collapse into a labelled `Menu` disclosure
   (`aria-expanded`, `aria-controls="primary-navigation"`, `data-open`) that
   shows the active section label and expands into a full-width list; wider
   layouts keep the single-row nav.
@@ -658,11 +712,12 @@ open list. Do not copy generic React advice or duplicate the root process rules.
      For a layout-only pass, a temporary same-origin Node server can serve
      `ui/dist` and mock `/api/*` responses in the system temp folder; delete
      the script when done.
-  3. Visit `/`, `/projects`, `/projects/{id}`, `/runs`, `/runs/{id}`,
-     `/approvals`, `/artifacts`, `/batches`, `/batches/{id}`, `/settings`, and a
-     missing route at about 375 px and 1280 px. Check no page horizontal
-     overflow, wide tables scroll only inside `.table-wrap`, no visible control
-     is unlabeled, and every route has one `h1`.
+  3. Visit `/`, `/workflow-builder`, `/projects`, `/projects/{id}`, `/runs`,
+     `/runs/{id}`, `/approvals`, `/artifacts`, `/batches`, `/batches/{id}`,
+     `/organizations`, `/settings`, and a missing route at about 375 px and
+     1280 px. Check no page horizontal overflow, wide tables scroll only inside
+     `.table-wrap`, no visible control is unlabeled, and every route has one
+     `h1`.
   4. Check keyboard order and focus visibility in the real browser, including
      the first Tab landing on the skip link, route transitions and dialogs.
      Emulate offline/online, dark mode, reduced motion and coarse touch where

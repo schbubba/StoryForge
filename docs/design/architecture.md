@@ -6,14 +6,15 @@ questions in issue #386 and the runtime questions in
 `docs/design/declarative-workflows.md`. It does not implement the design.
 
 Commands shown as `storyforge host …` are target commands. The host today has
-`web`, `project`, `diagnostics` and the `workflow` group; it has no `host` group.
+`web`, `project`, `diagnostics`, `audit` and the `workflow` group; it has no
+`host` group.
 
 Every endpoint in §6.3 is the target. Section 2.1 lists what the host serves
 today. The remaining route gaps are named in §2.1.
 
-Related research: [`project-model.md`](project-model.md) covers the project
-boundary, [`protected-workflows.md`](protected-workflows.md) covers package
-trust and privileged step access, [`user-ownership-layer.md`](user-ownership-layer.md)
+Related research: [`protected-workflows.md`](protected-workflows.md) covers
+package trust and privileged step access,
+[`user-ownership-layer.md`](user-ownership-layer.md)
 covers user ownership, service connections and project grants,
 [`review-cadence.md`](review-cadence.md) covers the maintainability review
 and nightly review cadence, [`resource-aware-scheduling.md`](resource-aware-scheduling.md)
@@ -21,8 +22,10 @@ covers deferred work and resource limits, [`provider-specialization.md`](provide
 covers domain metadata and evaluation, and [`vocabulary-frequency.md`](vocabulary-frequency.md)
 covers usage word counts.
 
-Checked against the merged implementation on 2026-12-16. M11 (project model) is
-complete. Phases 0, 2 and 3 are done. Phases 1, 4, 5, 6 and 8 are partial.
+Checked against the merged implementation on 2026-12-16 and updated for
+organization management, the workflow builder and the current UI on 2026-12-20.
+M11 (project model) is complete. Phases 0, 2 and 3 are done. Phases 1, 4, 5, 6
+and 8 are partial.
 
 The words in this document have these meanings:
 
@@ -60,8 +63,6 @@ The design must meet these goals:
 - Multi-user collaboration or shared workspaces.
 - Cloud sync, cloud hosting or a vendor account.
 - A native desktop or mobile UI. Capacitor wraps the same web client.
-- A visual workflow editor.
-- Conditional step execution and loops.
 - Nested model schemas and model reference cycles.
 - A marketplace for third-party code.
 - Generated video with a real engine.
@@ -73,9 +74,9 @@ The facts below come from the repository at this design.
 
 | Area | Today | Gap for the target |
 |---|---|---|
-| Host | `StoryForge.App` is a console host and composition root. `Application.cs` dispatches `workflow`, `project`, `web` and `diagnostics`. | The host is not a reusable application service layer. There is no `host` command group. |
-| Review UI | `ui/` is a React and Vite single-page app with generated API types, served by `web --ui`. Pages cover workflows, projects, project detail, runs, run detail, the approval inbox, batches, batch detail, settings, setup and login. Project detail shows an overview with edit and archive/restore, file uploads, runs, the approval queue, declared workflow deliverables with produced artifact versions, an export section with the review gate, the host's one Markdown format, progress and completion state, one download action and source artifact/run lineage, artifact versions, preview and diff; completed export metadata stays in session storage for reload consistency while the gate and deliverables reload from the API; the dedicated artifact browser at `/artifacts` searches families and versions, shows lineage and provenance with run/step links, previews text, JSON, image, audio and video content through the range-enabled content endpoint, compares versions with a line diff, and shows artifact decision controls with note and confirmation, human ratings, revision requests and revision accept/reject/rollback states; it keeps artifact review separate from the run approval gate. Project detail adds a QA review section with the export gate, blocker links to artifact versions, stored QA reports, latest QA review/calibration and a run-report action; a blocked export names the open QA gate and its blockers. The approval inbox at `/approvals` gathers waiting steps across active and archived projects, oldest first, with project/run links and `?run=...&step=...` deep links; its review panel shows the prompt and resolved subject, cover and README content next to a required Approve/Reject choice and optional note, blocks duplicate submits, keeps the note on failure, refreshes closed or already-decided approvals with a clear message, and shows the resulting run state and next step. Uploads on active projects link to the workflow catalog handoff; binary inputs are sent as an upload artifact reference and staged by the runtime, and markdown briefs map into object input fields. The catalog renders model-driven input forms with a JSON fallback, validates fields before start, and sends an idempotency key for an unchanged retry. Archived projects show download only. Unsaved edit drafts survive a project reload, and stale writes show a conflict with reload. The project list supports an archived filter, create and load-more paging. The runs list filters by project, workflow and status, refreshes active rows and uses load-more paging. Run detail shows declared workflow deliverables with produced artifact versions and lineage, attempt history with timing, diagnostics, request IDs and output references, live events, cancel confirmation, failed-step and failed-run retry, resume, and explanations for unavailable actions; active runs poll while SSE reconnects without duplicate or reordered events. Batch pages list and inspect batches, link child runs, and confirm cancel for queued children. Settings shows host mode and readiness, safe host settings with restart status, provider list with endpoint verification, enablement and model load/unload, TLS status with generate/import/CA download, backup listing and creation, diagnostics bundle creation and download, password change, API token creation with one-time reveal and revoke, devices and pairing, the API version and sign out. | Media playback depends on browser codec support; unsupported media shows a message and download. |
-| App API | Workflow list, detail, validate and contracts; durable runs with events, cancel, resume and approval; projects with safe settings, archive, restore, approval queue, uploads and exports; project runs; batches; artifact families, versions, content, diff, decisions, ratings and revisions; QA routes; auth, devices and pairing; user preferences; settings, providers, models, TLS, backups and diagnostics; connection metadata, vault credential proxy and project connection grants; health, info and request ids. | Target families still missing: project hierarchy, context, story bible, characters, canon, the review inbox and the QA continuity check. See §2.1. |
+| Host | `StoryForge.App` is a console host and composition root. `Application.cs` dispatches `workflow`, `project`, `web`, `diagnostics` and `audit`. | The host is not a reusable application service layer. There is no `host` command group. |
+| Review UI | `ui/` is a React and Vite single-page app with generated API types, served by `web --ui`. Pages cover workflows, the workflow builder, projects, project detail, runs, run detail, the approval inbox, batches, batch detail, organizations, settings, setup and login. Project detail shows an overview with edit and archive/restore, file uploads, runs, the approval queue, declared workflow deliverables with produced artifact versions, an export section with the review gate, the host's one Markdown format, progress and completion state, one download action and source artifact/run lineage, artifact versions, preview and diff; completed export metadata stays in session storage for reload consistency while the gate and deliverables reload from the API; the dedicated artifact browser at `/artifacts` searches families and versions, shows lineage and provenance with run/step links, previews text, JSON, image, audio and video content through the range-enabled content endpoint, compares versions with a line diff, and shows artifact decision controls with note and confirmation, human ratings, revision requests and revision accept/reject/rollback states; it keeps artifact review separate from the run approval gate. Project detail adds a QA review section with the export gate, blocker links to artifact versions, stored QA reports, latest QA review/calibration and a run-report action; a blocked export names the open QA gate and its blockers. The approval inbox at `/approvals` gathers waiting steps across active and archived projects, oldest first, with project/run links and `?run=...&step=...` deep links; its review panel shows the prompt and resolved subject, cover and README content next to a required Approve/Reject choice and optional note, blocks duplicate submits, keeps the note on failure, refreshes closed or already-decided approvals with a clear message, and shows the resulting run state and next step. Uploads on active projects link to the workflow catalog handoff; binary inputs are sent as an upload artifact reference and staged by the runtime, and markdown briefs map into object input fields. The catalog renders model-driven input forms with a JSON fallback, validates fields before start, and sends an idempotency key for an unchanged retry. Archived projects show download only. Unsaved edit drafts survive a project reload, and stale writes show a conflict with reload. The project list supports an archived filter, create and load-more paging. The runs list filters by project, workflow and status, refreshes active rows and uses load-more paging. Run detail shows declared workflow deliverables with produced artifact versions and lineage, attempt history with timing, diagnostics, request IDs and output references, live events, cancel confirmation, failed-step and failed-run retry, resume, and explanations for unavailable actions; active runs poll while SSE reconnects without duplicate or reordered events. Batch pages list and inspect batches, link child runs, and confirm cancel for queued children. The workflow builder at `/workflow-builder` creates, copies or imports drafts, edits workflow profile, models, inputs, outputs and steps with contract-driven rules, validates, tests, publishes, exports and deletes drafts; read-only sessions see disabled editing controls. The Organizations page at `/organizations` manages organization creation, active-organization switching, profiles, lifecycle, members and roles, invitations and ownership transfer; the header has an active organization selector. Settings shows host mode and readiness, safe host settings with restart status, provider list with endpoint verification, enablement and model load/unload, user connections, preferences, TLS status with generate/import/CA download, backup listing and creation, diagnostics bundle creation and download, queryable errors and warnings, password change, API token creation with one-time reveal and revoke, devices and pairing, the API version, data summary and sign out. | Media playback depends on browser codec support; unsupported media shows a message and download. |
+| App API | Workflow list, detail, validate and contracts; workflow-builder templates, drafts, validation, draft test runs, publish, import/export and versions; organizations, active organization selection, membership, roles, invitations, lifecycle, ownership transfer and service identities; durable runs with events, cancel, resume and approval; projects with safe settings, archive, restore, approval queue, uploads and exports; project runs; batches; artifact families, versions, content, diff, decisions, ratings and revisions; QA routes; auth, devices and pairing; user preferences; settings, providers, models, TLS, backups and diagnostics; connection metadata, vault credential proxy and project connection grants; health, info and request ids. | Target families still missing: project hierarchy, context, story bible, characters, canon, the review inbox and the QA continuity check. See §2.1. |
 | Conductor | Discovers and validates packages, stores runs, executes steps, pauses for approval, snapshots packages and stores artifacts under the project directory. | It runs one package at a time; there is no parallel scheduler. |
 | Python | FastAPI service for inference, media, providers, auth, admin settings and the workflow step runtime. It has an OpenAPI document and a generated C# client. | The text handlers have a real model run; the media handlers have fake-engine coverage only. |
 | Storage | SQLite `runs.db` for projects (with `owner_user_id` and `organization_id`), runs, steps, events, artifacts and approvals, `app.db` for users, organizations, role assignments, service identities, safe user preferences, the owner account and linked credentials, tokens, connection metadata and project connection grants, and `audit.db` as the separate append-only hash-chained security audit store. Artifact files and package snapshots live under `projects/<projectId>/`. A project backup is one zip. | The target per-project `project.db` and temporary run workspaces are not built. |
@@ -92,8 +93,10 @@ these route families today:
 |---|---|
 | Contract | `GET /openapi.app.json` |
 | System | `GET /api/health`, `/api/health/ready`, `/api/health/ready/summary`, `/api/info`; `X-Request-Id` on every response; `Idempotency-Key` on a run start, kept 24 hours |
-| Auth | `POST /api/auth/setup`; `POST /api/auth/login`, `/logout`, `/password`; `GET /api/auth/me` (with `userId` and `displayName`); `GET` and `PATCH /api/user/preferences`; device list and revoke; API token list, create and revoke; pairing-code create; `GET` and `POST /pair` |
+| Auth | `POST /api/auth/setup`; `POST /api/auth/login`, `/logout`, `/password`; `GET /api/auth/me` (with identity, permissions and visible organizations); `GET` and `PATCH /api/user/preferences`; device list and revoke; API token list, create and revoke; pairing-code create; `GET` and `POST /pair` |
 | Workflows | `GET /api/workflows`, `/api/workflows/{id}/{version}`; `POST /api/workflows/validate`; `GET /api/workflow-contracts` |
+| Workflow builder | `GET /api/workflow-builder/templates`; drafts (`GET`, `POST`, `GET`, `PUT`, `DELETE`); `POST .../validate`, `.../test`, `.../publish`; draft export; import; published versions; workflow version export |
+| Organizations | `GET` and `POST /api/organizations`; `GET` and `PATCH /api/organizations/{organizationId}`; `GET` and `PUT /api/organizations/active`; disable, enable and remove; members and roles; invitations and accept/reject; ownership transfer; local users; service identities; project membership and transfer |
 | Projects | `GET` and `POST /api/projects`; `GET` and `PATCH /api/projects/{projectId}` with `ETag` and `If-Match`; archive and restore; `GET /api/projects/{projectId}/approvals`; `POST /api/projects/{projectId}/uploads` and `GET /api/projects/{projectId}/uploads/{artifactId}`; `POST /api/projects/{projectId}/exports`; `GET /api/exports/{exportId}` |
 | Runs | `GET` and `POST /api/runs`; `GET /api/projects/{projectId}/runs`; `GET /api/runs/{runId}`; `GET /api/runs/{runId}/artifacts`; step attempts; step and run retry; `POST /api/runs/{runId}/cancel`; `POST /api/runs/{runId}/resume`; decision on one waiting step; `GET /api/runs/{runId}/events` (SSE) |
 | Batches | `GET` and `POST /api/batches`; `GET /api/batches/{batchId}`; `POST /api/batches/{batchId}/cancel` |
@@ -1387,9 +1390,12 @@ committed version.
 
 ## 10. UI architecture
 
+**Status:** target design. The current UI stack, routes and screens are
+described in [`ui/README.md`](../../ui/README.md).
+
 ### 10.1 Stack
 
-- React 18 and TypeScript.
+- React 19 and TypeScript.
 - Vite for the build.
 - TanStack Query for server state.
 - React Router for routes.
@@ -1726,7 +1732,6 @@ This design does not fit these goals:
 - Cloud sync or access from outside the LAN without a VPN or proxy.
 - Installing third-party step code from a package. Step handlers are C# and
   Python code, reviewed with the app.
-- A fully visual workflow editor. The format and API can support one later.
 - Cloud multi-tenant hosting. One host serves one data directory and its local
   organizations.
 
