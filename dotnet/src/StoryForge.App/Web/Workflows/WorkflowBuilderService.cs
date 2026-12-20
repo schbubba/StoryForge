@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using StoryForge.App.Web.Projects;
@@ -145,7 +144,7 @@ public sealed class WorkflowBuilderService
         }
         else
         {
-            record = Starter(request.Template, draftId, now);
+            record = WorkflowBuilderStarters.Create(request.Template, draftId, now);
         }
 
         Save(organizationId, record);
@@ -172,18 +171,18 @@ public sealed class WorkflowBuilderService
             content.Name?.Trim() ?? string.Empty,
             content.Version?.Trim() ?? string.Empty,
             content.Description?.Trim() ?? string.Empty,
-            NullIfBlank(content.Category),
-            NullIfBlank(content.Subcategory),
-            CopyDictionary(content.Metadata),
+            WorkflowBuilderNormalization.NullIfBlank(content.Category),
+            WorkflowBuilderNormalization.NullIfBlank(content.Subcategory),
+            WorkflowBuilderNormalization.CopyDictionary(content.Metadata),
             (content.RequiredCapabilities ?? [])
                 .Where(capability => !string.IsNullOrWhiteSpace(capability))
                 .Select(capability => capability.Trim())
                 .Distinct(StringComparer.Ordinal)
                 .ToList(),
-            NormalizeInputs(content.Inputs),
-            NormalizeOutputs(content.Outputs),
-            NormalizeModels(content.Models),
-            NormalizeSteps(content.Steps),
+            WorkflowBuilderNormalization.NormalizeInputs(content.Inputs),
+            WorkflowBuilderNormalization.NormalizeOutputs(content.Outputs),
+            WorkflowBuilderNormalization.NormalizeModels(content.Models),
+            WorkflowBuilderNormalization.NormalizeSteps(content.Steps),
             existing.CreatedAt,
             now,
             existing.AdditionalFiles);
@@ -575,272 +574,6 @@ public sealed class WorkflowBuilderService
         }
     }
 
-    private WorkflowBuilderDraftRecord Starter(
-        string? template,
-        string draftId,
-        DateTimeOffset now)
-    {
-        var selected = string.IsNullOrWhiteSpace(template)
-            ? "blank"
-            : template.Trim().ToLowerInvariant();
-        return selected switch
-        {
-            "blank" => Blank(draftId, now),
-            "text-generation" => TextGenerationStarter(draftId, now),
-            "review-pipeline" => ReviewPipelineStarter(draftId, now),
-            _ => throw new ArgumentException(
-                $"Unknown workflow template '{template}'. Use blank, text-generation, review-pipeline or copy."),
-        };
-    }
-
-    private static WorkflowBuilderDraftRecord Blank(
-        string draftId,
-        DateTimeOffset now) => new(
-            draftId,
-            WorkflowBuilderPackage.DefaultSchema,
-            string.Empty,
-            string.Empty,
-            "1.0.0",
-            string.Empty,
-            null,
-            null,
-            new Dictionary<string, string>(StringComparer.Ordinal),
-            [],
-            [],
-            [],
-            [],
-            [],
-            now,
-            now);
-
-    private static WorkflowBuilderDraftRecord TextGenerationStarter(
-        string draftId,
-        DateTimeOffset now)
-    {
-        const string requestPath = "models/request.yaml";
-        const string responsePath = "models/response.yaml";
-        return new WorkflowBuilderDraftRecord(
-            draftId,
-            WorkflowBuilderPackage.DefaultSchema,
-            "text-workflow",
-            "Text generation workflow",
-            "1.0.0",
-            "Generates a text response from a short brief.",
-            "general",
-            null,
-            new Dictionary<string, string>(StringComparer.Ordinal),
-            ["text-generation@1.0.0"],
-            [
-                new WorkflowInputDto(
-                    "brief",
-                    requestPath,
-                    true,
-                    "The brief for the generated text."),
-            ],
-            [
-                new WorkflowOutputDto("text", responsePath, "generate.text"),
-            ],
-            [
-                new WorkflowModelDto(
-                    "request",
-                    "Request",
-                    "1.0.0",
-                    "object",
-                    "The brief supplied to the text step.",
-                    requestPath,
-                    [
-                        new WorkflowModelFieldDto(
-                            "topic",
-                            "string",
-                            true,
-                            "What the output should cover.",
-                            null,
-                            null,
-                            new Dictionary<string, string>(StringComparer.Ordinal)),
-                        new WorkflowModelFieldDto(
-                            "details",
-                            "string",
-                            false,
-                            "Optional details to include.",
-                            null,
-                            null,
-                            new Dictionary<string, string>(StringComparer.Ordinal)),
-                    ]),
-                new WorkflowModelDto(
-                    "response",
-                    "Response text",
-                    "1.0.0",
-                    "text",
-                    "Generated response text.",
-                    responsePath,
-                    []),
-            ],
-            [
-                new WorkflowStepDto(
-                    "generate",
-                    "text.generate",
-                    "1.0.0",
-                    "Generate the response from the brief.",
-                    new Dictionary<string, string>(StringComparer.Ordinal),
-                    new Dictionary<string, string>(StringComparer.Ordinal)
-                    {
-                        ["instruction"] = "Write a clear response from the brief.",
-                        ["template"] = "{{instruction}}\n\nBrief:\n{{request}}",
-                        ["format"] = "text",
-                    },
-                    [
-                        new WorkflowStepInputDto("request", requestPath, "inputs.brief"),
-                    ],
-                    [
-                        new WorkflowStepOutputDto("text", responsePath),
-                    ],
-                    [],
-                    null),
-            ],
-            now,
-            now);
-    }
-
-    private static WorkflowBuilderDraftRecord ReviewPipelineStarter(
-        string draftId,
-        DateTimeOffset now)
-    {
-        const string requestPath = "models/request.yaml";
-        const string draftPath = "models/draft.yaml";
-        const string reviewPath = "models/review.yaml";
-        return new WorkflowBuilderDraftRecord(
-            draftId,
-            WorkflowBuilderPackage.DefaultSchema,
-            "review-workflow",
-            "Draft and review workflow",
-            "1.0.0",
-            "Drafts a response from a brief and reviews it with a rubric.",
-            "general",
-            null,
-            new Dictionary<string, string>(StringComparer.Ordinal),
-            ["text-generation@1.0.0"],
-            [
-                new WorkflowInputDto(
-                    "brief",
-                    requestPath,
-                    true,
-                    "The brief for the draft."),
-            ],
-            [
-                new WorkflowOutputDto("review", reviewPath, "review.result"),
-            ],
-            [
-                new WorkflowModelDto(
-                    "request",
-                    "Request",
-                    "1.0.0",
-                    "object",
-                    "The brief supplied to the workflow.",
-                    requestPath,
-                    [
-                        new WorkflowModelFieldDto(
-                            "title",
-                            "string",
-                            true,
-                            "Working title.",
-                            null,
-                            null,
-                            new Dictionary<string, string>(StringComparer.Ordinal)),
-                        new WorkflowModelFieldDto(
-                            "premise",
-                            "string",
-                            true,
-                            "What the draft should cover.",
-                            null,
-                            null,
-                            new Dictionary<string, string>(StringComparer.Ordinal)),
-                    ]),
-                new WorkflowModelDto(
-                    "draft",
-                    "Draft text",
-                    "1.0.0",
-                    "text",
-                    "Generated draft text.",
-                    draftPath,
-                    []),
-                new WorkflowModelDto(
-                    "review",
-                    "Review result",
-                    "1.0.0",
-                    "object",
-                    "Structured review of the draft.",
-                    reviewPath,
-                    [
-                        new WorkflowModelFieldDto(
-                            "score",
-                            "integer",
-                            true,
-                            "Overall score from 1 to 5.",
-                            null,
-                            null,
-                            new Dictionary<string, string>(StringComparer.Ordinal)
-                            {
-                                ["minimum"] = "1",
-                                ["maximum"] = "5",
-                            }),
-                        new WorkflowModelFieldDto(
-                            "notes",
-                            "string",
-                            true,
-                            "Short review notes.",
-                            null,
-                            null,
-                            new Dictionary<string, string>(StringComparer.Ordinal)),
-                    ]),
-            ],
-            [
-                new WorkflowStepDto(
-                    "draft",
-                    "text.generate",
-                    "1.0.0",
-                    "Draft the response from the brief.",
-                    new Dictionary<string, string>(StringComparer.Ordinal),
-                    new Dictionary<string, string>(StringComparer.Ordinal)
-                    {
-                        ["instruction"] = "Write a clear draft from the brief.",
-                        ["template"] = "{{instruction}}\n\nBrief:\n{{request}}",
-                        ["format"] = "text",
-                    },
-                    [
-                        new WorkflowStepInputDto("request", requestPath, "inputs.brief"),
-                    ],
-                    [
-                        new WorkflowStepOutputDto("text", draftPath),
-                    ],
-                    [],
-                    null),
-                new WorkflowStepDto(
-                    "review",
-                    "text.review",
-                    "1.0.0",
-                    "Review the draft against the brief.",
-                    new Dictionary<string, string>(StringComparer.Ordinal),
-                    new Dictionary<string, string>(StringComparer.Ordinal)
-                    {
-                        ["rubric"] = "Check clarity, completeness and usefulness.",
-                        ["template"] =
-                            "{{rubric}}\n\nDraft:\n{{text}}\n\nBrief:\n{{brief}}\n\nReturn one JSON object with score and notes.",
-                        ["format"] = "json",
-                    },
-                    [
-                        new WorkflowStepInputDto("text", draftPath, "draft.text"),
-                        new WorkflowStepInputDto("brief", requestPath, "inputs.brief"),
-                    ],
-                    [
-                        new WorkflowStepOutputDto("result", reviewPath),
-                    ],
-                    ["draft"],
-                    null),
-            ],
-            now,
-            now);
-    }
-
     private (WorkflowPackage? Package, List<WorkflowBuilderDiagnosticDto> Diagnostics)
         LoadRecord(
             WorkflowBuilderDraftRecord record,
@@ -1023,114 +756,6 @@ public sealed class WorkflowBuilderService
         return candidate;
     }
 
-    private static List<WorkflowInputDto> NormalizeInputs(
-        IReadOnlyList<WorkflowInputDto>? inputs) =>
-        (inputs ?? [])
-            .Where(input => input is not null)
-            .Select(input => new WorkflowInputDto(
-                input.Name?.Trim() ?? string.Empty,
-                input.Model?.Trim() ?? string.Empty,
-                input.Required,
-                NullIfBlank(input.Description)))
-            .ToList();
-
-    private static List<WorkflowOutputDto> NormalizeOutputs(
-        IReadOnlyList<WorkflowOutputDto>? outputs) =>
-        (outputs ?? [])
-            .Where(output => output is not null)
-            .Select(output => new WorkflowOutputDto(
-                output.Name?.Trim() ?? string.Empty,
-                output.Model?.Trim() ?? string.Empty,
-                output.From?.Trim() ?? string.Empty))
-            .ToList();
-
-    private static List<WorkflowModelDto> NormalizeModels(
-        IReadOnlyList<WorkflowModelDto>? models) =>
-        (models ?? [])
-            .Where(model => model is not null)
-            .Select(model =>
-            {
-                var id = model.Id?.Trim() ?? string.Empty;
-                var path = model.Path?.Trim() ?? string.Empty;
-                if (path.Length == 0 && WorkflowContractRules.IsSlug(id))
-                {
-                    path = $"models/{id}.yaml";
-                }
-
-                return new WorkflowModelDto(
-                    id,
-                    model.Name?.Trim() ?? string.Empty,
-                    model.Version?.Trim() ?? string.Empty,
-                    model.Kind?.Trim().ToLowerInvariant() ?? string.Empty,
-                    model.Description?.Trim() ?? string.Empty,
-                    path,
-                    (model.Fields ?? [])
-                        .Where(field => field is not null)
-                        .Select(field => new WorkflowModelFieldDto(
-                            field.Name?.Trim() ?? string.Empty,
-                            field.Type?.Trim().ToLowerInvariant() ?? string.Empty,
-                            field.Required,
-                            NullIfBlank(field.Description),
-                            NullIfBlank(field.Model),
-                            field.Items is null
-                                ? null
-                                : new WorkflowModelArrayItemDto(
-                                    field.Items.Type?.Trim().ToLowerInvariant() ?? string.Empty,
-                                    NullIfBlank(field.Items.Model)),
-                            CopyDictionary(field.Constraints)))
-                        .ToList());
-            })
-            .ToList();
-
-    private static List<WorkflowStepDto> NormalizeSteps(
-        IReadOnlyList<WorkflowStepDto>? steps) =>
-        (steps ?? [])
-            .Where(step => step is not null)
-            .Select(step => new WorkflowStepDto(
-                step.Id?.Trim() ?? string.Empty,
-                step.Type?.Trim() ?? string.Empty,
-                step.Version?.Trim() ?? string.Empty,
-                step.Description?.Trim() ?? string.Empty,
-                CopyDictionary(step.Metadata),
-                CopyDictionary(step.Configuration),
-                (step.Inputs ?? [])
-                    .Where(input => input is not null)
-                    .Select(input => new WorkflowStepInputDto(
-                        input.Name?.Trim() ?? string.Empty,
-                        NullIfBlank(input.Model),
-                        NullIfBlank(input.From)))
-                    .ToList(),
-                (step.Outputs ?? [])
-                    .Where(output => output is not null)
-                    .Select(output => new WorkflowStepOutputDto(
-                        output.Name?.Trim() ?? string.Empty,
-                        output.Model?.Trim() ?? string.Empty))
-                    .ToList(),
-                (step.DependsOn ?? [])
-                    .Where(dependency => !string.IsNullOrWhiteSpace(dependency))
-                    .Select(dependency => dependency.Trim())
-                    .Distinct(StringComparer.Ordinal)
-                    .ToList(),
-                NullIfBlank(step.When),
-                NullIfBlank(step.ServiceKind),
-                NullIfBlank(step.Operation)))
-            .ToList();
-
-    private static Dictionary<string, string> CopyDictionary(
-        IReadOnlyDictionary<string, string>? source)
-    {
-        var copy = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var pair in source ?? new Dictionary<string, string>())
-        {
-            copy[pair.Key] = pair.Value ?? string.Empty;
-        }
-
-        return copy;
-    }
-
-    private static string? NullIfBlank(string? value) =>
-        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-
     private static string FileNamePart(string? value, string fallback)
     {
         var cleaned = string.IsNullOrWhiteSpace(value)
@@ -1143,66 +768,5 @@ public sealed class WorkflowBuilderService
                     : '-')
             .ToArray());
         return result.Trim('-', '.') is { Length: > 0 } safe ? safe : fallback;
-    }
-
-    private sealed class VersionComparer : IComparer<string>
-    {
-        public static readonly VersionComparer Instance = new();
-
-        public int Compare(string? left, string? right)
-        {
-            var (leftCore, leftSuffix) = Split(left);
-            var (rightCore, rightSuffix) = Split(right);
-            var core = leftCore.CompareTo(rightCore);
-            if (core != 0)
-            {
-                return core;
-            }
-
-            if (leftSuffix.Length == 0 && rightSuffix.Length == 0)
-            {
-                return 0;
-            }
-
-            if (leftSuffix.Length == 0)
-            {
-                return 1;
-            }
-
-            if (rightSuffix.Length == 0)
-            {
-                return -1;
-            }
-
-            return StringComparer.Ordinal.Compare(leftSuffix, rightSuffix);
-        }
-
-        private static (Version Core, string Suffix) Split(string? value)
-        {
-            var text = value?.Trim() ?? string.Empty;
-            var dash = text.IndexOf('-');
-            var core = dash >= 0 ? text[..dash] : text;
-            var suffix = dash >= 0 ? text[(dash + 1)..] : string.Empty;
-            var parts = core.Split('.');
-            var major = 0;
-            var minor = 0;
-            var patch = 0;
-            if (parts.Length > 0)
-            {
-                int.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out major);
-            }
-
-            if (parts.Length > 1)
-            {
-                int.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out minor);
-            }
-
-            if (parts.Length > 2)
-            {
-                int.TryParse(parts[2], NumberStyles.None, CultureInfo.InvariantCulture, out patch);
-            }
-
-            return (new Version(major, minor, patch), suffix);
-        }
     }
 }
