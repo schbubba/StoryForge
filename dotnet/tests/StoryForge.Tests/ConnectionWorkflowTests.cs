@@ -799,7 +799,7 @@ public sealed class ConnectionWorkflowTests
         try
         {
             var repo = RepositoryRoot();
-            var python = FindPython(repo);
+            var python = TestPython.FindCryptographyPython();
             if (python is null)
             {
                 return;
@@ -884,59 +884,6 @@ public sealed class ConnectionWorkflowTests
         {
             Delete(root);
         }
-    }
-
-    private static string? FindPython(string repo)
-    {
-        var candidates = new List<string>();
-        if (Environment.GetEnvironmentVariable("STORYFORGE_TEST_PYTHON") is { } configured
-            && File.Exists(configured))
-        {
-            candidates.Add(configured);
-        }
-
-        candidates.Add(Path.Combine(repo, ".venv", "Scripts", "python.exe"));
-        candidates.Add(Path.Combine(repo, ".venv", "bin", "python"));
-        candidates.Add("python");
-        candidates.Add("python3");
-        foreach (var candidate in candidates)
-        {
-            if (candidate.Contains(Path.DirectorySeparatorChar, StringComparison.Ordinal)
-                && !File.Exists(candidate))
-            {
-                continue;
-            }
-
-            try
-            {
-                var probe = new ProcessStartInfo(candidate)
-                {
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    UseShellExecute = false,
-                };
-                probe.ArgumentList.Add("-c");
-                probe.ArgumentList.Add("import cryptography");
-                using var process = Process.Start(probe);
-                if (process is null)
-                {
-                    continue;
-                }
-
-                process.WaitForExit(10000);
-                if (process.ExitCode == 0)
-                {
-                    return candidate;
-                }
-            }
-            catch (Exception exception) when (
-                exception is System.ComponentModel.Win32Exception or InvalidOperationException)
-            {
-                // Try the next interpreter.
-            }
-        }
-
-        return null;
     }
 
     private static string RepositoryRoot()
