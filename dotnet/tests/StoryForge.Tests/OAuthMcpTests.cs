@@ -1,6 +1,4 @@
 using System.Collections.Concurrent;
-using System.ComponentModel;
-using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -728,7 +726,7 @@ public sealed class OAuthMcpTests
     [RequiresMcpPythonFact]
     public async Task Host_auto_start_bridge_serves_oauth_authenticated_tool_call()
     {
-        var python = FindMcpPython();
+        var python = TestPython.FindMcpPython();
         Assert.NotNull(python);
 
         using var data = new TempDirectory();
@@ -989,85 +987,11 @@ public sealed class OAuthMcpTests
             McpRequestTimeout = timeout ?? TimeSpan.FromSeconds(10),
         });
 
-    private static string? FindMcpPython()
-    {
-        var repo = RepositoryPath(".");
-        var candidates = new List<string>();
-        foreach (var variable in new[] { "STORYFORGE_TEST_PYTHON", "STORYFORGE__PYTHON" })
-        {
-            if (Environment.GetEnvironmentVariable(variable) is { Length: > 0 } configured)
-            {
-                candidates.Add(configured);
-            }
-        }
-
-        for (var directory = new DirectoryInfo(repo); directory is not null; directory = directory.Parent)
-        {
-            candidates.Add(Path.Combine(directory.FullName, ".venv", "Scripts", "python.exe"));
-            candidates.Add(Path.Combine(directory.FullName, ".venv", "bin", "python"));
-            candidates.Add(Path.Combine(directory.FullName, ".venv", "bin", "python3"));
-        }
-
-        candidates.Add("python");
-        candidates.Add("python3");
-        foreach (var candidate in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
-        {
-            if ((candidate.Contains(Path.DirectorySeparatorChar, StringComparison.Ordinal)
-                    || candidate.Contains(Path.AltDirectorySeparatorChar, StringComparison.Ordinal))
-                && !File.Exists(candidate))
-            {
-                continue;
-            }
-
-            try
-            {
-                var probe = new ProcessStartInfo(candidate)
-                {
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    UseShellExecute = false,
-                };
-                probe.ArgumentList.Add("-c");
-                probe.ArgumentList.Add(
-                    "import sys, mcp, mcp_types, uvicorn, httpx; print(sys.executable)");
-                using var process = Process.Start(probe);
-                if (process is null)
-                {
-                    continue;
-                }
-
-                if (!process.WaitForExit(10000))
-                {
-                    process.Kill(entireProcessTree: true);
-                    continue;
-                }
-
-                if (process.ExitCode != 0)
-                {
-                    continue;
-                }
-
-                var executable = process.StandardOutput.ReadToEnd().Trim();
-                if (executable.Length > 0 && File.Exists(executable))
-                {
-                    return executable;
-                }
-            }
-            catch (Exception exception) when (
-                exception is Win32Exception or InvalidOperationException)
-            {
-                // Try the next interpreter.
-            }
-        }
-
-        return null;
-    }
-
     private sealed class RequiresMcpPythonFactAttribute : FactAttribute
     {
         public RequiresMcpPythonFactAttribute()
         {
-            if (FindMcpPython() is null)
+            if (TestPython.FindMcpPython() is null)
             {
                 Skip = "A Python runtime with the MCP dependencies is not available.";
             }
