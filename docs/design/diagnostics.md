@@ -1,9 +1,13 @@
 # Platform diagnostics: errors, warnings, debug records and error history
 
 **Status:** implemented for issue #739 and its follow-ups (#763, #777, #778).
-This document keeps the original research and design as the design record;
-current capabilities are described in the README and the .NET application
-README.
+This document keeps the original research and design as the design record.
+Sections written in the design-time tense, including §2 and §10, describe the
+state before implementation unless marked implemented. Current capabilities are
+described in the README and the .NET application README. Direct runtime
+occurrence persistence in `inference.db` (schema version 3), the merged
+host/runtime read APIs, and the Settings UI **Errors and warnings** panel are
+implemented, not follow-ups.
 
 **Scope:** local operational diagnostics across the .NET host, conductor, Python
 workflow runtime, inference service, integrations and persistence. Opt-in
@@ -20,7 +24,7 @@ errors were logged to stdout or dropped, host background failures were
 swallowed, and no record was classified, fingerprinted or queryable across
 boundaries.
 
-This design proposes:
+The original design proposed:
 
 1. One versioned diagnostic envelope shared by C# and Python, with severity
    `error`, `warning` or `debug` and a stable `code`, `category`,
@@ -37,13 +41,17 @@ This design proposes:
    runtime and provider call, plus versioned fingerprints over stable fields.
    Occurrence rows keep their own ids, timestamps and run/step links.
 6. Reuse existing SQLite by owner: host and run-linked occurrences in `runs.db`,
-   and Python-owned direct runtime occurrences in `inference.db` in a follow-up.
-   No new database file is required for the first slice.
+   and Python-owned direct runtime occurrences in `inference.db`. No new
+   database file is required for the first slice.
 7. Central redaction/path scrubbing before logging or persistence, plus a
-   minimal read-only reporting surface (`diagnostics --errors` and host API
-   routes). A Settings UI and runtime direct-error persistence are follow-ups.
+   minimal read-only reporting surface (`diagnostics --errors`, host API routes
+   and the Settings UI **Errors and warnings** panel). Runtime direct-error
+   persistence is also implemented.
 
-## 2. Current-state inventory
+## 2. Design-time inventory (historical)
+
+This section records the state before issue #739 was implemented. It is not
+the current behavior.
 
 ### 2.1 Host and application API
 
@@ -736,13 +744,14 @@ occurrences when the runtime is reachable):
 
 ### 9.2 Retention and cleanup
 
-Proposed defaults (confirm in follow-up issue; keep them configurable only if
-needed, not in the first slice):
+The occurrence retention defaults below are implemented in both host and
+runtime stores (30 days or 50,000 rows, whichever comes first). Other rows
+describe existing behavior or remaining work:
 
 | Data | Retention | Cleanup | Notes |
 |---|---|---|---|
 | Durable error/warning occurrences in `runs.db` | 30 days or 50,000 rows per store, whichever comes first | Daily and at startup; delete oldest by `created_at`, then optionally `PRAGMA optimize`; no hard-delete guarantee for SQLite free pages | Runs/steps/events keep their own diagnostics; occurrence cleanup does not alter run history. |
-| Runtime direct occurrences in `inference.db` (follow-up) | 30 days or 50,000 rows | Same schedule inside runtime startup/request timer | Same table shape; no cross-store joins at runtime. |
+| Runtime direct occurrences in `inference.db` | 30 days or 50,000 rows | Same schedule inside runtime startup/request timer | Implemented in runtime schema version 3; same table shape, no cross-store joins at runtime. |
 | Host JSONL logs | 14 days (existing) | On date rollover (existing) | Keep current behavior. |
 | Runtime stdout / JSONL log file | 14 days | Date/size rotation cleanup | Optional sink via `INFERENCE_LOG_FILE`/`INFERENCE_LOG_DIR`; write failures never fail requests. |
 | Diagnostics bundles | 24 hours (existing) | On create/download (existing) | Keep current behavior. |
@@ -757,14 +766,14 @@ follow-up.
 
 ### 9.3 Migration
 
-- Host: add the table/index creation to `WorkflowRunStore.Initialize` using
-  `CREATE TABLE IF NOT EXISTS` and `CREATE INDEX IF NOT EXISTS`, following the
-  store's existing additive migration style. No existing column changes are
-  required. Older hosts ignore the table; downgrade leaves it harmlessly in
-  place.
-- Runtime: add a new `PRAGMA user_version` schema step with the same table and
-  indices if direct-runtime persistence is implemented. Older runtime builds
-  ignore the table. No backfill is required in the first slice: historic
+- **Host (implemented):** add the table/index creation to
+  `WorkflowRunStore.Initialize` using `CREATE TABLE IF NOT EXISTS` and
+  `CREATE INDEX IF NOT EXISTS`, following the store's existing additive
+  migration style. No existing column changes are required. Older hosts
+  ignore the table; downgrade leaves it harmlessly in place.
+- **Runtime (implemented; schema version 3):** add a new `PRAGMA user_version`
+  schema step with the same table and indices. Older runtime builds ignore the
+  table. No backfill is required in the first slice: historic
   `diagnostics_json` strings lack codes, boundaries, severity and safe
   classifications, and copying them could import unredacted legacy text. Old
   runs remain readable through their existing fields; their diagnostics can be
@@ -800,10 +809,15 @@ follow-up.
   or initialize the diagnostics schema through normal startup, not copy old
   rows from the archive.
 
-## 10. Phased implementation plan
+## 10. Phased implementation plan (historical)
 
-Each phase must be a focused follow-up issue (or small set of issues) with its
-own tests and review; the original design issue changed no runtime behavior.
+The phases below record the original plan. Implemented work includes the shared
+envelope and registry, correlation, host and direct-runtime occurrence
+persistence, merged read APIs and diagnostics bundle summaries, backup
+scrubbing, the runtime log sink, and the Settings UI **Errors and warnings**
+panel. Other items remain design proposals or deferred work. Each phase was
+split into focused follow-up issues with their own tests and review; the
+original design issue changed no runtime behavior.
 
 **First concrete follow-up:** the Phase 1 item 1 contract/code-registry issue
 must land first; it defines the shared envelope, fixtures, redaction and
@@ -851,8 +865,9 @@ capture path (the packaged installer does not capture runtime stdout today).
 
 ### Phase 2: runtime and integration coverage
 
-- Add `diagnostic_occurrences` to `inference.db` for direct inference/admin/
-  startup failures, with retention and an admin-scoped runtime route
+- **Implemented (runtime schema version 3):** add `diagnostic_occurrences` to
+  `inference.db` for direct inference/admin/startup failures, with retention and
+  an admin-scoped runtime route
   `GET /v1/admin/diagnostics/occurrences`, with matching id listing for exact
   cross-store de-duplication and SQL fingerprint aggregation for the host
   summary and diagnostics bundle. The host CLI/API presents a unified result:
@@ -868,18 +883,19 @@ capture path (the packaged installer does not capture runtime stdout today).
 - Add structured host API exception middleware/unhandled exception capture and
   RFC 9457 error envelope alignment with `code`/`traceId`/`diagnostics` where
   compatible (follow `architecture.md` §6.2).
-- Include `auth.log` separately in diagnostics bundles and add runtime log
-  capture guidance/file sink if needed.
-- Add host backup scrub for `diagnostic_occurrences` and verify restore leaves
-  the schema clean; add project backup exclusion tests.
+- **Implemented:** include `auth.log` separately in diagnostics bundles and
+  add runtime log capture guidance/file sink if needed.
+- **Implemented:** add host backup scrub for `diagnostic_occurrences` and
+  verify restore leaves the schema clean; add project backup exclusion tests.
 
 ### Phase 3: reporting and developer experience
 
-- Settings UI error/warning list, fingerprint groups and run/step deep links
-  using the Phase 1/2 API; show structured step diagnostics in run detail.
-- Optional runtime JSONL log file sink with rotation/14-day retention and
-  bundle inclusion (`INFERENCE_LOG_FILE`/`INFERENCE_LOG_DIR`); optional debug
-  category presets remain deferred.
+- **Implemented:** Settings UI error/warning list, fingerprint groups and
+  run/step deep links using the Phase 1/2 API; show structured step diagnostics
+  in run detail.
+- **Implemented:** optional runtime JSONL log file sink with rotation/14-day
+  retention and bundle inclusion (`INFERENCE_LOG_FILE`/`INFERENCE_LOG_DIR`);
+  optional debug category presets remain deferred.
 - Evaluate fingerprint summary tables or W3C traceparent if measured volume or
   cross-process tracing requires them; decision and measurements are in
   [diagnostics-evaluation.md](diagnostics-evaluation.md). Neither is adopted

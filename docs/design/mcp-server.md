@@ -1,14 +1,14 @@
 # MCP server support through the Python integration interface
 
-Status: spike for issue #811. This document records an architecture
-recommendation and a reviewable implementation backlog. The stdio slice is
-implemented by #814, #815, #817, #820 and #818. The host OAuth 2.1 foundation
-and the Network-mode Streamable HTTP `/mcp` endpoint are implemented by #819 and
-#821. Workflow organization scoping (#816) is implemented on the host; the
-gateway passes through the host-filtered catalog and resources without a
-gateway filter. MCP remains out of the integration catalog. The optional Python
-adapter bridge listens only on a loopback ephemeral port and has no public
-listener.
+Status: implemented for issue #811. This document records the architecture and
+the implementation sequence. The stdio gateway, host-generated workflow JSON
+Schema and MCP-exposed write idempotency are implemented by #814, #815, #817,
+#820 and #818. The host OAuth 2.1 foundation and the Network-mode Streamable
+HTTP `/mcp` endpoint are implemented by #819 and #821. Workflow organization
+scoping (#816) is implemented on the host; the gateway passes through the
+host-filtered catalog and resources without a gateway filter. MCP remains out
+of the integration catalog. The optional Python adapter bridge listens only on
+a loopback ephemeral port and has no public listener.
 
 Related documents: [declarative workflow packages](declarative-workflows.md),
 [declarative integration catalog](declarative-integrations.md),
@@ -36,8 +36,8 @@ and owns no workflow state.
 | Consequential actions | Start and cancel need user confirmation. Approval decisions stay in the StoryForge UI in the first slice. |
 | Remote transport | Streamable HTTP on the host Network listener with OAuth 2.1, PKCE and audience-bound credentials; implemented in #819 and #821. |
 
-The proposed issues are #814, #815, #816, #817, #818, #819, #820, and #821.
-Section 9 orders them.
+The implementation issues are #814, #815, #816, #817, #818, #819, #820, and
+#821. Section 9 records their order.
 
 ## 2. Why this shape
 
@@ -134,7 +134,7 @@ Configuration is read from the environment:
 | `STORYFORGE_MCP_HOST_URL` | Host base URL. Default `http://127.0.0.1:5180`. |
 | `STORYFORGE_MCP_TOKEN` | Bearer token forwarded to the host on every request. Required for Network mode and any non-loopback URL. Optional for a loopback host in local mode. |
 | `STORYFORGE_MCP_CA_BUNDLE` | Optional CA certificate file for a host with a local CA certificate. |
-| `STORYFORGE_MCP_MAX_ARTIFACT_BYTES` | Maximum artifact content returned in a tool result or resource. |
+| `STORYFORGE_MCP_MAX_ARTIFACT_BYTES` | Maximum artifact content returned in a tool result or resource. Default `10485760` (10 MiB); must be a positive integer. |
 | `STORYFORGE_MCP_REQUEST_TIMEOUT_SECONDS` | Timeout for ordinary host calls. Default 30. |
 | `STORYFORGE_MCP_ARTIFACT_TIMEOUT_SECONDS` | Timeout for artifact content reads. Default 60. |
 
@@ -229,15 +229,13 @@ are audited and redact credentials.
 
 ### 5.2 Host-generated JSON Schema
 
-`GET /api/workflows/{id}/{version}` currently returns package models, fields,
-constraints, inputs, outputs, steps, and required capabilities. Mapping those
-rules to JSON Schema inside the
+`GET /api/workflows/{id}/{version}` returns package models, fields,
+constraints, inputs, outputs, steps, required capabilities, and host-generated
+JSON Schema 2020-12 for the run input object and declared outputs (#814). The
+gateway returns these schemas as structured JSON in workflow detail and
+resources and summarizes them in the generic prompt. Mapping rules inside the
 Python gateway would duplicate the package validator and could drift from it.
-
-Issue #814 adds host-generated JSON Schema 2020-12 for the run input object and
-declared outputs. The gateway returns these schemas as structured JSON in
-workflow detail and resources and summarizes them in the generic prompt. They
-describe the `inputs` field; they do not replace the tool's own
+They describe the `inputs` field; they do not replace the tool's own
 `inputSchema` or `outputSchema`, which describe the generic tool call and
 result envelope. The host stays the single source of truth for required fields,
 string length and pattern, numeric ranges, array limits and item types, model
@@ -429,15 +427,13 @@ Artifact decisions and revisions are also absent from the first slice.
   caps request bodies at 1 MiB, applies a 60 second timeout, and audits requests
   and denials. The host has no general rate limit outside `/mcp`.
 
-## 8. Dependencies and gaps
+## 8. Dependencies, constraints and gaps
 
-| Gap | Effect | Resolution |
+| Constraint or remaining gap | Effect | Status |
 | --- | --- | --- |
-| Workflow detail has model metadata but no JSON Schema. | A Python converter would duplicate the package validator. | #814 adds host-generated input and output schemas. |
-| `Idempotency-Key` is handled only for `POST /api/runs`. | Retried project creation could duplicate a project. | #815 extends idempotency coverage to MCP-exposed writes. |
-| The host OAuth authorization server and PRM are implemented for MCP. | Older clients without OAuth support need a manual token flow. | #819 adds the protected-resource auth foundation; #821 adds the host HTTP transport and delegation. |
-| The MCP SDK is not a dependency. | The gateway cannot start in a default install. | #817 adds an optional pinned, hashed dependency group and lock updates. |
-| Host artifact content supports byte ranges, but MCP content is not streamed. | Large media cannot fit in one MCP result. | Size cap and metadata response in #820; streaming is out of scope. |
+| The MCP SDK is an optional dependency group (`mcp==2.3.0`). | The gateway needs the optional group and fails clearly when it is absent. | Implemented in #817; install the `mcp` group. |
+| Older clients without OAuth support need a manual token flow. | Remote MCP still needs a supported client or manual bearer-token setup. | Host OAuth authorization server and PRM are implemented in #819; HTTP transport and delegation in #821. |
+| Host artifact content supports byte ranges, but MCP content is not streamed. | Large media cannot fit in one MCP result. | Size cap defaults to 10 MiB and returns metadata (#820); streaming is out of scope. |
 | Binary inputs need a project upload. | MCP cannot upload a new binary input in the first slice. | Existing upload ids only; upload tool is a later follow-up. |
 | No catalog change event stream exists. | No `listChanged` notification. | Live calls in #817. |
 | A local CA is not trusted by Python by default. | Network mode with the local CA needs explicit trust. | `STORYFORGE_MCP_CA_BUNDLE`; no verification bypass. |
@@ -445,18 +441,18 @@ Artifact decisions and revisions are also absent from the first slice.
 
 ## 9. Implementation sequence
 
-The issues are separate so host readiness and the two gateway slices can land
-independently.
+The issues were separate so host readiness and the two gateway slices could land
+independently. All eight sequence items are implemented.
 
 | Order | Issue | Scope | Depends on |
 | --- | --- | --- | --- |
 | 1 | #814 | Host-generated input and output JSON Schema on the workflow detail. | None. |
 | 2 | #815 | `Idempotency-Key` coverage for `POST /api/projects`. | None. |
-| 3 | #816 | Organization visibility for published workflows and drafts; see [workflow organization scoping](workflow-organization-scoping.md). | None; implemented. |
+| 3 | #816 | Organization visibility for published workflows and drafts; see [workflow organization scoping](workflow-organization-scoping.md). | None. |
 | 4 | #817 | Python stdio gateway with read-only discovery tools, resources, templates, and prompt. | #814. |
 | 5 | #820 | Gateway execution, project creation, run monitoring, cancel, artifact retrieval, consent, and the end-to-end acceptance scenario. | #814, #815, #817. |
 | 6 | #818 | Operator and client setup docs plus a packaged MCP acceptance smoke test. | #817, #820. |
-| 7 | #819 | Host OAuth 2.1 authorization server, protected-resource metadata, and audience-bound tokens for MCP. | None; can run after this spike decision. |
+| 7 | #819 | Host OAuth 2.1 authorization server, protected-resource metadata, and audience-bound tokens for MCP. | None. |
 | 8 | #821 | Streamable HTTP `/mcp` transport on the host Network listener with request delegation to the Python adapter. | #817, #819, #820. |
 
 ## 10. End-to-end acceptance criteria
@@ -499,21 +495,25 @@ workflow code:
     no token, a stopped host returns a clear tool error, and host audit entries
     record the service identity and run and artifact actions.
 
-## 11. Non-goals and open decisions
+## 11. Non-goals, resolved decisions and open decisions
 
-This spike decision does not change integration definitions, workflow packages,
-or the MCP tool surface. It does not add approval, review, admin, credential,
-or workflow-authoring tools. Later issues #819 and #821 add the host `/mcp`
-transport, OAuth foundation, and loopback adapter bridge described above.
+MCP does not change integration definitions, workflow packages, or the MCP tool
+surface. It does not add approval, review, admin, credential, or
+workflow-authoring tools. The host `/mcp` transport, OAuth foundation, and
+loopback adapter bridge are implemented by #819 and #821.
 
-Organization visibility for workflows and drafts is defined in
+Organization visibility for workflows and drafts is defined and implemented in
 [workflow organization scoping](workflow-organization-scoping.md).
 
-Decisions left for the implementation issues:
+Resolved:
 
-- Default artifact size cap and whether streaming is needed later.
+- Default artifact size cap is `STORYFORGE_MCP_MAX_ARTIFACT_BYTES=10485760`
+  (10 MiB); MCP content is not streamed and streaming remains out of scope.
+- Host OAuth and delegation for remote MCP are implemented (#819, #821).
+
+Open:
+
 - Whether a generated per-workflow prompt alias is worth adding beyond the
   generic `run_workflow` prompt.
-- Host OAuth and delegation design for remote MCP (#819, #821).
 - Whether approval decisions can ever be made through MCP with independent
   human consent, or stay UI-only.

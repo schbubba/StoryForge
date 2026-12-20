@@ -16,10 +16,10 @@ user-specific endpoint.
 
 - **Text:** the existing `openai-compatible` adapter covers most hosted and local
   providers, so new text providers are mostly definitions, not code.
-- **Media:** the current media path is code-first. `built-in-media` describes an
-  engine class that ships in `src/inference/media`; the definition cannot make a
-  hosted REST call by itself. Every hosted image or video provider needs a new
-  adapter. That is the largest piece of work in this catalog.
+- **Media:** local engines still need a Python engine class under
+  `src/inference/media` (`built-in-media`). A hosted synchronous provider can use
+  the `rest` adapter through a definition with one closed request builder and
+  one result mapping; queued or polling providers still need code.
 - **Free media:** the reliable free options are local engines (ComfyUI for
   images and video, Kokoro for speech, ACE-Step for music), plus Piper as a
   proposed local speech server and Cloudflare Workers AI for a limited daily
@@ -37,13 +37,13 @@ user-specific endpoint.
 | Layer | Current state | Consequence for the catalog |
 | --- | --- | --- |
 | Inference adapters | `openai-compatible`, `anthropic` | A chat provider that speaks either API needs a definition only. |
-| Media adapter | `built-in-media` | The engine must exist as Python code in `src/inference/media`; no definition-only hosted media. |
+| Media adapter | `built-in-media`, `rest` | In-process engines need Python code under `src/inference/media`; synchronous hosted REST media can use the `rest` adapter through a definition. Queued providers still need code. |
 | Media contract | One synchronous `MediaRequest` → `MediaResponse` | A queued provider needs polling inside the adapter; no job model is added. |
-| Media definitions | `kokoro`, `deepgram-aura-2`, `ace-step`, five `fake-*` | Real coverage is local speech, hosted speech and local music. There is no real image or video engine. |
-| Inference definitions | `openai`, `anthropic`, `lmstudio`, `llamacpp` | Local chat is already covered; hosted chat beyond OpenAI and Anthropic is not. |
-| Definition fields | `adapter`, `protocol`, `endpoint`, `auth`, `capabilities`, `config`, `media`, `unsupported` | The cloud account id can be a configuration field; a secret stays under `auth.fields`. |
-| Media `required` | Refused for `kind: media` | A hosted media adapter that can enforce a key must lift this rule, or the definition cannot mark the key required. |
-| Endpoint verification | Tied to an HTTP health route; applied to inference definitions | A hosted media definition needs a cheap health route, and media verification is not built yet. |
+| Media definitions | `kokoro`, `deepgram-aura-2`, `ace-step`, `openai-images`, `together-images`, five `fake-*` (10 total) | Real coverage is local speech, hosted speech, local music and hosted image. There is no real video or sound-effect engine. |
+| Inference definitions | `openai`, `anthropic`, `deepseek`, `gemini`, `groq`, `llamacpp`, `lmstudio`, `localai`, `ollama`, `openrouter`, `together` (11 total) | Local and hosted chat are covered by shipped definitions; a provider that speaks an existing adapter needs a definition only. |
+| Definition fields | `adapter`, `protocol`, `endpoint`, `auth`, `capabilities`, `config`, `publicConfig`, `media`, `unsupported` | The cloud account id can be a configuration field; a secret stays under `auth.fields`. |
+| Media `required` | Refused for `built-in-media`; allowed for `rest` media definitions | A `rest` media definition can require an API key or configuration value; a missing key leaves the engine unavailable. |
+| Endpoint verification | Tied to an HTTP health route; `POST /v1/admin/integrations/{id}/verify` accepts inference definitions only | A hosted media definition needs a cheap health route, and media verification is not built yet. |
 | Media enablement | Media engines join by availability, not an enable flag | A hosted media provider needs a new disabled-by-default, test-then-enable path. |
 
 The relevant code is `src/inference/integrations/adapters.py`,
