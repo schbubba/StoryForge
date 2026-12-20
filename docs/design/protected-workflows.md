@@ -62,9 +62,12 @@ capabilities, inputs, models, steps and descriptive metadata. It has no
 publisher, signature, trust level or access policy.
 
 The package format is documented in
-[`declarative-workflows.md`](declarative-workflows.md). The current package
-layout is a directory under `workflows/`, copied by the installer. There is no
-import archive, signature check, revocation list or update channel.
+[`declarative-workflows.md`](declarative-workflows.md). Installation packages
+live under `workflows/` and are copied by the installer. Organization-owned
+packages and builder drafts live under the active organization's roots and are
+authored, imported, exported and published through the workflow builder API and
+UI. Portable zip import/export exists, but packages carry no signature,
+publisher identity, revocation list or update channel.
 
 ### 2.2 Step types are platform contracts
 
@@ -140,11 +143,15 @@ audit event.
 ### 2.6 UI
 
 The UI lists packages, projects and runs, starts runs, shows artifacts and
-exports, records approve or reject decisions, shows host settings, and manages
-devices and pairing. It uses the permissions returned by `GET /api/auth/me` to
-show or hide actions. It has no package import, publisher display, trust badge,
-organization/member/role management screen or per-step access display. Hiding a
-step in the UI would not stop a direct API call.
+exports, records run approval and artifact review decisions, shows host
+settings, manages devices and pairing, and has the workflow builder for
+organization-scoped drafts and portable package import/export. The
+**Organizations** page covers organization creation, active organization
+switching, lifecycle, members, roles, invitations and ownership transfer. It
+uses the permissions returned by `GET /api/auth/me` to show or hide actions. It
+has no publisher display, trust badge, service-identity management screen or
+per-step access display. Hiding a step in the UI would not stop a direct API
+call.
 
 ## 3. Concepts and trust boundaries
 
@@ -172,15 +179,16 @@ execute it.
 | Viewer | Reads packages, runs and redacted results. | Built-in `viewer` role and `read` scope. |
 | Runner | Starts and cancels runs, supplies inputs. | `workflow.execute` permission (contributor or higher) and `run` scope. |
 | Reviewer | Approves, rejects or requests changes at a gate. | `approval.review` permission (manager or higher) and `approve` scope. |
-| Author | Creates or imports packages and edits workflow definitions. | No package import or edit permission; packages are installed on disk. |
-| Publisher | Signs and distributes a package under a publisher identity. | No publisher or signing concept today. |
+| Author | Creates or imports packages and edits workflow definitions. | `workflow.write` permission (owner, administrator or manager) and `admin` scope for builder drafts, portable import and publish. Authoring and publishing are not separate yet. |
+| Publisher | Signs and distributes a package under a publisher identity. | No publisher or signing concept today. Publishing to the active organization uses `workflow.write` and `admin` scope. |
 | Administrator | Changes host settings, providers, devices, tokens and trust policy; organization administrators manage organization and project members. | Installation owner for host/installation authority; organization `administrator` for organization/project administration. |
 | System | The host itself, including scheduled work and internal steps. | Local process; no separate identity. |
 
-RBAC already separates `workflow.read`, `workflow.execute` and `approval.review`
-from organization and installation permissions. Package authoring and publishing
-are not API operations today, so they have no separate permissions. A future
-model should separate:
+RBAC already separates `workflow.read`, `workflow.write`, `workflow.execute` and
+`approval.review` from organization and installation permissions. Builder
+authoring, portable import and organization publish are API operations behind
+`workflow.write` and the `admin` scope; authoring and publishing are not separate
+permissions yet. A future model should separate:
 
 - `workflow.author` (create, import, edit, validate)
 - `workflow.publish` (sign and distribute)
@@ -302,9 +310,11 @@ the provider prompt or the raw artifact path.
 ### 6.1 Current format
 
 A package is a directory with `workflow.yaml`, model files and optional
-Markdown. It has no archive, signature or publisher field. The installer copies
-the `workflows/` directory into the installed version. There is no import
-command.
+Markdown. It has no signature or publisher field. The installer copies the
+`workflows/` directory into the installed version. The workflow builder also
+imports and exports portable zip archives as organization-owned drafts; those
+archives carry no publisher identity or trust metadata. There is no console
+import command.
 
 ### 6.2 Proposed manifest additions
 
@@ -413,7 +423,7 @@ type is `admin`. The package is signed by the platform publisher and marked
 `platform` trust.
 
 - A viewer can list the package and see its public steps.
-- A runner can start the run. The host checks the actor's `workflow.run`
+- A runner can start the run. The host checks the actor's `workflow.execute`
   permission and the package trust. The protected step runs with host
   credentials, not the runner's credentials.
 - The runner sees the public outputs only. The protected configuration, raw
@@ -426,7 +436,7 @@ A user creates a package with `text.generate` and `template.render`. Both steps
 are `user` class. The package is unsigned and has `community` trust.
 
 - The author can validate, import and run it.
-- Any runner with `workflow.run` can run it.
+- Any runner with `workflow.execute` can run it.
 - The package cannot use an `admin` or `system` step.
 - The UI shows an "unsigned" badge.
 
@@ -560,9 +570,11 @@ publisher tool.
 
 - Built-in organization and project roles, local users and service identities
   exist (#783).
+- Organization creation, active-organization switching, lifecycle, members,
+  roles, invitations and ownership transfer exist in the UI (#797).
 - Split authoring and publishing from host administration.
 - Add per-package grants.
-- Add organization, role and audit review controls in the UI.
+- Add audit review controls in the UI.
 
 ### Phase 4: Stronger runtime isolation
 

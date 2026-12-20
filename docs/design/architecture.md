@@ -29,7 +29,7 @@ native client host selection, the deployment threat model and risk register.
 
 Checked against the merged implementation on 2026-12-16 and updated for
 organization management, the workflow builder and the current UI on 2026-12-20.
-M11 (project model) is complete. Phases 0, 2 and 3 are done. Phases 1, 4, 5, 6
+M11 (project model) is complete. Phases 0, 2, 3 and 4 are done. Phases 1, 5, 6
 and 8 are partial.
 
 The words in this document have these meanings:
@@ -376,8 +376,10 @@ Network mode needs an owner and TLS. The owner is created in `LocalOwner`
 before the switch. The host has the setup, login, session and pairing routes
 today. It serves safe values on `GET /api/settings` and accepts a change on
 `PATCH /api/settings`. A saved bind, port, security mode or limit applies on the
-next start. The Settings page has no certificate controls. Create a certificate
-with `web --create-cert` today. The settings steps below are the target.
+next start. The Settings page shows certificate status and fingerprint, generates
+a certificate, downloads the local CA, and imports a certificate and private
+key in PEM form. A certificate change needs a host restart. `web --create-cert`
+also exists. The remaining settings steps below are the target.
 
 1. On every start while no owner exists, the host prints a new one-time setup
    token and invalidates the previous token. When its output is redirected to a
@@ -387,8 +389,8 @@ with `web --create-cert` today. The settings steps below are the target.
 2. The owner opens the setup page or runs `storyforge host setup` and sends the
    token, name and password to `POST /api/auth/setup`. This is loopback only.
    Owner setup is optional for `LocalOwner`, but Network mode needs it.
-3. The owner generates or imports a TLS certificate in Settings (target), or
-   runs `storyforge host tls create` (target).
+3. The owner generates or imports a TLS certificate in Settings, or runs
+   `storyforge host tls create` (target).
 4. The owner sets `security.mode=network`. The host accepts this only when the
    owner and certificate exist, then asks for a restart.
 5. On restart, the host binds the configured LAN address with TLS.
@@ -513,8 +515,10 @@ import one; in Network mode a change needs a host restart.
   Certificate rotation needs a new pairing. Desktop browsers still trust the
   host through the OS or the copied local CA.
 - The host API imports a certificate and key through
-  `POST /api/settings/tls/import`; the Settings page has no certificate controls
-  yet.
+  `POST /api/settings/tls/import`. The Settings page shows certificate status
+  and fingerprint, generates a certificate, downloads the local CA, and imports
+  a certificate and private key in PEM form. A certificate change needs a host
+  restart to take effect.
 - HSTS is on in `Network` mode. It is off in `LocalOwner` mode.
 - HTML responses also send `X-Content-Type-Options: nosniff`,
   `X-Frame-Options: DENY` and a CSP with `frame-ancestors 'none'` and
@@ -1736,9 +1740,9 @@ the Python runtime were needed to test the app API.
 | 1 | #403 | 0 | Partial | Project and review routes exist, including artifact decision, ratings and revisions and the QA routes. Hierarchy, context, story bible, characters, canon and the review inbox are not built. |
 | 2 | Run store, run API and workflow inputs v2 | 1 | Done (PR #404) | The example package starts a run with a typed brief, reaches `succeeded` with fake steps and survives a restart. |
 | 3 | Python workflow step runtime | 2 | Done (PR #404) | A real package run produces an artifact and waits for approval. |
-| 4 | #408 | 3 | Partial | A browser runs a project and views its artifacts and approvals. It cannot record an artifact decision or revision from the UI yet. |
+| 4 | #408 | 3 | Done | A browser runs a project, views its artifacts and approvals, and records artifact decisions and revisions. |
 | 5 | #407 | 4 | Partial | Network mode, login and pairing exist. End-to-end tablet review is not verified. |
-| 6 | #409 | 3, 4 | Partial | The CLI and the UI share run state. The media stages have fake engines only. |
+| 6 | #409 | 3, 4 | Partial | The CLI and the UI share run state. Real image, speech and music engine definitions exist; effect and video engines are missing. |
 | 7 | #410 | 6 | Planned | A full episode can be produced from a package. |
 | 8 | #405 | 7 | Partial | Package and install scripts support upgrade and rollback. Code signing and an automatic update check are missing. |
 

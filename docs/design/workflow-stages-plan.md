@@ -4,9 +4,9 @@
 > from the first draft: `human.approval` takes its question as configuration
 > (the package format has no literal step inputs), and `workflow batch` is a
 > host command that queues generic runs (packages have no loop). The
-> production package validates; a full media run still needs real image, speech,
-> music and effect engines. The real text run is recorded in
-> `.experiments/workflow-run-e2e-runtime/`.
+> production package validates, and the platform ships real image, speech and
+> music engine definitions that it can use; effect and video stages still need
+> real engines. The real text run is recorded in `.experiments/workflow-run-e2e-runtime/`.
 >
 > **Update:** `shots.plan` was removed from the platform step catalog. The
 > production package now plans shots with `plan.generate` and
