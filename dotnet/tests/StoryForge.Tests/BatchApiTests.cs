@@ -203,6 +203,7 @@ public sealed class BatchApiTests
             loader,
             projects,
             WorkflowsDirectory(),
+            Path.Combine(root, "data"),
             autoRun: false);
         return new Fixture(project.ProjectId, batches, database);
     }

@@ -530,9 +530,27 @@ public sealed class WorkflowApiTests
                 new { workflowId = "short-drama-episode", version = "1.0.0", inputs = "text" });
             Assert.Equal(HttpStatusCode.BadRequest, badInputs.StatusCode);
 
-            using var unknownWorkflow = await client.PostAsJsonAsync(
+            using var missingProject = await client.PostAsJsonAsync(
                 "/api/runs",
                 new { workflowId = "missing", version = "1.0.0" });
+            Assert.Equal(HttpStatusCode.BadRequest, missingProject.StatusCode);
+
+            using var createProject = await client.PostAsJsonAsync(
+                "/api/projects",
+                new { name = "Workflow API project" });
+            Assert.Equal(HttpStatusCode.Created, createProject.StatusCode);
+            using var projectJson = JsonDocument.Parse(
+                await createProject.Content.ReadAsStringAsync());
+            var projectId = projectJson.RootElement.GetProperty("projectId").GetString();
+            using var unknownWorkflow = await client.PostAsJsonAsync(
+                "/api/runs",
+                new
+                {
+                    projectId,
+                    workflowId = "missing",
+                    version = "1.0.0",
+                    inputs = new { },
+                });
             Assert.Equal(HttpStatusCode.NotFound, unknownWorkflow.StatusCode);
         }
         finally

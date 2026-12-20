@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using StoryForge.App.Security;
 using StoryForge.App.Web.Projects;
+using StoryForge.Core.Projects;
 
 namespace StoryForge.App.Web.Workflows;
 
@@ -11,10 +12,12 @@ internal static class WorkflowBuilderEndpoints
     public static void Map(
         WebApplication app,
         WorkflowBuilderService builder,
+        IProjectStore projects,
         RbacService? rbac = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(builder);
+        ArgumentNullException.ThrowIfNull(projects);
 
         app.MapGet(
             "/api/workflow-builder/templates",
@@ -290,23 +293,45 @@ internal static class WorkflowBuilderEndpoints
                 HttpContext context,
                 CancellationToken cancellationToken) =>
             {
-                if (rbac is not null
-                    && RbacEndpointSupport.RequireProject(
-                        context,
-                        rbac,
-                        request.ProjectId,
-                        RbacPermissions.WorkflowExecute) is { } projectProblem)
+                if (string.IsNullOrWhiteSpace(request.ProjectId))
                 {
-                    return projectProblem;
+                    return Results.BadRequest(new WorkflowErrorResponseDto(
+                        "A projectId is required to start a draft test run.",
+                        []));
                 }
 
-                if (WorkflowEndpointSupport.RequireActiveOrganization(
-                        context,
-                        rbac,
-                        out var organizationId) is { } organizationProblem)
+                ProjectRecord? project;
+                if (rbac is not null)
                 {
-                    return organizationProblem;
+                    if (RbacEndpointSupport.RequireProject(
+                            context,
+                            rbac,
+                            request.ProjectId,
+                            RbacPermissions.WorkflowExecute) is { } projectProblem)
+                    {
+                        return projectProblem;
+                    }
+
+                    project = rbac.GetProject(request.ProjectId.Trim());
                 }
+                else
+                {
+                    project = projects.Get(request.ProjectId.Trim());
+                    if (project is not null
+                        && !ProjectAccess.Owns(project, ProjectAccess.UserId(context)))
+                    {
+                        project = null;
+                    }
+                }
+
+                if (project is null)
+                {
+                    return Results.NotFound(new WorkflowErrorResponseDto(
+                        $"Project '{request.ProjectId}' was not found.",
+                        []));
+                }
+
+                var organizationId = RbacService.EffectiveOrganizationId(project);
 
                 try
                 {

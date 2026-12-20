@@ -109,44 +109,36 @@ public sealed class WorkflowRunApi
     /// <summary>Queues one run for a package.</summary>
     public async Task<(WorkflowRunStartResponseDto? Response, string? Error)> StartAsync(
         string workflowsDirectory,
+        string dataDirectory,
         WorkflowRunStartRequestDto request,
         CancellationToken cancellationToken = default,
         string? ownerUserId = null,
         string? initiatedByUserId = null,
-        string? executingServiceIdentityId = null,
-        string? dataDirectory = null,
-        string? organizationId = null)
+        string? executingServiceIdentityId = null)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(workflowsDirectory);
+        ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
         ArgumentNullException.ThrowIfNull(request);
 
-        WorkflowPackage? package;
-        if (!string.IsNullOrWhiteSpace(dataDirectory)
-            && !string.IsNullOrWhiteSpace(organizationId))
-        {
-            var catalog = new WorkflowCatalog(workflowsDirectory, dataDirectory, _loader);
-            package = catalog.Discover(organizationId).Packages
-                .FirstOrDefault(candidate =>
-                    candidate.Package.Id == request.WorkflowId
-                    && candidate.Package.Version == request.Version)
-                ?.Package;
-        }
-        else
-        {
-            package = _loader.Discover(workflowsDirectory).Packages.FirstOrDefault(candidate =>
-                candidate.Id == request.WorkflowId
-                && candidate.Version == request.Version);
-        }
-
+        var project = RequireActiveProject(
+            request.ProjectId,
+            ownerUserId,
+            "start a run");
+        var catalog = new WorkflowCatalog(workflowsDirectory, dataDirectory, _loader);
+        var package = catalog.FindPackage(
+            RbacService.EffectiveOrganizationId(project),
+            request.WorkflowId,
+            request.Version);
         if (package is null)
         {
             return (null, $"Workflow '{request.WorkflowId}@{request.Version}' was not found.");
         }
 
-        return await StartPackageAsync(
+        return await StartProjectPackageAsync(
                 package,
+                project,
                 request,
                 cancellationToken,
-                ownerUserId,
                 initiatedByUserId,
                 executingServiceIdentityId)
             .ConfigureAwait(false);
@@ -164,6 +156,52 @@ public sealed class WorkflowRunApi
         ArgumentNullException.ThrowIfNull(package);
         ArgumentNullException.ThrowIfNull(request);
 
+        var project = RequireActiveProject(
+            request.ProjectId,
+            ownerUserId,
+            "start a run");
+        return await StartProjectPackageAsync(
+                package,
+                project,
+                request,
+                cancellationToken,
+                initiatedByUserId,
+                executingServiceIdentityId)
+            .ConfigureAwait(false);
+    }
+
+    private ProjectRecord RequireActiveProject(
+        string? projectId,
+        string? ownerUserId,
+        string action)
+    {
+        if (string.IsNullOrWhiteSpace(projectId))
+        {
+            throw new ArgumentException(
+                $"A projectId is required to {action}.",
+                nameof(projectId));
+        }
+
+        var trimmed = projectId.Trim();
+        var project = OwnedProject(trimmed, ownerUserId)
+            ?? throw new KeyNotFoundException($"Project '{trimmed}' was not found.");
+        if (project.Status != ProjectStatuses.Active)
+        {
+            throw new InvalidOperationException(
+                $"Project '{trimmed}' is archived, so it cannot {action}.");
+        }
+
+        return project;
+    }
+
+    private async Task<(WorkflowRunStartResponseDto? Response, string? Error)> StartProjectPackageAsync(
+        WorkflowPackage package,
+        ProjectRecord project,
+        WorkflowRunStartRequestDto request,
+        CancellationToken cancellationToken,
+        string? initiatedByUserId,
+        string? executingServiceIdentityId)
+    {
         Dictionary<string, JsonNode?> inputs;
         if (request.Inputs is null || request.Inputs.Value.ValueKind == JsonValueKind.Null)
         {
@@ -181,22 +219,7 @@ public sealed class WorkflowRunApi
                 StringComparer.Ordinal);
         }
 
-        if (string.IsNullOrWhiteSpace(request.ProjectId))
-        {
-            throw new ArgumentException(
-                "A projectId is required to start a run.",
-                nameof(request));
-        }
-
-        var projectId = request.ProjectId.Trim();
-        var project = OwnedProject(projectId, ownerUserId)
-            ?? throw new KeyNotFoundException($"Project '{projectId}' was not found.");
-        if (project.Status != ProjectStatuses.Active)
-        {
-            throw new InvalidOperationException(
-                $"Project '{projectId}' is archived, so it cannot start a run.");
-        }
-
+        var projectId = project.ProjectId;
         // A run value wins over a project hint. The run keeps what it used;
         // the project settings do not change.
         var settings = ProjectSettings.Parse(project.SettingsJson);

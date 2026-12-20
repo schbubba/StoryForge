@@ -806,6 +806,7 @@ public sealed class WebCommand
                 options.DataDirectory,
                 loader,
                 runApi),
+            projects,
             rbac);
         BatchEndpoints.Map(
             app,
@@ -815,6 +816,7 @@ public sealed class WebCommand
                 loader,
                 projects,
                 options.WorkflowsDirectory,
+                options.DataDirectory,
                 logger: app.Services.GetService<ILoggerFactory>()?
                     .CreateLogger<BatchService>()),
             rbac);
