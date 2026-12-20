@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+
 namespace StoryForge.App.Web.Workflows;
 
 /// <summary>One workflow package in a discovery response.</summary>
@@ -26,6 +28,8 @@ public sealed record WorkflowPackageDetailDto(
     IReadOnlyList<string> RequiredCapabilities,
     IReadOnlyList<WorkflowInputDto> Inputs,
     IReadOnlyList<WorkflowOutputDto> Outputs,
+    JsonObject InputSchema,
+    JsonObject OutputSchema,
     IReadOnlyList<WorkflowModelDto> Models,
     IReadOnlyList<WorkflowStepDto> Steps);
 

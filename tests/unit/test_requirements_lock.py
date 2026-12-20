@@ -24,10 +24,12 @@ from tests.unit._lockfile import lock_entries
 ROOT = Path(__file__).resolve().parents[2]
 CI_LOCK = ROOT / "requirements-ci.txt"
 RUNTIME_LOCK = ROOT / "requirements-runtime.txt"
+MCP_LOCK = ROOT / "requirements-mcp.txt"
 AUDIT_LOCK = ROOT / "requirements-audit.txt"
 
-# Extras the CI lock installs alongside the runtime requirements (``.[dev]``).
-CI_EXTRAS = ("dev",)
+# Extras each lock installs alongside the runtime requirements.
+CI_EXTRAS = ("dev", "mcp")
+MCP_EXTRAS = ("mcp",)
 AUDIT_EXTRAS = ("audit",)
 
 
@@ -45,6 +47,14 @@ def _pins(lock: Path) -> dict[str, Version]:
         pins[canonical] = Version(version)
     assert not duplicates, f"duplicate lock entries in {lock.name}: {sorted(duplicates)}"
     return pins
+
+
+def _requirements(lock: Path) -> list[Requirement]:
+    requirements: list[Requirement] = []
+    for tokens in lock_entries(lock):
+        text = " ".join(token for token in tokens if not token.startswith("--hash="))
+        requirements.append(Requirement(text))
+    return requirements
 
 
 def _declared(
@@ -78,6 +88,25 @@ def test_ci_lock_satisfies_every_declared_requirement():
         "requirements-ci.txt is stale against pyproject.toml; regenerate it with "
         "`python scripts/lock_requirements.py` and commit the result: "
         + "; ".join(problems)
+    )
+
+
+def test_mcp_lock_satisfies_every_mcp_requirement_and_pins_the_sdk():
+    problems = _problems(MCP_LOCK, MCP_EXTRAS)
+    assert problems == [], (
+        "requirements-mcp.txt is stale against pyproject.toml; regenerate it with "
+        "`python scripts/lock_requirements.py` and commit the result: "
+        + "; ".join(problems)
+    )
+    pins = _pins(MCP_LOCK)
+    assert pins["mcp"].release[:2] == (2, 3), (
+        "the MCP SDK must stay on the pinned 2.3.x line"
+    )
+    assert "fastapi" in pins and "httpx" in pins, (
+        "the MCP lock must carry the runtime requirements the gateway needs too"
+    )
+    assert "pytest" not in pins, (
+        "the MCP lock must not carry test-only packages"
     )
 
 
@@ -133,8 +162,34 @@ def test_speech_engine_is_a_documented_manual_install_not_an_extra():
     assert "Python 3.11 or 3.12" in docs
 
 
+def test_windows_only_packages_are_marked_for_ci_linux_install():
+    linux = {
+        "sys_platform": "linux",
+        "platform_system": "Linux",
+        "os_name": "posix",
+    }
+    windows = {
+        "sys_platform": "win32",
+        "platform_system": "Windows",
+        "os_name": "nt",
+    }
+    for lock in (CI_LOCK, RUNTIME_LOCK, MCP_LOCK, AUDIT_LOCK):
+        for requirement in _requirements(lock):
+            if canonicalize_name(requirement.name) != "pywin32":
+                continue
+            assert requirement.marker is not None, (
+                f"{lock.name}: {requirement} has Windows-only wheels and needs a platform marker"
+            )
+            assert requirement.marker.evaluate(linux) is False, (
+                f"{lock.name}: {requirement} must be skipped on Linux"
+            )
+            assert requirement.marker.evaluate(windows) is True, (
+                f"{lock.name}: {requirement} must still install on Windows"
+            )
+
+
 def test_locks_pin_exactly_one_version_per_package():
-    for lock in (CI_LOCK, RUNTIME_LOCK, AUDIT_LOCK):
+    for lock in (CI_LOCK, RUNTIME_LOCK, MCP_LOCK, AUDIT_LOCK):
         pins = _pins(lock)
         assert pins, f"{lock.name} has no pins"
         assert "python-inference" not in pins, (

@@ -67,6 +67,42 @@ const baseDetail: WorkflowDetail = {
   metadata: {},
   runtimeContract: 'storyforge.workflow-runtime/v1',
   requiredCapabilities: [],
+  inputSchema: {
+    type: 'object',
+    properties: {
+      brief: {
+        type: 'object',
+        properties: {
+          title: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 5,
+            description: 'Episode title.',
+          },
+          premise: { type: 'string', description: 'The story seed.' },
+          lengthMinutes: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 60,
+            description: 'Requested length.',
+          },
+          constraints: {
+            type: 'array',
+            maxItems: 2,
+            items: { type: 'string' },
+            description: 'Prose constraints.',
+          },
+          tone: { type: 'string', description: 'Tone.' },
+        },
+        required: ['title', 'premise'],
+        additionalProperties: false,
+        description: 'The brief.',
+      },
+    },
+    required: ['brief'],
+    additionalProperties: false,
+  },
+  outputSchema: {},
   inputs: [
     {
       name: 'brief',

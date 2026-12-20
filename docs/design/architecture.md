@@ -84,6 +84,7 @@ The facts below come from the repository at this design.
 | Security | `web` in `LocalOwner` mode is loopback only and checks Host and Origin. `Network` mode adds TLS, user login, sessions, CSRF, login limits and device pairing. Organization and project roles, service identities and narrowing credential scopes are enforced by RBAC; see [organization-rbac.md](organization-rbac.md). Bearer tokens have scopes, including separate `audit-read`, `audit-export` and `audit-admin` scopes. Every request resolves a user or service identity; other-organization or invisible resources return 404 and visible resources without permission return 403. A dedicated loopback audit API and hash-chained `audit.db` record security events; see [security-audit.md](security-audit.md). The Python service has optional Bearer keys and TLS rules. | The host has no CORS middleware; the Vite development server proxies `/api`. There is no general rate limit. The UI has an **Organizations** page for organization creation, active organization switching, lifecycle, profiles, members and roles, invitations and ownership transfer; service-identity management stays on the API. |
 | Packaging | `package.sh` and `package.ps1` build a folder distribution with a self-contained .NET runtime. `install.sh` and `install.ps1` install, upgrade and roll back. | No code signing key and no automatic update check. |
 | Workflow I/O | Packages declare workflow inputs and outputs; a run validates its inputs before any step runs, and a declared output marks the final artifact of its step. The workflow detail lists the declared outputs, and the run page shows output references with their declared output names. | Media playback depends on browser codec support; the artifact browser shows a clear message and download link for unsupported media. |
+| MCP gateway | `python -m inference.mcp` is an optional stdio gateway in the Python runtime. It calls host `/api` routes only with the caller credential: workflow, project and run reads; project creation; confirmed run start and cancel; artifact metadata and bounded content; resources, templates and the `run_workflow` prompt. It has no database, workflow catalog, execution engine, approval decisions or HTTP listener. | Streamable HTTP and OAuth remain future work (#819, #821); organization scoping for published workflows remains #816. |
 
 ### 2.1 Current host API and UI
 
@@ -93,7 +94,7 @@ these route families today:
 | Area | Routes |
 |---|---|
 | Contract | `GET /openapi.app.json` |
-| System | `GET /api/health`, `/api/health/ready`, `/api/health/ready/summary`, `/api/info`; `X-Request-Id` on every response; `Idempotency-Key` on a run start, kept 24 hours |
+| System | `GET /api/health`, `/api/health/ready`, `/api/health/ready/summary`, `/api/info`; `X-Request-Id` on every response; `Idempotency-Key` on a run start and project creation, kept 24 hours |
 | Auth | `POST /api/auth/setup`; `POST /api/auth/login`, `/logout`, `/password`; `GET /api/auth/me` (with identity, permissions and visible organizations); `GET` and `PATCH /api/user/preferences`; device list and revoke; API token list, create and revoke; pairing-code create; `GET` and `POST /pair` |
 | Workflows | `GET /api/workflows`, `/api/workflows/{id}/{version}`; `POST /api/workflows/validate`; `GET /api/workflow-contracts` |
 | Workflow builder | `GET /api/workflow-builder/templates`; drafts (`GET`, `POST`, `GET`, `PUT`, `DELETE`); `POST .../validate`, `.../test`, `.../publish`; draft export; import; published versions; workflow version export |
@@ -111,6 +112,13 @@ characters and canon routes, `GET /api/projects/{projectId}/reviews` and
 `POST /api/projects/{projectId}/qa/continuity`.
 
 There is no hard-delete route. That is the archive-only policy, not a gap.
+
+`Idempotency-Key` applies only to `POST /api/runs` and `POST /api/projects`,
+with a 24-hour result store, request-fingerprint conflict checks and replay of
+the first result. `POST /api/runs/{runId}/cancel` is not in the key store: a
+repeat has no duplicate side effect and reports the run as not found or
+finished. These are the MCP gateway's writes; project creation and run start
+send a key, and cancel does not need one.
 
 ## 3. Target shape
 
@@ -545,7 +553,7 @@ import one; in Network mode a change needs a host restart.
 - The target lists use cursor pagination. The default page is 50, the maximum
   is 100. Current routes use `limit` and `offset`.
 - A state-changing request may carry `Idempotency-Key`. The host keeps the
-  result for 24 hours.
+  result for 24 hours for run start and project creation; cancel is not covered.
 - Mutable resources use `ETag` and `If-Match` for lost-update protection.
 - Every response has `X-Request-Id`. The host accepts a valid incoming value or
   creates one.

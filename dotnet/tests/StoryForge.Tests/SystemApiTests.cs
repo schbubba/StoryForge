@@ -411,6 +411,124 @@ public sealed class SystemApiTests
     }
 
     [Fact]
+    public async Task A_repeated_project_create_with_the_same_key_returns_one_project()
+    {
+        var data = TemporaryDirectory();
+        try
+        {
+            await using var server = await StartAsync(data);
+            using var client = server.CreateClient();
+            var body = JsonSerializer.Serialize(new { name = "Idempotent projects" });
+            var other = JsonSerializer.Serialize(new { name = "Different project" });
+
+            using var first = await PostJsonAsync(
+                client,
+                "/api/projects",
+                body,
+                "project-key-1");
+            Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+            using var firstJson = JsonDocument.Parse(await first.Content.ReadAsStringAsync());
+            var projectId = firstJson.RootElement.GetProperty("projectId").GetString();
+            Assert.False(string.IsNullOrWhiteSpace(projectId));
+
+            using var second = await PostJsonAsync(
+                client,
+                "/api/projects",
+                body,
+                "project-key-1");
+            Assert.Equal(HttpStatusCode.Created, second.StatusCode);
+            using var secondJson = JsonDocument.Parse(await second.Content.ReadAsStringAsync());
+            Assert.Equal(
+                projectId,
+                secondJson.RootElement.GetProperty("projectId").GetString());
+            Assert.Equal(
+                "true",
+                Assert.Single(second.Headers.GetValues("Idempotency-Replayed")));
+
+            using var different = await PostJsonAsync(
+                client,
+                "/api/projects",
+                other,
+                "project-key-1");
+            Assert.Equal(HttpStatusCode.Conflict, different.StatusCode);
+
+            var projects = await client.GetStringAsync("/api/projects");
+            using var projectsJson = JsonDocument.Parse(projects);
+            Assert.Single(projectsJson.RootElement.EnumerateArray());
+        }
+        finally
+        {
+            Delete(data);
+        }
+    }
+
+    [Fact]
+    public async Task Two_parallel_project_creates_with_one_key_create_one_project()
+    {
+        var data = TemporaryDirectory();
+        try
+        {
+            await using var server = await StartAsync(data);
+            using var client = server.CreateClient();
+            var body = JsonSerializer.Serialize(new { name = "Parallel projects" });
+
+            var first = PostJsonAsync(client, "/api/projects", body, "parallel-project-key");
+            var second = PostJsonAsync(client, "/api/projects", body, "parallel-project-key");
+            var responses = await Task.WhenAll(first, second);
+            try
+            {
+                Assert.All(
+                    responses,
+                    response => Assert.Equal(HttpStatusCode.Created, response.StatusCode));
+            }
+            finally
+            {
+                foreach (var response in responses)
+                {
+                    response.Dispose();
+                }
+            }
+
+            var projects = await client.GetStringAsync("/api/projects");
+            using var projectsJson = JsonDocument.Parse(projects);
+            Assert.Single(projectsJson.RootElement.EnumerateArray());
+        }
+        finally
+        {
+            Delete(data);
+        }
+    }
+
+    [Fact]
+    public async Task An_expired_project_key_runs_the_request_again()
+    {
+        var time = new MutableTimeProvider();
+        var store = new IdempotencyStore(time);
+        var calls = 0;
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        await using var app = builder.Build();
+        SystemEndpoints.UseIdempotency(app, store);
+        app.MapPost(
+            "/api/projects",
+            () =>
+            {
+                calls += 1;
+                return Results.Created("/api/projects/p", new { projectId = $"p{calls}" });
+            });
+        await app.StartAsync();
+
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        using var first = await PostJsonAsync(client, "/api/projects", "{}", "expiring-key");
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        time.Advance(TimeSpan.FromHours(25));
+        using var second = await PostJsonAsync(client, "/api/projects", "{}", "expiring-key");
+        Assert.Equal(HttpStatusCode.Created, second.StatusCode);
+        Assert.False(second.Headers.Contains("Idempotency-Replayed"));
+        Assert.Equal(2, calls);
+    }
+
+    [Fact]
     public async Task A_key_holds_one_caller_at_a_time()
     {
         var store = new IdempotencyStore();
@@ -446,12 +564,19 @@ public sealed class SystemApiTests
         public void Advance(TimeSpan span) => _now += span;
     }
 
-    private static async Task<HttpResponseMessage> StartAsync(
+    private static Task<HttpResponseMessage> StartAsync(
         HttpClient client,
+        string json,
+        string key) =>
+        PostJsonAsync(client, "/api/runs", json, key);
+
+    private static async Task<HttpResponseMessage> PostJsonAsync(
+        HttpClient client,
+        string path,
         string json,
         string key)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/runs")
+        using var request = new HttpRequestMessage(HttpMethod.Post, path)
         {
             Content = new StringContent(json, Encoding.UTF8, "application/json"),
         };

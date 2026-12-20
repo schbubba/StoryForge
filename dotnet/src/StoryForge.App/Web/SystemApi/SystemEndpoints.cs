@@ -70,8 +70,8 @@ internal static class SystemEndpoints
 
     /// <summary>
     /// Replays the stored response for a repeated Idempotency-Key on a run
-    /// start. Call this after the auth gate, so a replay cannot skip
-    /// authentication.
+    /// start or project creation. Call this after the auth gate, so a replay
+    /// cannot skip authentication.
     /// </summary>
     public static void UseIdempotency(WebApplication app, IdempotencyStore store)
     {
@@ -80,7 +80,7 @@ internal static class SystemEndpoints
 
         app.Use(async (context, next) =>
         {
-            if (!IsIdempotentStart(context.Request))
+            if (!IsIdempotentRequest(context.Request))
             {
                 await next(context).ConfigureAwait(false);
                 return;
@@ -159,7 +159,7 @@ internal static class SystemEndpoints
             }
 
             var bytes = capture.ToArray();
-            // A failed start is safe to retry unless it already queued a run.
+            // A failed request is safe to retry unless it already created a run.
             if (context.Response.StatusCode < 500
                 || context.Items.ContainsKey(RunCreatedItem))
             {
@@ -179,9 +179,10 @@ internal static class SystemEndpoints
         });
     }
 
-    private static bool IsIdempotentStart(HttpRequest request) =>
+    private static bool IsIdempotentRequest(HttpRequest request) =>
         HttpMethods.IsPost(request.Method)
-        && string.Equals(request.Path.Value, "/api/runs", StringComparison.OrdinalIgnoreCase);
+        && (string.Equals(request.Path.Value, "/api/runs", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(request.Path.Value, "/api/projects", StringComparison.OrdinalIgnoreCase));
 
     private static bool IsValidRequestId(string value) =>
         value.Length is >= 1 and <= MaxRequestIdLength

@@ -129,6 +129,8 @@ public sealed class WorkflowApiService
             output.Name,
             output.ModelPath,
             output.From)).ToArray(),
+        WorkflowJsonSchemaBuilder.BuildInputs(package),
+        WorkflowJsonSchemaBuilder.BuildOutputs(package),
         package.Models.Select(Model).ToArray(),
         package.Steps.Select(Step).ToArray());
 

@@ -3,15 +3,19 @@
     python scripts/lock_requirements.py
 
 CI never resolves versions itself: it installs ``requirements-ci.txt``,
-``requirements-runtime.txt`` and ``requirements-audit.txt`` with
-``--require-hashes``. Every entry carries the sha256 of each artifact published
-for that version, so neither a new upstream release nor a substituted upload can
-change what installs. Run this script after changing the dependencies or extras
-in ``pyproject.toml`` and commit all three files.
+``requirements-runtime.txt``, ``requirements-mcp.txt`` and
+``requirements-audit.txt`` with ``--require-hashes``. Every entry carries the
+sha256 of each artifact published for that version, so neither a new upstream
+release nor a substituted upload can change what installs. Run this script
+after changing the dependencies or extras in ``pyproject.toml`` and commit all
+four files.
 
 Resolution uses the current interpreter and platform for *versions*; the hashes
-are then taken from PyPI for every artifact of that version, so the same lock
-installs on every platform.
+are then taken from PyPI for every artifact of that version. Platform markers
+are kept for conditional dependencies that the resolution includes, so optional
+Windows dependencies such as ``pywin32`` stay out of Linux installs. When adding
+a dependency that only resolves on another operating system, regenerate the
+lock on that platform.
 """
 
 from __future__ import annotations
@@ -23,11 +27,18 @@ import tempfile
 import tomllib
 import urllib.error
 import urllib.request
+from collections import deque
 from pathlib import Path
+from typing import Any
+
+from packaging.markers import Marker, default_environment
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
 
 ROOT = Path(__file__).resolve().parents[1]
 CI_TARGET = ROOT / "requirements-ci.txt"
 RUNTIME_TARGET = ROOT / "requirements-runtime.txt"
+MCP_TARGET = ROOT / "requirements-mcp.txt"
 AUDIT_TARGET = ROOT / "requirements-audit.txt"
 
 HEADER = """\
@@ -45,21 +56,31 @@ HEADER = """\
 
 CI_DESCRIPTION = """\
 # Exact versions of every third-party package the test suite and the OpenAPI
-# export need (the runtime requirements plus the dev extra), including transitive
-# dependencies."""
+# export need (the runtime requirements plus the dev and mcp extras), including
+# transitive dependencies."""
 
 RUNTIME_DESCRIPTION = """\
 # Exact versions of every third-party package the service itself needs to run,
 # including transitive dependencies. Optional extras are installed
 # separately."""
 
+MCP_DESCRIPTION = """\
+# Exact versions of every third-party package the MCP stdio gateway needs (the
+# runtime requirements plus the mcp extra), including transitive dependencies."""
+
 AUDIT_DESCRIPTION = """\
 # Exact versions of the advisory scanner and its transitive dependencies,
 # installed by the Dependency audit job."""
 
+TARGET_PLATFORMS = (
+    ("win32", "Windows", "nt"),
+    ("linux", "Linux", "posix"),
+    ("darwin", "Darwin", "posix"),
+)
+
 
 def _canonical(name: str) -> str:
-    return name.lower().replace("_", "-")
+    return str(canonicalize_name(name))
 
 
 def declared_requirements(
@@ -73,8 +94,8 @@ def declared_requirements(
     return specs
 
 
-def _resolve(specs: list[str]) -> dict[str, str]:
-    """Return the exact version pip resolves for each package these specs need."""
+def _resolve(specs: list[str]) -> dict[str, dict[str, Any]]:
+    """Return the exact version and metadata pip resolves for each package."""
     with tempfile.TemporaryDirectory(prefix="inference-lock-") as temporary:
         report = Path(temporary) / "report.json"
         subprocess.run(
@@ -98,7 +119,10 @@ def _resolve(specs: list[str]) -> dict[str, str]:
     # Dependencies only: the package itself is added with `pip install -e .
     # --no-deps`, so it never appears in a lock resolved from these specs.
     return {
-        _canonical(entry["metadata"]["name"]): entry["metadata"]["version"]
+        _canonical(entry["metadata"]["name"]): {
+            "version": entry["metadata"]["version"],
+            "requires_dist": list(entry["metadata"].get("requires_dist") or []),
+        }
         for entry in resolved
     }
 
@@ -126,27 +150,112 @@ def _hashes(name: str, version: str) -> list[str]:
     return digests
 
 
+def _marker_matches(marker: Marker | None, environment: dict[str, str], extras: set[str]) -> bool:
+    if marker is None:
+        return True
+    if "extra" not in str(marker):
+        return marker.evaluate(environment)
+    return any(
+        marker.evaluate({**environment, "extra": extra})
+        for extra in {*extras, ""}
+    )
+
+
+def _active_packages(
+    resolved: dict[str, dict[str, Any]], specs: list[str], environment: dict[str, str]
+) -> set[str]:
+    """Return the resolved packages reachable under one target environment."""
+    active: set[str] = set()
+    extras_by_package: dict[str, set[str]] = {}
+    queue: deque[str] = deque()
+
+    def add(name: str, extras: set[str]) -> None:
+        if name not in resolved:
+            return
+        previous = extras_by_package.get(name, set())
+        combined = previous | extras
+        if name not in active or combined != previous:
+            active.add(name)
+            extras_by_package[name] = combined
+            queue.append(name)
+
+    for raw in specs:
+        requirement = Requirement(raw)
+        if _marker_matches(requirement.marker, environment, set()):
+            add(_canonical(requirement.name), set(requirement.extras))
+
+    while queue:
+        parent = queue.popleft()
+        extras = extras_by_package[parent]
+        for raw in resolved[parent]["requires_dist"]:
+            requirement = Requirement(raw)
+            if _marker_matches(requirement.marker, environment, extras):
+                add(_canonical(requirement.name), set(requirement.extras))
+
+    return active
+
+
+def _platform_markers(
+    resolved: dict[str, dict[str, Any]], specs: list[str]
+) -> dict[str, str]:
+    """Keep markers for packages that are required only on some platforms."""
+    base = default_environment()
+    environments: dict[str, dict[str, str]] = {}
+    for sys_platform, platform_system, os_name in TARGET_PLATFORMS:
+        environment = dict(base)
+        environment.update(
+            {
+                "sys_platform": sys_platform,
+                "platform_system": platform_system,
+                "os_name": os_name,
+            }
+        )
+        environments[sys_platform] = environment
+
+    active = {
+        platform: _active_packages(resolved, specs, environment)
+        for platform, environment in environments.items()
+    }
+    all_platforms = set(environments)
+    markers: dict[str, str] = {}
+    for name in resolved:
+        included = {
+            platform for platform, packages in active.items() if name in packages
+        }
+        if not included or included == all_platforms:
+            continue
+        markers[name] = " or ".join(
+            f'sys_platform == "{platform}"' for platform in sorted(included)
+        )
+    return markers
+
+
 def _write(target: Path, description: str, specs: list[str]) -> None:
-    pins = _resolve(specs)
+    resolved = _resolve(specs)
+    markers = _platform_markers(resolved, specs)
 
     lines: list[str] = []
     hash_count = 0
-    for name, version in sorted(pins.items()):
+    for name, entry in sorted(resolved.items()):
+        version = entry["version"]
         hashes = _hashes(name, version)
         hash_count += len(hashes)
-        lines.append(f"{name}=={version} \\")
+        marker = markers.get(name)
+        requirement = f"{name}=={version}" + (f" ; {marker}" if marker else "")
+        lines.append(f"{requirement} \\")
         for index, digest in enumerate(hashes):
             continuation = " \\" if index < len(hashes) - 1 else ""
             lines.append(f"    --hash=sha256:{digest}{continuation}")
 
     body = "\n".join(lines) + "\n"
     target.write_text(HEADER.format(description=description) + "\n" + body, encoding="utf-8")
-    print(f"Wrote {target.name} ({len(pins)} packages, {hash_count} hashes)")
+    print(f"Wrote {target.name} ({len(resolved)} packages, {hash_count} hashes)")
 
 
 def main() -> int:
     _write(RUNTIME_TARGET, RUNTIME_DESCRIPTION, declared_requirements(()))
-    _write(CI_TARGET, CI_DESCRIPTION, declared_requirements(("dev",)))
+    _write(MCP_TARGET, MCP_DESCRIPTION, declared_requirements(("mcp",)))
+    _write(CI_TARGET, CI_DESCRIPTION, declared_requirements(("dev", "mcp")))
     _write(
         AUDIT_TARGET,
         AUDIT_DESCRIPTION,

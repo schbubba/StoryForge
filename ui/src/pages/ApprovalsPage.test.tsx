@@ -126,6 +126,8 @@ const workflow: WorkflowDetail = {
   metadata: { internal: 'token-123' },
   runtimeContract: 'storyforge.workflow-runtime/v1',
   requiredCapabilities: [],
+  inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  outputSchema: {},
   inputs: [],
   outputs: [],
   models: [],

@@ -6390,6 +6390,8 @@
           "requiredCapabilities",
           "inputs",
           "outputs",
+          "inputSchema",
+          "outputSchema",
           "models",
           "steps"
         ],
@@ -6449,6 +6451,16 @@
             "items": {
               "$ref": "#/components/schemas/WorkflowOutput"
             }
+          },
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "JSON Schema 2020-12 for the run-start inputs object keyed by workflow input name."
+          },
+          "outputSchema": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "JSON Schema 2020-12 for declared outputs keyed by output name; empty when there are no outputs."
           },
           "models": {
             "type": "array",
