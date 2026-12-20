@@ -144,6 +144,8 @@ StoryForge.App (.NET 8 host)
 
 User-facing workflow authoring, validation, versioning and execution in the
 app are described in the [workflow builder guide](docs/workflow-builder.md).
+MCP server support is planned in the
+[MCP server design](docs/design/mcp-server.md).
 Detailed command and storage documentation is in the
 [.NET application README](dotnet/README.md). Provider adapters, the wire contract
 and the inference API are in the
