@@ -6,13 +6,10 @@
 
 from __future__ import annotations
 
-import ipaddress
 import math
 import re
 from collections.abc import Sequence
 from contextlib import asynccontextmanager
-from pathlib import Path
-from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
@@ -25,24 +22,15 @@ from .api.limits import BodySizeLimitMiddleware
 from .api.openapi import normalise_openapi
 from .api.routes import router
 from .audit import AuditEmitter
-from .configuration.runtime import load_runtime_settings
 from .configuration.settings import ServiceSettings, check_environment
 from .contracts.diagnostics import DiagnosticEvent, ErrorOccurrence, occurrence_to_event
-from .contracts.exceptions import ConfigurationError, InferenceError
+from .contracts.exceptions import InferenceError
 from .contracts.models import new_request_id
 from .contracts.responses import ErrorDetail, ErrorResponse
 from .contracts.version import CONTRACT_VERSION
-from .integrations import (
-    KNOWN_ADAPTERS,
-    IntegrationCatalog,
-    IntegrationLoadError,
-    default_override_catalog,
-    load_catalog,
-    shipped_catalog,
-)
+from .integrations import IntegrationCatalog, load_catalog
 from .media import MediaEngine
 from .monitoring.diagnostics import (
-    attach_occurrence,
     attached_occurrence,
     build_error_occurrence,
     build_occurrence,
@@ -56,13 +44,19 @@ from .monitoring.logging import (
     uvicorn_log_level,
 )
 from .providers.base import InferenceProvider
-from .security import AuthService
+from .security.loopback import (
+    host_header_is_loopback,
+    is_loopback_bind,
+    is_loopback_peer,
+    require_authenticated_bind,
+)
 from .services.container import ServiceContainer, build_container
+from .startup import build_auth_service, prepare_startup, start_audit_emitter
+from .startup_catalog import load_startup_catalog
 from .storage.config import RuntimeConfigStore
-from .storage.database import Database
 from .storage.diagnostics import DiagnosticOccurrenceStore
 from .storage.keys import ApiKeyStore
-from .storage.vault import SecretStore, open_secret_vault
+from .storage.vault import SecretStore
 from .storage.verification import IntegrationVerificationStore
 
 logger = get_logger(__name__)
@@ -71,178 +65,23 @@ logger = get_logger(__name__)
 #: accepted from a caller-supplied `x-request-id`.
 _REQUEST_ID_PATTERN = re.compile(r"[A-Za-z0-9._:-]{1,128}")
 
-#: Values that keep the service a loopback sidecar. Anything else is a network
-#: service, which must not run without authentication.
-_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
-
-
-def _require_authenticated_bind(settings: ServiceSettings) -> None:
-    """Refuse an unsafe network bind.
-
-    A non-loopback bind needs authentication, and the bearer token needs TLS in
-    transit. TLS may terminate here or at a named proxy. The bind address is
-    environment-only configuration, so this runs at startup, not per request.
-    """
-    if _is_loopback_bind(settings.host):
-        return
-    if not settings.auth_enabled:
-        raise ConfigurationError(
-            f"Binding to {settings.host} is a network service and requires "
-            "authentication. Set INFERENCE_AUTH_ENABLED=true with an "
-            "INFERENCE_AUTH_BOOTSTRAP_TOKEN, or bind to 127.0.0.1.",
-            details={
-                "setting": "host",
-                "environment_variable": "INFERENCE_AUTH_ENABLED",
-            },
-        )
-    if settings.tls_certfile is not None and settings.tls_keyfile is not None:
-        return
-    if settings.trust_proxy_tls:
-        return
-    raise ConfigurationError(
-        f"Binding to {settings.host} sends bearer keys and prompts in clear "
-        "text without TLS. Set INFERENCE_TLS_CERTFILE and "
-        "INFERENCE_TLS_KEYFILE, set INFERENCE_TRUST_PROXY_TLS=true for a "
-        "TLS-terminating proxy, or bind to 127.0.0.1.",
-        details={
-            "setting": "host",
-            "environment_variable": "INFERENCE_TLS_CERTFILE",
-        },
-    )
-
-
-def _override_directory(settings: ServiceSettings) -> tuple[Path | None, bool]:
-    """The directory to read, and whether an operator named it.
-
-    Unset means the documented per-user location, so a file dropped there is
-    read without setting anything. An empty value means no overrides at all.
-    The second item separates a normal absence from a mistake: a default
-    directory that does not exist is every fresh install, while a configured
-    one that does not exist is worth saying out loud.
-    """
-    value = settings.integrations_path
-    if value is None:
-        return default_override_catalog().resolve(), False
-    value = value.strip()
-    if not value:
-        return None, False
-    # Resolve against the working directory once, so the log names the path the
-    # process actually read rather than a relative name that may mean another.
-    return Path(value).expanduser().resolve(), True
-
+# Backward-compatible aliases for callers that imported the old main helpers.
+_host_header_is_loopback = host_header_is_loopback
+_is_loopback_bind = is_loopback_bind
+_is_loopback_peer = is_loopback_peer
+_require_authenticated_bind = require_authenticated_bind
 
 def _load_catalog(
     settings: ServiceSettings,
     occurrence_store: DiagnosticOccurrenceStore | None = None,
 ) -> IntegrationCatalog:
-    """Load the shipped catalog, then the override directory.
-
-    The log line says what each directory contributed, because a definition an
-    operator placed outside the package is otherwise invisible: it changes the
-    catalog hash and the provider list and nothing else names it.
-    """
-
-    def warn_catalog(code: str, message: str, path: Path) -> None:
-        logger.warning(
-            "%s",
-            message,
-            extra={
-                "setting": "integrations_path",
-                "path": str(path),
-                "diagnostic_code": code,
-                "category": "integration",
-                "source_boundary": "integration.catalog",
-            },
-        )
-        if occurrence_store is not None:
-            occurrence_store.record(
-                build_occurrence(
-                    severity="warning",
-                    code=code,
-                    operation="integration.catalog.load",
-                    message=message,
-                    source_boundary="integration.catalog",
-                    details={"setting": "integrations_path"},
-                )
-            )
-
-    overrides, configured = _override_directory(settings)
-    if overrides is not None and not overrides.is_dir():
-        if overrides.exists():
-            if configured:
-                # A named path that is not a directory is an operator mistake.
-                error = ConfigurationError(
-                    f"The integration override path is not a directory: {overrides}",
-                    details={"setting": "integrations_path", "path": str(overrides)},
-                )
-                occurrence = build_error_occurrence(
-                    error,
-                    code="integration.override-path-invalid",
-                    operation="integration.catalog.load",
-                    source_boundary="integration.catalog",
-                    details={"setting": "integrations_path"},
-                )
-                attach_occurrence(error, occurrence)
-                if occurrence_store is not None:
-                    occurrence_store.record(occurrence)
-                raise error
-            warn_catalog(
-                "integration.override-path-invalid",
-                "Integration override path is not a directory; reading none",
-                overrides,
-            )
-        elif configured:
-            warn_catalog(
-                "integration.override-missing",
-                "Integration override directory does not exist; reading none",
-                overrides,
-            )
-        else:
-            logger.debug(
-                "No integration override directory; reading the shipped catalog only",
-                extra={"setting": "integrations_path", "path": str(overrides)},
-            )
-    shipped = shipped_catalog()
-    if overrides is not None and shipped.resolve().is_relative_to(overrides):
-        # Reading the shipped catalog again as if it were overrides would report
-        # every shipped definition as an override, which is never what is meant.
-        warn_catalog(
-            "integration.override-contains-shipped",
-            "The integration override directory contains the shipped catalog; reading none",
-            overrides,
-        )
-        overrides = None
-    try:
-        catalog = load_catalog(shipped, overrides, adapters=KNOWN_ADAPTERS)
-    except IntegrationLoadError as error:
-        occurrence = build_error_occurrence(
-            error,
-            code="integration.catalog-load-failed",
-            operation="integration.catalog.load",
-            source_boundary="integration.catalog",
-        )
-        attach_occurrence(error, occurrence)
-        if occurrence_store is not None:
-            occurrence_store.record(occurrence)
-        raise
-    from_overrides = sorted(
-        f"{kind}/{integration_id}"
-        for (kind, integration_id), entry in catalog.entries.items()
-        if entry.origin == "override"
+    """Load the shipped catalog, then the override directory."""
+    return load_startup_catalog(
+        settings,
+        occurrence_store,
+        log=logger,
+        loader=load_catalog,
     )
-    named = f" ({', '.join(from_overrides)})" if from_overrides else ""
-    logger.info(
-        "Loaded the integration catalog: %d shipped, %d from the override directory%s",
-        len(catalog) - len(from_overrides),
-        len(from_overrides),
-        named,
-        extra={
-            "catalog_hash": catalog.digest,
-            "overrides": from_overrides,
-            "override_path": str(overrides) if overrides else None,
-        },
-    )
-    return catalog
 
 
 def _error_body(
@@ -283,72 +122,6 @@ def _record_http_occurrence(request: Request, occurrence: ErrorOccurrence) -> No
     recorder = getattr(store, "record", None)
     if callable(recorder):
         recorder(occurrence)
-
-
-def _is_loopback_address(host: str) -> bool:
-    """True only for an IP literal in the loopback range."""
-    try:
-        address = ipaddress.ip_address(host)
-    except ValueError:
-        return False
-    # A dual-stack socket reports IPv4 peers this way.
-    if address.version == 6 and address.ipv4_mapped is not None:
-        address = address.ipv4_mapped
-    return address.is_loopback
-
-
-def _is_loopback_bind(host: str | None) -> bool:
-    """Whether a bind address is proven to accept only loopback connections.
-
-    A name this process cannot resolve (a machine's LAN hostname, for example)
-    binds a network interface, so anything unrecognised is a network bind. An
-    empty host is unusable for uvicorn and is treated the same way.
-    """
-    if not host:
-        return False
-    return host in _LOOPBACK_HOSTS or _is_loopback_address(host)
-
-
-def _is_loopback_peer(host: str | None) -> bool:
-    """Whether a request peer can only have come from this machine.
-
-    Addressless transports are local by construction: a unix socket is a
-    filesystem path (uvicorn reports ``None`` for it) and the in-process test
-    client only has a name. Neither can be reached from the network.
-    """
-    if not host or host in _LOOPBACK_HOSTS:
-        return True
-    try:
-        ipaddress.ip_address(host)
-    except ValueError:
-        return True
-    return _is_loopback_address(host)
-
-
-def _host_header_is_loopback(value: str | None) -> bool:
-    """True when a ``Host`` header names this machine.
-
-    The port is not compared. A browser cannot forge the host name, so the name
-    is the part that blocks DNS rebinding, and the service may listen on any
-    port. A missing or malformed header is refused.
-    """
-    if not value:
-        return False
-    # A Host header is an authority only. Userinfo, a path or a query is not a
-    # name, and urlsplit would otherwise read past the userinfo to the host.
-    if "@" in value or value.endswith(":") or any(
-        character in value for character in "/?#"
-    ):
-        return False
-    try:
-        parsed = urlsplit(f"//{value}")
-        hostname = parsed.hostname
-        port = parsed.port
-    except ValueError:
-        return False
-    if not hostname or (port is not None and not 1 <= port <= 65535):
-        return False
-    return hostname.lower().rstrip(".") in _LOOPBACK_HOSTS
 
 
 def _safe_validation_errors(exc: RequestValidationError) -> list[dict[str, object]]:
@@ -395,97 +168,52 @@ def create_app(
         # Validate the environment policy before opening SQLite or seeding
         # defaults: a failed start must not write a runtime document.
         check_environment()
-        effective = settings
-        resolved_config_store = config_store
-        resolved_api_keys = api_keys
-        resolved_verifications = verifications
-        resolved_secret_store = secret_store
-        diagnostic_store: DiagnosticOccurrenceStore | None = None
-        if enable_database and effective.database_path:
-            # Open and validate the vault before touching the database so a
-            # corrupt vault fails startup without writing runtime state.
-            if resolved_secret_store is None:
-                resolved_secret_store = open_secret_vault(effective.database_path)
-            database = Database(effective.database_path)
-            database.initialize()
-            diagnostic_store = DiagnosticOccurrenceStore(database)
-            diagnostic_store.cleanup()
-            resolved_config_store = RuntimeConfigStore(database)
-            resolved_api_keys = ApiKeyStore(database)
-            resolved_verifications = IntegrationVerificationStore(database)
-            effective, _ = load_runtime_settings(
-                effective, resolved_config_store, occurrence_store=diagnostic_store
-            )
-        elif enable_database:
-            # An empty path deliberately keeps the service environment-only, as
-            # the local engine harness needs when it changes provider settings
-            # between starts.
-            logger.warning(
-                "Runtime configuration database disabled; using environment settings",
-                extra={
-                    "setting": "database_path",
-                    "diagnostic_code": "configuration.database-disabled",
-                    "category": "configuration",
-                    "source_boundary": "inference.service",
-                },
-            )
-
+        resources = prepare_startup(
+            settings,
+            enable_database=bool(enable_database),
+            config_store=config_store,
+            api_keys=api_keys,
+            verifications=verifications,
+            secret_store=secret_store,
+            log=logger,
+        )
+        effective = resources.settings
         configure_logging(
             effective.log_level,
             effective.log_json,
             log_file=effective.log_file,
             log_dir=effective.log_dir,
         )
-        network_bind = not _is_loopback_bind(effective.host)
+        network_bind = not is_loopback_bind(effective.host)
         # Configuration checks run first: a bind error must not be hidden by a
         # catalog error. Then validate the catalog once, before any provider is
         # built, so a bad definition stops startup instead of a request later.
-        _require_authenticated_bind(effective)
+        require_authenticated_bind(effective)
         # The environment policy gate ran before SQLite opened, even when
         # providers are injected, so no path skips it or seeds on a bad start.
-        catalog = _load_catalog(effective, occurrence_store=diagnostic_store)
-        app.state.catalog = catalog
-        auth: AuthService | None = None
-        if effective.auth_enabled:
-            if resolved_api_keys is None:
-                raise ConfigurationError(
-                    "Authentication requires a SQLite API-key store",
-                    details={"setting": "auth_enabled"},
-                )
-            auth = AuthService(resolved_api_keys, enabled=True)
-            bootstrap = (
-                effective.auth_bootstrap_token.get_secret_value()
-                if effective.auth_bootstrap_token is not None
-                else None
-            )
-            auth.ensure_bootstrap(bootstrap)
-            if network_bind:
-                logger.warning(
-                    "Inference service bound to %s; health stays public and every "
-                    "other request needs an API key",
-                    effective.host,
-                    extra={"setting": "host", "host": effective.host},
-                )
-
-        app.state.settings = effective
-        resolved_audit = (
-            audit_emitter
-            if audit_emitter is not None
-            else AuditEmitter.from_settings(effective)
+        catalog = _load_catalog(
+            effective, occurrence_store=resources.diagnostic_store
         )
-        if resolved_audit is not None:
-            await resolved_audit.start()
+        app.state.catalog = catalog
+        auth = build_auth_service(
+            effective,
+            resources.api_keys,
+            network_bind=network_bind,
+            log=logger,
+        )
+        app.state.settings = effective
+        resolved_audit = await start_audit_emitter(effective, audit_emitter)
         container: ServiceContainer = await build_container(
             effective,
             providers,
             catalog=catalog,
             media_engines=media_engines,
-            config_store=resolved_config_store,
-            api_keys=resolved_api_keys,
+            config_store=resources.config_store,
+            api_keys=resources.api_keys,
             auth=auth,
-            verifications=resolved_verifications,
-            secret_store=resolved_secret_store,
-            diagnostic_store=diagnostic_store,
+            verifications=resources.verifications,
+            secret_store=resources.secret_store,
+            diagnostic_store=resources.diagnostic_store,
             audit=resolved_audit,
         )
         app.state.container = container
@@ -549,7 +277,7 @@ def create_app(
         # is not on this machine while authentication is off.
         current = getattr(app.state, "settings", settings)
         client = request.client.host if request.client else None
-        if not current.auth_enabled and not _is_loopback_peer(client):
+        if not current.auth_enabled and not is_loopback_peer(client):
             # Say it once per process: a flood of blocked clients must not turn
             # into a flood of log lines, but the exposure has to be visible.
             if not getattr(app.state, "remote_refusal_logged", False):
@@ -578,7 +306,7 @@ def create_app(
         # sending its own name in Host, so refuse any Host that is not this
         # machine. The rule applies to every peer: a proxy can rewrite the peer
         # address, so it cannot be the thing the decision rests on.
-        if not current.auth_enabled and not _host_header_is_loopback(
+        if not current.auth_enabled and not host_header_is_loopback(
             request.headers.get("host")
         ):
             return JSONResponse(
