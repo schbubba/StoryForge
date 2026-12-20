@@ -50,8 +50,10 @@ dotnet run --project dotnet/src/StoryForge.App -- workflow run \
   --inputs inputs.json --project <projectId> --data data
 ```
 
-The run pauses at `outline-approval`. Approve it with `workflow approve` and
-run the command again to continue.
+The run pauses at `outline-approval`. Approve it with
+`workflow approve <runId> outline-approval --decision approved --data data`
+to resume the run. It pauses again at `draft-approval`; approve that step in
+the same way to continue.
 
 `inputs.json` needs `brief` and `context` objects, as in
 `short-drama-episode`.

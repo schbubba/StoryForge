@@ -23,22 +23,32 @@ with no key or network.
 ## Layout
 
 ```text
-python-inference/
+StoryForge repository root (Python package: python-inference):
     pyproject.toml
     README.md
     openapi.json                 # generated wire contract for the C# client
-    scripts/export_openapi.py    # regenerates openapi.json
+    scripts/                     # export_openapi.py, export_integration_schema.py, ...
+    integrations/                # shipped inference and media definitions
     src/inference/
         __init__.py
         main.py                  # app factory + lifespan + entrypoint
+        audit.py  json_output.py
+        analysis/                # vocabulary.py
+        api/                     # routes.py, schemas.py, dependencies.py, cors.py, limits.py, openapi.py
+        configuration/           # settings.py, runtime.py
         contracts/               # Pydantic data contracts (no engine code)
             models.py  requests.py  responses.py  capabilities.py
             exceptions.py  version.py
+        integrations/            # declarative catalog loader, definition, adapter and resolver
+        mcp/                     # optional stdio MCP gateway and Network-mode adapter bridge
+        media/                   # media engines, hosted REST adapter, catalog and service
+        monitoring/              # logging.py, metrics.py
         providers/
-            base.py              # InferenceProvider ABC + parameter/capability checks
-            registry.py           # provider lookup and lifecycle
-            openai_compatible/ adapter.py, client.py, verification.py
-            anthropic/           adapter.py, client.py (Messages API)
+            base.py  client_support.py  environment_checks.py
+            limits.py  registration.py  registry.py
+            openai_compatible/   # adapter.py, client.py, verification.py
+            anthropic/           # adapter.py, client.py (Messages API)
+        security/                # Bearer authentication and scopes
         services/
             admission.py          # per-provider and per-engine concurrency gate
             inference_service.py  # resolve → validate → load → execute → normalize
@@ -48,18 +58,16 @@ python-inference/
             model_selection.py    # filter-and-rank selection
             provider_verification.py # effective endpoint, health route, probe headers
             container.py          # composition root (also the test injection point)
-        api/  routes.py, schemas.py, dependencies.py, cors.py, limits.py
-        configuration/ settings.py, runtime.py
-        security/ __init__.py            # Bearer authentication and scopes
-        storage/ database.py, config.py, keys.py, verification.py
-        monitoring/ logging.py, metrics.py
-        mcp/                      # optional stdio MCP gateway: configuration, host,
-                                  # server, tools, confirmations, artifacts, resources, errors, uri
+        storage/                 # database.py, config.py, keys.py, verification.py,
+                                 # connections.py, credentials.py, diagnostics.py,
+                                 # vault.py, key_protection.py, permissions.py
+        workflow/                # step contracts, handlers and artifact store
     tests/
+        support.py
         unit/  integration/  mocks/
 ```
 
-The workspace root is the `python-inference` project root.
+The Python package is named `python-inference` and lives at the repository root.
 
 ### Deliberate structural additions
 
@@ -862,11 +870,14 @@ off.
 | GET | `/v1/admin/config` | Persisted runtime configuration with secrets redacted, plus each inference definition's endpoint, health route, verification state and declared `public_config` fields |
 | PUT | `/v1/admin/config` | Validate and persist the supplied runtime settings; omitted ones stay stored. Refuses `providers.<id>: true` until the endpoint has passed verification and rejects plaintext provider keys |
 | POST | `/v1/admin/integrations/{integration_id}/verify` | Send the definition's health route once with the live credential; HTTP 200 records a pass. An optional `base_url` tests an endpoint before it is saved |
+| GET | `/v1/admin/connections/{connection_id}/credential` | Read whether the vault holds a secret for one user connection; returns non-secret status only and requires the `admin` scope |
+| PUT | `/v1/admin/connections/{connection_id}/credential` | Set `{"api_key": "..."}` in the vault or remove it with `{"api_key": null}`; write-only, returns non-secret status, applies live without a restart and requires the `admin` scope |
 | POST | `/v1/admin/connections/{connection_id}/verify` | Resolve the user connection's vault secret and send the definition's declared health route; returns a non-secret pass/fail summary and never returns or logs the secret |
 | GET | `/v1/admin/diagnostics/occurrences` | Direct runtime diagnostic occurrences with filters (`since`, `until`, `severity`, `category`, `boundary`, `run_id`, `step_id`, `provider_id`, `integration_id`, `fingerprint`, `trace_id`, `limit`, `offset`); requires the `admin` scope and returns redacted allowlisted fields only |
+| GET | `/v1/admin/diagnostics/occurrences/{occurrence_id}` | Read one redacted direct-runtime diagnostic occurrence; 404 when missing and requires the `admin` scope |
 | GET | `/v1/admin/diagnostics/occurrence-ids` | Matching runtime occurrence ids for exact merged paging and de-duplication; accepts the same filters as the occurrence list and requires the `admin` scope |
 | POST | `/v1/admin/diagnostics/fingerprints/query` | Aggregated runtime fingerprint groups with optional id exclusions, accepting the occurrence filters plus `limit` (max 500); requires the `admin` scope |
-| PUT | `/v1/admin/integrations/{integration_id}/credential` | Set `{"api_key": "..."}` in the managed vault or remove it with `{"api_key": null}`; write-only, returns non-secret status and applies live without a restart |
+| PUT | `/v1/admin/integrations/{integration_id}/credential` | Set `{"api_key": "..."}` in the managed vault or remove it with `{"api_key": null}`; write-only, returns non-secret status, applies live without a restart, and clears the provider's verification pass |
 | GET | `/v1/admin/keys` | Key metadata without hashes or plaintext |
 | POST | `/v1/admin/keys` | Create a key; the plaintext token appears once in the response |
 | DELETE | `/v1/admin/keys/{key_id}` | Revoke a key; 204 on success |
@@ -1099,14 +1110,18 @@ test. The test runs in this service, not in the client:
 - `POST /v1/admin/integrations/{id}/verify` sends the `health` route the
   definition declares (`GET`), with the adapter's protocol and credential.
 - An optional `{"base_url": "..."}` body tests an endpoint before it is saved.
-- HTTP 200 records a pass, tied to that endpoint and health route. Any other
-  answer is a typed provider error and records nothing. A `503` while an engine
-  loads is not a pass.
+- HTTP 200 records a pass, tied to that endpoint, health route and whether the
+  credential was sent. Any other answer is a typed provider error and records
+  nothing. A `503` while an engine loads is not a pass.
 - `PUT /v1/admin/config` refuses `providers.<id>: true` until a pass describes
   the endpoint and route the document would leave in place. A legacy settings
   group's own `enabled` flag and a group `base_url` change follow the same rule.
 - Changing `integration_endpoints.<id>` clears an older pass. A provider that
   is already enabled must be disabled before its endpoint moves.
+- Setting or removing a managed credential clears the provider's pass
+  immediately. A later enable or endpoint move needs a new pass.
+- The host Settings page exposes provider endpoint, credential, Test connection
+  and Enable controls through the host provider routes.
 - The pass is stored in SQLite and survives a restart. A restart does not
   change the endpoint, so the pass still describes it.
 - `GET /v1/admin/config` reports `base_url`, `health_route`, `verified` and
@@ -1143,7 +1158,7 @@ For a development checkout, `python -m pip install -e ".[dev,mcp]"` installs the
 same optional extra. `requirements-mcp.txt` is the hashed deployment lock and
 `requirements-ci.txt` already includes the extra. The full client setup,
 service-identity guidance and packaged smoke test are in the
-[MCP gateway setup](../install-and-upgrade.md#optional-mcp-gateway).
+[MCP gateway setup](install-and-upgrade.md#optional-mcp-gateway).
 
 | Variable | Default | Meaning |
 | --- | --- | --- |

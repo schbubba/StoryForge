@@ -36,7 +36,7 @@ A catalog entry passes through five states. Each one is decided by a different p
 | Installed | The external software exists on the machine | The user |
 | Service available | The provider process runs and answers at an address | The user |
 | Verified | The configured endpoint answered the declared health operation with HTTP 200 | StoryForge |
-| Enabled | The integration takes part in provider selection and work | The user, through the admin API |
+| Enabled | The integration takes part in provider selection and work | The user, through Settings or the admin API |
 
 "Available" in the catalog means only that the integration can be configured. It does not mean the software is installed, the service is running, the endpoint is reachable, or the provider is enabled.
 
@@ -47,7 +47,7 @@ A catalog entry passes through five states. Each one is decided by a different p
 - A local provider may be installed but stopped, or running at a non-default address. The configured endpoint is authoritative.
 - Health-check behaviour is declared by the integration definition: a method and a path relative to the configured base URL. There is no universal `/health` route. A provider may use a dedicated route, or a lightweight read-only operation such as its model list.
 - A successful connection test is required before enablement. `PUT /v1/admin/config` refuses a new enable, a legacy settings group's `enabled` flag, or an endpoint move while the provider is enabled, until a pass describes the endpoint and health route the document would leave in place.
-- A pass is tied to the tested endpoint, method and path. Changing the endpoint or the declared health route makes an older pass stop matching, and the next successful `PUT` clears it.
+- A pass is tied to the tested endpoint, method and path, and to whether the credential was sent. Changing the endpoint or the declared health route makes an older pass stop matching, and the next successful `PUT` clears it. Setting or removing a managed provider credential clears the pass immediately; a later enable or endpoint move needs a new pass.
 - A provider that is already enabled must be disabled before its endpoint moves. Re-enabling needs a pass for the new value.
 - A pass has no expiry. `verified_at` records when the test ran and `GET /v1/admin/config` shows it, but nothing reads it to expire the pass. The running service keeps probing an enabled provider, and `/v1/health` and `/v1/providers` report its current state. A pass is a readiness gate, not a claim of permanent availability.
 - A disabled integration causes no connection attempt, health check, model discovery or credential validation at startup. Registration skips it before any provider is built.
@@ -86,17 +86,16 @@ This document defines ownership and operational responsibility only. Protocol-sp
 | Test a configured endpoint, or a candidate before saving it | `POST /v1/admin/integrations/{id}/verify` |
 | Declared health operation | The `health` capability in `integrations/inference/<id>/integration.yaml` |
 | Stored pass | `integration_verification` table in the service database |
+| Configure, verify and enable a provider in the UI | Settings → Providers (`ui/src/components/ProviderSettingsPanel.tsx`), backed by host provider routes |
 | Definition and adapter rules | [Declarative integration catalog design](design/declarative-integrations.md) and [Python inference service](inference-service.md) |
 
 ## 8. Known discrepancies
 
 The rules above are the intended model. These points differ in the current implementation. They are recorded here rather than changed silently in this documentation-only issue.
 
-1. **A credential change does not invalidate a pass.** A pass records the endpoint, method, path and whether the credential was sent. Changing a key leaves a credential-bearing pass matching, so an already-enabled provider needs no new test. The next request with a bad key still fails with the provider's own error.
-2. **A pass checks the HTTP status only.** The verification route treats HTTP 200 as success and does not validate the response body. Per-model capability checks validate responses separately.
-3. **Startup is not gated.** A stored document that enabled a provider before this rule, or one edited outside the admin API, starts without a pass. The gate is on `PUT /v1/admin/config`.
-4. **There is no provider configuration screen.** The endpoint field, the Test connection action and the gated Enable control are served by the admin API and the generated client, but no application screen uses them yet.
-5. **A changed health route clears a pass but does not stop a running provider.** An enabled provider keeps running after its definition's health path changes; the old pass stops matching and is cleared on the next successful `PUT`. Only an endpoint move or an explicit `providers.<id>: true` is refused while the provider is enabled.
+1. **A pass checks the HTTP status only.** The verification route treats HTTP 200 as success and does not validate the response body. Per-model capability checks validate responses separately.
+2. **Startup is not gated.** A stored document that enabled a provider before this rule, or one edited outside the admin API, starts without a pass. The gate is on `PUT /v1/admin/config`.
+3. **A changed health route clears a pass but does not stop a running provider.** An enabled provider keeps running after its definition's health path changes; the old pass stops matching and is cleared on the next successful `PUT`. Only an endpoint move or an explicit `providers.<id>: true` is refused while the provider is enabled.
 
 ## 9. Related documents
 

@@ -54,7 +54,7 @@ invitations and service identities as described below.
   [organization and RBAC model](docs/design/organization-rbac.md).
 - **Step types:** text and plan steps (`text.generate`, `plan.generate`,
   `text.review`, `text.validate`, `foreach.generate`), deterministic steps
-  (`template.render`, `data.select`, `data.collect`, `data.merge`,
+  (`template.render`, `foreach.apply`, `data.select`, `data.collect`, `data.merge`,
   `timeline.build`, `svg.sanitize`, `evaluate`), media steps (`media.generate`,
   `timeline.render`), packaging steps (`bundle.package`, `export.package`)
   and `human.approval`.
@@ -367,11 +367,15 @@ branch workflow is in the
   The initial audit service runs inside the host process with its own loopback
   listener, API, tokens and database; see
   [Platform security audit service](docs/design/security-audit.md).
-- The production package needs an image, speech, music and effect engine. Only
-  deterministic fake engines exist for image and video generation, and ffmpeg
-  assembles the timeline from stills.
-- Schema compliance is prompt-only. The runtime does not send a `json_schema`
-  response format.
+- The production package needs an image, speech, music and effect engine.
+  Shipped definitions provide real image, speech and music engines; video and
+  effect engines remain deterministic fakes. ffmpeg assembles the timeline from
+  stills.
+- For `format: json`, workflow text steps send the declared output model as a
+  `json_schema` response format. If the provider rejects the schema shape, the
+  runtime retries once without the schema and parses one JSON object from the
+  response text. Providers without JSON Schema support do not get schema
+  enforcement.
 - Inference-time model loading is off by default (`auto_load_models` in
   `/v1/admin/config`), and the service never downloads weights for a request.
 - There is no generative video engine. `timeline.render` assembles the stills

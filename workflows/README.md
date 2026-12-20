@@ -74,5 +74,9 @@ feedback for the retry step, and runs them again in dependency order. Templates
 can read that internal feedback with `{{feedback}}`; the value is JSON with the
 evaluation step id, attempt, summary and condition results. Every evaluation
 attempt is kept in run history. When retries are exhausted, the run fails with
-the failed condition explanations. See `docs/design/declarative-workflows.md`
-for the complete contract and the future model-assisted result path.
+the failed condition explanations.
+
+An evaluate step can use deterministic `conditions` or model-mode validation
+with `model`. Model mode validates the source against the declared package
+object model and uses the same retry and feedback path. See
+`docs/design/declarative-workflows.md` for the complete contract.
