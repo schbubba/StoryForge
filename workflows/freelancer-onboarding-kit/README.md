@@ -35,11 +35,13 @@ one downloadable zip archive.
 | `approval` | `human.approval` | Pauses the run for a person to approve the revised documents, sanitized cover and README. A change request runs `revise` again, then `cover`, `sanitize`, `readme` and the approval. |
 | `bundle` | `bundle.package` | Zips the documents, sanitized cover, README and manifest. |
 
-The review uses `plan.generate` because `text.review` accepts one text input;
-the product is a set of documents. The revision uses `foreach.generate`, so
-each document gets its own model call and the output stays inside one context
-window. `data.collect` turns the `{id, text}` results into the collected
-document shape that `text.validate`, `readme` and `bundle.package` read.
+The review uses `plan.generate` with a review prompt and the package
+`qa-review` model, so later steps read `review.plan`. `text.review@1.1.0` can
+also review a `documents` input, but returns a `result` object. The revision
+uses `foreach.generate`, so each document gets its own model call and the
+output stays inside one context window. `data.collect` turns the `{id, text}`
+results into the collected document shape that `text.validate`, `readme` and
+`bundle.package` read.
 
 `sanitize` runs after `cover` and before `bundle`. It rewrites an external font
 reference instead of failing the run, so the packaged `cover.svg` stays

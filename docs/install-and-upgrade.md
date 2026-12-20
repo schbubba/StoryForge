@@ -409,8 +409,9 @@ values out of shell history, client files and logs.
 
 The token acts only in its bound organization and cannot switch organizations.
 Scope checks gate each request, and organization and project roles still decide
-what the principal may read or change. Read `read` and `run` tools need both
-scopes and the matching role permissions. The gateway does not need `admin`,
+what the principal may read or change. Read tools need the `read` scope;
+`create_project`, `start_run` and `cancel_run` need the `run` scope. Each call
+also needs the matching role permissions. The gateway does not need `admin`,
 `approve`, `audit-read`, `audit-export` or `audit-admin`; approval gates stay
 in the StoryForge UI and a person must decide them there. Service identities
 cannot be granted `admin` or audit scopes.
@@ -464,8 +465,10 @@ non-loopback host is refused.
 
 Network mode uses a local CA and a self-signed leaf certificate. The first
 start with `--mode network --create-cert` writes `data/certs/ca.crt`,
-`host.pfx` and the PFX password file. A tablet must trust `ca.crt` or show a
-certificate warning. The QR pairing link carries the leaf fingerprint.
+`host.pfx` and the PFX password file. A paired native device pins the leaf
+certificate fingerprint from the QR link and does not need `ca.crt`. A desktop
+browser must trust `ca.crt` or show a certificate warning. The QR pairing link
+carries the leaf fingerprint.
 
 To use your own PFX, pass `--cert <pfx>` and set the password in a 0600 file
 with `--cert-password-file <path>` or in `STORYFORGE_CERT_PASSWORD`. Never put
