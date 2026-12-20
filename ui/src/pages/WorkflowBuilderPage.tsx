@@ -20,14 +20,18 @@ import {
   ErrorNotice,
   LoadingState,
   PermissionDenied,
-  errorState,
   type ErrorState,
 } from '../components/Feedback';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { PageHeader } from '../components/PageHeader';
 import { BuilderDiagnostics, KeyValueEditor } from '../components/WorkflowBuilderControls';
+import {
+  WorkflowPackageScopeLabel,
+  workflowScopeLabel,
+} from '../components/WorkflowPackageScopeLabel';
 import { WorkflowBuilderModelEditor } from '../components/WorkflowBuilderModelEditor';
 import { WorkflowBuilderStepEditor } from '../components/WorkflowBuilderStepEditor';
+import { workflowErrorState } from '../lib/workflowErrors';
 import {
   SessionPermissionsBoundary,
   useSessionPermissions,
@@ -310,13 +314,13 @@ function WorkflowBuilderPageContent() {
           }
         } catch (cause) {
           if (alive.current) {
-            setError(errorState(cause));
+            setError(workflowErrorState(cause, undefined, 'draft'));
           }
         }
       }
     } catch (cause) {
       if (alive.current) {
-        setLoadError(errorState(cause, () => void loadInitial()));
+        setLoadError(workflowErrorState(cause, () => void loadInitial()));
       }
     } finally {
       if (alive.current) {
@@ -352,7 +356,7 @@ function WorkflowBuilderPageContent() {
       if (alive.current) {
         setVersions([]);
         setVersionError(
-          errorState(cause, () => void loadVersions(id.trim())),
+          workflowErrorState(cause, () => void loadVersions(id.trim())),
         );
       }
     } finally {
@@ -384,7 +388,7 @@ function WorkflowBuilderPageContent() {
     } catch (cause) {
       if (alive.current) {
         setError(
-          errorState(cause, () => void openDraft(draftId)),
+          workflowErrorState(cause, () => void openDraft(draftId), 'draft'),
         );
       }
     } finally {
@@ -425,7 +429,7 @@ function WorkflowBuilderPageContent() {
       return saved;
     } catch (cause) {
       if (alive.current) {
-        setError(errorState(cause));
+        setError(workflowErrorState(cause, undefined, 'draft'));
       }
       return null;
     }
@@ -481,7 +485,9 @@ function WorkflowBuilderPageContent() {
       }
     } catch (cause) {
       if (alive.current) {
-        setError(errorState(cause, () => void validateDraft()));
+        setError(
+          workflowErrorState(cause, () => void validateDraft(), 'draft'),
+        );
       }
     } finally {
       if (alive.current) {
@@ -521,7 +527,7 @@ function WorkflowBuilderPageContent() {
       );
       setNotice({
         tone: 'success',
-        text: `Published ${published.id}@${published.version}. Earlier published versions stay unchanged.`,
+        text: `Published ${published.id}@${published.version} for this organization. Earlier published versions stay unchanged.`,
       });
       await loadVersions(published.id);
       await reloadDrafts();
@@ -544,7 +550,7 @@ function WorkflowBuilderPageContent() {
             }
           }
         }
-        setError(errorState(cause));
+        setError(workflowErrorState(cause, undefined, 'draft'));
       }
     } finally {
       if (alive.current) {
@@ -582,11 +588,11 @@ function WorkflowBuilderPageContent() {
       void loadVersions(created.id);
       setNotice({
         tone: 'success',
-        text: 'New draft created. It is stored outside published workflow packages until you publish.',
+        text: 'New draft created for this organization. It is stored outside published workflow packages until you publish.',
       });
     } catch (cause) {
       if (alive.current) {
-        setError(errorState(cause, () => void createDraft()));
+        setError(workflowErrorState(cause, () => void createDraft()));
       }
     } finally {
       if (alive.current) {
@@ -624,11 +630,11 @@ function WorkflowBuilderPageContent() {
       void loadVersions(imported.id);
       setNotice({
         tone: 'success',
-        text: `Imported ${importFile.name} as a draft. Review it and validate before you publish.`,
+        text: `Imported ${importFile.name} as a draft for this organization. Review it and validate before you publish.`,
       });
     } catch (cause) {
       if (alive.current) {
-        setError(errorState(cause, () => void importDraft()));
+        setError(workflowErrorState(cause, () => void importDraft(), 'draft'));
       }
     } finally {
       if (alive.current) {
@@ -659,7 +665,7 @@ function WorkflowBuilderPageContent() {
       });
     } catch (cause) {
       if (alive.current) {
-        setError(errorState(cause, () => void exportDraft()));
+        setError(workflowErrorState(cause, () => void exportDraft(), 'draft'));
       }
     } finally {
       if (alive.current) {
@@ -686,7 +692,7 @@ function WorkflowBuilderPageContent() {
       });
     } catch (cause) {
       if (alive.current) {
-        setVersionError(errorState(cause));
+        setVersionError(workflowErrorState(cause));
       }
     } finally {
       if (alive.current) {
@@ -705,7 +711,7 @@ function WorkflowBuilderPageContent() {
       }
     } catch (cause) {
       if (alive.current) {
-        setVersionError(errorState(cause));
+        setVersionError(workflowErrorState(cause));
       }
     } finally {
       if (alive.current) {
@@ -738,7 +744,7 @@ function WorkflowBuilderPageContent() {
     } catch (cause) {
       if (alive.current) {
         setConfirmDelete(false);
-        setError(errorState(cause));
+        setError(workflowErrorState(cause, undefined, 'draft'));
       }
     } finally {
       if (alive.current) {
@@ -800,7 +806,7 @@ function WorkflowBuilderPageContent() {
             // Keep the original error visible below.
           }
         }
-        setError(errorState(cause));
+        setError(workflowErrorState(cause, undefined, 'draft'));
       }
     } finally {
       if (alive.current) {
@@ -840,7 +846,7 @@ function WorkflowBuilderPageContent() {
     <section className="page">
       <PageHeader
         title="Workflow builder"
-        description="Create, validate, version and publish workflow packages without editing YAML."
+        description="Create, validate, version and publish workflow packages for the active organization without editing YAML."
         actions={
           <>
             <Link to="/">Workflow catalog</Link>
@@ -925,7 +931,7 @@ function WorkflowBuilderPageContent() {
                         const key = `${item.id}@${item.version}`;
                         return (
                           <option key={key} value={key}>
-                            {item.id}@{item.version} — {item.name}
+                            {`${item.id}@${item.version} — ${item.name} (${workflowScopeLabel(item.scope)})`}
                           </option>
                         );
                       })}
@@ -939,8 +945,9 @@ function WorkflowBuilderPageContent() {
                         )}
                     </select>
                     <span className="muted small">
-                      Copying creates an editable draft. Published packages stay
-                      unchanged.
+                      Copying creates an editable draft for this organization.
+                      Publishing makes it available to this organization only.
+                      Published packages stay unchanged.
                     </span>
                   </label>
                   <div className="actions">
@@ -978,8 +985,10 @@ function WorkflowBuilderPageContent() {
                 />
               </label>
               <p className="muted small">
-                Imports a package zip as a draft. Supported files are YAML,
-                Markdown and text files within the archive limits.
+                Imports a package zip as a draft in this organization.
+                Publishing makes it available to this organization only.
+                Supported files are YAML, Markdown and text files within the
+                archive limits.
               </p>
               <div className="actions">
                 <BusyButton
@@ -1004,6 +1013,9 @@ function WorkflowBuilderPageContent() {
                   Refresh
                 </button>
               </div>
+              <p className="muted small">
+                Drafts belong to the active organization.
+              </p>
               {drafts.length === 0 ? (
                 <EmptyState>No saved drafts yet.</EmptyState>
               ) : (
@@ -2098,9 +2110,10 @@ function WorkflowBuilderPageContent() {
                     </div>
                   </div>
                   <p className="muted small">
-                    Published versions are immutable package directories. Existing
-                    projects and runs keep their package snapshots. New runs can
-                    select any published version in the{' '}
+                    Published versions visible to this organization are immutable
+                    package directories. Existing projects and runs keep their
+                    package snapshots. New runs in this organization can select
+                    any published version in the{' '}
                     <Link to="/">workflow catalog</Link>.
                   </p>
                   {versionsLoading && (
@@ -2139,6 +2152,9 @@ function WorkflowBuilderPageContent() {
                                 <span className="muted small">
                                   {summary.description}
                                 </span>
+                                <span className="package-scope-row">
+                                  <WorkflowPackageScopeLabel scope={summary.scope} />
+                                </span>
                                 <span className="muted small">
                                   Package path: {summary.path}
                                 </span>
@@ -2169,6 +2185,14 @@ function WorkflowBuilderPageContent() {
                               <div className="builder-version-detail">
                                 <p>{versionDetail.description}</p>
                                 <dl className="facts">
+                                  <div>
+                                    <dt>Scope</dt>
+                                    <dd>
+                                      <WorkflowPackageScopeLabel
+                                        scope={versionDetail.scope}
+                                      />
+                                    </dd>
+                                  </div>
                                   <div>
                                     <dt>Package path</dt>
                                     <dd>
@@ -2237,8 +2261,9 @@ function WorkflowBuilderPageContent() {
                   <h3>Publish lifecycle</h3>
                   <p className="muted small">
                     Save edits as a draft. Validate the draft, then publish a new
-                    version. A published id@version is never overwritten; change
-                    the version to publish another iteration.
+                    version for this organization only. A published id@version
+                    is never overwritten; change the version to publish another
+                    iteration.
                   </p>
                   <div className="actions">
                     <BusyButton

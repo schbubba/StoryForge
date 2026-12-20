@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { reply } from '../test/reply';
@@ -186,6 +186,18 @@ const summary = {
   subcategory: null,
   path: 'text-workflow-v1.0.0',
   metadata: {},
+  scope: 'organization' as const,
+};
+
+const publishedDetail = {
+  ...summary,
+  schema: 'storyforge.workflow/v2',
+  runtimeContract: 'storyforge.workflow-runtime/v1',
+  requiredCapabilities: ['text-generation@1.0.0'],
+  inputs: [],
+  outputs: [],
+  models: [],
+  steps: [],
 };
 
 const templates = [
@@ -205,6 +217,8 @@ function baseFetch(overrides?: {
   state?: { validation?: unknown; drafts?: unknown[]; published?: boolean };
   permissions?: string[];
   scopes?: string[];
+  packages?: unknown[];
+  versions?: unknown[];
 }) {
   const state = overrides?.state ?? {};
   state.validation ??= { valid: true, diagnostics: [] };
@@ -290,11 +304,16 @@ function baseFetch(overrides?: {
       }
       if (url === '/api/workflow-builder/versions/text-workflow') {
         return Promise.resolve(
-          reply(state.published ? [summary] : []),
+          reply(overrides?.versions ?? (state.published ? [summary] : [])),
         );
       }
+      if (url === '/api/workflows/text-workflow/1.0.0') {
+        return Promise.resolve(reply(publishedDetail));
+      }
       if (url === '/api/workflows') {
-        return Promise.resolve(reply({ packages: [], diagnostics: [] }));
+        return Promise.resolve(
+          reply({ packages: overrides?.packages ?? [], diagnostics: [] }),
+        );
       }
       if (url === '/api/workflow-contracts') {
         return Promise.resolve(reply(contracts));
@@ -401,7 +420,9 @@ describe('WorkflowBuilderPage', () => {
       screen.getByRole('button', { name: 'Publish version' }),
     );
     expect(
-      await screen.findByText(/Published text-workflow@1\.0\.0\./),
+      await screen.findByText(
+        /Published text-workflow@1\.0\.0 for this organization\./,
+      ),
     ).toBeInTheDocument();
     expect(
       await screen.findByText(/text-workflow@1\.0\.0 — Text workflow/),
@@ -593,6 +614,7 @@ describe('WorkflowBuilderPage', () => {
     } as { drafts: unknown[]; validation?: unknown; published?: boolean };
     const { calls } = baseFetch({
       state,
+      versions: [summary],
       permissions: ['workflow.read', 'project.read'],
       scopes: ['read'],
     });
@@ -616,6 +638,12 @@ describe('WorkflowBuilderPage', () => {
     await userEvent.click(savedDraft);
     await screen.findByRole('heading', { name: 'Text workflow' });
 
+    const versionsSection = await screen.findByRole('region', {
+      name: 'Published versions',
+    });
+    expect(
+      await within(versionsSection).findByText('Organization'),
+    ).toBeInTheDocument();
     expect(
       screen
         .getAllByRole('button', { name: 'Save draft' })
@@ -638,6 +666,156 @@ describe('WorkflowBuilderPage', () => {
     expect(anchorClick).toHaveBeenCalled();
     expect(calls.some((call) => call.method === 'PUT')).toBe(false);
     anchorClick.mockRestore();
+  });
+
+  it('shows scope labels, organization wording and version scope', async () => {
+    const state = {
+      drafts: [
+        {
+          draftId: draft.draftId,
+          id: draft.id,
+          name: draft.name,
+          version: draft.version,
+          description: draft.description,
+          createdAt: draft.createdAt,
+          updatedAt: draft.updatedAt,
+          publishedVersions: ['1.0.0'],
+        },
+      ],
+    } as { drafts: unknown[]; validation?: unknown; published?: boolean };
+    baseFetch({
+      state,
+      versions: [summary],
+      packages: [
+        {
+          ...summary,
+          id: 'shared-workflow',
+          name: 'Shared workflow',
+          scope: 'installation' as const,
+        },
+        {
+          ...summary,
+          id: 'org-workflow',
+          name: 'Organization workflow',
+          scope: 'organization',
+        },
+      ],
+    });
+
+    renderPage('/workflow-builder?draft=draft-0123456789abcdef');
+
+    expect(
+      await screen.findByText(/Copying creates an editable draft for this organization\./),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('option', {
+        name: 'shared-workflow@1.0.0 — Shared workflow (Installation)',
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('option', {
+        name: 'org-workflow@1.0.0 — Organization workflow (Organization)',
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Imports a package zip as a draft in this organization\./),
+    ).toBeInTheDocument();
+    const versionsSection = await screen.findByRole('region', {
+      name: 'Published versions',
+    });
+    expect(
+      await within(versionsSection).findByText('Organization'),
+    ).toBeInTheDocument();
+    await userEvent.click(
+      within(versionsSection).getByRole('button', { name: 'View version' }),
+    );
+    expect(
+      await within(versionsSection).findByText('storyforge.workflow-runtime/v1'),
+    ).toBeInTheDocument();
+    expect(
+      within(versionsSection).getAllByText('Organization').length,
+    ).toBeGreaterThanOrEqual(1);
+  });
+
+  it('shows reserved installation id and duplicate version conflict messages', async () => {
+    const state = {
+      drafts: [
+        {
+          draftId: draft.draftId,
+          id: draft.id,
+          name: draft.name,
+          version: draft.version,
+          description: draft.description,
+          createdAt: draft.createdAt,
+          updatedAt: draft.updatedAt,
+          publishedVersions: [],
+        },
+      ],
+    } as { drafts: unknown[]; validation?: unknown; published?: boolean };
+    baseFetch({ state });
+    const fetchStub = vi.mocked(globalThis.fetch);
+    const base = fetchStub.getMockImplementation()!;
+    let conflict = 'Workflow id \'example-story\' is reserved by an installation package. Choose a new id.';
+    fetchStub.mockImplementation((input, init) => {
+      const url = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (
+        url === '/api/workflow-builder/drafts/draft-0123456789abcdef/publish' &&
+        method === 'POST'
+      ) {
+        return Promise.resolve(reply({ error: conflict }, 409));
+      }
+      return base(input, init);
+    });
+
+    renderPage();
+    await userEvent.click(
+      await screen.findByRole('button', { name: /Text workflow/i }),
+    );
+    await screen.findByRole('heading', { name: 'Text workflow' });
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Publish version' }),
+    );
+    expect(
+      await screen.findByText(/reserved by an installation package\. Choose a new id\./),
+    ).toBeInTheDocument();
+
+    conflict =
+      "Workflow 'text-workflow@1.0.0' is already published and cannot be overwritten. Change the version to publish a new version.";
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Publish version' }),
+    );
+    expect(
+      await screen.findByText(/already published and cannot be overwritten\./),
+    ).toBeInTheDocument();
+  });
+
+  it('shows a 404 draft as not found in the active organization', async () => {
+    baseFetch({ state: { drafts: [] } });
+    const fetchStub = vi.mocked(globalThis.fetch);
+    const base = fetchStub.getMockImplementation()!;
+    fetchStub.mockImplementation((input, init) => {
+      const url = String(input);
+      if (url === '/api/workflow-builder/drafts/missing-draft') {
+        return Promise.resolve(
+          reply(
+            { error: "Workflow draft 'missing-draft' was not found." },
+            404,
+            { 'X-Request-Id': 'req_missing_draft' },
+          ),
+        );
+      }
+      return base(input, init);
+    });
+
+    renderPage('/workflow-builder?draft=missing-draft');
+
+    expect(
+      await screen.findByText(
+        'This workflow draft was not found in the active organization.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/req_missing_draft/)).toBeInTheDocument();
   });
 
   it('shows a read-only session without write controls when workflow.write is absent', async () => {

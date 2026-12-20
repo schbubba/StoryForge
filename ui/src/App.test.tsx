@@ -7,6 +7,77 @@ import App from './App';
 
 afterEach(() => vi.unstubAllGlobals());
 
+const switchOrganizations = [
+  {
+    organizationId: 'org_one',
+    name: 'First organization',
+    ownerUserId: 'u_owner',
+    status: 'active',
+    isActive: true,
+    roles: ['owner'],
+  },
+  {
+    organizationId: 'org_two',
+    name: 'Second organization',
+    ownerUserId: 'u_owner',
+    status: 'active',
+    isActive: false,
+    roles: ['owner'],
+  },
+];
+
+function mockOrganizationSwitchFetch(
+  permissions: string[],
+  respond: (
+    url: string,
+    init: RequestInit | undefined,
+    activeOrganizationId: string,
+  ) => Promise<Response> | null,
+) {
+  let activeOrganizationId = 'org_one';
+  const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url === '/api/auth/me') {
+      return Promise.resolve(
+        reply({
+          mode: 'Network',
+          actor: 'owner',
+          scopes: ['read', 'run', 'approve', 'admin'],
+          permissions,
+          kind: 'owner',
+          userId: 'u_owner',
+          displayName: 'Owner',
+          activeOrganizationId,
+          organizations: switchOrganizations.map((item) => ({
+            ...item,
+            isActive: item.organizationId === activeOrganizationId,
+          })),
+        }),
+      );
+    }
+    if (url === '/api/organizations/active' && init?.method === 'PUT') {
+      const body = JSON.parse(String(init.body)) as {
+        organizationId: string;
+      };
+      activeOrganizationId = body.organizationId;
+      return Promise.resolve(
+        reply(
+          switchOrganizations.find(
+            (item) => item.organizationId === activeOrganizationId,
+          ),
+        ),
+      );
+    }
+    const custom = respond(url, init, activeOrganizationId);
+    if (custom) {
+      return custom;
+    }
+    return Promise.resolve(reply({ error: 'not found' }, 404));
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  return { fetchMock };
+}
+
 describe('App', () => {
   it('shows a not-found page inside the app shell', async () => {
     vi.stubGlobal(
@@ -613,5 +684,158 @@ describe('App', () => {
         ([input]) => String(input) === '/api/auth/me',
       ),
     ).toHaveLength(1);
+  });
+
+  it('clears and reloads the workflow catalog after an organization switch', async () => {
+    const user = userEvent.setup();
+    const packageFor = (organizationId: string) => ({
+      id: organizationId === 'org_one' ? 'alpha-workflow' : 'beta-workflow',
+      name:
+        organizationId === 'org_one' ? 'Alpha workflow' : 'Beta workflow',
+      version: '1.0.0',
+      description: 'Scoped workflow package.',
+      category: 'general',
+      subcategory: null,
+      path: `${organizationId}-workflow-v1.0.0`,
+      metadata: {},
+      scope: 'organization',
+    });
+    const installationPackage = {
+      id: 'shared-workflow',
+      name: 'Shared workflow',
+      version: '1.0.0',
+      description: 'Shared installation package.',
+      category: 'general',
+      subcategory: null,
+      path: 'shared-workflow-v1.0.0',
+      metadata: {},
+      scope: 'installation',
+    };
+    const { fetchMock } = mockOrganizationSwitchFetch(
+      ['workflow.read', 'project.read'],
+      (url, _init, activeOrganizationId) => {
+        if (url === '/api/workflows') {
+          return Promise.resolve(
+            reply({
+              packages: [installationPackage, packageFor(activeOrganizationId)],
+              diagnostics: [],
+            }),
+          );
+        }
+        if (url.startsWith('/api/projects?')) {
+          return Promise.resolve(reply([]));
+        }
+        return null;
+      },
+    );
+
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByRole('button', { name: /Alpha workflow/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Shared workflow/i }),
+    ).toBeInTheDocument();
+    await user.selectOptions(
+      screen.getByLabelText('Active organization'),
+      'org_two',
+    );
+    expect(
+      await screen.findByRole('button', { name: /Beta workflow/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Alpha workflow/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /Shared workflow/i }),
+    ).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.filter(
+        ([input]) => String(input) === '/api/workflows',
+      ),
+    ).toHaveLength(2);
+  });
+
+  it('clears and reloads workflow drafts and versions after an organization switch', async () => {
+    const user = userEvent.setup();
+    const draftFor = (organizationId: string) => ({
+      draftId: organizationId === 'org_one' ? 'draft_alpha' : 'draft_beta',
+      id: organizationId === 'org_one' ? 'alpha-draft' : 'beta-draft',
+      name: organizationId === 'org_one' ? 'Alpha draft' : 'Beta draft',
+      version: '1.0.0',
+      description: 'Scoped draft.',
+      createdAt: '2026-12-19T00:00:00Z',
+      updatedAt: '2026-12-19T00:00:00Z',
+      publishedVersions: [],
+    });
+    const { fetchMock } = mockOrganizationSwitchFetch(
+      [
+        'workflow.read',
+        'workflow.write',
+        'workflow.execute',
+        'project.read',
+      ],
+      (url, _init, activeOrganizationId) => {
+        if (url === '/api/workflow-builder/templates') {
+          return Promise.resolve(
+            reply([
+              {
+                id: 'text-generation',
+                name: 'Text generation',
+                description: 'Starter template.',
+              },
+            ]),
+          );
+        }
+        if (url === '/api/workflow-builder/drafts') {
+          return Promise.resolve(reply([draftFor(activeOrganizationId)]));
+        }
+        if (url === '/api/workflows') {
+          return Promise.resolve(reply({ packages: [], diagnostics: [] }));
+        }
+        if (url === '/api/workflow-contracts') {
+          return Promise.resolve(reply({ stepTypes: [], capabilities: [] }));
+        }
+        if (url.startsWith('/api/projects?')) {
+          return Promise.resolve(reply([]));
+        }
+        return null;
+      },
+    );
+
+    render(
+      <MemoryRouter initialEntries={['/workflow-builder']}>
+        <App />
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByRole('button', { name: /Alpha draft/i }),
+    ).toBeInTheDocument();
+    await user.selectOptions(
+      screen.getByLabelText('Active organization'),
+      'org_two',
+    );
+    expect(
+      await screen.findByRole('button', { name: /Beta draft/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Alpha draft/i }),
+    ).not.toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.filter(
+        ([input]) => String(input) === '/api/workflow-builder/drafts',
+      ),
+    ).toHaveLength(2);
+    expect(
+      fetchMock.mock.calls.filter(
+        ([input]) => String(input) === '/api/workflows',
+      ),
+    ).toHaveLength(2);
   });
 });
