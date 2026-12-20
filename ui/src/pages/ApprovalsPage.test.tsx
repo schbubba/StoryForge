@@ -132,6 +132,7 @@ const workflow: WorkflowDetail = {
   outputs: [],
   models: [],
   steps: workflowSteps,
+  scope: 'installation',
 };
 
 const waitingEarly: WorkflowRunDetail = {

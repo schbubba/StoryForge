@@ -34,30 +34,34 @@ public sealed class WorkflowBuilderRbacTests
     }
 
     [Fact]
-    public void Builder_routes_have_explicit_rbac_policies()
+    public void Workflow_and_builder_routes_have_explicit_rbac_policies()
     {
-        foreach (var (method, pattern, permission) in new[]
+        foreach (var (method, pattern, permission, kind) in new[]
         {
-            ("GET", "/api/workflow-builder/templates", RbacPermissions.WorkflowRead),
-            ("GET", "/api/workflow-builder/drafts", RbacPermissions.WorkflowRead),
-            ("POST", "/api/workflow-builder/drafts", RbacPermissions.WorkflowWrite),
-            ("GET", "/api/workflow-builder/drafts/{draftId}", RbacPermissions.WorkflowRead),
-            ("PUT", "/api/workflow-builder/drafts/{draftId}", RbacPermissions.WorkflowWrite),
-            ("DELETE", "/api/workflow-builder/drafts/{draftId}", RbacPermissions.WorkflowWrite),
-            ("POST", "/api/workflow-builder/drafts/{draftId}/validate", RbacPermissions.WorkflowRead),
-            ("GET", "/api/workflow-builder/drafts/{draftId}/export", RbacPermissions.WorkflowRead),
-            ("POST", "/api/workflow-builder/drafts/{draftId}/publish", RbacPermissions.WorkflowWrite),
-            ("POST", "/api/workflow-builder/import", RbacPermissions.WorkflowWrite),
-            ("GET", "/api/workflow-builder/versions/{id}", RbacPermissions.WorkflowRead),
-            ("POST", "/api/workflow-builder/drafts/{draftId}/test", RbacPermissions.WorkflowExecute),
-            ("GET", "/api/workflows/{id}/{version}/export", RbacPermissions.WorkflowRead),
+            ("GET", "/api/workflows", RbacPermissions.WorkflowRead, RbacScopeKind.ActiveOrganization),
+            ("GET", "/api/workflows/{id}/{version}", RbacPermissions.WorkflowRead, RbacScopeKind.AnyOrganization),
+            ("GET", "/api/workflows/{id}/{version}/export", RbacPermissions.WorkflowRead, RbacScopeKind.AnyOrganization),
+            ("POST", "/api/workflows/validate", RbacPermissions.WorkflowRead, RbacScopeKind.ActiveOrganization),
+            ("GET", "/api/workflow-contracts", RbacPermissions.WorkflowRead, RbacScopeKind.ActiveOrganization),
+            ("GET", "/api/workflow-builder/templates", RbacPermissions.WorkflowRead, RbacScopeKind.ActiveOrganization),
+            ("GET", "/api/workflow-builder/drafts", RbacPermissions.WorkflowRead, RbacScopeKind.ActiveOrganization),
+            ("POST", "/api/workflow-builder/drafts", RbacPermissions.WorkflowWrite, RbacScopeKind.ActiveOrganization),
+            ("GET", "/api/workflow-builder/drafts/{draftId}", RbacPermissions.WorkflowRead, RbacScopeKind.ActiveOrganization),
+            ("PUT", "/api/workflow-builder/drafts/{draftId}", RbacPermissions.WorkflowWrite, RbacScopeKind.ActiveOrganization),
+            ("DELETE", "/api/workflow-builder/drafts/{draftId}", RbacPermissions.WorkflowWrite, RbacScopeKind.ActiveOrganization),
+            ("POST", "/api/workflow-builder/drafts/{draftId}/validate", RbacPermissions.WorkflowRead, RbacScopeKind.ActiveOrganization),
+            ("GET", "/api/workflow-builder/drafts/{draftId}/export", RbacPermissions.WorkflowRead, RbacScopeKind.ActiveOrganization),
+            ("POST", "/api/workflow-builder/drafts/{draftId}/publish", RbacPermissions.WorkflowWrite, RbacScopeKind.ActiveOrganization),
+            ("POST", "/api/workflow-builder/import", RbacPermissions.WorkflowWrite, RbacScopeKind.ActiveOrganization),
+            ("GET", "/api/workflow-builder/versions/{id}", RbacPermissions.WorkflowRead, RbacScopeKind.ActiveOrganization),
+            ("POST", "/api/workflow-builder/drafts/{draftId}/test", RbacPermissions.WorkflowExecute, RbacScopeKind.AnyOrganization),
         })
         {
             Assert.True(
                 RbacRoutePolicy.TryGetRequirement(method, pattern, out var requirement),
                 $"{method} {pattern}");
             Assert.Equal(permission, requirement.Permission);
-            Assert.Equal(RbacScopeKind.AnyOrganization, requirement.Kind);
+            Assert.Equal(kind, requirement.Kind);
         }
     }
 

@@ -15,6 +15,7 @@ public static class WorkflowDiagnosticCodes
     public const string InvalidYaml = "package.invalid-yaml";
     public const string InvalidPackage = "package.invalid";
     public const string DuplicatePackage = "package.duplicate";
+    public const string ScopeCollision = "package.scope-collision";
     public const string FileNotAllowed = "package.file-not-allowed";
     public const string ModelMissing = "model.missing";
     public const string ModelInvalid = "model.invalid";

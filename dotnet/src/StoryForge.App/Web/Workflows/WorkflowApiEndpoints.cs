@@ -1,23 +1,48 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using StoryForge.App.Security;
 
 namespace StoryForge.App.Web.Workflows;
 
 /// <summary>JSON endpoints for workflow discovery, inspection and validation.</summary>
 internal static class WorkflowApiEndpoints
 {
-    public static void Map(WebApplication app, WorkflowApiService workflows)
+    public static void Map(
+        WebApplication app,
+        WorkflowApiService workflows,
+        RbacService? rbac = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(workflows);
 
-        app.MapGet("/api/workflows", () => Results.Ok(workflows.List()));
+        app.MapGet(
+            "/api/workflows",
+            (HttpContext context) =>
+            {
+                if (WorkflowEndpointSupport.RequireActiveOrganization(
+                        context,
+                        rbac,
+                        out var organizationId) is { } problem)
+                {
+                    return problem;
+                }
+
+                return Results.Ok(workflows.List(organizationId));
+            });
 
         app.MapGet(
             "/api/workflows/{id}/{version}",
-            (string id, string version) =>
+            (string id, string version, HttpContext context) =>
             {
-                var result = workflows.Find(id, version);
+                if (WorkflowEndpointSupport.RequireActiveOrganization(
+                        context,
+                        rbac,
+                        out var organizationId) is { } problem)
+                {
+                    return problem;
+                }
+
+                var result = workflows.Find(organizationId, id, version);
                 return result.Package is null
                     ? Results.NotFound(new WorkflowErrorResponseDto(
                         $"Workflow '{id}@{version}' was not found or is not valid.",
@@ -27,8 +52,16 @@ internal static class WorkflowApiEndpoints
 
         app.MapPost(
             "/api/workflows/validate",
-            (WorkflowValidationRequestDto request) =>
+            (WorkflowValidationRequestDto request, HttpContext context) =>
             {
+                if (WorkflowEndpointSupport.RequireActiveOrganization(
+                        context,
+                        rbac,
+                        out var organizationId) is { } problem)
+                {
+                    return problem;
+                }
+
                 if (string.IsNullOrWhiteSpace(request.Path))
                 {
                     return Results.BadRequest(new WorkflowErrorResponseDto(
@@ -38,7 +71,10 @@ internal static class WorkflowApiEndpoints
 
                 try
                 {
-                    return Results.Ok(workflows.Validate(request.Path));
+                    return Results.Ok(workflows.Validate(
+                        organizationId,
+                        request.Path,
+                        request.Scope));
                 }
                 catch (ArgumentException exception)
                 {

@@ -2012,7 +2012,7 @@
         ],
         "operationId": "listWorkflows",
         "summary": "List workflow packages",
-        "description": "Returns every valid package below the configured workflow directory, with diagnostics for invalid candidates.",
+        "description": "Returns every valid package visible to the caller's active organization: installation packages plus organization-owned packages, with diagnostics for invalid candidates.",
         "responses": {
           "200": {
             "description": "Valid packages and discovery diagnostics.",
@@ -2034,7 +2034,7 @@
         ],
         "operationId": "getWorkflow",
         "summary": "Inspect one workflow package",
-        "description": "Returns the package metadata, models and steps. Model paths are relative to the package root.",
+        "description": "Returns a package visible to the caller's active organization. Model paths are relative to the package root.",
         "parameters": [
           {
             "name": "id",
@@ -2084,7 +2084,7 @@
         ],
         "operationId": "validateWorkflow",
         "summary": "Validate one workflow package",
-        "description": "Validates a package directory below the configured workflow root. Absolute paths and paths that leave the root are rejected.",
+        "description": "Validates a package directory below the selected visible workflow root of the caller's active organization. The optional scope selects installation (default) or organization. Absolute paths, paths that leave the root, unknown scopes and unavailable roots are rejected.",
         "requestBody": {
           "required": true,
           "content": {
@@ -2107,7 +2107,7 @@
             }
           },
           "400": {
-            "description": "The path is missing or outside the workflow root, or the request body is not valid JSON.",
+            "description": "The path is missing or outside the selected workflow root, the scope is unknown, the root is unavailable, or the request body is not valid JSON.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6339,7 +6339,8 @@
           "version",
           "description",
           "path",
-          "metadata"
+          "metadata",
+          "scope"
         ],
         "properties": {
           "id": {
@@ -6366,13 +6367,21 @@
           },
           "path": {
             "type": "string",
-            "description": "Package directory relative to the workflow root."
+            "description": "Package directory relative to its owning workflow root."
           },
           "metadata": {
             "type": "object",
             "additionalProperties": {
               "type": "string"
             }
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "installation",
+              "organization"
+            ],
+            "description": "Package ownership scope. Installation packages are shared; organization packages belong to the active organization."
           }
         }
       },
@@ -6393,7 +6402,8 @@
           "inputSchema",
           "outputSchema",
           "models",
-          "steps"
+          "steps",
+          "scope"
         ],
         "properties": {
           "id": {
@@ -6423,7 +6433,7 @@
           },
           "path": {
             "type": "string",
-            "description": "Package directory relative to the workflow root."
+            "description": "Package directory relative to its owning workflow root."
           },
           "metadata": {
             "type": "object",
@@ -6473,6 +6483,14 @@
             "items": {
               "$ref": "#/components/schemas/WorkflowStep"
             }
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "installation",
+              "organization"
+            ],
+            "description": "Package ownership scope. Installation packages are shared; organization packages belong to the active organization."
           }
         }
       },
@@ -6772,7 +6790,7 @@
           "package": {
             "type": "string",
             "nullable": true,
-            "description": "Package directory relative to the workflow root, when the diagnostic belongs to one package."
+            "description": "Package directory relative to its owning workflow root, when the diagnostic belongs to one package."
           }
         }
       },
@@ -6805,7 +6823,16 @@
         "properties": {
           "path": {
             "type": "string",
-            "description": "Package directory relative to the configured workflow root."
+            "description": "Package directory relative to the selected workflow root."
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "installation",
+              "organization"
+            ],
+            "default": "installation",
+            "description": "Workflow root to validate in the active organization's visible catalog. Defaults to installation."
           }
         }
       },

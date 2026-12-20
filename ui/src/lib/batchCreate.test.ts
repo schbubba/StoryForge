@@ -65,6 +65,7 @@ const workflow: WorkflowDetail = {
     },
   ],
   steps: [],
+  scope: 'installation',
 };
 
 describe('batch create helpers', () => {

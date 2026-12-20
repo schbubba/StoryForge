@@ -114,6 +114,7 @@ const baseDetail: WorkflowDetail = {
   outputs: [],
   models: [episodeBriefModel],
   steps: [],
+  scope: 'installation',
 };
 
 describe('workflow input helpers', () => {

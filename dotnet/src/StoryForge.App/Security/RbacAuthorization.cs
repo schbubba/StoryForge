@@ -15,6 +15,7 @@ internal enum RbacScopeKind
     Project,
     ProjectList,
     AnyOrganization,
+    ActiveOrganization,
 }
 
 internal sealed record RbacRequirement(
@@ -60,6 +61,9 @@ internal static class RbacRoutePolicy
 
         void Org(string method, string pattern, string permission, bool humanOnly = false) =>
             Add(method, pattern, RbacScopeKind.Organization, permission, humanOnly);
+
+        void ActiveOrg(string method, string pattern, string permission, bool humanOnly = false) =>
+            Add(method, pattern, RbacScopeKind.ActiveOrganization, permission, humanOnly);
 
         void Project(string method, string pattern, string permission, bool humanOnly = false) =>
             Add(method, pattern, RbacScopeKind.Project, permission, humanOnly);
@@ -212,22 +216,22 @@ internal static class RbacRoutePolicy
         Project("GET", "/api/exports/{exportId}", RbacPermissions.ArtifactRead);
 
         // Workflows and connections.
-        Any("GET", "/api/workflows", RbacPermissions.WorkflowRead);
+        ActiveOrg("GET", "/api/workflows", RbacPermissions.WorkflowRead);
         Any("GET", "/api/workflows/{id}/{version}", RbacPermissions.WorkflowRead);
         Any("GET", "/api/workflows/{id}/{version}/export", RbacPermissions.WorkflowRead);
-        Any("POST", "/api/workflows/validate", RbacPermissions.WorkflowRead);
-        Any("GET", "/api/workflow-contracts", RbacPermissions.WorkflowRead);
-        Any("GET", "/api/workflow-builder/templates", RbacPermissions.WorkflowRead);
-        Any("GET", "/api/workflow-builder/drafts", RbacPermissions.WorkflowRead);
-        Any("POST", "/api/workflow-builder/drafts", RbacPermissions.WorkflowWrite);
-        Any("GET", "/api/workflow-builder/drafts/{draftId}", RbacPermissions.WorkflowRead);
-        Any("PUT", "/api/workflow-builder/drafts/{draftId}", RbacPermissions.WorkflowWrite);
-        Any("DELETE", "/api/workflow-builder/drafts/{draftId}", RbacPermissions.WorkflowWrite);
-        Any("POST", "/api/workflow-builder/drafts/{draftId}/validate", RbacPermissions.WorkflowRead);
-        Any("GET", "/api/workflow-builder/drafts/{draftId}/export", RbacPermissions.WorkflowRead);
-        Any("POST", "/api/workflow-builder/drafts/{draftId}/publish", RbacPermissions.WorkflowWrite);
-        Any("POST", "/api/workflow-builder/import", RbacPermissions.WorkflowWrite);
-        Any("GET", "/api/workflow-builder/versions/{id}", RbacPermissions.WorkflowRead);
+        ActiveOrg("POST", "/api/workflows/validate", RbacPermissions.WorkflowRead);
+        ActiveOrg("GET", "/api/workflow-contracts", RbacPermissions.WorkflowRead);
+        ActiveOrg("GET", "/api/workflow-builder/templates", RbacPermissions.WorkflowRead);
+        ActiveOrg("GET", "/api/workflow-builder/drafts", RbacPermissions.WorkflowRead);
+        ActiveOrg("POST", "/api/workflow-builder/drafts", RbacPermissions.WorkflowWrite);
+        ActiveOrg("GET", "/api/workflow-builder/drafts/{draftId}", RbacPermissions.WorkflowRead);
+        ActiveOrg("PUT", "/api/workflow-builder/drafts/{draftId}", RbacPermissions.WorkflowWrite);
+        ActiveOrg("DELETE", "/api/workflow-builder/drafts/{draftId}", RbacPermissions.WorkflowWrite);
+        ActiveOrg("POST", "/api/workflow-builder/drafts/{draftId}/validate", RbacPermissions.WorkflowRead);
+        ActiveOrg("GET", "/api/workflow-builder/drafts/{draftId}/export", RbacPermissions.WorkflowRead);
+        ActiveOrg("POST", "/api/workflow-builder/drafts/{draftId}/publish", RbacPermissions.WorkflowWrite);
+        ActiveOrg("POST", "/api/workflow-builder/import", RbacPermissions.WorkflowWrite);
+        ActiveOrg("GET", "/api/workflow-builder/versions/{id}", RbacPermissions.WorkflowRead);
         Any("POST", "/api/workflow-builder/drafts/{draftId}/test", RbacPermissions.WorkflowExecute);
         Any("GET", "/api/connections", RbacPermissions.ConnectionRead, humanOnly: true);
         Any("POST", "/api/connections", RbacPermissions.ConnectionManage, humanOnly: true);
@@ -608,6 +612,29 @@ internal static class RbacAccess
                     }
 
                     break;
+                case RbacScopeKind.ActiveOrganization:
+                {
+                    var activeOrganizationId = rbac.EffectiveActiveOrganizationId(principal);
+                    if (activeOrganizationId is null
+                        || !rbac.HasOrganizationPermission(
+                            principal,
+                            activeOrganizationId,
+                            requirement.Permission!))
+                    {
+                        await Deny(
+                                context,
+                                rbac,
+                                audit,
+                                identity,
+                                StatusCodes.Status403Forbidden,
+                                "You do not have permission to perform this action.",
+                                requirement.Permission)
+                            .ConfigureAwait(false);
+                        return;
+                    }
+
+                    break;
+                }
             }
 
             await next(context).ConfigureAwait(false);

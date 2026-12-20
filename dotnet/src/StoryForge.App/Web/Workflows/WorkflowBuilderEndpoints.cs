@@ -22,15 +22,34 @@ internal static class WorkflowBuilderEndpoints
 
         app.MapGet(
             "/api/workflow-builder/drafts",
-            () => Results.Ok(builder.ListDrafts()));
+            (HttpContext context) =>
+            {
+                if (WorkflowEndpointSupport.RequireActiveOrganization(
+                        context,
+                        rbac,
+                        out var organizationId) is { } problem)
+                {
+                    return problem;
+                }
+
+                return Results.Ok(builder.ListDrafts(organizationId));
+            });
 
         app.MapPost(
             "/api/workflow-builder/drafts",
-            (WorkflowBuilderCreateRequestDto? request) =>
+            (WorkflowBuilderCreateRequestDto? request, HttpContext context) =>
             {
+                if (WorkflowEndpointSupport.RequireActiveOrganization(
+                        context,
+                        rbac,
+                        out var organizationId) is { } problem)
+                {
+                    return problem;
+                }
+
                 try
                 {
-                    var draft = builder.CreateDraft(request);
+                    var draft = builder.CreateDraft(organizationId, request);
                     return Results.Created(
                         $"/api/workflow-builder/drafts/{draft.DraftId}",
                         draft);
@@ -45,11 +64,19 @@ internal static class WorkflowBuilderEndpoints
 
         app.MapGet(
             "/api/workflow-builder/drafts/{draftId}",
-            (string draftId) =>
+            (string draftId, HttpContext context) =>
             {
+                if (WorkflowEndpointSupport.RequireActiveOrganization(
+                        context,
+                        rbac,
+                        out var organizationId) is { } problem)
+                {
+                    return problem;
+                }
+
                 try
                 {
-                    var draft = builder.GetDraft(draftId);
+                    var draft = builder.GetDraft(organizationId, draftId);
                     return draft is null
                         ? Results.NotFound(new WorkflowErrorResponseDto(
                             $"Workflow draft '{draftId}' was not found.",
@@ -64,11 +91,22 @@ internal static class WorkflowBuilderEndpoints
 
         app.MapPut(
             "/api/workflow-builder/drafts/{draftId}",
-            (string draftId, WorkflowBuilderDraftContentDto content) =>
+            (string draftId, WorkflowBuilderDraftContentDto content, HttpContext context) =>
             {
+                if (WorkflowEndpointSupport.RequireActiveOrganization(
+                        context,
+                        rbac,
+                        out var organizationId) is { } problem)
+                {
+                    return problem;
+                }
+
                 try
                 {
-                    return Results.Ok(builder.UpdateDraft(draftId, content));
+                    return Results.Ok(builder.UpdateDraft(
+                        organizationId,
+                        draftId,
+                        content));
                 }
                 catch (Exception exception) when (
                     exception is ArgumentException or KeyNotFoundException)
@@ -80,11 +118,19 @@ internal static class WorkflowBuilderEndpoints
 
         app.MapDelete(
             "/api/workflow-builder/drafts/{draftId}",
-            (string draftId) =>
+            (string draftId, HttpContext context) =>
             {
+                if (WorkflowEndpointSupport.RequireActiveOrganization(
+                        context,
+                        rbac,
+                        out var organizationId) is { } problem)
+                {
+                    return problem;
+                }
+
                 try
                 {
-                    return builder.DeleteDraft(draftId)
+                    return builder.DeleteDraft(organizationId, draftId)
                         ? Results.NoContent()
                         : Results.NotFound(new WorkflowErrorResponseDto(
                             $"Workflow draft '{draftId}' was not found.",
@@ -99,11 +145,19 @@ internal static class WorkflowBuilderEndpoints
 
         app.MapPost(
             "/api/workflow-builder/drafts/{draftId}/validate",
-            (string draftId) =>
+            (string draftId, HttpContext context) =>
             {
+                if (WorkflowEndpointSupport.RequireActiveOrganization(
+                        context,
+                        rbac,
+                        out var organizationId) is { } problem)
+                {
+                    return problem;
+                }
+
                 try
                 {
-                    return Results.Ok(builder.ValidateDraft(draftId));
+                    return Results.Ok(builder.ValidateDraft(organizationId, draftId));
                 }
                 catch (Exception exception) when (
                     exception is ArgumentException or KeyNotFoundException)
@@ -115,11 +169,19 @@ internal static class WorkflowBuilderEndpoints
 
         app.MapGet(
             "/api/workflow-builder/drafts/{draftId}/export",
-            (string draftId) =>
+            (string draftId, HttpContext context) =>
             {
+                if (WorkflowEndpointSupport.RequireActiveOrganization(
+                        context,
+                        rbac,
+                        out var organizationId) is { } problem)
+                {
+                    return problem;
+                }
+
                 try
                 {
-                    return Results.Ok(builder.ExportDraft(draftId));
+                    return Results.Ok(builder.ExportDraft(organizationId, draftId));
                 }
                 catch (Exception exception) when (
                     exception is ArgumentException
@@ -133,11 +195,19 @@ internal static class WorkflowBuilderEndpoints
 
         app.MapPost(
             "/api/workflow-builder/drafts/{draftId}/publish",
-            (string draftId) =>
+            (string draftId, HttpContext context) =>
             {
+                if (WorkflowEndpointSupport.RequireActiveOrganization(
+                        context,
+                        rbac,
+                        out var organizationId) is { } problem)
+                {
+                    return problem;
+                }
+
                 try
                 {
-                    var published = builder.PublishDraft(draftId);
+                    var published = builder.PublishDraft(organizationId, draftId);
                     return Results.Created(
                         $"/api/workflows/{published.Id}/{published.Version}",
                         published);
@@ -160,11 +230,19 @@ internal static class WorkflowBuilderEndpoints
 
         app.MapPost(
             "/api/workflow-builder/import",
-            (WorkflowBuilderImportRequestDto request) =>
+            (WorkflowBuilderImportRequestDto request, HttpContext context) =>
             {
+                if (WorkflowEndpointSupport.RequireActiveOrganization(
+                        context,
+                        rbac,
+                        out var organizationId) is { } problem)
+                {
+                    return problem;
+                }
+
                 try
                 {
-                    var draft = builder.ImportDraft(request);
+                    var draft = builder.ImportDraft(organizationId, request);
                     return Results.Created(
                         $"/api/workflow-builder/drafts/{draft.DraftId}",
                         draft);
@@ -184,11 +262,19 @@ internal static class WorkflowBuilderEndpoints
 
         app.MapGet(
             "/api/workflow-builder/versions/{id}",
-            (string id) =>
+            (string id, HttpContext context) =>
             {
+                if (WorkflowEndpointSupport.RequireActiveOrganization(
+                        context,
+                        rbac,
+                        out var organizationId) is { } problem)
+                {
+                    return problem;
+                }
+
                 try
                 {
-                    return Results.Ok(builder.ListVersions(id));
+                    return Results.Ok(builder.ListVersions(organizationId, id));
                 }
                 catch (ArgumentException exception)
                 {
@@ -209,9 +295,17 @@ internal static class WorkflowBuilderEndpoints
                         context,
                         rbac,
                         request.ProjectId,
-                        RbacPermissions.WorkflowExecute) is { } problem)
+                        RbacPermissions.WorkflowExecute) is { } projectProblem)
                 {
-                    return problem;
+                    return projectProblem;
+                }
+
+                if (WorkflowEndpointSupport.RequireActiveOrganization(
+                        context,
+                        rbac,
+                        out var organizationId) is { } organizationProblem)
+                {
+                    return organizationProblem;
                 }
 
                 try
@@ -219,6 +313,7 @@ internal static class WorkflowBuilderEndpoints
                     var identity = RbacEndpointSupport.Identity(context);
                     var (response, error) = await builder
                         .TestDraftAsync(
+                            organizationId,
                             draftId,
                             request,
                             cancellationToken,
@@ -254,11 +349,22 @@ internal static class WorkflowBuilderEndpoints
 
         app.MapGet(
             "/api/workflows/{id}/{version}/export",
-            (string id, string version) =>
+            (string id, string version, HttpContext context) =>
             {
+                if (WorkflowEndpointSupport.RequireActiveOrganization(
+                        context,
+                        rbac,
+                        out var organizationId) is { } problem)
+                {
+                    return problem;
+                }
+
                 try
                 {
-                    return Results.Ok(builder.ExportPublished(id, version));
+                    return Results.Ok(builder.ExportPublished(
+                        organizationId,
+                        id,
+                        version));
                 }
                 catch (Exception exception) when (
                     exception is ArgumentException

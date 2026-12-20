@@ -875,7 +875,7 @@ export interface paths {
         };
         /**
          * List workflow packages
-         * @description Returns every valid package below the configured workflow directory, with diagnostics for invalid candidates.
+         * @description Returns every valid package visible to the caller's active organization: installation packages plus organization-owned packages, with diagnostics for invalid candidates.
          */
         get: operations["listWorkflows"];
         put?: never;
@@ -895,7 +895,7 @@ export interface paths {
         };
         /**
          * Inspect one workflow package
-         * @description Returns the package metadata, models and steps. Model paths are relative to the package root.
+         * @description Returns a package visible to the caller's active organization. Model paths are relative to the package root.
          */
         get: operations["getWorkflow"];
         put?: never;
@@ -917,7 +917,7 @@ export interface paths {
         put?: never;
         /**
          * Validate one workflow package
-         * @description Validates a package directory below the configured workflow root. Absolute paths and paths that leave the root are rejected.
+         * @description Validates a package directory below the selected visible workflow root of the caller's active organization. The optional scope selects installation (default) or organization. Absolute paths, paths that leave the root, unknown scopes and unavailable roots are rejected.
          */
         post: operations["validateWorkflow"];
         delete?: never;
@@ -2449,11 +2449,16 @@ export interface components {
             category?: string | null;
             /** @description Optional package-defined subcategory slug. */
             subcategory?: string | null;
-            /** @description Package directory relative to the workflow root. */
+            /** @description Package directory relative to its owning workflow root. */
             path: string;
             metadata: {
                 [key: string]: string;
             };
+            /**
+             * @description Package ownership scope. Installation packages are shared; organization packages belong to the active organization.
+             * @enum {string}
+             */
+            scope: "installation" | "organization";
         };
         WorkflowPackageDetail: {
             id: string;
@@ -2465,7 +2470,7 @@ export interface components {
             /** @description Optional package-defined subcategory slug. */
             subcategory?: string | null;
             schema: string;
-            /** @description Package directory relative to the workflow root. */
+            /** @description Package directory relative to its owning workflow root. */
             path: string;
             metadata: {
                 [key: string]: string;
@@ -2484,6 +2489,11 @@ export interface components {
             };
             models: components["schemas"]["WorkflowModel"][];
             steps: components["schemas"]["WorkflowStep"][];
+            /**
+             * @description Package ownership scope. Installation packages are shared; organization packages belong to the active organization.
+             * @enum {string}
+             */
+            scope: "installation" | "organization";
         };
         WorkflowInput: {
             name: string;
@@ -2568,7 +2578,7 @@ export interface components {
             message: string;
             /** @description Package-relative file, when known. */
             file?: string | null;
-            /** @description Package directory relative to the workflow root, when the diagnostic belongs to one package. */
+            /** @description Package directory relative to its owning workflow root, when the diagnostic belongs to one package. */
             package?: string | null;
         };
         WorkflowListResponse: {
@@ -2576,8 +2586,14 @@ export interface components {
             diagnostics: components["schemas"]["WorkflowDiagnostic"][];
         };
         WorkflowValidationRequest: {
-            /** @description Package directory relative to the configured workflow root. */
+            /** @description Package directory relative to the selected workflow root. */
             path: string;
+            /**
+             * @description Workflow root to validate in the active organization's visible catalog. Defaults to installation.
+             * @default installation
+             * @enum {string}
+             */
+            scope: "installation" | "organization";
         };
         WorkflowValidationResponse: {
             path: string;
@@ -6597,7 +6613,7 @@ export interface operations {
                     "application/json": components["schemas"]["WorkflowValidationResponse"];
                 };
             };
-            /** @description The path is missing or outside the workflow root, or the request body is not valid JSON. */
+            /** @description The path is missing or outside the selected workflow root, the scope is unknown, the root is unavailable, or the request body is not valid JSON. */
             400: {
                 headers: {
                     [name: string]: unknown;
