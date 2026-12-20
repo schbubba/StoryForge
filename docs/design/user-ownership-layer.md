@@ -38,10 +38,12 @@ multi-tenant cloud service:
   grant is held by the project.
 - Separate ownership: the **installation** owns host settings, runtime
   configuration and host-default provider credentials; the platform owns the
-  integration catalog and workflow packages; the **user** owns identity,
-  preferences, connections and credentials; each **project** owns runs and
-  deliverables and receives only explicit, revocable grants for operations on
-  a named connection.
+  integration catalog and shared installation workflow packages; each
+  **organization** owns its builder-published workflow packages and drafts
+  under [workflow organization scoping](workflow-organization-scoping.md); the
+  **user** owns identity, preferences, connections and credentials; each
+  **project** owns runs and deliverables and receives only explicit, revocable
+  grants for operations on a named connection.
 - Treat sessions, devices and tokens as credentials acting for a user, not as
   users. A project never owns a credential.
 - Keep secrets only in the Python runtime secret source, never in databases,
@@ -54,7 +56,7 @@ multi-tenant cloud service:
 
 ```text
 Installation (host, runtime, host settings, host-default provider credentials)
-  ├── integration catalog and workflow packages (global, platform-owned)
+  ├── integration catalog and shared installation workflow packages (platform-owned)
   └── User (identity, preferences, service connections, credentials)
         ├── Service connections (metadata; secret value lives in the runtime)
         └── Projects (ownerUserId; settings; project connection grants)
@@ -191,7 +193,7 @@ for a user: revoking one stops that credential without deleting the user.
 Installation
   ├── host settings, TLS, runtime configuration
   ├── runtime service credentials (host <-> runtime only)
-  ├── integration catalog + workflow packages (global definitions)
+  ├── integration catalog + shared installation workflow packages
   └── host-default connections (from provider environment keys)
         └── implicitly available to the local owner's projects
 
@@ -218,7 +220,10 @@ User (local owner initially, later optional additional local users)
 1. The installation owns configuration that affects every project and user:
    bind address, TLS, security mode, limits, runtime configuration, provider
    endpoints, runtime service keys and host-default credentials.
-2. The platform owns the integration catalog and workflow packages. A user
+2. The platform owns the integration catalog and shared installation workflow
+   packages. Organization workflow packages and builder drafts are owned by one
+   organization under the active-organization rule in
+   [workflow organization scoping](workflow-organization-scoping.md). A user
    connection references a service kind in the catalog; it never changes a
    definition or package.
 3. A user owns their identity, preferences, credentials and connections. A user

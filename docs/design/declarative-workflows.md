@@ -103,6 +103,32 @@ Copying or moving the directory does not change references.
 
 Discovery scans the immediate child directories of a configured directory. It
 also accepts the configured directory itself when it has a `workflow.yaml`.
+The package loader scans one directory. The host workflow API merges the
+installation root with the active organization's root.
+
+## Package scopes
+
+Every valid package has one `scope`:
+
+- **`installation`**: a package under the configured `<WorkflowsDirectory>`.
+  Shipped and operator-installed packages are shared with every active
+  organization. API routes never write to this root, and the console
+  `workflow list` and `workflow validate` commands scan only this root.
+- **`organization`**: a package under
+  `<DataDirectory>/workflows/<organizationId>/`, published through the workflow
+  builder. It is visible only to that organization. Builder drafts are also
+  owned by one organization and are never discovered as packages.
+
+The host resolves the caller's active organization for each request.
+`GET /api/workflows` returns installation packages plus packages owned by the
+active organization, and package summaries and details include `scope`. A
+package or draft owned by another organization is omitted from lists and
+returns `404` by direct lookup. `path` stays relative to the owning root. If an
+installation package id matches an organization-owned id, the whole workflow id
+is hidden in that organization's catalog with a `package.scope-collision`
+diagnostic. Publishing an installation id or duplicate id@version returns
+`409`. The full rule is in
+[workflow organization scoping](workflow-organization-scoping.md).
 
 ## Workflow manifest
 
@@ -798,9 +824,9 @@ The core routes are:
 
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/api/workflows` | List valid packages and discovery diagnostics. |
-| `GET` | `/api/workflows/{id}/{version}` | Inspect one package, its models and steps. |
-| `POST` | `/api/workflows/validate` | Validate a package directory below the workflow root. |
+| `GET` | `/api/workflows` | List valid packages visible to the active organization and discovery diagnostics. |
+| `GET` | `/api/workflows/{id}/{version}` | Inspect one visible package, its models, steps and scope. |
+| `POST` | `/api/workflows/validate` | Validate a package directory below a visible workflow root; optional `scope` (`installation` or `organization`, default `installation`). |
 | `GET` | `/api/workflow-contracts` | List supported step types and capabilities. |
 | `GET` | `/api/runs` | List recent runs. |
 | `POST` | `/api/runs` | Start a run from a package id, version and inputs. |
@@ -810,9 +836,11 @@ The core routes are:
 | `POST` | `/api/runs/{runId}/steps/{stepId}/decision` | Approve, reject or request changes to a step. |
 | `GET` | `/openapi.app.json` | Read the application OpenAPI document. |
 
-The API calls `WorkflowPackageLoader` and the platform catalogs. It does not
-read YAML or repeat validation. Package and model paths in responses are
-relative to the package root. The absolute package directory is not returned.
+The API calls `WorkflowPackageLoader` on the installation root and the active
+organization's root, then merges the visible catalog with the platform
+catalogs. It does not read YAML or repeat validation. Package and model paths in
+responses are relative to the owning package root. The absolute package
+directory is not returned.
 
 `StoryForge.App web --ui <dir>` also serves a built UI from `<dir>` at the root.
 The UI and the API share one origin, so no CORS is needed. The host serves
@@ -820,19 +848,26 @@ The UI and the API share one origin, so no CORS is needed. The host serves
 endpoint stays a 404. When `<dir>` has no `index.html`, the host serves the API
 only. The default is `ui/dist`.
 
-Each package summary and detail has a `path` directory relative to the workflow
-root. Send that value to the validate endpoint. A package at the root has `path`
-`.`. The detail also returns the package `schema` version. A discovery diagnostic
-names its package in `package`, with the same relative path.
+Each package summary and detail has a `scope` and a `path` directory relative to
+the owning root. Send that value and an optional `scope` to the validate
+endpoint. A package at the root has `path` `.`. The detail also returns the
+package `schema` version. A discovery diagnostic names its package in `package`,
+with the same relative path.
 
-`POST /api/workflows/validate` takes `{ "path": "short-drama-episode" }`.
-Absolute paths, inner `.` or `..` segments, and paths that leave the workflow
-root return `400`.
+`POST /api/workflows/validate` takes
+`{ "path": "short-drama-episode", "scope": "installation" }`. `scope` defaults
+to `installation` and may select the active organization's root. An unknown
+scope, an unavailable root, absolute paths, inner `.` or `..` segments, and
+paths that leave the selected root return `400`.
 
 `openapi.app.json` is the checked-in contract. The test suite checks that the
 document covers every workflow route and that the host serves each route.
 
 ## Runs and approvals
+
+Run start, batch start and draft test runs resolve the project first, then the
+package in the project organization's visible catalog. A workflow package from
+another organization returns `404`.
 
 A run is durable. `workflow run` creates a row in `<data>/runs.db` and executes
 the steps in dependency order. Runs, step attempts, events and approvals are
@@ -875,7 +910,11 @@ stages is in
 
 ## Creating another package
 
-1. Copy `workflows/example-story` to a new directory under `workflows/`.
+1. For an installation package, copy `workflows/example-story` to a new
+   directory under `workflows/`. For an organization-owned package, author and
+   publish it in the workflow builder or move a legacy package directory into
+   `<DataDirectory>/workflows/<organizationId>/`; see the
+   [workflow builder guide](../workflow-builder.md).
 2. Change `id`, `name` and `version` in `workflow.yaml`.
 3. Add or replace model files under `models/`.
 4. Compose the process from supported step types.

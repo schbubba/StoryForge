@@ -1,7 +1,9 @@
 # Organization-aware roles and RBAC
 
 Status: implemented in issue #783, extended with organization lifecycle,
-invitations and active organization isolation in issue #797. This document
+invitations and active organization isolation in issue #797. Organization
+workflow catalog and builder isolation follows
+[workflow organization scoping](workflow-organization-scoping.md). This document
 defines the tenant boundary, the permission model, the built-in role matrix,
 enforcement, lifecycle, credential scope, migration and service-identity
 delegation.
@@ -90,7 +92,7 @@ separate and belongs only to the installation owner `user_local_owner`:
   `organization.ownership.transfer` and `organization.remove`.
 - **Manager**: organization read and member read; project create, read, update,
   archive, restore, member management, export and connection management;
-  workflow read/execute; artifact read/write; approval review; connection
+  workflow read/write/execute; artifact read/write; approval review; connection
   read/manage.
 - **Contributor**: organization read; project read/export; project connection
   read; workflow read/execute; artifact read/write; connection read/manage.
@@ -137,6 +139,7 @@ the installation owner. No organization or project role grants them.
 | `project.connections.read` | yes | yes | yes | yes | yes |
 | `project.connections.manage` | yes | yes | yes | no | no |
 | `workflow.read` | yes | yes | yes | yes | yes |
+| `workflow.write` | yes | yes | yes | no | no |
 | `workflow.execute` | yes | yes | yes | yes | no |
 | `artifact.read` | yes | yes | yes | yes | yes |
 | `artifact.write` | yes | yes | yes | yes | no |
@@ -203,6 +206,18 @@ explicit `organizationId` that differs from the active organization returns 400.
 Organization administration routes stay explicit by organization ID so an owner
 can update, disable, enable or manage members of an organization before
 selecting it as active.
+
+Workflow catalog and builder resources follow the same active-organization
+boundary. Installation packages under the configured installation root are
+visible to every active organization. Packages published through the workflow
+builder and all builder drafts belong to exactly one organization and are
+visible only when that organization is active; another organization's package
+or draft returns 404. Builder writes require `workflow.write` in the active
+organization and the `admin` credential gate. `workflow.write` is
+organization-scoped, so a project role cannot grant publishing. Run start,
+batch start and draft test runs resolve the project first and then the package
+in the project organization's visible catalog. See
+[workflow organization scoping](workflow-organization-scoping.md).
 
 Existing credential scopes remain narrowing gates. Human login sessions and
 service tokens carry the full scope set so RBAC permissions are authoritative;

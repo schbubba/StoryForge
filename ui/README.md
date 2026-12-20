@@ -67,18 +67,22 @@ back to `index.html`. An unmatched `/api` path stays a 404.
 
 ## Pages
 
-- `/`: workflow catalog. List packages, inspect inputs, outputs, models, steps
-  and diagnostics, and start a run. Object inputs use form controls from the
-  package model, with a JSON editor for complex values. The form validates
+- `/`: workflow catalog. List packages visible to the active organization with
+  their installation or organization scope label, inspect inputs, outputs,
+  models, steps and diagnostics, and start a run. Object inputs use form
+  controls from the package model, with a JSON editor for complex values. The
+  form validates
   required fields and constraints before start and shows errors beside the
   field. A link from a project upload selects the project (including a project
   outside the first 200) and lets the owner fill a text input, map a markdown
   brief into object fields, or attach a file to a binary input as an upload
   artifact reference. A start request sends an idempotency key so an unchanged
   retry can reuse the host's stored response. The page links to recent runs.
-- `/workflow-builder`: create a draft from a starter template, copy a
-  published package, or import a package zip. Edit the workflow profile,
-  required capabilities, models and typed fields, inputs, final outputs, steps,
+- `/workflow-builder`: create an active-organization draft from a starter
+  template, copy a visible published package, or import a package zip. Drafts
+  and published versions are scoped to the active organization. Edit the
+  workflow profile, required capabilities, models and typed fields, inputs,
+  final outputs, steps,
   dependencies, conditions and structure order; save, validate, export or
   delete drafts; start a draft test run; and inspect, export or publish
   versions. The catalog links here with **New workflow** and **Copy this
@@ -199,7 +203,8 @@ back to `index.html`. An unmatched `/api` path stays a 404.
 
 The header shows the active organization selector when the session has visible
 organizations. Switching the active organization reloads organization-scoped
-data and sends project, run and batch detail routes back to their list pages.
+data, including the workflow catalog and builder drafts, and sends project, run
+and batch detail routes back to their list pages.
 Pages get permissions and scopes from `/api/auth/me`; controls that need a
 missing role or scope are hidden or disabled with a permission message. Project
 and work resources are isolated to the active organization.

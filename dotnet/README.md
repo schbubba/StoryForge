@@ -258,9 +258,9 @@ Network mode every route needs a session or token except the public routes
 
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/api/workflows` | List valid packages and discovery diagnostics. |
-| `GET` | `/api/workflows/{id}/{version}` | Inspect one package, its models and steps. |
-| `POST` | `/api/workflows/validate` | Validate a package directory below the workflow root. |
+| `GET` | `/api/workflows` | List valid packages visible to the active organization and discovery diagnostics. |
+| `GET` | `/api/workflows/{id}/{version}` | Inspect one visible package, its models, steps and scope. |
+| `POST` | `/api/workflows/validate` | Validate a package directory below a visible workflow root; optional `scope` (`installation` or `organization`, default `installation`). |
 | `GET` | `/api/workflow-contracts` | List supported step types and capabilities. |
 | `GET` | `/api/auth/me` | Current identity, `activeOrganizationId` and visible `organizations`. |
 | `GET` | `/api/organizations/active` | Read the active organization. |
@@ -304,9 +304,12 @@ Network mode every route needs a session or token except the public routes
 | `POST` | `/api/runs/{runId}/steps/{stepId}/decision` | Approve or reject a step. |
 | `GET` | `/openapi.app.json` | Read the application OpenAPI document. |
 
-The API calls `WorkflowPackageLoader` and the platform catalogs. It does not
-read YAML or repeat validation. Package and model paths in responses are
-relative to the package root. The absolute package directory is not returned.
+The API calls `WorkflowPackageLoader` on the installation root and the active
+organization's root, then merges the visible catalog with the platform
+catalogs. It does not read YAML or repeat validation. Package and model paths in
+responses are relative to the owning package root. Package summaries and
+details include `scope`; another organization's package or draft returns `404`.
+The absolute package directory is not returned.
 
 A new run needs a `projectId` and is refused when the project is missing or
 archived. Runs that predate projects are filed into one `Unfiled runs` project
