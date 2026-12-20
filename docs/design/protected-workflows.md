@@ -106,8 +106,9 @@ additional local human users, service identities and ownership transfer. The
 central route policy in `RbacAuthorization.cs` checks permission identifiers,
 not role names. Credential scopes narrow role permissions. Installation
 permissions belong only to the installation owner. There are still no custom
-roles, per-package permissions or step access classes, and the UI has no
-organization, member, role or service-identity management screen. A paired
+roles, per-package permissions or step access classes. The UI has an
+Organizations page for organization, membership, role, invitation and lifecycle
+management; service-identity management remains on the API. A paired
 device defaults to `read` and `run`; the owner can grant `approve` or `admin` at
 pairing time.
 
@@ -600,7 +601,7 @@ publisher tool.
 | The runtime endpoint requires `inference`. | `src/inference/api/routes.py`; `docs/design/declarative-workflows.md`. |
 | Packages are copied by the installer and unsigned. | `docs/install-and-upgrade.md`; `scripts/install.sh`; `scripts/install.ps1`. |
 | Runs, approvals and artifacts are in `runs.db`. | `WorkflowRunRecords`; `docs/design/declarative-workflows.md`. |
-| The UI has no package trust or role controls. | `ui/src/pages`; `docs/design/architecture.md`. |
+| The UI has role-gated organization management on `/organizations` but no package trust controls or service-identity screen. | `ui/src/pages/OrganizationsPage.tsx`; `ui/src/pages`; `docs/design/architecture.md`. |
 | Local owner can read the data directory. | `docs/design/architecture.md` §5.1; `docs/security-network-mode.md` trust boundary. |
 
 ## 14. Recommendation

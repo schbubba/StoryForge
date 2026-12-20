@@ -7,7 +7,7 @@ work. It separates four responsibilities:
 |---|---|
 | `StoryForge.Core` | Generic step-type contracts and package/data-model contracts. |
 | Workflow package | The process: steps, dependencies, connections, configuration, models and metadata. |
-| C# conductor (`StoryForge.Conductor`) | Supplies supported contracts, discovers and validates packages, and will coordinate execution. |
+| C# conductor (`StoryForge.Conductor`) | Supplies supported contracts, discovers and validates packages, and coordinates execution. |
 | Python service | Implements and routes supported step types at runtime. |
 
 A package contains no executable code. It names supported step types; it does

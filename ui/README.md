@@ -76,6 +76,16 @@ back to `index.html`. An unmatched `/api` path stays a 404.
   brief into object fields, or attach a file to a binary input as an upload
   artifact reference. A start request sends an idempotency key so an unchanged
   retry can reuse the host's stored response. The page links to recent runs.
+- `/workflow-builder`: create a draft from a starter template, copy a
+  published package, or import a package zip. Edit the workflow profile,
+  required capabilities, models and typed fields, inputs, final outputs, steps,
+  dependencies, conditions and structure order; save, validate, export or
+  delete drafts; start a draft test run; and inspect, export or publish
+  versions. The catalog links here with **New workflow** and **Copy this
+  package to the workflow builder**. A read-only session sees a notice and
+  disabled edit controls; editing and publishing need `workflow.write`, and a
+  draft test run needs `workflow.execute` with the run scope. See the
+  [workflow builder guide](../docs/workflow-builder.md).
 - `/projects`: project list with archived filter, create action and offset
   load-more paging (50 rows shown per page).
 - `/projects/{projectId}`: overview with edit, archive/restore, connection
@@ -149,6 +159,15 @@ back to `index.html`. An unmatched `/api` path stays a 404.
 - `/batches/{batchId}`: batch facts, child-run links and confirmation-based
   cancel for queued children. A finished batch explains why cancel is not
   available.
+- `/organizations`: pending invitations with accept/reject; the organization
+  list with active badge, status, roles and **Make active** or **Manage**
+  actions; create organization form; organization profile and lifecycle actions
+  (disable, enable and remove; `org_local` cannot be removed); members and roles
+  with per-member role save and removal; create local user form; organization
+  invitations with create and revoke; and ownership transfer. Action controls
+  follow the selected organization's permissions; viewers see only what their
+  role allows. Service identity management stays on the API. See the
+  [organization and RBAC model](../docs/design/organization-rbac.md).
 - `/settings`: host mode and readiness; safe host settings with restart status;
   provider list, endpoint verification/save, write-only credential set/remove,
   enable/disable and model inspect/load/unload; user connections and read-only
@@ -158,12 +177,16 @@ back to `index.html`. An unmatched `/api` path stays a 404.
   preferences for safe keys only (`locale`, `timezone`, `theme`, default
   provider/model/reviewer); TLS status with certificate generate, PEM import and
   CA download; host backup list/create; diagnostics bundle create/download;
-  password change; API token list/create with one-time reveal, dismissal and
-  confirmed revoke; devices with confirmed revoke and pairing; application API
-  details and sign out. Admin actions are unavailable with a clear scope message
-  for read-only sessions. Provider keys, connection credentials, token hashes,
-  setup tokens, password values and absolute paths are never shown. Credential
-  inputs clear after submit, and entered values are redacted from errors.
+  queryable errors and warnings with filters, fingerprint groups and run/step
+  links; password change; API token list/create with one-time reveal, dismissal
+  and confirmed revoke; devices with confirmed revoke and pairing; application
+  API details, data summary and sign out. Installation controls, tokens,
+  devices and other admin actions show a permission message when the session
+  cannot use them; errors and warnings are shown only to sessions with
+  `installation.manage`. Provider keys, connection credentials, token hashes,
+  setup tokens, password values and absolute paths are never shown.
+  Credential inputs clear after submit, and entered values are redacted from
+  errors.
 - `/setup` and the login page: first-run owner setup and the Network mode
   sign-in. The mobile shell shows the connect screen before it navigates to a
   host. On Android and iOS the connect screen can scan the pairing QR code with
@@ -173,6 +196,13 @@ back to `index.html`. An unmatched `/api` path stays a 404.
   readiness status from the public `/api/health/ready/summary` route before
   sign-in. Settings keeps the full readiness check details from
   `/api/health/ready`.
+
+The header shows the active organization selector when the session has visible
+organizations. Switching the active organization reloads organization-scoped
+data and sends project, run and batch detail routes back to their list pages.
+Pages get permissions and scopes from `/api/auth/me`; controls that need a
+missing role or scope are hidden or disabled with a permission message. Project
+and work resources are isolated to the active organization.
 
 Artifact content is served by the app API (`/api/artifacts/{artifactId}/versions/
 {version}/content`), with byte-range support for seeking. The artifact browser

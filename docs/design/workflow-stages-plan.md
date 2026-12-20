@@ -267,7 +267,8 @@ Update `openapi.app.json` and the route test.
 Do not add named outputs. One output per step is enough because provenance and
 usage live on the step record.
 
-Do not add conditions in v1. Optional stages become separate packages.
+The original v1 plan excluded conditions and loops. Conditions and
+`foreach.apply` arrived later; optional stages can still be separate packages.
 
 ## 9. Phases
 
@@ -317,10 +318,11 @@ Do not add conditions in v1. Optional stages become separate packages.
    licence in the step record.
 3. A long video can exceed memory if the contract carries bytes. The artifact
    store avoids this; keep it.
-4. Per-shot fan-out lives in the `media.generate` handler. If packages later
-   need loops, add a `map` construct instead of more batch modes.
-5. Approval has no identity yet. The host is single-user and loopback-only, so
-   the actor is a free string. Revisit with sessions.
+4. Per-shot fan-out lives in the `media.generate` handler. Package loops now
+   use `foreach.apply` and `foreach.generate`; prefer those to more batch modes.
+5. **Resolved:** approval identity arrived with sessions and organization
+   roles. When this plan was written the host was single-user and loopback-only
+   and the actor was a free string.
 6. Package duplication between the text and production packages. Resolve with
    package composition, not with a shared C# project.
 
