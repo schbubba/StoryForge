@@ -99,7 +99,9 @@ runtime). `/v1/health` reports the step contract in
 and `diagnostics` prints the same detail. Runs also check this contract before
 they send a step and fail early with the same mismatch. Upgrade the host and
 runtime together, and roll both back together. Do not mix an older runtime with
-a newer host.
+a newer host. For a remote runtime, install the new runtime, update the host
+configuration if its address or token changed, restart the host, check
+`GET /api/health/ready` and `diagnostics`, then stop the old runtime.
 
 ## Roll back
 
@@ -134,6 +136,81 @@ rollback again.
 - The inference service is a separate process. Point the host at it with
   `STORYFORGE__INFERENCE__BASEADDRESS`, or run it on the default address
   `http://127.0.0.1:8080`.
+
+## Remote runtime and host access
+
+The supported topologies, endpoint inventory, threat model and risk register are
+in [Deployment topologies](design/deployment-topologies.md). The host does not
+start the main runtime; it calls one configured endpoint that defaults to
+loopback.
+
+### Point the host at a remote runtime
+
+Set `StoryForge:Inference` in `appsettings.json` in the host application
+directory, or use environment variables (higher precedence). A bad address or
+token stops startup with exit code 3.
+
+```bash
+STORYFORGE__INFERENCE__BASEADDRESS=https://runtime.example:8443 \
+STORYFORGE__INFERENCE__BEARERTOKEN=<runtime admin key> \
+  <root>/current/app/StoryForge.App web --data <root>/data
+```
+
+Plain `http` is accepted only for a loopback host. A remote runtime must use
+`https` with a certificate the host machine trusts; add a private CA to the
+host trust store instead of disabling validation.
+
+On the runtime machine:
+
+1. Set `INFERENCE_HOST`, `INFERENCE_PORT` and `INFERENCE_DATABASE_PATH`. The
+   vault is the sibling `secrets/` directory of that database. Keep runtime
+   state, the vault and the artifact root out of host backups and back them up
+   separately.
+2. Set `INFERENCE_AUTH_ENABLED=true` and seed a key with
+   `INFERENCE_AUTH_BOOTSTRAP_TOKEN` on first start. Create a runtime key for the
+   host. Today the host sends one configured bearer token on every runtime call,
+   including step execution, provider settings, readiness and diagnostics, so
+   use an `admin` key. A separate `inference` and `admin` key pair is target
+   design and is not built yet.
+3. Set `INFERENCE_TLS_CERTFILE` and `INFERENCE_TLS_KEYFILE`, or put a TLS proxy
+   in front and set `INFERENCE_TRUST_PROXY_TLS=true` with
+   `--forwarded-allow-ips` left unset.
+4. Copy `<data>/capabilities/public-keys.json` from the host to the runtime
+   machine and set `INFERENCE_CAPABILITY_PUBLIC_KEY_FILE` to that path. Both
+   processes must use the same key.
+5. Open only the runtime port to the host in the firewall.
+
+A remote runtime cannot reach the host's loopback-only audit listener. Keep the
+runtime on the host machine when runtime audit events are required, or leave
+`INFERENCE_AUDIT_SERVICE_URL` and `INFERENCE_AUDIT_SERVICE_TOKEN` unset and
+accept unaudited runtime admin changes until the separate audit process exists.
+Never expose `audit-runtime-token.json`.
+
+### Remote client access to a self-hosted host
+
+- Turn on Network mode on purpose. It needs an owner account and a certificate.
+- Bind one explicit LAN or private-network address. `0.0.0.0` and `::` are
+  accepted but listen on every interface; use them only when every network on
+  the machine is trusted. Do not add a router port forward or tunnel service.
+- Open only the host port in the firewall and limit source addresses where
+  possible.
+- Pair native devices with a QR code in Settings. The device pins the leaf
+  certificate fingerprint. Certificate rotation needs a new pairing.
+- A reverse proxy must forward HTTPS to the host. The host does not accept
+  `X-Forwarded-*` headers in v1. Public internet exposure is out of scope for
+  this release. The host serves the UI itself.
+
+### Endpoint changes and service unavailability
+
+- The runtime endpoint is static configuration. It is not in
+  `data/host-settings.json` and cannot be changed from Settings. Change the
+  configuration and restart the host.
+- To move a runtime, start the new one, update the host configuration, restart
+  the host, check `/api/health/ready`, run one test step, then stop the old one.
+- A step timeout or an unreachable runtime fails the step and run; retry the
+  step or run from the UI or API. The resume sweep only resumes queued or
+  interrupted runs. An unreachable runtime shows `runtime: degraded` in
+  readiness and diagnostics.
 
 ## Python runtime
 

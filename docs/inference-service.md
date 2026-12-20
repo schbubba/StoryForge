@@ -102,7 +102,9 @@ A non-loopback bind is a network service: startup is refused unless
 `INFERENCE_TLS_CERTFILE` and `INFERENCE_TLS_KEYFILE` or with
 `INFERENCE_TRUST_PROXY_TLS=true` behind a TLS-terminating proxy. While
 authentication is off the service also refuses requests from any client that is
-not on this machine. Keep the uvicorn
+not on this machine. The supported deployment topologies, the host-side
+endpoint settings, remote runtime trust and the deployment threat model are in
+[Deployment topologies](design/deployment-topologies.md). Keep the uvicorn
 `--host` flag and `INFERENCE_HOST` in agreement; only the setting can be checked
 at startup. Peer addresses come from the socket, so leave `--forwarded-allow-ips`
 unset: it would let a client claim a loopback peer.
@@ -590,7 +592,9 @@ authentication is enabled. The token is never logged.
 The client accepts a plaintext `http` base address only for a loopback host
 (`localhost`, `127.0.0.0/8`, `::1`), where prompts never leave the machine. A
 remote engine must use `https`; `InferenceServiceOptions.Validate()` rejects
-`http` to any other host at startup.
+`http` to any other host at startup. The host sets one validated runtime
+endpoint for inference, media and workflow steps (`StoryForge:Inference`);
+point it at a remote runtime with an `https` base address and a bearer key.
 
 `GET /v1/admin/config` shows `********` for a set `openai.api_key`, so a
 provider key is never returned. Provider keys resolve from

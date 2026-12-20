@@ -124,10 +124,13 @@ StoryForge.App (.NET 8 host)
   reference the conductor or the host.
 - **Python inference service:** The FastAPI service owns provider
   communication, inference execution, media generation and workflow step
-  handlers. It has no project or story state. `InferencePlatform.Contracts`
+  handlers. It has no project or story state. It runs as a separate process;
+  the host reaches it at one validated endpoint that defaults to loopback and
+  can point to a remote HTTPS runtime with a bearer key. See the
+  [deployment topologies](docs/design/deployment-topologies.md). `InferencePlatform.Contracts`
   defines the provider-neutral contracts; `InferencePlatform.Client` wraps the
   generated Kiota client and supports streaming inference over SSE. The host
-  calls the service over HTTP for workflow steps and provider settings.
+  calls the service over HTTP or HTTPS for workflow steps and provider settings.
 - **Storage:** Under `<data>`, `runs.db` holds projects (with their
   organization), runs, steps, events, artifacts, approvals, batches and
   reviews; `app.db` holds users, organizations, role assignments, invitations,
@@ -280,6 +283,7 @@ openapi.app.json        Checked-in application API contract
 ## Documentation
 
 - [StoryForge target architecture](docs/design/architecture.md)
+- [Deployment topologies](docs/design/deployment-topologies.md)
 - [Organizations, roles and RBAC](docs/design/organization-rbac.md)
 - [Platform diagnostics and error history](docs/design/diagnostics.md)
 - [Platform security audit service](docs/design/security-audit.md)
@@ -335,6 +339,13 @@ branch workflow is in the
   and service identities do not add cloud access or real-time shared editing.
   Setup steps are in the
   [inference service README](docs/inference-service.md#database-authentication-and-admin-api).
+  The runtime endpoint is configurable and validated at startup: plain `http`
+  is allowed only for loopback, and a remote runtime needs `https`, a bearer
+  key and a trusted certificate. The host serves its own UI; native clients
+  store one user-selected host address and pin its certificate. Supported
+  topologies, remote service setup, the deployment threat model and the risk
+  register are in
+  [Deployment topologies](docs/design/deployment-topologies.md).
 - Runs execute one at a time from the durable store. A run that waits for
   approval releases the worker; there is no parallel scheduler.
 - User connections, grants and preferences are scoped to one user. The Python runtime
