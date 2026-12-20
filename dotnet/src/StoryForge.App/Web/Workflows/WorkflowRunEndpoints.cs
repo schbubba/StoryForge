@@ -28,6 +28,9 @@ internal static class WorkflowRunEndpoints
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(runs);
+        var dataRoot = string.IsNullOrWhiteSpace(dataDirectory)
+            ? throw new ArgumentException("A data directory is required.", nameof(dataDirectory))
+            : dataDirectory;
 
         app.MapGet(
             "/api/runs",
@@ -107,27 +110,18 @@ internal static class WorkflowRunEndpoints
                         []));
                 }
 
-                if (WorkflowEndpointSupport.RequireActiveOrganization(
-                        context,
-                        rbac,
-                        out var organizationId) is { } organizationProblem)
-                {
-                    return organizationProblem;
-                }
-
                 try
                 {
                     var identity = RbacEndpointSupport.Identity(context);
                     var (response, error) = await runs
                         .StartAsync(
                             workflowsDirectory,
+                            dataRoot,
                             request,
                             cancellationToken,
                             rbac is null ? ProjectAccess.UserId(context) : null,
                             RbacEndpointSupport.OwnerIdOf(identity),
-                            RbacEndpointSupport.ExecutingServiceIdOf(identity),
-                            dataDirectory,
-                            organizationId)
+                            RbacEndpointSupport.ExecutingServiceIdOf(identity))
                         .ConfigureAwait(false);
                     if (response is null)
                     {

@@ -23,9 +23,8 @@ internal sealed class BatchService
 
     private readonly BatchStore _store;
     private readonly WorkflowRunApi _runs;
-    private readonly WorkflowPackageLoader _loader;
+    private readonly WorkflowCatalog _catalog;
     private readonly IProjectStore _projects;
-    private readonly string _workflowsDirectory;
     private readonly bool _autoRun;
     private readonly ILogger? _logger;
 
@@ -35,6 +34,7 @@ internal sealed class BatchService
         WorkflowPackageLoader loader,
         IProjectStore projects,
         string workflowsDirectory,
+        string dataDirectory,
         bool autoRun = true,
         ILogger? logger = null)
     {
@@ -43,12 +43,12 @@ internal sealed class BatchService
         ArgumentNullException.ThrowIfNull(loader);
         ArgumentNullException.ThrowIfNull(projects);
         ArgumentException.ThrowIfNullOrWhiteSpace(workflowsDirectory);
+        ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
 
         _store = store;
         _runs = runs;
-        _loader = loader;
+        _catalog = new WorkflowCatalog(workflowsDirectory, dataDirectory, loader);
         _projects = projects;
-        _workflowsDirectory = workflowsDirectory;
         _autoRun = autoRun;
         _logger = logger;
     }
@@ -87,16 +87,6 @@ internal sealed class BatchService
             throw new ArgumentException($"A batch holds at most {MaxItems} items.");
         }
 
-        var discovery = _loader.Discover(_workflowsDirectory);
-        var package = discovery.Packages.FirstOrDefault(candidate =>
-            candidate.Id == request.WorkflowId
-            && candidate.Version == request.Version);
-        if (package is null)
-        {
-            throw new KeyNotFoundException(
-                $"Workflow '{request.WorkflowId}@{request.Version}' was not found.");
-        }
-
         var projectId = request.ProjectId.Trim();
         var project = OwnedProject(projectId, ownerUserId)
             ?? throw new KeyNotFoundException($"Project '{projectId}' was not found.");
@@ -104,6 +94,16 @@ internal sealed class BatchService
         {
             throw new InvalidOperationException(
                 $"Project '{projectId}' is archived, so it cannot start a batch.");
+        }
+
+        var package = _catalog.FindPackage(
+            RbacService.EffectiveOrganizationId(project),
+            request.WorkflowId,
+            request.Version);
+        if (package is null)
+        {
+            throw new KeyNotFoundException(
+                $"Workflow '{request.WorkflowId}@{request.Version}' was not found.");
         }
 
         var connections = await _runs

@@ -147,6 +147,22 @@ internal sealed class WorkflowCatalog
         return WorkflowStorageLayout.OrganizationWorkflowsRoot(_dataDirectory, organizationId);
     }
 
+    public WorkflowPackage? FindPackage(
+        string organizationId,
+        string? id,
+        string? version)
+    {
+        if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(version))
+        {
+            return null;
+        }
+
+        return Discover(organizationId).Packages.FirstOrDefault(candidate =>
+            string.Equals(candidate.Package.Id, id.Trim(), StringComparison.Ordinal)
+            && string.Equals(candidate.Package.Version, version.Trim(), StringComparison.Ordinal))
+            ?.Package;
+    }
+
     public WorkflowCatalogDiscovery Discover(string organizationId)
     {
         WorkflowStorageLayout.ValidateOrganizationId(organizationId);
