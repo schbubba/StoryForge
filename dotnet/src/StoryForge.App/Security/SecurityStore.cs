@@ -143,6 +143,7 @@ internal sealed partial class SecurityStore
             EnsureCredentialOrganizationColumns(connection);
             EnsureLocalOwner(connection);
             BackfillCredentialUsers(connection);
+            InitializeOAuth(connection);
             InitializeRbac(connection);
         }
     }
@@ -466,6 +467,7 @@ internal sealed partial class SecurityStore
             Add(command, "$owner", UserIds.LocalOwner);
             Add(command, "$default", DefaultDisplayName);
             command.ExecuteNonQuery();
+            ClearOAuth(connection, transaction);
 
             foreach (var table in new[]
                      {

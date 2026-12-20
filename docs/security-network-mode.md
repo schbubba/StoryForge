@@ -267,6 +267,60 @@ hash chain, restricted query/export scopes, integrity verification and dedicated
 backup/restore; see
 [Platform security audit service](design/security-audit.md).
 
+## Remote MCP endpoint and OAuth
+
+In Network mode the host exposes the MCP Streamable HTTP endpoint at `/mcp`.
+Local mode does not map `/mcp`. The endpoint uses OAuth 2.1 authorization code
+with PKCE S256, human login and consent, and organization-bound tokens. Only
+`read` and `run` scopes are issued; `admin`, `approve`, and audit scopes are
+never allowed for MCP.
+
+Configure each MCP client in `data/oauth-clients.json`. The file is private
+host data and holds no client secrets. For example:
+
+```json
+{"clients":[{"clientId":"my-mcp-client","clientName":"My MCP Client","redirectUris":["http://127.0.0.1:9999/callback"],"scopes":["read","run"]}]}
+```
+
+Redirect URIs must match exactly and use HTTPS or a loopback HTTP address. The
+client needs a public-client OAuth flow with PKCE S256. Discovery metadata is at
+`/.well-known/oauth-protected-resource`, `/.well-known/oauth-protected-resource/mcp`,
+and `/.well-known/oauth-authorization-server`. The resource and audience is
+`https://{host}/mcp`; the authorization server is `https://{host}`. Endpoints
+are `/oauth/authorize`, `/oauth/login`, `/oauth/token`, and `/oauth/revoke`.
+
+- Authorization codes expire after five minutes and are single use.
+- MCP access tokens expire after 15 minutes and are accepted only on `/mcp`.
+  They are rejected by `/api` and cannot be used as ordinary bearer tokens.
+- Tokens are bound to the active organization and user session used at consent,
+  and subject to the same roles and scopes as other credentials. The consent
+  form binds the displayed organization; if the active organization changes
+  before approval, the request is refused.
+- Remote MCP uses human login and consent; service identity tokens are not used
+  for the OAuth flow.
+- Revoking a token with `POST /oauth/revoke` stops new `/mcp` calls immediately.
+- Consent, authorization, token issuance, revocation and `/mcp` requests fail
+  closed with 503 when the security audit store is unavailable.
+
+For each `/mcp` request, the host validates the MCP token and creates a
+short-lived two-minute `sf_del_...` delegation for `/api` with the same user,
+organization, roles, and scopes. It sends that delegation only to the optional
+Python MCP adapter over a loopback-only bridge, never the MCP token and never a
+runtime admin token, and revokes the delegation when the request finishes.
+The host starts the bridge on a random loopback port when a Python runtime is
+available (bundled sibling `python/`, `STORYFORGE__PYTHON`, or a repository
+virtual environment). The bridge requires a per-start secret and loopback Host,
+rejects Origin headers, and caps bodies at 1 MiB. `/mcp` returns 503 when the
+bridge is unavailable.
+
+`/mcp` requires POST, `MCP-Protocol-Version: 2026-07-28`, `Accept` containing
+both `application/json` and `text/event-stream`, and JSON content. GET returns
+405. Requests are limited to 1 MiB, 120 per token per minute by default, and 60
+seconds by default. Host and Origin checks still apply; authentication failures
+return 401 with `WWW-Authenticate` protected-resource metadata. Requests,
+denials, and token events are recorded in the security audit trail without
+credentials.
+
 ## Trust boundary
 
 The host is meant for a trusted local network such as a home or studio LAN. It
@@ -288,9 +342,10 @@ is not a public service:
 - Cloud access, a public CA and remote access from outside the LAN are out of
   scope for this release.
 - The `data` directory holds the owner and user password hashes, roles,
-  service identities, sessions, tokens, the certificate password file and the
-  security audit data (`audit.db`, `audit-runtime-token.json`,
-  `audit-service.json`). Treat it as private data.
+  service identities, sessions, tokens, OAuth client configuration
+  (`oauth-clients.json`), OAuth authorization codes, MCP tokens and delegations,
+  the certificate password file and the security audit data (`audit.db`,
+  `audit-runtime-token.json`, `audit-service.json`). Treat it as private data.
 
 To reset the owner account and start setup again, stop the host and run:
 
@@ -300,8 +355,10 @@ StoryForge.App web --data data --reset-owner
 
 This removes the owner account, additional users and login records,
 organizations, role assignments, service identities, service-identity tokens,
-sessions, ordinary API tokens, pairing codes, connection records, project
-connection grants and project connection defaults. It keeps project records,
+sessions, ordinary API tokens, OAuth authorization codes, MCP tokens, MCP
+delegations, pairing codes, connection records, project connection grants and
+project connection defaults. It keeps the operator client file
+`data/oauth-clients.json`, project records,
 `runs.db`, artifacts, the local owner user record and the local owner's
 preferences; the next setup links to `user_local_owner`. Project records owned
 by removed users or organizations stay stored but are not visible to the new

@@ -315,7 +315,7 @@ internal static class AuditEndpointSupport
 
         var type = identity.Kind switch
         {
-            "owner" or "device" or "local" => "human",
+            "owner" or "device" or "local" or "mcp-delegation" => "human",
             "token" => "service",
             _ => "service",
         };

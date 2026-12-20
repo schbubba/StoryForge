@@ -147,9 +147,13 @@ app are described in the [workflow builder guide](docs/workflow-builder.md).
 MCP server support is an optional stdio gateway in the Python runtime,
 started with `python -m inference.mcp`. It exposes workflow discovery,
 project and run tools, confirmed run start and cancel, and bounded artifact
-content through host `/api` routes only. Setup, client configuration,
-service-identity scopes and security limits are in the
-[MCP gateway setup](docs/install-and-upgrade.md#optional-mcp-gateway),
+content through host `/api` routes only. In Network mode the host also serves
+Streamable HTTP at `/mcp` with OAuth 2.1/PKCE, consent, audience-bound MCP
+tokens, per-request `/api` delegation and a loopback-only adapter bridge.
+Setup, client configuration, OAuth clients, service-identity scopes and
+security limits are in the
+[MCP gateway setup](docs/install-and-upgrade.md#optional-mcp-gateway) and
+[Network security mode](docs/security-network-mode.md#remote-mcp-endpoint-and-oauth),
 with the design in the [MCP server design](docs/design/mcp-server.md).
 Detailed command and storage documentation is in the
 [.NET application README](dotnet/README.md). Provider adapters, the wire contract
@@ -169,7 +173,7 @@ is described in the [UI README](ui/README.md).
 | Workflow API | `web` host for organizations, projects, workflows, workflow builder, runs, batches, artifacts, exports, connections, preferences, settings, diagnostics, audit, auth and decisions; loopback-only in local mode, TLS and sign-in in Network mode |
 | Organizations and access | Default organization `org_local`; any active human user can create an organization and switch the active one; Owners and Administrators manage members and invitations; Owners transfer organization ownership; organization and project roles (`owner`, `administrator`, `manager`, `contributor`, `viewer`); organization-owned service identities; active-organization isolation |
 | Workflow builder | Create, validate, draft-test and publish workflow packages from the web UI; drafts stay under `<data>/workflow-builder` |
-| MCP gateway | Optional stdio gateway (`python -m inference.mcp`) with read tools for workflows, projects and runs, write tools for project creation, confirmed run start and cancel, artifact tools and resource, and a generic `run_workflow` prompt; host `/api`, RBAC and audit stay authoritative; no database, catalog, execution engine or approval decisions |
+| MCP gateway | Optional stdio gateway (`python -m inference.mcp`) and Network-mode Streamable HTTP `/mcp` with OAuth 2.1/PKCE and per-request API delegation; read tools for workflows, projects and runs, write tools for project creation, confirmed run start and cancel, artifact tools and resource, and a generic `run_workflow` prompt; host `/api`, RBAC and audit stay authoritative; no database, catalog, execution engine or approval decisions |
 | User connections | Per-user inference and media connections with metadata, write-only runtime-vault credentials, verification, project grants and project defaults; safe user preferences in Settings |
 | Inference | Mock test harness (`scripts/serve_mock_inference.py`), plus 11 inference and 10 media definitions in the declarative integration catalog, with capability discovery |
 | Inference security | Managed encrypted runtime vault for provider and user connection credentials, opt-in Bearer keys with scopes, SQLite runtime configuration and admin endpoints |

@@ -349,6 +349,24 @@ internal sealed class SecurityService
             {
                 var now = DateTimeOffset.UtcNow;
                 var tokenHash = PasswordHash.Hash(token);
+                var delegation = _store.FindMcpDelegation(tokenHash);
+                if (delegation is not null
+                    && delegation.RevokedAt is null
+                    && delegation.ExpiresAt > now
+                    && IsActive(delegation.UserId)
+                    && IsActiveOrganization(delegation.OrganizationId))
+                {
+                    return new AuthIdentity(
+                        DisplayNameFor(delegation.UserId, delegation.Actor),
+                        delegation.Scopes,
+                        "mcp-delegation",
+                        null,
+                        null,
+                        delegation.UserId,
+                        DisplayNameFor(delegation.UserId, delegation.Actor),
+                        OrganizationId: delegation.OrganizationId);
+                }
+
                 var serviceToken = _store.FindServiceToken(tokenHash);
                 if (serviceToken is not null)
                 {
@@ -444,11 +462,25 @@ internal sealed class SecurityService
 
         var header = context.Request.Headers["X-CSRF-Token"].ToString();
         var cookie = context.Request.Cookies[CsrfCookie];
-        return !string.IsNullOrEmpty(header)
+        return ValidateCsrfToken(identity, header, cookie);
+    }
+
+    /// <summary>Checks a CSRF token supplied by an HTML form against the cookie and session.</summary>
+    public bool ValidateCsrfToken(
+        AuthIdentity identity,
+        string? token,
+        string? cookie)
+    {
+        if (identity.SessionId is null)
+        {
+            return true;
+        }
+
+        return !string.IsNullOrEmpty(token)
             && !string.IsNullOrEmpty(cookie)
-            && FixedEquals(header, cookie)
+            && FixedEquals(token, cookie)
             && identity.CsrfHash is not null
-            && FixedEquals(PasswordHash.Hash(header), identity.CsrfHash);
+            && FixedEquals(PasswordHash.Hash(token), identity.CsrfHash);
     }
 
     public static bool IsUnsafe(string method) =>

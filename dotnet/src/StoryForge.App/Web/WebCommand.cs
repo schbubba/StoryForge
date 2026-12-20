@@ -18,6 +18,7 @@ using StoryForge.App.Web.Connections;
 using StoryForge.App.Web.Diagnostics;
 using StoryForge.App.Web.Exports;
 using StoryForge.App.Web.Logging;
+using StoryForge.App.Web.Mcp;
 using StoryForge.App.Web.Projects;
 using StoryForge.App.Web.Settings;
 using StoryForge.App.Web.SystemApi;
@@ -104,6 +105,22 @@ public sealed record WebCommandOptions
 
     /// <summary>Bound for one provider settings call; tests shorten it.</summary>
     internal TimeSpan? ProviderTimeout { get; init; }
+
+    /// <summary>Loopback MCP adapter bridge supplied by a test or an external supervisor.</summary>
+    internal string? McpBridgeBaseAddress { get; init; }
+
+    internal string? McpBridgeSecret { get; init; }
+
+    /// <summary>Python runtime used to start the loopback MCP adapter bridge.</summary>
+    internal string? McpPythonPath { get; init; }
+
+    internal long McpMaxRequestBodyBytes { get; init; } = 1024 * 1024;
+
+    internal int McpRateLimitPerMinute { get; init; } = 120;
+
+    internal TimeSpan McpRequestTimeout { get; init; } = TimeSpan.FromSeconds(60);
+
+    internal bool McpAutoStartBridge { get; init; } = true;
 
     /// <summary>
     /// Parses <c>web [--workflows &lt;dir&gt;] [--data &lt;dir&gt;] [--ui &lt;dir&gt;]
@@ -222,6 +239,7 @@ public sealed class WebServerHandle : IAsyncDisposable
 {
     private readonly WebApplication _app;
     private readonly AuditServerHandle? _audit;
+    private readonly McpBridgeRuntime? _mcpBridge;
 
     internal WebServerHandle(
         WebApplication app,
@@ -231,10 +249,12 @@ public sealed class WebServerHandle : IAsyncDisposable
         string? setupTokenFile,
         string? fingerprint,
         SecurityMode mode,
-        AuditServerHandle? audit = null)
+        AuditServerHandle? audit = null,
+        McpBridgeRuntime? mcpBridge = null)
     {
         _app = app;
         _audit = audit;
+        _mcpBridge = mcpBridge;
         BaseAddress = baseAddress;
         UiRoot = uiRoot;
         SetupToken = setupToken;
@@ -302,6 +322,7 @@ public sealed class WebServerHandle : IAsyncDisposable
         }
 
         await _app.DisposeAsync().ConfigureAwait(false);
+        _mcpBridge?.Dispose();
     }
 }
 
@@ -529,7 +550,11 @@ public sealed class WebCommand
         });
         app.Use(async (context, next) =>
         {
-            if (context.Request.ContentType?.StartsWith(
+            if (!string.Equals(
+                    context.Request.Path.Value,
+                    "/mcp",
+                    StringComparison.OrdinalIgnoreCase)
+                && context.Request.ContentType?.StartsWith(
                     "application/json",
                     StringComparison.OrdinalIgnoreCase) == true)
             {
@@ -625,6 +650,20 @@ public sealed class WebCommand
             exportId => exportService?.ResolveProjectId(exportId),
             batchId => batchStore.Get(batchId)?.ProjectId);
         RbacAccess.UseAuthorization(app, rbac, auditTrail);
+        var oauth = new OAuthService(security, rbac, options.DataDirectory);
+        var mcpBridge = new McpBridgeRuntime();
+        if (security.Mode == SecurityMode.Network)
+        {
+            OAuthEndpoints.Map(app, security, oauth);
+            McpEndpoints.Map(
+                app,
+                oauth,
+                mcpBridge,
+                options.McpRequestTimeout,
+                options.McpMaxRequestBodyBytes,
+                options.McpRateLimitPerMinute);
+        }
+
         var runtime = new WorkflowStepRuntimeClient(
             options.InferenceBaseAddress,
             options.BearerToken,
@@ -829,6 +868,16 @@ public sealed class WebCommand
 
         hostSettings.SetBoundPort(port);
         diagnostics.SetBoundPort(port);
+        var loggerFactory = app.Services.GetService<ILoggerFactory>();
+        if (security.Mode == SecurityMode.Network
+            && mcpBridge.Bridge is null
+            && !string.IsNullOrWhiteSpace(options.McpBridgeBaseAddress)
+            && !string.IsNullOrWhiteSpace(options.McpBridgeSecret))
+        {
+            mcpBridge.SetBridge(new HttpMcpBridge(
+                new Uri(options.McpBridgeBaseAddress),
+                options.McpBridgeSecret));
+        }
 
         var advertised = host;
         if (security.Mode == SecurityMode.Network
@@ -837,6 +886,46 @@ public sealed class WebCommand
             advertised = FirstLanAddress();
         }
 
+        if (security.Mode == SecurityMode.Network
+            && mcpBridge.Bridge is null
+            && options.McpAutoStartBridge)
+        {
+            var bridgeHost = host is "0.0.0.0" or "::" or "[::]" ? "127.0.0.1" : host;
+            var bridgeUrl = $"{scheme}://{FormatHost(bridgeHost)}:{port}";
+            try
+            {
+                var started = await PythonMcpBridgeProcess.StartAsync(
+                        options,
+                        bridgeUrl,
+                        options.DataDirectory,
+                        loggerFactory?.CreateLogger("McpBridge"),
+                        cancellationToken)
+                    .ConfigureAwait(false);
+                if (started is not null)
+                {
+                    mcpBridge.SetBridge(started);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                await app.StopAsync().ConfigureAwait(false);
+                if (auditHandle is not null)
+                {
+                    await auditHandle.DisposeAsync().ConfigureAwait(false);
+                }
+
+                mcpBridge.Dispose();
+                throw;
+            }
+            catch (Exception exception)
+            {
+                loggerFactory?.CreateLogger("McpBridge").LogWarning(
+                    "MCP bridge did not start: {Type}",
+                    exception.GetType().Name);
+            }
+        }
+
+        app.Lifetime.ApplicationStopped.Register(mcpBridge.Dispose);
         return new WebServerHandle(
             app,
             new Uri($"{scheme}://{FormatHost(advertised)}:{port}"),
@@ -845,7 +934,8 @@ public sealed class WebCommand
             setupTokenFile,
             security.Fingerprint,
             security.Mode,
-            auditHandle);
+            auditHandle,
+            mcpBridge);
     }
 
     /// <summary>
