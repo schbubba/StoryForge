@@ -1,9 +1,10 @@
 # Workflow organization scoping
 
-Status: design decision for issue #816. This document defines the rule.
-Implementation is split into the follow-up issues in §12. Catalog and builder
-scoping, run resolution, and migration, backup and upgrade preservation are
-implemented; the remaining issues stay tracked there.
+Status: implemented design for issue #816. This document defines the rule.
+All implementation follow-ups in §12 are complete: catalog and builder scoping
+(#830), run resolution (#831), migration and backup preservation (#832), UI
+scope (#833), host and MCP isolation coverage (#834), and documentation
+alignment (#835).
 
 Related documents: [MCP server](mcp-server.md),
 [organization and RBAC](organization-rbac.md),
@@ -371,39 +372,36 @@ adds optional `scope` (`installation` or `organization`, default
 C# client must be updated with these fields. No new catalog route or
 organization-id query parameter is required.
 
-## 12. Proposed implementation issues
+## 12. Implementation issues
 
-These issues are not created on GitHub by this spike. Each can be scoped and
-opened separately.
+These follow-up issues are implemented and closed.
 
-1. **Host workflow catalog and builder organization scoping.** Add the
-   installation and organization roots, the merged catalog, per-organization
+1. **Host workflow catalog and builder organization scoping.** Implemented in
+   #830: installation and organization roots, merged catalog, per-organization
    draft storage, active-organization permissions, reserved installation ids,
    publish/copy/import/export/validate/version rules, collision handling, the
-   `scope` field, and OpenAPI/client updates. Include unit and API tests for
-   two organizations. Depends on: nothing.
-2. **Organization-aware run, batch and draft-test package resolution.** Resolve
-   the project before the package, resolve packages from the project
-   organization's catalog, require the draft and project to share an
-   organization for draft tests, keep retry and resume snapshot-only, and add
-   cross-organization `404` tests. Depends on issue 1.
-3. **Workflow data migration, backups and upgrade preservation.** Move legacy
-   drafts to `org_local` at startup, document and support moving legacy custom
-   packages from the installation root, preserve legacy builder packages across
-   install/upgrade, include organization workflows and drafts in host backup
-   and restore, and test crash-safe and repeated migration. Depends on issue 1.
-4. **UI for organization-scoped workflow catalog and builder.** Show scope
-   labels, clear and refetch workflow caches on active-organization switches,
-   update copy/import/publish wording and error states, and regenerate UI types.
-   Depends on issue 1.
-5. **Host and MCP organization isolation acceptance coverage.** Add an end-to-end
-   two-organization host test and a host-backed MCP test that confirm the
-   gateway passes through the host-filtered catalog and resources without its
-   own filter. Depends on issues 1 and 2.
-6. **Workflow scoping documentation alignment.** Update the workflow builder,
-   declarative workflow, organization RBAC (including the missing
-   `workflow.write` matrix row) and MCP text where it still describes a global
-   catalog. Depends on issue 1.
+   `scope` field, OpenAPI/client updates, and unit and API tests for two
+   organizations.
+2. **Organization-aware run, batch and draft-test package resolution.**
+   Implemented in #831: project-first resolution, packages from the project
+   organization's catalog, draft and project sharing an organization for draft
+   tests, retry and resume snapshot-only, and cross-organization `404` tests.
+3. **Workflow data migration, backups and upgrade preservation.** Implemented
+   in #832: moving legacy drafts to `org_local` at startup, support for moving
+   legacy custom packages from the installation root, preserving legacy builder
+   packages across install/upgrade, including organization workflows and drafts
+   in host backup and restore, and crash-safe and repeated migration tests.
+4. **UI for organization-scoped workflow catalog and builder.** Implemented in
+   #833: scope labels, workflow cache clear and refetch on active-organization
+   switches, copy/import/publish wording and error states, and regenerated UI
+   types.
+5. **Host and MCP organization isolation acceptance coverage.** Implemented in
+   #834: an end-to-end two-organization host test and a host-backed MCP test
+   that confirm the gateway passes through the host-filtered catalog and
+   resources without its own filter.
+6. **Workflow scoping documentation alignment.** Implemented in #835: workflow
+   builder, declarative workflow, organization RBAC (including the missing
+   `workflow.write` matrix row) and MCP text updated for organization scoping.
 
 ## 13. Out of scope
 

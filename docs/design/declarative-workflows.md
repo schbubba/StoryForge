@@ -932,12 +932,12 @@ in a workflow package.
 These are implementation follow-ups. The target design is in
 [StoryForge architecture](architecture.md).
 
-- Configuration values are strings in v1. Typed configuration needs a runtime
-  representation.
+- Typed runtime configuration. Step contracts declare types, defaults and
+  ranges, and the conductor validates package values and supplies defaults,
+  but the runtime request still carries configuration as a string map.
 - Nested object schemas and model reference cycles.
 - Step-type and capability version ranges. V1 requires an exact version.
 - Shared packages or dependencies between packages.
-- A standard export/import archive. Copying the directory works in v1.
 - Shared steps or package composition. The text and production packages
   duplicate the outline, draft and review steps.
 - A parallel scheduler. Runs execute one at a time from the store.

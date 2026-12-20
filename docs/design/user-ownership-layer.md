@@ -156,9 +156,10 @@ no OAuth handshake. Connections, account labels, project connection grants and
 operation allowlists exist for inference and media definitions; OAuth and tool
 integrations are not implemented.
 
-### 2.6 The UI uses returned permissions and the Organizations page
+### 2.6 The UI uses returned permissions and current organization screens
 
-The UI has pages for workflows, projects, project detail, runs, run detail,
+The UI has pages for the workflow catalog, workflow builder, projects, project
+detail, runs, run detail, approvals, batches, batch detail, artifacts,
 organizations, settings, setup, login and connect (`ui/src/pages/`). It uses the
 permissions returned by `GET /api/auth/me` to show or hide actions. Issue #797
 adds the **Organizations** page for organization creation, active organization
@@ -174,7 +175,8 @@ replace the API authorization check.
 |---|---|---|---|
 | Installation | Host data directory | Local operator | Host settings, TLS, runtime configuration, runtime service keys and host-default provider credentials. |
 | Integration catalog | `kind` + `id` | Platform | Declarative service definitions and capabilities. Shipped and operator override definitions; no credentials or accounts. |
-| Workflow package | `id` + `version` | Global catalog | Reusable declarative process. No user, project, connection or secret. |
+| Organization | `org_<opaque>` (default `org_local`) | Installation | Tenant boundary: members, roles, invitations, projects, service identities, builder drafts and published organization workflow packages. |
+| Workflow package | `id` + `version` | Platform for installation packages; one organization for builder packages | Reusable declarative process. No user, project, connection or secret. Builder drafts also belong to one organization. |
 | User | `user_<opaque>` (local owner: `user_local_owner`) | Installation | Identity, preferences, service connections, credentials and owned projects. |
 | Credential | Session, token or pairing-coupon id/hash | One user | Proves a request acts for a user. Carries scopes and lifecycle. Owns no resource. |
 | Service connection | `conn_<opaque>` | One user; installation for host defaults | Named external service account: service kind, label, auth scheme, non-secret public config and secret reference. One service may have many connections. |
@@ -194,8 +196,19 @@ Installation
   ├── host settings, TLS, runtime configuration
   ├── runtime service credentials (host <-> runtime only)
   ├── integration catalog + shared installation workflow packages
-  └── host-default connections (from provider environment keys)
-        └── implicitly available to the local owner's projects
+  ├── host-default connections (from provider environment keys)
+  │     └── implicitly available to the local owner's projects
+  └── Organizations
+        └── Organization (members, roles, invitations)
+              ├── builder drafts
+              ├── published organization workflow packages
+              └── projects (owner_user_id, organization_id)
+                    ├── settings (safe project preferences)
+                    ├── project connection grants -> connectionId + operations
+                    ├── project role assignments (users or service identities)
+                    ├── runs -> steps -> approvals
+                    ├── artifacts -> lineage, revisions and QA
+                    └── uploads, exports and backups
 
 User (local owner initially, later optional additional local users)
   ├── preferences (versioned safe JSON)
@@ -203,16 +216,9 @@ User (local owner initially, later optional additional local users)
   │     ├── owner login -> sessions
   │     ├── paired devices -> sessions
   │     └── API tokens
-  ├── service connections
-  │     ├── metadata, public config, secret reference in app.db
-  │     └── secret value in the Python runtime secret source only
-  └── projects (owner_user_id)
-        ├── settings (safe project preferences)
-        ├── project connection grants -> connectionId + operations
-        ├── project role assignments (users or service identities)
-        ├── runs -> steps -> approvals
-        ├── artifacts -> lineage, revisions and QA
-        └── uploads, exports and backups
+  └── service connections
+        ├── metadata, public config, secret reference in app.db
+        └── secret value in the Python runtime secret source only
 ```
 
 ### 3.3 Ownership rules
