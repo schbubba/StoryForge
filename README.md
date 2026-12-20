@@ -141,13 +141,16 @@ StoryForge.App (.NET 8 host)
   `<data>/projects/<projectId>/`. The Python service keeps runtime
   configuration and verification state in `inference.db` and credentials in a
   managed vault.
-- **Packages:** `workflows/` holds portable packages. They describe process and
-  data contracts, contain no executable code and are not tied to a provider. See
-  the [package specification](docs/design/declarative-workflows.md). Organization
-  packages live under `<data>/workflows/<organizationId>/` and builder drafts
-  under `<data>/workflow-builder/organizations/<organizationId>/drafts/`.
-  Legacy drafts migrate to `org_local` on host start. Host backups include both
-  directories and exclude builder `tmp` directories.
+- **Packages:** `workflows/` holds portable installation packages shared with
+  every active organization. They describe process and data contracts, contain
+  no executable code and are not tied to a provider. Organization packages
+  published through the builder live under `<data>/workflows/<organizationId>/`,
+  and builder drafts are organization-scoped under
+  `<data>/workflow-builder/organizations/<organizationId>/drafts/`. Legacy
+  drafts migrate to `org_local` on host start. Host backups include both
+  directories and exclude builder `tmp` directories. See the
+  [package specification](docs/design/declarative-workflows.md) and
+  [workflow organization scoping](docs/design/workflow-organization-scoping.md).
 
 User-facing workflow authoring, validation, versioning and execution in the
 app are described in the [workflow builder guide](docs/workflow-builder.md).
@@ -179,7 +182,7 @@ is described in the [UI README](ui/README.md).
 | Run records | `--out` writes per-step outputs and `run.json` with provenance |
 | Workflow API | `web` host for organizations, projects, workflows, workflow builder, runs, batches, artifacts, exports, connections, preferences, settings, diagnostics, audit, auth and decisions; loopback-only in local mode, TLS and sign-in in Network mode |
 | Organizations and access | Default organization `org_local`; any active human user can create an organization and switch the active one; Owners and Administrators manage members and invitations; Owners transfer organization ownership; organization and project roles (`owner`, `administrator`, `manager`, `contributor`, `viewer`); organization-owned service identities; active-organization isolation |
-| Workflow builder | Create, validate, draft-test and publish workflow packages from the web UI; drafts stay under `<data>/workflow-builder` |
+| Workflow builder | Create, validate, draft-test and publish organization-scoped workflow packages from the web UI; drafts are organization-scoped under `<data>/workflow-builder/organizations/<organizationId>/drafts/` |
 | MCP gateway | Optional stdio gateway (`python -m inference.mcp`) and Network-mode Streamable HTTP `/mcp` with OAuth 2.1/PKCE and per-request API delegation; read tools for workflows, projects and runs, write tools for project creation, confirmed run start and cancel, artifact tools and resource, and a generic `run_workflow` prompt; host `/api`, RBAC and audit stay authoritative; no database, catalog, execution engine or approval decisions |
 | User connections | Per-user inference and media connections with metadata, write-only runtime-vault credentials, verification, project grants and project defaults; safe user preferences in Settings |
 | Inference | Mock test harness (`scripts/serve_mock_inference.py`), plus 11 inference and 10 media definitions in the declarative integration catalog, with capability discovery |

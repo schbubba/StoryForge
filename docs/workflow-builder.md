@@ -13,7 +13,7 @@ on a package detail.
 
 | Action | RBAC permission | Credential scope |
 |---|---|---|
-| List templates, drafts and published versions; validate a draft; export | `workflow.read` | `read` |
+| List templates, active-organization drafts and visible published versions; validate a draft; export | `workflow.read` | `read` |
 | Create, save, delete, import or publish a draft | `workflow.write` | `admin` |
 | Start a draft test run | `workflow.execute` for the project | `run` |
 
@@ -45,6 +45,18 @@ legacy builder-published package organization-owned, stop the host, move its
 package directory from the installation root to
 `<DataDirectory>/workflows/<organizationId>/`, and start the host. Existing run
 snapshots stay unchanged.
+
+Drafts and builder-published packages belong to the active organization. The
+builder lists only that organization's drafts, and a draft or package owned by
+another organization returns `404`. Copying a package creates a draft in the
+active organization from any package visible to it: an installation package or
+one owned by the active organization. Import creates a draft in the active
+organization and never publishes or grants ownership to another organization.
+Export produces a portable zip with no owner metadata; importing it into
+another organization is an explicit copy. The catalog and builder show each
+package's `scope` label: `installation` packages are shared with every active
+organization, while `organization` packages are visible only to their owner.
+See [workflow organization scoping](design/workflow-organization-scoping.md).
 
 1. Start from a template: **Blank workflow**, **Text generation starter** or
    **Draft and review starter**.
@@ -151,18 +163,25 @@ on the matching model or step card. Common checks include:
 1. Edit the draft and select **Save draft**.
 2. Select **Validate** and fix errors.
 3. Select **Publish version**. Change the version first when that id@version
-   already exists.
-4. Published packages are immutable directories under
-   `<WorkflowsDirectory>/<id>-v<version>/`, with canonical `workflow.yaml` and
-   model YAML files. Extra allowed package files from an import are preserved.
-5. Publishing an existing id@version, or an existing package directory, returns
-   `409 Conflict`. Published versions are never overwritten.
+   already exists, and use a new id when the id belongs to an installation
+   package.
+4. Published organization packages are immutable directories under
+   `<DataDirectory>/workflows/<organizationId>/<id>-v<version>/`, with
+   canonical `workflow.yaml` and model YAML files. Extra allowed package files
+   from an import are preserved.
+5. Publishing an existing id@version, an existing package directory, or an
+   installation package id returns `409 Conflict`. Published versions are never
+   overwritten. Different organizations can own the same workflow id in their
+   separate catalogs.
 
-The published versions panel lists versions newest first. A user can view a
-version, export it as a zip, or open runs filtered to that version. Existing
-projects and runs keep their package snapshots. New runs can select any
-published version from the workflow catalog. To publish changes, change the
-draft version and publish again.
+The published versions panel lists versions visible to the active organization
+newest first, each with its `scope`. A user can view a version, export it as a
+zip, or open runs filtered to that version. Installation versions are read-only
+and shared; only the owning organization can publish new versions of an
+organization package. Existing projects and runs keep their package snapshots.
+New runs can select any published version visible in the active organization's
+workflow catalog. To publish changes, change the draft version and publish
+again.
 
 ## Execution
 
@@ -175,6 +194,8 @@ already published, the builder adds a numeric suffix such as
 `<version>-draft-2` so the test version stays distinct. A draft test run:
 
 - needs an active project and `workflow.execute` permission plus `run` scope;
+- needs a draft owned by the active organization, which must match the
+  project's organization;
 - accepts typed test inputs built from the workflow inputs and models;
 - runs the normal pipeline and produces normal run records, artifacts and
   events;
@@ -206,8 +227,12 @@ Export returns a portable zip archive encoded as base64 JSON
 The archive contains canonical package files. Import limits are 500 entries,
 2 MiB per file and 10 MiB total. Allowed extensions are `.yaml`, `.yml`, `.md`,
 `.markdown`, `.json` and `.txt`. Absolute paths, parent paths and unsafe
-entries are rejected. Import validates the package and creates a draft; it does
-not publish. Extra allowed files are kept in the draft and exported again.
+entries are rejected. Import validates the package and creates a draft in the
+active organization; it does not publish. Extra allowed files are kept in the
+draft and exported again. Export contains no owner metadata. A draft or package
+owned by another organization is not visible and returns `404`. Publishing an
+imported draft follows the publish rules above: an installation id or duplicate
+id@version returns `409`.
 
 In the UI, use **Export zip** on a draft, **Export version** on a published
 version, and **Import as draft** in the sidebar.
@@ -231,6 +256,13 @@ All builder routes are in `openapi.app.json` and require RBAC route policies.
 | `GET` | `/api/workflow-builder/versions/{id}` | `workflow.read` | `read` |
 | `POST` | `/api/workflow-builder/drafts/{draftId}/test` | `workflow.execute` | `run` |
 | `GET` | `/api/workflows/{id}/{version}/export` | `workflow.read` | `read` |
+
+All workflow catalog and builder routes use the caller's active organization.
+Package, draft and version lookups outside the active organization return `404`.
+Builder writes also require the `admin` credential scope.
+`POST /api/workflows/validate` accepts an optional `scope` (`installation` or
+`organization`, default `installation`) to select a root in the active
+organization's visible catalog.
 
 ## End-to-end check
 
