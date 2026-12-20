@@ -12,6 +12,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 HOST_URL_ENV = "STORYFORGE_MCP_HOST_URL"
 TOKEN_ENV = "STORYFORGE_MCP_TOKEN"
+BRIDGE_SECRET_ENV = "STORYFORGE_MCP_BRIDGE_SECRET"
 CA_BUNDLE_ENV = "STORYFORGE_MCP_CA_BUNDLE"
 MAX_ARTIFACT_BYTES_ENV = "STORYFORGE_MCP_MAX_ARTIFACT_BYTES"
 REQUEST_TIMEOUT_ENV = "STORYFORGE_MCP_REQUEST_TIMEOUT_SECONDS"
@@ -121,9 +122,7 @@ def _read_ca_bundle(source: Mapping[str, str]) -> Path | None:
     return path
 
 
-def load_settings(environ: Mapping[str, str] | None = None) -> McpSettings:
-    """Read and validate settings from environment variables only."""
-    source = os.environ if environ is None else environ
+def _load_settings(source: Mapping[str, str], *, require_token: bool) -> McpSettings:
     host_url, loopback = _normalise_host_url(source.get(HOST_URL_ENV, DEFAULT_HOST_URL))
 
     raw_token = source.get(TOKEN_ENV)
@@ -135,11 +134,13 @@ def load_settings(environ: Mapping[str, str] | None = None) -> McpSettings:
         or any(character.isspace() or not character.isprintable() for character in token)
     ):
         raise McpConfigurationError(f"{TOKEN_ENV} contains invalid characters.")
+    if not require_token:
+        token = None
 
     scheme = urlsplit(host_url).scheme
     if scheme == "http" and not loopback:
         raise McpConfigurationError(f"{HOST_URL_ENV} must use https unless the host is loopback.")
-    if token is None and (scheme != "http" or not loopback):
+    if require_token and token is None and (scheme != "http" or not loopback):
         raise McpConfigurationError(
             f"{TOKEN_ENV} is required for Network mode and non-loopback hosts."
         )
@@ -158,3 +159,29 @@ def load_settings(environ: Mapping[str, str] | None = None) -> McpSettings:
             source, ARTIFACT_TIMEOUT_ENV, DEFAULT_ARTIFACT_TIMEOUT_SECONDS
         ),
     )
+
+
+def load_settings(environ: Mapping[str, str] | None = None) -> McpSettings:
+    """Read and validate stdio gateway settings from environment variables only."""
+    source = os.environ if environ is None else environ
+    return _load_settings(source, require_token=True)
+
+
+def load_bridge_settings(environ: Mapping[str, str] | None = None) -> McpSettings:
+    """Read bridge base settings. The per-request delegation token is added later."""
+    source = os.environ if environ is None else environ
+    return _load_settings(source, require_token=False)
+
+
+def load_bridge_secret(environ: Mapping[str, str] | None = None) -> str:
+    """Read the required loopback bridge secret without echoing it."""
+    source = os.environ if environ is None else environ
+    raw = source.get(BRIDGE_SECRET_ENV)
+    secret = raw.strip() if raw is not None else ""
+    if not secret:
+        raise McpConfigurationError(f"{BRIDGE_SECRET_ENV} is required in bridge mode.")
+    if len(secret) > 4096 or any(
+        character.isspace() or not character.isprintable() for character in secret
+    ):
+        raise McpConfigurationError(f"{BRIDGE_SECRET_ENV} contains invalid characters.")
+    return secret

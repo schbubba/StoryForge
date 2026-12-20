@@ -350,8 +350,18 @@ non-loopback host is refused.
 - Artifact content is capped by `STORYFORGE_MCP_MAX_ARTIFACT_BYTES`. Text and
   JSON return text, binary returns base64 blob content, and an over-limit
   artifact returns metadata plus a clear error.
-- This slice has no remote HTTP listener, Streamable HTTP transport or OAuth
-  client flow.
+- The stdio gateway has no HTTP listener. For Network mode, the host exposes
+  Streamable HTTP `/mcp` with OAuth 2.1 login, consent, PKCE, audience-bound
+  tokens, per-request `/api` delegation and a loopback-only Python adapter
+  bridge. See [Remote MCP endpoint and OAuth](security-network-mode.md#remote-mcp-endpoint-and-oauth).
+  The operator configures allowed public clients in `data/oauth-clients.json`:
+  `{"clients":[{"clientId":"...","clientName":"...","redirectUris":["http://127.0.0.1:9999/callback"],"scopes":["read","run"]}]}`.
+  Only `read` and `run` scopes are available to MCP tokens; `admin`, `approve`
+  and audit scopes are refused. MCP tokens are valid only for `/mcp` and are
+  rejected by `/api`. `/mcp` defaults to 1 MiB bodies, 120 requests per token
+  per minute and a 60 second timeout, and returns 503 when the adapter bridge
+  cannot start (for example, when the optional MCP dependency is not installed
+  in the bundled Python runtime).
 
 ## Network mode and certificates
 

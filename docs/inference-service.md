@@ -1169,8 +1169,11 @@ isolation, scopes and audit stay authoritative. There are no admin,
 installation, approval or review-decision tools, and `approve` is not needed.
 Workflow and artifact text is untrusted data. Text and JSON artifacts return
 text, binary artifacts return base64 blob content under the byte cap, and an
-over-limit artifact returns metadata plus a clear error. There is no remote
-HTTP listener or Streamable HTTP transport in this slice.
+over-limit artifact returns metadata plus a clear error. The stdio gateway has
+no HTTP listener. In Network mode the host exposes Streamable HTTP `/mcp` with
+OAuth 2.1/PKCE and a loopback-only adapter bridge that receives a short-lived
+`/api` delegation per request; see
+[Network security mode](security-network-mode.md#remote-mcp-endpoint-and-oauth).
 
 ## Branch and pull request workflow
 

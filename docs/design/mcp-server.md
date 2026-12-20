@@ -1,10 +1,11 @@
 # MCP server support through the Python integration interface
 
 Status: spike for issue #811. This document records an architecture
-recommendation and a reviewable implementation backlog. The first stdio slice is
-implemented by #814, #815, #817, #820 and #818; Streamable HTTP, OAuth and the
-remaining backlog issues stay future work. MCP remains out of the integration
-catalog and adds no listening port.
+recommendation and a reviewable implementation backlog. The stdio slice is
+implemented by #814, #815, #817, #820 and #818. The host OAuth 2.1 foundation
+and the Network-mode Streamable HTTP `/mcp` endpoint are implemented by #819 and
+#821. MCP remains out of the integration catalog. The optional Python adapter
+bridge listens only on a loopback ephemeral port and has no public listener.
 
 Related documents: [declarative workflow packages](declarative-workflows.md),
 [declarative integration catalog](declarative-integrations.md),
@@ -29,7 +30,7 @@ and owns no workflow state.
 | Workflow discovery | Live `GET /api/workflows` and workflow detail from the host, with host-generated JSON Schema for inputs and outputs. |
 | MCP surface | Generic tools, resources, resource templates, and one generic workflow prompt. No per-workflow MCP code. |
 | Consequential actions | Start and cancel need user confirmation. Approval decisions stay in the StoryForge UI in the first slice. |
-| Later transport | Streamable HTTP on the host Network listener, after OAuth 2.1 protected-resource authentication exists. |
+| Remote transport | Streamable HTTP on the host Network listener with OAuth 2.1, PKCE and audience-bound credentials; implemented in #819 and #821. |
 
 The proposed issues are #814, #815, #816, #817, #818, #819, #820, and #821.
 Section 9 orders them.
@@ -160,29 +161,48 @@ The gateway never creates tokens, switches organizations, or calls admin and
 installation routes. The host resolves the token's principal, organization,
 roles, and scopes on each request.
 
-### 4.3 Streamable HTTP is deferred
+### 4.3 Streamable HTTP on the host Network listener
 
 MCP revision `2026-07-28` defines Streamable HTTP as one POST endpoint with
 protocol headers, JSON or SSE responses, and Origin validation; it has no
-session id and no GET stream. The MCP authorization guidance expects HTTP
-servers to use OAuth 2.1, RFC 9728 protected-resource metadata, and RFC 8707
-resource indicators, and to reject tokens that were not issued for the server's
-own resource.
+session id and no GET stream. The host Network listener owns `/mcp`, its TLS,
+Origin validation, authentication, authorization, request limits, and audit.
+The resource is `https://{host}/mcp` and the issuer is `https://{host}`.
 
-The host does not have an OAuth 2.1 authorization server, protected-resource
-metadata, or audience-bound tokens. StoryForge bearer tokens are opaque and not
-audience-bound. Exposing Streamable HTTP directly from Python would duplicate
-TLS, Origin, authentication, RBAC, and organization isolation outside the host.
+OAuth 2.1 authorization-code flow with PKCE S256 is used for human login and
+consent. The host serves RFC 9728 protected-resource metadata at
+`/.well-known/oauth-protected-resource` and
+`/.well-known/oauth-protected-resource/mcp`, and authorization-server metadata
+at `/.well-known/oauth-authorization-server`. The endpoints are
+`/oauth/authorize` (login and consent), `/oauth/login`, `/oauth/token`, and
+`/oauth/revoke`. Clients are configured by the operator in the private
+`data/oauth-clients.json` file:
 
-If remote MCP is approved later, the host Network listener should own `/mcp`
-and its TLS, Origin, authentication, and authorization. Issue #819 covers the
-OAuth 2.1 protected-resource foundation; issue #821 covers the host `/mcp`
-transport. The host validates the MCP-audience token and never forwards it to
-`/api`. It calls the Python adapter over a loopback-only internal bridge and
-supplies a short-lived `/api` delegation derived from the same principal,
-organization, roles, and scopes. The gateway never receives a runtime admin
-token or mints credentials. The exact exchange or in-process service path is
-part of #821. There is no new public Python listener.
+```json
+{"clients":[{"clientId":"my-mcp-client","clientName":"My MCP Client","redirectUris":["http://127.0.0.1:9999/callback"],"scopes":["read","run"]}]}
+```
+
+Redirect URIs must be registered exactly and use HTTPS or an HTTP loopback
+address. Only the `read` and `run` scopes are allowed for MCP; `admin`,
+`approve`, and audit scopes are never issued. Authorization codes live five
+minutes and are single-use. MCP access tokens live 15 minutes, are bound to
+the exact `/mcp` audience, are stored separately from `/api` tokens, and are
+rejected by `/api`. The caller's active organization and role permissions
+still apply. Refresh tokens are not issued.
+
+The host never forwards the MCP token to `/api` or to the adapter. For each
+`/mcp` request, the host creates a short-lived `sf_del_` API delegation bound to
+the same user, organization, roles, and scopes, passes it only to the
+loopback-only Python adapter bridge, and revokes it when the request finishes.
+The bridge requires `X-StoryForge-Bridge-Secret` plus
+`X-StoryForge-Delegation`, accepts only loopback Host headers, rejects
+requests with an Origin header, and returns JSON or `text/event-stream`
+responses from the same MCP server surface as stdio. The host starts the
+bridge on a random loopback port and supplies the secret only through the
+child environment; the bridge receives no runtime admin token. If no bridge is
+available, `/mcp` returns 503. Requests are limited to 1 MiB, default 120 per
+token per minute, and 60 seconds; protocol, authentication, and limit failures
+are audited and redact credentials.
 
 ## 5. Workflow discovery, schemas, and versions
 
@@ -352,11 +372,15 @@ decision:
 
 ### 7.1 Token flow
 
-Every host call uses the configured bearer token unchanged. The gateway does
-not mint tokens, cache identity decisions, accept a token from a model-supplied
-tool argument, or call `/api/auth`, `/api/settings`, `/api/organizations`, or
-other admin routes. The host resolves identity, roles, scopes, and active
-organization on each call.
+For stdio, every host call uses the configured bearer token unchanged. For
+Network mode `/mcp`, the host validates the OAuth MCP token, never forwards it,
+and calls the Python adapter with a per-request short-lived `/api` delegation
+for the same user, organization, roles, and scopes. The gateway does not mint
+tokens, cache identity decisions, accept a token from a model-supplied tool
+argument, or call `/api/auth`, `/api/settings`, `/api/organizations`, or other
+admin routes. The host resolves identity, roles, scopes, and active organization
+on each call. Remote MCP uses human login and consent through OAuth; service
+identity tokens remain available to stdio and `/api` callers.
 
 ### 7.2 Organization and user isolation
 
@@ -385,9 +409,11 @@ Artifact decisions and revisions are also absent from the first slice.
   descriptions, diagnostics, and artifact content.
 - Tokens are redacted from logs. Artifact content is size-capped. Errors do not
   include tokens, absolute paths, or storage paths.
-- TLS verification stays on. The first slice has no inbound listener. The host
-  has no general rate limit; stdio runs under the user's local process, and
-  remote HTTP exposure must add rate limits in #821.
+- TLS verification stays on. The stdio gateway has no inbound listener; the
+  `/mcp` HTTP listener belongs to the host Network listener and its loopback
+  adapter bridge. `/mcp` limits each token to 120 requests per minute by default,
+  caps request bodies at 1 MiB, applies a 60 second timeout, and audits requests
+  and denials. The host has no general rate limit outside `/mcp`.
 
 ## 8. Dependencies and gaps
 
@@ -396,13 +422,13 @@ Artifact decisions and revisions are also absent from the first slice.
 | Workflow detail has model metadata but no JSON Schema. | A Python converter would duplicate the package validator. | #814 adds host-generated input and output schemas. |
 | `Idempotency-Key` is handled only for `POST /api/runs`. | Retried project creation could duplicate a project. | #815 extends idempotency coverage to MCP-exposed writes. |
 | Published workflows are global and drafts are not organization-scoped. | Workflow discovery is not isolated by organization. | #816 decides the visibility rule; MCP reflects host output. |
-| The host has no OAuth 2.1 authorization server, PRM, or audience-bound tokens. | Streamable HTTP cannot be exposed safely. | #819 adds the protected-resource auth foundation; #821 adds the host HTTP transport and delegation. |
+| The host OAuth authorization server and PRM are implemented for MCP. | Older clients without OAuth support need a manual token flow. | #819 adds the protected-resource auth foundation; #821 adds the host HTTP transport and delegation. |
 | The MCP SDK is not a dependency. | The gateway cannot start in a default install. | #817 adds an optional pinned, hashed dependency group and lock updates. |
 | Host artifact content supports byte ranges, but MCP content is not streamed. | Large media cannot fit in one MCP result. | Size cap and metadata response in #820; streaming is out of scope. |
 | Binary inputs need a project upload. | MCP cannot upload a new binary input in the first slice. | Existing upload ids only; upload tool is a later follow-up. |
 | No catalog change event stream exists. | No `listChanged` notification. | Live calls or short private TTL in #817. |
 | A local CA is not trusted by Python by default. | Network mode with the local CA needs explicit trust. | `STORYFORGE_MCP_CA_BUNDLE`; no verification bypass. |
-| The host has no general rate limit. | Remote HTTP clients could flood the host. | Rate limits and quotas are required in #821. |
+| The host has no general rate limit outside `/mcp`. | Other API clients could flood the host. | `/mcp` limits each token to 120 requests per minute; broader quotas remain future work. |
 
 ## 9. Implementation sequence
 
@@ -459,9 +485,10 @@ workflow code:
 
 ## 11. Non-goals and open decisions
 
-This spike does not implement MCP, add a listening port, change integration
-definitions, change workflow packages, or expose Streamable HTTP. It does not
-add approval, review, admin, credential, or workflow-authoring tools.
+This spike decision does not change integration definitions, workflow packages,
+or the MCP tool surface. It does not add approval, review, admin, credential,
+or workflow-authoring tools. Later issues #819 and #821 add the host `/mcp`
+transport, OAuth foundation, and loopback adapter bridge described above.
 
 Decisions left for the implementation issues:
 

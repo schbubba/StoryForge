@@ -6,6 +6,7 @@ import copy
 import hashlib
 import json
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -156,6 +157,7 @@ class FakeHostState:
         self.run_only_tokens: set[str] = set()
         self.project_scopes: dict[str, set[str]] = {}
         self.idempotency: dict[str, tuple[str, Any, int]] = {}
+        self.delay_seconds = 0.0
         self.run_counter = 0
         self.project_counter = 1
         self.workflows = [
@@ -453,6 +455,8 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:  # noqa: N802
         self._record("GET", None)
+        if self.state.delay_seconds > 0:
+            time.sleep(self.state.delay_seconds)
         if not self._authorized("GET"):
             return
         parsed = urlsplit(self.path)
