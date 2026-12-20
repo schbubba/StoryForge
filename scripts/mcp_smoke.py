@@ -28,6 +28,7 @@ from mcp_types import ElicitResult, TextContent
 
 WORKFLOW_ID = "mcp-smoke-render"
 WORKFLOW_VERSION = "1.0.0"
+INSTALLATION_WORKFLOW_ID = "example-story"
 EXPECTED_MESSAGE = "Hello Ada from StoryForge."
 
 WORKFLOW_FILES = {
@@ -144,6 +145,21 @@ async def publish_workflow(host_url: str) -> None:
             raise RuntimeError("workflow publish returned a different identity")
 
 
+async def host_workflow_catalog(host_url: str) -> dict[str, Any]:
+    async with httpx.AsyncClient(
+        base_url=host_url, timeout=30.0, trust_env=False, follow_redirects=False
+    ) as client:
+        response = await client.get("/api/workflows")
+        if response.status_code != 200:
+            raise RuntimeError(
+                f"host workflow catalog returned status {response.status_code}"
+            )
+        data = response.json()
+        if not isinstance(data, dict) or not isinstance(data.get("packages"), list):
+            raise RuntimeError("host workflow catalog has an unexpected shape")
+        return data
+
+
 def gateway_environment(host_url: str) -> dict[str, str]:
     environment = {
         key: value
@@ -202,12 +218,43 @@ async def run_gateway_scenario(host_url: str) -> None:
             raise RuntimeError("gateway exposes an approval decision tool")
 
         workflows = await call_json(client, "list_workflows", {})
+        expected_catalog = await host_workflow_catalog(host_url)
+        if workflows != expected_catalog:
+            raise RuntimeError("MCP workflow catalog differs from the host catalog")
+        packages = workflows.get("packages", [])
         if not any(
-            package.get("id") == WORKFLOW_ID
-            and package.get("version") == WORKFLOW_VERSION
-            for package in workflows.get("packages", [])
+            package.get("id") == INSTALLATION_WORKFLOW_ID
+            and package.get("scope") == "installation"
+            for package in packages
         ):
+            raise RuntimeError(
+                "installation workflow is missing from organization-scoped MCP discovery"
+            )
+        published_package = next(
+            (
+                package
+                for package in packages
+                if package.get("id") == WORKFLOW_ID
+                and package.get("version") == WORKFLOW_VERSION
+            ),
+            None,
+        )
+        if published_package is None:
             raise RuntimeError("published workflow is missing from MCP discovery")
+        if published_package.get("scope") != "organization":
+            raise RuntimeError("published workflow is not organization-scoped")
+        expected_resources = {
+            f"storyforge://workflows/{package.get('id')}/{package.get('version')}"
+            for package in packages
+            if isinstance(package.get("id"), str)
+            and isinstance(package.get("version"), str)
+        }
+        resources = await client.list_resources()
+        resource_uris = {resource.uri for resource in resources.resources}
+        if resource_uris != expected_resources:
+            raise RuntimeError(
+                "MCP workflow resources differ from the organization-scoped host catalog"
+            )
         detail = await call_json(
             client,
             "get_workflow",

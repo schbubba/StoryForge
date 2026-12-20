@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -16,6 +17,7 @@ using Microsoft.Extensions.DependencyInjection;
 using StoryForge.App.Security;
 using StoryForge.App.Web;
 using StoryForge.App.Web.Mcp;
+using StoryForge.App.Web.Workflows;
 using StoryForge.Core.Organizations;
 using StoryForge.Core.Users;
 
@@ -789,6 +791,206 @@ public sealed class OAuthMcpTests
                 && project.GetProperty("name").GetString() == "Auto-start project");
     }
 
+    [RequiresMcpPythonFact]
+    public async Task Host_backed_mcp_passes_through_organization_scoped_catalog_and_resources()
+    {
+        var python = TestPython.FindMcpPython();
+        Assert.NotNull(python);
+
+        using var data = new TempDirectory();
+        WriteClientConfig(data.Path, ["read", "run"]);
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartHostAsync(
+            data.Path,
+            autoStartBridge: true,
+            pythonPath: python!);
+
+        var suffix = Guid.NewGuid().ToString("N")[..8];
+        var alphaWorkflow = $"mcp-alpha-{suffix}";
+        var betaWorkflow = $"mcp-beta-{suffix}";
+        var betaDraftOnly = $"mcp-beta-draft-{suffix}";
+        string alphaToken;
+        string betaToken;
+        string betaOrganizationId;
+
+        using (var owner = Client(server))
+        {
+            var csrf = await LoginAsync(owner, "owner", Password);
+            await CreateWorkflowDraftAsync(
+                owner,
+                csrf,
+                alphaWorkflow,
+                "Alpha organization workflow",
+                publish: true);
+
+            using var createOrganization = await SendJsonAsync(
+                owner,
+                HttpMethod.Post,
+                "/api/organizations",
+                new { name = "MCP second organization" },
+                csrf);
+            Assert.Equal(HttpStatusCode.Created, createOrganization.StatusCode);
+            using (var organization = JsonDocument.Parse(
+                await createOrganization.Content.ReadAsStringAsync()))
+            {
+                betaOrganizationId = organization.RootElement
+                    .GetProperty("organizationId")
+                    .GetString()!;
+            }
+
+            Assert.NotEqual(OrganizationIds.LocalOrganization, betaOrganizationId);
+            await SwitchActiveOrganizationAsync(owner, csrf, betaOrganizationId);
+            await CreateWorkflowDraftAsync(
+                owner,
+                csrf,
+                betaWorkflow,
+                "Beta organization workflow",
+                publish: true);
+            await CreateWorkflowDraftAsync(
+                owner,
+                csrf,
+                betaDraftOnly,
+                "Beta draft only",
+                publish: false);
+
+            await SwitchActiveOrganizationAsync(
+                owner,
+                csrf,
+                OrganizationIds.LocalOrganization);
+            alphaToken = await CompleteOAuthFlowAsync(server, ["read", "run"], "read");
+            await SwitchActiveOrganizationAsync(owner, csrf, betaOrganizationId);
+            betaToken = await CompleteOAuthFlowAsync(server, ["read", "run"], "read");
+            await SwitchActiveOrganizationAsync(
+                owner,
+                csrf,
+                OrganizationIds.LocalOrganization);
+            var alphaHostCatalog = await HostJsonAsync(owner, "/api/workflows");
+
+            using var alphaClient = Client(server);
+            alphaClient.DefaultRequestHeaders.Authorization =
+                new AuthenticationHeaderValue("Bearer", alphaToken);
+            var alphaList = await McpToolJsonAsync(
+                alphaClient,
+                "list_workflows",
+                new Dictionary<string, object?>());
+            Assert.True(
+                JsonNode.DeepEquals(
+                    JsonNode.Parse(alphaList.GetRawText()),
+                    JsonNode.Parse(alphaHostCatalog.GetRawText())),
+                "MCP list_workflows did not match the host catalog for organization A.");
+            var alphaPackages = Packages(alphaList);
+            Assert.Contains(
+                alphaPackages,
+                package => PackageId(package) == "example-story"
+                    && PackageScope(package) == "installation");
+            Assert.Contains(
+                alphaPackages,
+                package => PackageId(package) == alphaWorkflow
+                    && PackageScope(package) == "organization");
+            Assert.DoesNotContain(
+                alphaPackages,
+                package => PackageId(package) == betaWorkflow);
+            Assert.DoesNotContain(
+                alphaPackages,
+                package => PackageId(package) == betaDraftOnly);
+            Assert.Equal(
+                ExpectedWorkflowResourceUris(alphaPackages),
+                await McpResourceUrisAsync(alphaClient));
+
+            var alphaHostDetail = await HostJsonAsync(
+                owner,
+                $"/api/workflows/{alphaWorkflow}/1.0.0");
+            var alphaResource = await McpResourceJsonAsync(
+                alphaClient,
+                $"storyforge://workflows/{alphaWorkflow}/1.0.0");
+            Assert.True(
+                JsonNode.DeepEquals(
+                    JsonNode.Parse(alphaHostDetail.GetRawText()),
+                    JsonNode.Parse(alphaResource.GetRawText())),
+                "MCP workflow resource did not match the host workflow detail.");
+            Assert.Equal(
+                "not_found",
+                await McpToolErrorCodeAsync(
+                    alphaClient,
+                    "get_workflow",
+                    new Dictionary<string, object?>
+                    {
+                        ["workflowId"] = betaWorkflow,
+                        ["version"] = "1.0.0",
+                    }));
+            Assert.Equal(
+                "not_found",
+                await McpToolErrorCodeAsync(
+                    alphaClient,
+                    "get_workflow",
+                    new Dictionary<string, object?>
+                    {
+                        ["workflowId"] = betaDraftOnly,
+                        ["version"] = "1.0.0",
+                    }));
+            await AssertMcpResourceNotFoundAsync(
+                alphaClient,
+                $"storyforge://workflows/{betaWorkflow}/1.0.0");
+
+            await SwitchActiveOrganizationAsync(owner, csrf, betaOrganizationId);
+            var betaHostCatalog = await HostJsonAsync(owner, "/api/workflows");
+
+            using var betaClient = Client(server);
+            betaClient.DefaultRequestHeaders.Authorization =
+                new AuthenticationHeaderValue("Bearer", betaToken);
+            var betaList = await McpToolJsonAsync(
+                betaClient,
+                "list_workflows",
+                new Dictionary<string, object?>());
+            Assert.True(
+                JsonNode.DeepEquals(
+                    JsonNode.Parse(betaList.GetRawText()),
+                    JsonNode.Parse(betaHostCatalog.GetRawText())),
+                "MCP list_workflows did not match the host catalog for organization B.");
+            var betaPackages = Packages(betaList);
+            Assert.Contains(
+                betaPackages,
+                package => PackageId(package) == "example-story"
+                    && PackageScope(package) == "installation");
+            Assert.Contains(
+                betaPackages,
+                package => PackageId(package) == betaWorkflow
+                    && PackageScope(package) == "organization");
+            Assert.DoesNotContain(
+                betaPackages,
+                package => PackageId(package) == alphaWorkflow);
+            Assert.DoesNotContain(
+                betaPackages,
+                package => PackageId(package) == betaDraftOnly);
+            Assert.Equal(
+                ExpectedWorkflowResourceUris(betaPackages),
+                await McpResourceUrisAsync(betaClient));
+            Assert.Equal(
+                "not_found",
+                await McpToolErrorCodeAsync(
+                    betaClient,
+                    "get_workflow",
+                    new Dictionary<string, object?>
+                    {
+                        ["workflowId"] = alphaWorkflow,
+                        ["version"] = "1.0.0",
+                    }));
+            await AssertMcpResourceNotFoundAsync(
+                betaClient,
+                $"storyforge://workflows/{alphaWorkflow}/1.0.0");
+
+            var alphaAgain = await McpToolJsonAsync(
+                alphaClient,
+                "list_workflows",
+                new Dictionary<string, object?>());
+            Assert.True(
+                JsonNode.DeepEquals(
+                    JsonNode.Parse(alphaAgain.GetRawText()),
+                    JsonNode.Parse(alphaHostCatalog.GetRawText())),
+                "Organization A catalog changed after an organization B request.");
+        }
+    }
+
     [Fact]
     public void Auto_start_bridge_builds_a_minimal_environment_without_host_secrets()
     {
@@ -1303,6 +1505,274 @@ public sealed class OAuthMcpTests
         }
 
         return false;
+    }
+
+    private static async Task<string> LoginAsync(
+        HttpClient client,
+        string name,
+        string password)
+    {
+        using var login = await client.PostAsJsonAsync(
+            "/api/auth/login",
+            new { name, password });
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        return ReadCsrf(login);
+    }
+
+    private static async Task<HttpResponseMessage> SendJsonAsync(
+        HttpClient client,
+        HttpMethod method,
+        string path,
+        object? body,
+        string csrf)
+    {
+        using var request = new HttpRequestMessage(method, path);
+        if (body is not null)
+        {
+            request.Content = JsonContent.Create(body);
+        }
+
+        request.Headers.Add("X-CSRF-Token", csrf);
+        return await client.SendAsync(request);
+    }
+
+    private static async Task SwitchActiveOrganizationAsync(
+        HttpClient client,
+        string csrf,
+        string organizationId)
+    {
+        using var response = await SendJsonAsync(
+            client,
+            HttpMethod.Put,
+            "/api/organizations/active",
+            new { organizationId },
+            csrf);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    private static async Task CreateWorkflowDraftAsync(
+        HttpClient client,
+        string csrf,
+        string workflowId,
+        string description,
+        bool publish)
+    {
+        using var create = await SendJsonAsync(
+            client,
+            HttpMethod.Post,
+            "/api/workflow-builder/drafts",
+            new { template = "text-generation" },
+            csrf);
+        Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+        var draft = await create.Content.ReadFromJsonAsync<WorkflowBuilderDraftDto>(
+            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        Assert.NotNull(draft);
+        using var update = await SendJsonAsync(
+            client,
+            HttpMethod.Put,
+            $"/api/workflow-builder/drafts/{draft!.DraftId}",
+            ToContent(draft) with
+            {
+                Id = workflowId,
+                Version = "1.0.0",
+                Description = description,
+            },
+            csrf);
+        Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+        if (!publish)
+        {
+            return;
+        }
+
+        using var published = await SendJsonAsync(
+            client,
+            HttpMethod.Post,
+            $"/api/workflow-builder/drafts/{draft.DraftId}/publish",
+            null,
+            csrf);
+        Assert.Equal(HttpStatusCode.Created, published.StatusCode);
+    }
+
+    private static WorkflowBuilderDraftContentDto ToContent(WorkflowBuilderDraftDto draft) =>
+        new(
+            draft.Schema,
+            draft.Id,
+            draft.Name,
+            draft.Version,
+            draft.Description,
+            draft.Category,
+            draft.Subcategory,
+            draft.Metadata,
+            draft.RequiredCapabilities,
+            draft.Inputs,
+            draft.Outputs,
+            draft.Models,
+            draft.Steps);
+
+    private static async Task<JsonElement> HostJsonAsync(HttpClient client, string path)
+    {
+        var text = await client.GetStringAsync(path);
+        using var document = JsonDocument.Parse(text);
+        return document.RootElement.Clone();
+    }
+
+    private static JsonElement[] Packages(JsonElement catalog) =>
+        catalog.GetProperty("packages")
+            .EnumerateArray()
+            .Select(package => package.Clone())
+            .ToArray();
+
+    private static string PackageId(JsonElement package) =>
+        package.GetProperty("id").GetString()!;
+
+    private static string PackageScope(JsonElement package) =>
+        package.GetProperty("scope").GetString()!;
+
+    private static string[] ExpectedWorkflowResourceUris(JsonElement[] packages) =>
+        packages
+            .Select(package => $"storyforge://workflows/"
+                + $"{Uri.EscapeDataString(PackageId(package))}/"
+                + $"{Uri.EscapeDataString(package.GetProperty("version").GetString()!)}")
+            .OrderBy(uri => uri, StringComparer.Ordinal)
+            .ToArray();
+
+    private static async Task<JsonElement> SendMcpRequestAsync(
+        HttpClient client,
+        string method,
+        Dictionary<string, object?> parameters,
+        string? name = null)
+    {
+        parameters["_meta"] = new Dictionary<string, object?>
+        {
+            ["io.modelcontextprotocol/protocolVersion"] = "2026-07-28",
+            ["io.modelcontextprotocol/clientCapabilities"] =
+                new Dictionary<string, object?>(),
+        };
+        var payload = new Dictionary<string, object?>
+        {
+            ["jsonrpc"] = "2.0",
+            ["id"] = 1,
+            ["method"] = method,
+            ["params"] = parameters,
+        };
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/mcp")
+        {
+            Content = JsonContent.Create(payload),
+        };
+        request.Headers.TryAddWithoutValidation("MCP-Protocol-Version", "2026-07-28");
+        request.Headers.TryAddWithoutValidation("Accept", "application/json, text/event-stream");
+        request.Headers.TryAddWithoutValidation("Mcp-Method", method);
+        if (!string.IsNullOrWhiteSpace(name))
+        {
+            request.Headers.TryAddWithoutValidation("Mcp-Name", name);
+        }
+
+        using var response = await client.SendAsync(request);
+        var text = await response.Content.ReadAsStringAsync();
+        Assert.True(
+            response.StatusCode == HttpStatusCode.OK,
+            $"MCP {method} failed ({response.StatusCode}): {text}");
+        using var document = ParseMcpResponse(
+            text,
+            response.Content.Headers.ContentType?.MediaType);
+        return document.RootElement.Clone();
+    }
+
+    private static async Task<JsonElement> McpToolJsonAsync(
+        HttpClient client,
+        string name,
+        Dictionary<string, object?> arguments)
+    {
+        var response = await SendMcpRequestAsync(
+            client,
+            "tools/call",
+            new Dictionary<string, object?>
+            {
+                ["name"] = name,
+                ["arguments"] = arguments,
+            },
+            name);
+        var result = response.GetProperty("result");
+        Assert.False(
+            result.TryGetProperty("isError", out var isError)
+                && isError.ValueKind == JsonValueKind.True,
+            response.GetRawText());
+        var text = result.GetProperty("content")[0].GetProperty("text").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(text), response.GetRawText());
+        using var document = JsonDocument.Parse(text!);
+        return document.RootElement.Clone();
+    }
+
+    private static async Task<string> McpToolErrorCodeAsync(
+        HttpClient client,
+        string name,
+        Dictionary<string, object?> arguments)
+    {
+        var response = await SendMcpRequestAsync(
+            client,
+            "tools/call",
+            new Dictionary<string, object?>
+            {
+                ["name"] = name,
+                ["arguments"] = arguments,
+            },
+            name);
+        var result = response.GetProperty("result");
+        Assert.True(
+            result.TryGetProperty("isError", out var isError)
+                && isError.ValueKind == JsonValueKind.True,
+            response.GetRawText());
+        var text = result.GetProperty("content")[0].GetProperty("text").GetString();
+        using var document = JsonDocument.Parse(text!);
+        return document.RootElement.GetProperty("code").GetString()!;
+    }
+
+    private static async Task<string[]> McpResourceUrisAsync(HttpClient client)
+    {
+        var response = await SendMcpRequestAsync(
+            client,
+            "resources/list",
+            new Dictionary<string, object?>());
+        return response.GetProperty("result")
+            .GetProperty("resources")
+            .EnumerateArray()
+            .Select(resource => resource.GetProperty("uri").GetString()!)
+            .OrderBy(uri => uri, StringComparer.Ordinal)
+            .ToArray();
+    }
+
+    private static async Task<JsonElement> McpResourceJsonAsync(
+        HttpClient client,
+        string uri)
+    {
+        var response = await SendMcpRequestAsync(
+            client,
+            "resources/read",
+            new Dictionary<string, object?> { ["uri"] = uri },
+            uri);
+        Assert.False(response.TryGetProperty("error", out _), response.GetRawText());
+        var text = response.GetProperty("result")
+            .GetProperty("contents")[0]
+            .GetProperty("text")
+            .GetString();
+        Assert.False(string.IsNullOrWhiteSpace(text), response.GetRawText());
+        using var document = JsonDocument.Parse(text!);
+        return document.RootElement.Clone();
+    }
+
+    private static async Task AssertMcpResourceNotFoundAsync(
+        HttpClient client,
+        string uri)
+    {
+        var response = await SendMcpRequestAsync(
+            client,
+            "resources/read",
+            new Dictionary<string, object?> { ["uri"] = uri },
+            uri);
+        Assert.True(response.TryGetProperty("error", out var error), response.GetRawText());
+        Assert.Equal(
+            "not_found",
+            error.GetProperty("data").GetProperty("code").GetString());
     }
 
     private static string RepositoryPath(string relative)
