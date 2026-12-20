@@ -284,6 +284,7 @@ openapi.app.json        Checked-in application API contract
 
 - [StoryForge target architecture](docs/design/architecture.md)
 - [Deployment topologies](docs/design/deployment-topologies.md)
+- [Research and open backlog archive](docs/research/README.md)
 - [Organizations, roles and RBAC](docs/design/organization-rbac.md)
 - [Platform diagnostics and error history](docs/design/diagnostics.md)
 - [Platform security audit service](docs/design/security-audit.md)
