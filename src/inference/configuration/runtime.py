@@ -152,6 +152,85 @@ def _warn_migration(
         )
 
 
+def _migrate_auto_load_models(
+    document: dict[str, Any],
+    version: int,
+    occurrence_store: Any,
+) -> None:
+    """Version 2 stopped trusting a stored ``auto_load_models`` value."""
+    if document.pop("auto_load_models", None):
+        _warn_migration(
+            "Ignoring a pre-versioned auto_load_models value; on-demand model loading is opt-in",
+            setting="auto_load_models",
+            document_version=version,
+            occurrence_store=occurrence_store,
+        )
+
+
+def _migrate_airllm_section(document: dict[str, Any], version: int) -> None:
+    """Version 3 removes the AirLLM provider section, whose provider is gone."""
+    if document.pop("airllm", None) is not None:
+        logger.info(
+            "Removed the stored AirLLM section; the AirLLM integration is gone",
+            extra={"setting": "airllm", "document_version": version},
+        )
+
+
+def _migrate_seeded_defaults(
+    document: dict[str, Any],
+    version: int,
+    *,
+    legacy: dict[str, dict[str, object]],
+    message: str,
+) -> None:
+    """Drop stored values equal to old seeded defaults and empty sections."""
+    for section, seeded_values in legacy.items():
+        values = document.get(section)
+        if not isinstance(values, dict):
+            continue
+        kept = {
+            name: value
+            for name, value in values.items()
+            if name not in seeded_values or value != seeded_values[name]
+        }
+        if len(kept) == len(values):
+            continue
+        if kept:
+            document[section] = kept
+        else:
+            document.pop(section)
+        logger.info(message, extra={"setting": section, "document_version": version})
+
+
+def _migrate_unknown_sections(document: dict[str, Any], version: int) -> None:
+    """Version 7 drops unrecognised top-level object sections."""
+    known = set(RUNTIME_FIELDS) | {CONFIG_VERSION_FIELD}
+    retired = sorted(
+        key
+        for key, value in document.items()
+        if key not in known and isinstance(value, dict)
+    )
+    for key in retired:
+        document.pop(key)
+        logger.info(
+            "Removed an unrecognised top-level section",
+            extra={"setting": key, "document_version": version},
+        )
+
+
+def _remove_migrated_provider_secrets(
+    document: dict[str, Any], version: int
+) -> dict[str, Any]:
+    """Version 6 removes stored provider credentials from an old document."""
+    without_secrets = remove_runtime_secrets(document)
+    if without_secrets != document:
+        logger.info(
+            "Removed stored provider credentials; use the managed vault or environment",
+            extra={"setting": "provider_keys", "document_version": version},
+        )
+    return without_secrets
+
+
 def migrate_runtime_document(
     document: dict[str, Any], *, occurrence_store: Any = None
 ) -> dict[str, Any]:
@@ -175,92 +254,29 @@ def migrate_runtime_document(
             )
         return without_secrets
     migrated = dict(document)
-    # Version 2 is the step that stopped trusting a stored auto_load_models value.
-    if version < 2 and migrated.pop("auto_load_models", None):
-        _warn_migration(
-            "Ignoring a pre-versioned auto_load_models value; on-demand model loading is opt-in",
-            setting="auto_load_models",
-            document_version=version,
-            occurrence_store=occurrence_store,
-        )
-    # Version 3 removes the AirLLM provider; its stored section is not a setting
-    # any more, and leaving it would make the document invalid.
-    if version < 3 and migrated.pop("airllm", None) is not None:
-        logger.info(
-            "Removed the stored AirLLM section; the AirLLM integration is gone",
-            extra={"setting": "airllm", "document_version": version},
-        )
-    # Version 4 gives identity defaults back to the integration definition. Drop
-    # a stored value only when it is the seeded default; a custom one stays.
+    if version < 2:
+        _migrate_auto_load_models(migrated, version, occurrence_store)
+    if version < 3:
+        _migrate_airllm_section(migrated, version)
     if version < 4:
-        for section, legacy in _LEGACY_IDENTITY_DEFAULTS.items():
-            values = migrated.get(section)
-            if not isinstance(values, dict):
-                continue
-            kept = dict(values)
-            for name, seeded in legacy.items():
-                if name in kept and kept[name] == seeded:
-                    kept.pop(name)
-            if len(kept) != len(values):
-                if kept:
-                    migrated[section] = kept
-                else:
-                    # Every stored key was a seeded identity value, so the
-                    # section has nothing left to say.
-                    migrated.pop(section)
-                logger.info(
-                    "Returned a seeded provider identity value to its definition",
-                    extra={"setting": section, "document_version": version},
-                )
-    # Version 5 gives the adapter tuning back to the definition. The same rule
-    # applies: only a stored value that equals the old seeded default goes.
+        # Identity defaults return to the integration definition; custom values stay.
+        _migrate_seeded_defaults(
+            migrated,
+            version,
+            legacy=_LEGACY_IDENTITY_DEFAULTS,
+            message="Returned a seeded provider identity value to its definition",
+        )
     if version < 5:
-        for section, legacy in _LEGACY_TUNING_DEFAULTS.items():
-            values = migrated.get(section)
-            if not isinstance(values, dict):
-                continue
-            kept = dict(values)
-            for name, seeded in legacy.items():
-                if name in kept and kept[name] == seeded:
-                    kept.pop(name)
-            if len(kept) != len(values):
-                if kept:
-                    migrated[section] = kept
-                else:
-                    # Every stored key was seeded tuning, so the section has
-                    # nothing left to say.
-                    migrated.pop(section)
-                logger.info(
-                    "Returned a seeded tuning value to its definition",
-                    extra={"setting": section, "document_version": version},
-                )
-    # Version 7 drops unrecognised top-level object sections, such as a retired
-    # provider section that no longer maps to a settings group. Only a top-level
-    # object section is dropped; an unknown scalar still reaches validation and
-    # fails.
+        # Adapter tuning returns to the definition under the same rule.
+        _migrate_seeded_defaults(
+            migrated,
+            version,
+            legacy=_LEGACY_TUNING_DEFAULTS,
+            message="Returned a seeded tuning value to its definition",
+        )
     if version < 7:
-        known = set(RUNTIME_FIELDS) | {CONFIG_VERSION_FIELD}
-        retired = sorted(
-            key
-            for key, value in migrated.items()
-            if key not in known and isinstance(value, dict)
-        )
-        for key in retired:
-            migrated.pop(key)
-            logger.info(
-                "Removed an unrecognised top-level section",
-                extra={"setting": key, "document_version": version},
-            )
-    # Version 6 removes stored provider credentials. A key that sat on disk is
-    # treated as exposed; the managed vault and the environment are the
-    # credential sources now.
-    without_secrets = remove_runtime_secrets(migrated)
-    if without_secrets != migrated:
-        logger.info(
-            "Removed stored provider credentials; use the managed vault or environment",
-            extra={"setting": "provider_keys", "document_version": version},
-        )
-        migrated = without_secrets
+        _migrate_unknown_sections(migrated, version)
+    migrated = _remove_migrated_provider_secrets(migrated, version)
     migrated[CONFIG_VERSION_FIELD] = CONFIG_DOCUMENT_VERSION
     return migrated
 

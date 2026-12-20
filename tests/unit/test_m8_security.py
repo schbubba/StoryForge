@@ -18,6 +18,7 @@ from starlette.routing import Route
 from inference.configuration.runtime import (
     CONFIG_DOCUMENT_VERSION,
     load_runtime_settings,
+    migrate_runtime_document,
     runtime_document,
     runtime_settings_from_document,
     with_config_version,
@@ -419,6 +420,33 @@ def test_version_4_keeps_a_custom_identity_value(tmp_path):
     load_runtime_settings(make_settings(database_path=str(tmp_path / "x")), store)
 
     assert store.load()["openai"]["display_name"] == "Custom gateway"
+
+
+def test_migration_prunes_seeded_defaults_and_keeps_custom_values():
+    migrated = migrate_runtime_document(
+        {
+            "config_version": 3,
+            "openai": {
+                "display_name": "OpenAI",
+                "base_url": "https://gateway.example.test/v1",
+            },
+        }
+    )
+
+    assert migrated["openai"] == {"base_url": "https://gateway.example.test/v1"}
+    assert migrated["config_version"] == CONFIG_DOCUMENT_VERSION
+
+
+def test_migration_removes_a_section_that_held_only_seeded_defaults():
+    migrated = migrate_runtime_document(
+        {
+            "config_version": 4,
+            "openai": {"max_tokens_field": "max_completion_tokens"},
+        }
+    )
+
+    assert "openai" not in migrated
+    assert migrated["config_version"] == CONFIG_DOCUMENT_VERSION
 
 
 def test_an_explicit_setting_can_still_opt_in_for_a_legacy_document(tmp_path):
