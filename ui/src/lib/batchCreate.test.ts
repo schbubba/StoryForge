@@ -19,6 +19,23 @@ const workflow: WorkflowDetail = {
   metadata: {},
   runtimeContract: 'storyforge.workflow-runtime/v1',
   requiredCapabilities: [],
+  inputSchema: {
+    type: 'object',
+    properties: {
+      brief: {
+        type: 'object',
+        properties: {
+          title: { type: 'string', description: 'Episode title.' },
+        },
+        required: ['title'],
+        additionalProperties: false,
+        description: 'The brief.',
+      },
+    },
+    required: ['brief'],
+    additionalProperties: false,
+  },
+  outputSchema: {},
   inputs: [
     {
       name: 'brief',
