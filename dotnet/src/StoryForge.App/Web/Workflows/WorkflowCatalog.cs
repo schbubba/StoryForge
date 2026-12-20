@@ -31,6 +31,17 @@ internal static class WorkflowScopes
 /// <summary>Paths and validation for organization-scoped workflow storage.</summary>
 internal static class WorkflowStorageLayout
 {
+    public const string TemporaryDirectoryName = "tmp";
+
+    public static bool IsValidDraftId(string? draftId) =>
+        !string.IsNullOrWhiteSpace(draftId)
+        && draftId.Length <= 64
+        && draftId[0] != '-'
+        && draftId.All(character =>
+            char.IsAsciiLetterLower(character)
+            || char.IsAsciiDigit(character)
+            || character == '-');
+
     public static bool IsValidOrganizationId(string? organizationId) =>
         !string.IsNullOrWhiteSpace(organizationId)
         && organizationId.Length <= 128
@@ -51,23 +62,32 @@ internal static class WorkflowStorageLayout
         return organizationId!;
     }
 
-    public static string OrganizationWorkflowsRoot(string dataDirectory, string organizationId)
+    public static string DataWorkflowsDirectory(string dataDirectory)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
+        return Path.Combine(Path.GetFullPath(dataDirectory), "workflows");
+    }
+
+    public static string WorkflowBuilderDirectory(string dataDirectory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
+        return Path.Combine(Path.GetFullPath(dataDirectory), "workflow-builder");
+    }
+
+    public static string LegacyDraftsDirectory(string dataDirectory) =>
+        Path.Combine(WorkflowBuilderDirectory(dataDirectory), "drafts");
+
+    public static string OrganizationWorkflowsRoot(string dataDirectory, string organizationId)
+    {
         var organization = ValidateOrganizationId(organizationId);
-        return Path.Combine(
-            Path.GetFullPath(dataDirectory),
-            "workflows",
-            organization);
+        return Path.Combine(DataWorkflowsDirectory(dataDirectory), organization);
     }
 
     public static string OrganizationBuilderRoot(string dataDirectory, string organizationId)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
         var organization = ValidateOrganizationId(organizationId);
         return Path.Combine(
-            Path.GetFullPath(dataDirectory),
-            "workflow-builder",
+            WorkflowBuilderDirectory(dataDirectory),
             "organizations",
             organization);
     }
@@ -76,7 +96,9 @@ internal static class WorkflowStorageLayout
         Path.Combine(OrganizationBuilderRoot(dataDirectory, organizationId), "drafts");
 
     public static string OrganizationTemporaryDirectory(string dataDirectory, string organizationId) =>
-        Path.Combine(OrganizationBuilderRoot(dataDirectory, organizationId), "tmp");
+        Path.Combine(
+            OrganizationBuilderRoot(dataDirectory, organizationId),
+            TemporaryDirectoryName);
 
     public static bool IsInside(string root, string target)
     {

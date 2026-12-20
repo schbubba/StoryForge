@@ -843,7 +843,8 @@ that is already loading or loaded answers `409`. A load or unload returns the
 model's new state.
 
 A backup is one zip under `data/backups` with the app database, the run
-database, the host settings and the project directories, plus a manifest. A
+database, the host settings, the project directories, organization workflow
+packages and builder drafts (excluding builder `tmp`), plus a manifest. A
 diagnostics bundle is one JSON file under `data/diagnostics` with versions,
 mode, runtime health and the tail of each log; it removes secrets and absolute
 home paths and expires after a day. The host writes its own log under

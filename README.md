@@ -143,7 +143,11 @@ StoryForge.App (.NET 8 host)
   managed vault.
 - **Packages:** `workflows/` holds portable packages. They describe process and
   data contracts, contain no executable code and are not tied to a provider. See
-  the [package specification](docs/design/declarative-workflows.md).
+  the [package specification](docs/design/declarative-workflows.md). Organization
+  packages live under `<data>/workflows/<organizationId>/` and builder drafts
+  under `<data>/workflow-builder/organizations/<organizationId>/drafts/`.
+  Legacy drafts migrate to `org_local` on host start. Host backups include both
+  directories and exclude builder `tmp` directories.
 
 User-facing workflow authoring, validation, versioning and execution in the
 app are described in the [workflow builder guide](docs/workflow-builder.md).

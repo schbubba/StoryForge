@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -739,6 +740,240 @@ public sealed class WorkflowOrganizationScopingTests
                 json.RootElement.GetProperty("diagnostics").EnumerateArray(),
                 diagnostic => diagnostic.GetProperty("code").GetString()
                     == "package.scope-collision");
+        }
+    }
+
+    [Fact]
+    public async Task Host_backup_restore_keeps_org_workflow_ownership_and_run_data()
+    {
+        using var source = new ScopedTemp();
+        CopyExamplePackage(source);
+        await SetupOwnerAsync(source);
+        var localWorkflowId = $"backup-local-{source.Id}";
+        var secondWorkflowId = $"backup-second-{source.Id}";
+        string localDraftId;
+        string secondDraftId;
+        string secondOrganizationId;
+        string runId;
+        string backupId;
+        await using (var server = await StartNetworkAsync(source))
+        {
+            using var owner = Client(server);
+            var (_, csrf) = await LoginAsync(
+                owner,
+                "owner",
+                "correct horse battery");
+            var draft = await CreateDraftAsync(owner, csrf, "text-generation");
+            localDraftId = draft.DraftId;
+            using (var update = await SendAsync(
+                owner,
+                HttpMethod.Put,
+                $"/api/workflow-builder/drafts/{draft.DraftId}",
+                ToContent(draft) with
+                {
+                    Id = localWorkflowId,
+                    Version = "1.0.0",
+                    Description = "Local backup workflow",
+                },
+                csrf))
+            {
+                Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+            }
+
+            using (var publish = await SendAsync(
+                owner,
+                HttpMethod.Post,
+                $"/api/workflow-builder/drafts/{draft.DraftId}/publish",
+                null,
+                csrf))
+            {
+                Assert.Equal(HttpStatusCode.Created, publish.StatusCode);
+            }
+
+            string projectId;
+            using (var createProject = await SendAsync(
+                owner,
+                HttpMethod.Post,
+                "/api/projects",
+                new { name = "Backup ownership project" },
+                csrf))
+            {
+                Assert.Equal(HttpStatusCode.Created, createProject.StatusCode);
+                using var json = JsonDocument.Parse(
+                    await createProject.Content.ReadAsStringAsync());
+                projectId = json.RootElement.GetProperty("projectId").GetString()!;
+            }
+
+            using (var startRun = await SendAsync(
+                owner,
+                HttpMethod.Post,
+                "/api/runs",
+                new
+                {
+                    projectId,
+                    workflowId = localWorkflowId,
+                    version = "1.0.0",
+                    inputs = new { brief = new { topic = "Backup ownership" } },
+                },
+                csrf))
+            {
+                Assert.Equal(HttpStatusCode.Accepted, startRun.StatusCode);
+                using var json = JsonDocument.Parse(
+                    await startRun.Content.ReadAsStringAsync());
+                runId = json.RootElement.GetProperty("runId").GetString()!;
+            }
+
+            using (var createOrganization = await SendAsync(
+                owner,
+                HttpMethod.Post,
+                "/api/organizations",
+                new { name = "Second backup tenant" },
+                csrf))
+            {
+                Assert.Equal(HttpStatusCode.Created, createOrganization.StatusCode);
+                using var json = JsonDocument.Parse(
+                    await createOrganization.Content.ReadAsStringAsync());
+                secondOrganizationId = json.RootElement
+                    .GetProperty("organizationId")
+                    .GetString()!;
+            }
+
+            var secondDraft = await CreateDraftAsync(owner, csrf, "text-generation");
+            secondDraftId = secondDraft.DraftId;
+            using (var update = await SendAsync(
+                owner,
+                HttpMethod.Put,
+                $"/api/workflow-builder/drafts/{secondDraft.DraftId}",
+                ToContent(secondDraft) with
+                {
+                    Id = secondWorkflowId,
+                    Version = "1.0.0",
+                    Description = "Second tenant backup workflow",
+                },
+                csrf))
+            {
+                Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+            }
+
+            using (var publish = await SendAsync(
+                owner,
+                HttpMethod.Post,
+                $"/api/workflow-builder/drafts/{secondDraft.DraftId}/publish",
+                null,
+                csrf))
+            {
+                Assert.Equal(HttpStatusCode.Created, publish.StatusCode);
+            }
+
+            using var backup = await SendAsync(
+                owner,
+                HttpMethod.Post,
+                "/api/settings/backups",
+                null,
+                csrf);
+            Assert.Equal(HttpStatusCode.Created, backup.StatusCode);
+            using var backupJson = JsonDocument.Parse(
+                await backup.Content.ReadAsStringAsync());
+            backupId = backupJson.RootElement.GetProperty("backupId").GetString()!;
+        }
+
+        using var restored = new ScopedTemp();
+        CopyExamplePackage(restored);
+        ZipFile.ExtractToDirectory(
+            Path.Combine(source.Data, "backups", backupId + ".zip"),
+            restored.Data);
+        File.Delete(Path.Combine(restored.Data, "manifest.json"));
+
+        await using var restoredServer = await StartNetworkAsync(restored);
+        using var restoredOwner = Client(restoredServer);
+        var (_, restoredCsrf) = await LoginAsync(
+            restoredOwner,
+            "owner",
+            "correct horse battery");
+        using (var switchLocal = await SendAsync(
+            restoredOwner,
+            HttpMethod.Put,
+            "/api/organizations/active",
+            new { organizationId = OrganizationIds.LocalOrganization },
+            restoredCsrf))
+        {
+            Assert.Equal(HttpStatusCode.OK, switchLocal.StatusCode);
+        }
+
+        using (var list = JsonDocument.Parse(
+            await restoredOwner.GetStringAsync("/api/workflows")))
+        {
+            var packages = list.RootElement.GetProperty("packages")
+                .EnumerateArray()
+                .ToArray();
+            Assert.Contains(
+                packages,
+                package => package.GetProperty("id").GetString() == localWorkflowId
+                    && package.GetProperty("scope").GetString() == "organization");
+            Assert.DoesNotContain(
+                packages,
+                package => package.GetProperty("id").GetString() == secondWorkflowId);
+        }
+
+        using (var drafts = JsonDocument.Parse(
+            await restoredOwner.GetStringAsync("/api/workflow-builder/drafts")))
+        {
+            var draftsArray = drafts.RootElement.EnumerateArray().ToArray();
+            Assert.Contains(
+                draftsArray,
+                draft => draft.GetProperty("draftId").GetString() == localDraftId);
+            Assert.DoesNotContain(
+                draftsArray,
+                draft => draft.GetProperty("draftId").GetString() == secondDraftId);
+            Assert.Equal(
+                HttpStatusCode.NotFound,
+                (await restoredOwner.GetAsync(
+                    $"/api/workflow-builder/drafts/{secondDraftId}")).StatusCode);
+        }
+
+        using (var run = await restoredOwner.GetAsync($"/api/runs/{runId}"))
+        {
+            Assert.Equal(HttpStatusCode.OK, run.StatusCode);
+        }
+
+        using (var switchSecond = await SendAsync(
+            restoredOwner,
+            HttpMethod.Put,
+            "/api/organizations/active",
+            new { organizationId = secondOrganizationId },
+            restoredCsrf))
+        {
+            Assert.Equal(HttpStatusCode.OK, switchSecond.StatusCode);
+        }
+
+        using (var list = JsonDocument.Parse(
+            await restoredOwner.GetStringAsync("/api/workflows")))
+        {
+            var packages = list.RootElement.GetProperty("packages")
+                .EnumerateArray()
+                .ToArray();
+            Assert.Contains(
+                packages,
+                package => package.GetProperty("id").GetString() == secondWorkflowId
+                    && package.GetProperty("scope").GetString() == "organization");
+            Assert.DoesNotContain(
+                packages,
+                package => package.GetProperty("id").GetString() == localWorkflowId);
+        }
+
+        using (var drafts = JsonDocument.Parse(
+            await restoredOwner.GetStringAsync("/api/workflow-builder/drafts")))
+        {
+            var draftsArray = drafts.RootElement.EnumerateArray().ToArray();
+            Assert.Contains(
+                draftsArray,
+                draft => draft.GetProperty("draftId").GetString() == secondDraftId);
+            Assert.DoesNotContain(
+                draftsArray,
+                draft => draft.GetProperty("draftId").GetString() == localDraftId);
+            Assert.Equal(
+                HttpStatusCode.NotFound,
+                (await restoredOwner.GetAsync($"/api/runs/{runId}")).StatusCode);
         }
     }
 

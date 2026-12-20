@@ -91,6 +91,18 @@ Build and install the new version the same way. Each version gets its own
 folder. User data in `<root>/data` is not changed, so runs, approvals and the
 owner account survive an upgrade.
 
+Before switching `current`, the installer copies directories from the previous
+version's `workflows/` that are not present in the new version's `workflows/`
+into the new version's `workflows/`. This preserves legacy builder-published
+packages under the new version as installation packages and never overwrites a
+directory shipped in the new package. The previous version keeps its copies,
+so rollback still works. Legacy packages are not classified into an
+organization automatically. To make one organization-owned, stop the host,
+move its package directory from the installation root (for example
+`<root>/versions/<version>/workflows/<id>-v<version>/`) to
+`<root>/data/workflows/<organizationId>/`, and start the host. Existing run
+snapshots stay unchanged.
+
 The host and the Python inference runtime must be paired. This host requires
 wire contract `1.0.0` and workflow step contract `1.1.0` (a compatible `1.x`
 runtime). `/v1/health` reports the step contract in
@@ -124,11 +136,19 @@ rollback again.
 ## Data and ports
 
 - `--data <root>/data` holds `runs.db`, `app.db`, `host-settings.json`,
-  `projects/`, `logs/`, `backups/`, `diagnostics/`, `certs/`, and, when present,
-  `auth.log` and `setup-token`.
-- Host backups scrub `diagnostic_occurrences` from the copied `runs.db` (and
-  vacuum it when the table exists) and exclude `inference.db`, `auth.log`,
-  `data/logs/` and `data/diagnostics/`. Project backups omit
+  `projects/`, `workflows/`, `workflow-builder/`, `logs/`, `backups/`,
+  `diagnostics/`, `certs/`, and, when present, `auth.log` and `setup-token`.
+- Host backups include `runs.db`, `app.db`, `host-settings.json`, `projects/`,
+  `<data>/workflows/` and `<data>/workflow-builder/` (excluding `tmp`
+  directories), plus a manifest. They scrub `diagnostic_occurrences` from the
+  copied `runs.db` (and vacuum it when the table exists) and exclude
+  `inference.db`, `auth.log`, `data/logs/` and `data/diagnostics/`. To restore a
+  host backup, stop the host, move the old data directory aside, create a new
+  empty data directory, extract the zip into it, delete the extracted
+  `manifest.json`, and start the host with `--data` pointing at the new
+  directory. A clean directory prevents old workflow files from mixing with the
+  restored copy. Organization ids in `app.db` and `runs.db` keep restored
+  organization packages and drafts with their owners. Project backups omit
   `diagnostic_occurrences`; restoring either backup does not recreate past
   diagnostics or overwrite the live diagnostics table. Normal startup
   initializes the schema and repopulates occurrences.
