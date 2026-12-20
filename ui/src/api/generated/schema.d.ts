@@ -2474,6 +2474,14 @@ export interface components {
             requiredCapabilities: string[];
             inputs: components["schemas"]["WorkflowInput"][];
             outputs: components["schemas"]["WorkflowOutput"][];
+            /** @description JSON Schema 2020-12 for the run-start inputs object keyed by workflow input name. */
+            inputSchema: {
+                [key: string]: unknown;
+            };
+            /** @description JSON Schema 2020-12 for declared outputs keyed by output name; empty when there are no outputs. */
+            outputSchema: {
+                [key: string]: unknown;
+            };
             models: components["schemas"]["WorkflowModel"][];
             steps: components["schemas"]["WorkflowStep"][];
         };

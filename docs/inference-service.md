@@ -11,13 +11,14 @@ production state, story/character data, episode management or workflow orchestra
 
 **Current scope:** the common contracts, a working FastAPI service, provider and
 model discovery, capability advertisement and model selection, endpoint
-verification with a gated enablement, pricing and cost reporting, scoped API keys
-and media generation. The automated test suite needs no GPU and no inference
-engine. OpenAI, Gemini, Groq, OpenRouter, Together, DeepSeek, Ollama, LocalAI,
-LM Studio and llama.cpp share one OpenAI-compatible HTTP adapter; Anthropic has
-its own Messages API adapter. The shared adapter has been exercised against a
-live LM Studio server, and the automated suite uses stub transports with no key
-or network.
+verification with a gated enablement, pricing and cost reporting, scoped API keys,
+media generation, workflow step execution and the optional stdio MCP gateway
+(`python -m inference.mcp`). The automated test suite needs no GPU and no
+inference engine. OpenAI, Gemini, Groq, OpenRouter, Together, DeepSeek, Ollama,
+LocalAI, LM Studio and llama.cpp share one OpenAI-compatible HTTP adapter;
+Anthropic has its own Messages API adapter. The shared adapter has been exercised
+against a live LM Studio server, and the automated suite uses stub transports
+with no key or network.
 
 ## Layout
 
@@ -52,6 +53,8 @@ python-inference/
         security/ __init__.py            # Bearer authentication and scopes
         storage/ database.py, config.py, keys.py, verification.py
         monitoring/ logging.py, metrics.py
+        mcp/                      # optional stdio MCP gateway: configuration, host,
+                                  # server, tools, confirmations, artifacts, resources, errors, uri
     tests/
         unit/  integration/  mocks/
 ```
@@ -1043,12 +1046,13 @@ published for that version, and CI installs the file with `--require-hashes`, so
 substituted upload cannot install either. The .NET solution commits a
 `packages.lock.json` beside each project and restores in locked mode in CI, and each
 workflow action is pinned to a commit SHA rather than a movable tag. Running the
-service installs `requirements-runtime.txt`. To reproduce CI's environment,
-install `requirements-ci.txt` instead of the `dev` extra. The HTTP adapters (`openai-compatible` and
-`anthropic`) are tested against an `httpx.MockTransport` stub that follows the
-documented API; the suite makes no live call. The live LM Studio run is recorded
-under Known limitations. Regenerate and
-commit both locks after changing dependencies:
+service installs `requirements-runtime.txt`; the optional MCP gateway also needs
+`requirements-mcp.txt` (`mcp==2.3.0` plus the runtime set). To reproduce CI's
+environment, install `requirements-ci.txt` instead of the `dev` extra; it includes
+the MCP SDK. The HTTP adapters (`openai-compatible` and `anthropic`) are tested
+against an `httpx.MockTransport` stub that follows the documented API; the suite
+makes no live call. The live LM Studio run is recorded under Known limitations.
+Regenerate and commit all four locks after changing dependencies:
 
 ```bash
 .venv/Scripts/python scripts/lock_requirements.py
@@ -1078,6 +1082,9 @@ Covered without a GPU or any inference engine:
 - the full REST surface under `/v1` including SSE and Prometheus output
 - the checked-in `openapi.json` against the live application schema
 - the CI dependency lock against `pyproject.toml`'s version ranges, offline
+- the stdio MCP gateway against a fake host: configuration, discovery, tools,
+  resources, templates, prompt, confirmation flow, error mapping, artifact
+  content limits and log redaction
 - two-provider integration flows
 
 ## Endpoint verification
@@ -1111,6 +1118,59 @@ It wins over the named settings group's `base_url`, which wins over the
 definition's `endpoint.default`. Startup does not verify: an existing deployment
 that enabled a provider before this check keeps running, and startup never calls
 a provider to decide whether to start.
+
+## MCP stdio gateway
+
+The optional MCP gateway is a separate process in this Python distribution,
+started with `python -m inference.mcp`. It uses the official MCP SDK v2.3.x and
+protocol revision `2026-07-28` over stdio. It opens no socket, writes only MCP
+JSON-RPC to stdout, and sends redacted logs to stderr. It is not installed by
+default.
+
+Install the pinned optional set and the package into the Python runtime that
+will launch the gateway:
+
+```bash
+python -m pip install --require-hashes -r requirements-mcp.txt
+python -m pip install --no-deps .
+```
+
+For a development checkout, `python -m pip install -e ".[dev,mcp]"` installs the
+same optional extra. `requirements-mcp.txt` is the hashed deployment lock and
+`requirements-ci.txt` already includes the extra. The full client setup,
+service-identity guidance and packaged smoke test are in the
+[MCP gateway setup](../install-and-upgrade.md#optional-mcp-gateway).
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `STORYFORGE_MCP_HOST_URL` | `http://127.0.0.1:5180` | Host base URL. Only `http://` or `https://`; no credentials, query or fragment. |
+| `STORYFORGE_MCP_TOKEN` | unset | Bearer token forwarded to the host on every request. Required for `https://` and non-loopback URLs. Optional only for loopback `http://` in local mode. |
+| `STORYFORGE_MCP_CA_BUNDLE` | unset | Optional CA certificate file for a Network mode host with a local CA. TLS verification stays on. |
+| `STORYFORGE_MCP_MAX_ARTIFACT_BYTES` | `10485760` | Maximum artifact content returned as a tool result or resource. |
+| `STORYFORGE_MCP_REQUEST_TIMEOUT_SECONDS` | `30` | Timeout for ordinary host calls. |
+| `STORYFORGE_MCP_ARTIFACT_TIMEOUT_SECONDS` | `60` | Timeout for artifact content reads. |
+
+Configuration comes from the environment only. Tokens are never accepted as
+command-line flags or tool arguments. Plain `http://` to a non-loopback host is
+refused, redirects are not followed, and proxies from the environment are
+ignored. Logs redact the token, bearer values and host paths.
+
+The gateway maps MCP tools to host `/api` routes: `list_workflows`,
+`get_workflow`, `list_projects`, `get_project`, `list_runs`, `get_run`,
+`create_project`, `start_run`, `cancel_run`, `list_run_artifacts` and
+`get_artifact`. It also serves workflow, project, run and project-scoped
+artifact resources with resource templates, and the generic `run_workflow`
+prompt. `start_run` and `cancel_run` require explicit user confirmation through
+the MCP input-required flow and fail closed when the client cannot ask the user.
+
+Security limits: the gateway never opens the host databases, reads a workflow
+catalog or executes workflow steps. Host RBAC, organization and project
+isolation, scopes and audit stay authoritative. There are no admin,
+installation, approval or review-decision tools, and `approve` is not needed.
+Workflow and artifact text is untrusted data. Text and JSON artifacts return
+text, binary artifacts return base64 blob content under the byte cap, and an
+over-limit artifact returns metadata plus a clear error. There is no remote
+HTTP listener or Streamable HTTP transport in this slice.
 
 ## Branch and pull request workflow
 

@@ -1,8 +1,10 @@
 # MCP server support through the Python integration interface
 
 Status: spike for issue #811. This document records an architecture
-recommendation and a reviewable implementation backlog. It does not implement an
-MCP server, change an integration contract, or commit to a transport.
+recommendation and a reviewable implementation backlog. The first stdio slice is
+implemented by #814, #815, #817, #820 and #818; Streamable HTTP, OAuth and the
+remaining backlog issues stay future work. MCP remains out of the integration
+catalog and adds no listening port.
 
 Related documents: [declarative workflow packages](declarative-workflows.md),
 [declarative integration catalog](declarative-integrations.md),

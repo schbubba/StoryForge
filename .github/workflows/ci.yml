@@ -313,7 +313,7 @@ jobs:
           "$RUNNER_TEMP/venv/bin/python" -m pip install --require-hashes -r requirements-runtime.txt
           "$RUNNER_TEMP/venv/bin/python" -m pip install --no-deps dist/*.whl
           "$RUNNER_TEMP/venv/bin/python" -m pip check
-          "$RUNNER_TEMP/venv/bin/python" -c "import inference; from inference.main import create_app; create_app(); print(inference.__version__, inference.__file__)"
+          "$RUNNER_TEMP/venv/bin/python" -c "import inference, inference.mcp; from inference.main import create_app; create_app(); print(inference.__version__, inference.__file__)"
 
       # The definitions are authored at ``integrations/`` and force-included in
       # the wheel. Loading them from the installed package proves the runtime
@@ -352,6 +352,14 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm run build
+
+      # The package bundles the runner's Python runtime. Install the pinned MCP
+      # dependency set and the package so the packaged gateway and inference
+      # runtime are real; the acceptance scenario itself is offline.
+      - name: Prepare the Python runtime with the MCP extra
+        run: |
+          python -m pip install --require-hashes -r requirements-mcp.txt
+          python -m pip install --no-deps .
 
       # The package bundles the runner's Python runtime, then the test unpacks
       # the archive into a temporary directory and starts the host from there.

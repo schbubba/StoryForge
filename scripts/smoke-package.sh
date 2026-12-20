@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
-# Prove a real package runs: build, unpack, diagnose, start, load the UI.
+# Prove a real package runs: build, unpack, diagnose, start, load the UI,
+# and run the packaged MCP gateway acceptance scenario.
 #
 # Usage:
 #   scripts/smoke-package.sh --python-runtime /opt/python-3.11 [--port 5199] [--keep]
 #
 # The package is built with scripts/package.sh, unpacked into a temporary
 # directory, and started with no repository files on the path. The test fails
-# if diagnostics exits non-zero, the host exits, or the UI index or its main
-# script does not load. The temporary directory and the built package are
-# removed unless --keep is given.
+# if diagnostics exits non-zero, the host or inference runtime exits, the UI
+# index or its main script does not load, or the MCP gateway acceptance scenario
+# fails. The temporary directory and the built package are removed unless --keep
+# is given. The Python runtime must have requirements-mcp.txt and the wheel.
 set -euo pipefail
 
 fail() {
@@ -60,6 +62,8 @@ stage="$repo_root/dist/storyforge-$version-linux-x64"
 archive="$repo_root/dist/storyforge-$version-linux-x64.tar.gz"
 tmp="$(mktemp -d)"
 host_pid=""
+inference_pid=""
+stub_pid=""
 
 cleanup() {
   if [ -n "$host_pid" ]; then
@@ -68,6 +72,14 @@ cleanup() {
     # not complete within 16 minutes on the Linux CI runner.
     kill -9 "$host_pid" 2>/dev/null || true
     wait "$host_pid" 2>/dev/null || true
+  fi
+  if [ -n "$inference_pid" ]; then
+    kill -9 "$inference_pid" 2>/dev/null || true
+    wait "$inference_pid" 2>/dev/null || true
+  fi
+  if [ -n "$stub_pid" ]; then
+    kill -9 "$stub_pid" 2>/dev/null || true
+    wait "$stub_pid" 2>/dev/null || true
   fi
   rm -rf "$tmp"
   if [ "$keep" -eq 0 ]; then
@@ -109,8 +121,110 @@ case "$diagnostics" in
   *) fail "diagnostics did not use the bundled Python runtime." ;;
 esac
 
+echo "smoke: checking the MCP gateway runtime"
+if ! "$storyforge_python" -c "import inference, mcp" >/dev/null 2>&1; then
+  fail "the bundled Python runtime needs requirements-mcp.txt and the python-inference wheel."
+fi
+
+inference_port=$((port + 1))
+stub_port=$((port + 2))
+mkdir -p "$tmp/data" "$tmp/stub/v1"
+printf '%s' '{"object":"list","data":[]}' >"$tmp/stub/v1/models"
+echo "smoke: starting the loopback provider health stub on port $stub_port"
+"$storyforge_python" -m http.server "$stub_port" --bind 127.0.0.1 \
+  --directory "$tmp/stub" >"$tmp/stub.log" 2>&1 &
+stub_pid=$!
+stub_ready=0
+for _ in $(seq 1 30); do
+  if curl -fsS --max-time 3 -o /dev/null "http://127.0.0.1:$stub_port/v1/models" 2>/dev/null; then
+    stub_ready=1
+    break
+  fi
+  if ! kill -0 "$stub_pid" 2>/dev/null; then
+    cat "$tmp/stub.log" >&2
+    fail "the loopback provider health stub exited before it became ready."
+  fi
+  sleep 1
+done
+[ "$stub_ready" -eq 1 ] || {
+  cat "$tmp/stub.log" >&2
+  fail "the loopback provider health stub did not become ready on port $stub_port."
+}
+
+start_inference_runtime() {
+  local log_file="$1"
+  INFERENCE_DATABASE_PATH="$tmp/data/inference.db" \
+    INFERENCE_ARTIFACT_ROOT="$tmp/data/inference-artifacts" \
+    INFERENCE_LOG_LEVEL=WARNING \
+    "$storyforge_python" -m uvicorn inference.main:create_app --factory \
+    --host 127.0.0.1 \
+    --port "$inference_port" \
+    >"$log_file" 2>&1 &
+  inference_pid=$!
+}
+
+wait_for_inference_runtime() {
+  local log_file="$1"
+  local require_healthy="$2"
+  local ready=0
+  for _ in $(seq 1 60); do
+    if [ "$require_healthy" -eq 1 ]; then
+      if curl -fsS --max-time 5 -o /dev/null "http://127.0.0.1:$inference_port/v1/health" 2>/dev/null; then
+        ready=1
+        break
+      fi
+    else
+      if curl -sS --max-time 5 -o /dev/null "http://127.0.0.1:$inference_port/v1/health" 2>/dev/null; then
+        ready=1
+        break
+      fi
+    fi
+    if ! kill -0 "$inference_pid" 2>/dev/null; then
+      cat "$tmp/stub.log" >&2
+      cat "$log_file" >&2
+      fail "the inference runtime exited before it became ready."
+    fi
+    sleep 1
+  done
+  if [ "$ready" -ne 1 ]; then
+    cat "$tmp/stub.log" >&2
+    cat "$log_file" >&2
+    fail "the inference runtime did not become ready on port $inference_port."
+  fi
+}
+
+echo "smoke: starting the inference runtime on port $inference_port"
+start_inference_runtime "$tmp/inference.log"
+wait_for_inference_runtime "$tmp/inference.log" 0
+
+echo "smoke: enabling the loopback provider health stub in the runtime"
+verify_payload="{\"base_url\":\"http://127.0.0.1:$stub_port/v1\"}"
+config_payload="{\"providers\":{\"lmstudio\":true},\"integration_endpoints\":{\"lmstudio\":\"http://127.0.0.1:$stub_port/v1\"}}"
+if ! curl -fsS --max-time 10 -X POST \
+  "http://127.0.0.1:$inference_port/v1/admin/integrations/lmstudio/verify" \
+  -H 'Content-Type: application/json' -d "$verify_payload" >/dev/null; then
+  cat "$tmp/stub.log" >&2
+  cat "$tmp/inference.log" >&2
+  fail "the inference runtime could not verify the loopback provider health stub."
+fi
+if ! curl -fsS --max-time 10 -X PUT \
+  "http://127.0.0.1:$inference_port/v1/admin/config" \
+  -H 'Content-Type: application/json' -d "$config_payload" >/dev/null; then
+  cat "$tmp/stub.log" >&2
+  cat "$tmp/inference.log" >&2
+  fail "the inference runtime could not enable the loopback provider health stub."
+fi
+kill -9 "$inference_pid" 2>/dev/null || true
+wait "$inference_pid" 2>/dev/null || true
+inference_pid=""
+
+echo "smoke: restarting the inference runtime on port $inference_port"
+start_inference_runtime "$tmp/inference.log"
+wait_for_inference_runtime "$tmp/inference.log" 1
+
 echo "smoke: starting the host on port $port"
-"$tmp/app/StoryForge.App" web \
+STORYFORGE__INFERENCE__BASEADDRESS="http://127.0.0.1:$inference_port" \
+  "$tmp/app/StoryForge.App" web \
   --data "$tmp/data" \
   --ui "$tmp/ui" \
   --workflows "$tmp/workflows" \
@@ -146,6 +260,15 @@ curl -fsS --max-time 30 "http://127.0.0.1:$port$asset" -o "$tmp/app.js" ||
 [ -s "$tmp/app.js" ] || fail "the UI script '$asset' is empty."
 kill -0 "$host_pid" 2>/dev/null || fail "the host exited during the UI check."
 
+echo "smoke: MCP gateway acceptance"
+if ! "$storyforge_python" "$script_dir/mcp_smoke.py" --host-url "http://127.0.0.1:$port"; then
+  cat "$tmp/host.log" >&2
+  cat "$tmp/inference.log" >&2
+  fail "the packaged MCP gateway acceptance scenario failed."
+fi
+kill -0 "$host_pid" 2>/dev/null || fail "the host exited during the MCP gateway check."
+kill -0 "$inference_pid" 2>/dev/null || fail "the inference runtime exited during the MCP gateway check."
+
 echo "smoke: stopping the host with SIGTERM"
 kill -TERM "$host_pid"
 stopped=0
@@ -163,4 +286,4 @@ fi
 wait "$host_pid" 2>/dev/null || true
 host_pid=""
 
-echo "smoke: ok (diagnostics, host, UI; http://127.0.0.1:$port)"
+echo "smoke: ok (diagnostics, host, UI, MCP gateway; http://127.0.0.1:$port)"

@@ -1,9 +1,9 @@
 """Fail when a Python lock file has a high or critical advisory.
 
-CI runs this with ``pip-audit`` from the hashed audit lock. It audits both the
-runtime and CI locks, resolves each advisory's severity from OSV, and fails on
-high, critical or unknown-severity findings. Pass requirement files to audit a
-different lock.
+CI runs this with ``pip-audit`` from the hashed audit lock. It audits the
+runtime, MCP and CI locks, resolves each advisory's severity from OSV, and fails
+on high, critical or unknown-severity findings. Pass requirement files to audit
+a different lock.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_TARGETS = (
     ROOT / "requirements-runtime.txt",
+    ROOT / "requirements-mcp.txt",
     ROOT / "requirements-ci.txt",
 )
 SEVERITIES = frozenset({"critical", "high"})

@@ -103,6 +103,16 @@ def test_ci_builds_and_smoke_installs_the_package() -> None:
     assert 'scripts/check_shipped_catalog.py' in job
 
 
+def test_ci_prepares_the_packaged_mcp_runtime() -> None:
+    job = _job("package-smoke")
+
+    assert "requirements-mcp.txt" in job
+    assert "--require-hashes" in job
+    assert "pip install --no-deps ." in job
+    assert "scripts/smoke-package.sh" in job
+    assert "scripts/smoke-package.ps1" in job
+
+
 def test_the_required_checks_keep_their_names() -> None:
     # The ruleset requires these exact names, so a matrix rebuild or a rename
     # silently removes the required check instead of adding coverage.

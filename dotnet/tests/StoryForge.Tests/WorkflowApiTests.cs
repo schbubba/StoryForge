@@ -14,7 +14,9 @@ using StoryForge.App.Web.Settings;
 using StoryForge.App.Web.SystemApi;
 using StoryForge.App.Web.Uploads;
 using StoryForge.App.Web.Workflows;
+using StoryForge.Conductor.Workflows;
 using StoryForge.Conductor.Workflows.Runs;
+using StoryForge.Core.Workflows;
 
 namespace StoryForge.Tests;
 
@@ -166,6 +168,33 @@ public sealed class WorkflowApiTests
         {
             Delete(root);
         }
+    }
+
+    [Fact]
+    public void Service_exposes_the_shared_input_and_output_schemas()
+    {
+        var service = new WorkflowApiService(WorkflowsDirectory());
+        var detail = service.Find("workflow-idea-research", "1.0.0").Package;
+        Assert.NotNull(detail);
+        var loaded = new WorkflowPackageLoader(WorkflowStepTypeCatalog.Platform)
+            .Load(Path.Combine(WorkflowsDirectory(), "workflow-idea-research"));
+        Assert.True(loaded.IsValid);
+        Assert.Equal(
+            WorkflowJsonSchemaBuilder.BuildInputs(loaded.Package!).ToJsonString(),
+            detail!.InputSchema.ToJsonString());
+        Assert.Equal(
+            WorkflowJsonSchemaBuilder.BuildOutputs(loaded.Package!).ToJsonString(),
+            detail.OutputSchema.ToJsonString());
+        Assert.True(detail.InputSchema["properties"]!.AsObject().ContainsKey("brief"));
+        Assert.Equal(
+            ["report", "dossier"],
+            detail.OutputSchema["required"]!
+                .AsArray()
+                .Select(node => node!.GetValue<string>())
+                .ToArray());
+        var example = service.Find("example-story", "1.0.0").Package;
+        Assert.NotNull(example);
+        Assert.Empty(example!.OutputSchema);
     }
 
     [Fact]

@@ -103,10 +103,244 @@ public sealed class WorkflowValidationResilienceTests
         var title = item["properties"]!["title"]!.AsObject();
         Assert.Equal(80, title["maxLength"]!.GetValue<long>());
         Assert.Equal("^[A-Z]", title["pattern"]!.GetValue<string>());
+        Assert.Equal("The title.", title["description"]!.GetValue<string>());
+        Assert.Equal("One idea.", item["description"]!.GetValue<string>());
         var score = item["properties"]!["score"]!.AsObject();
         Assert.Equal(1, score["minimum"]!.GetValue<long>());
         Assert.Equal(5, score["maximum"]!.GetValue<long>());
         Assert.False(item["properties"]!.AsObject().ContainsKey("missing"));
+    }
+
+    [Fact]
+    public void Api_schema_builder_describes_inputs_outputs_and_kinds()
+    {
+        var cast = new WorkflowModelDefinition(
+            "cast-member",
+            "Cast member",
+            "1.0.0",
+            WorkflowDataKind.Object,
+            "One cast member.",
+            "models/cast.yaml",
+            [
+                new WorkflowModelField(
+                    "name",
+                    WorkflowFieldType.String,
+                    true,
+                    null,
+                    null,
+                    null,
+                    new Dictionary<string, string>(StringComparer.Ordinal)),
+                new WorkflowModelField(
+                    "active",
+                    WorkflowFieldType.Boolean,
+                    true,
+                    "Whether the member is active.",
+                    null,
+                    null,
+                    new Dictionary<string, string>(StringComparer.Ordinal)),
+            ]);
+        var brief = new WorkflowModelDefinition(
+            "brief",
+            "Brief",
+            "1.0.0",
+            WorkflowDataKind.Object,
+            "The brief model.",
+            "models/brief.yaml",
+            [
+                new WorkflowModelField(
+                    "title",
+                    WorkflowFieldType.String,
+                    true,
+                    "The title.",
+                    null,
+                    null,
+                    new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["min-length"] = "2",
+                        ["max-length"] = "80",
+                        ["pattern"] = "^[A-Z]",
+                    }),
+                new WorkflowModelField(
+                    "rating",
+                    WorkflowFieldType.Number,
+                    true,
+                    "The rating.",
+                    null,
+                    null,
+                    new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["minimum"] = "0.5",
+                        ["maximum"] = "10",
+                    }),
+                new WorkflowModelField(
+                    "draft",
+                    WorkflowFieldType.Boolean,
+                    false,
+                    "Whether this is a draft.",
+                    null,
+                    null,
+                    new Dictionary<string, string>(StringComparer.Ordinal)),
+                new WorkflowModelField(
+                    "tags",
+                    WorkflowFieldType.Array,
+                    true,
+                    "The tags.",
+                    null,
+                    new WorkflowArrayItem(WorkflowFieldType.String, null),
+                    new Dictionary<string, string>(StringComparer.Ordinal)
+                    {
+                        ["min-items"] = "1",
+                        ["max-items"] = "5",
+                    }),
+                new WorkflowModelField(
+                    "cast",
+                    WorkflowFieldType.Array,
+                    false,
+                    "The cast.",
+                    null,
+                    new WorkflowArrayItem(WorkflowFieldType.Reference, "models/cast.yaml"),
+                    new Dictionary<string, string>(StringComparer.Ordinal)),
+                new WorkflowModelField(
+                    "narrator",
+                    WorkflowFieldType.Reference,
+                    false,
+                    "Optional narrator.",
+                    "models/cast.yaml",
+                    null,
+                    new Dictionary<string, string>(StringComparer.Ordinal)),
+            ]);
+        var note = new WorkflowModelDefinition(
+            "note",
+            "Note",
+            "1.0.0",
+            WorkflowDataKind.Text,
+            "A note model.",
+            "models/note.yaml",
+            []);
+        var asset = new WorkflowModelDefinition(
+            "asset",
+            "Asset",
+            "1.0.0",
+            WorkflowDataKind.Binary,
+            "An asset model.",
+            "models/asset.yaml",
+            []);
+        var result = new WorkflowModelDefinition(
+            "result",
+            "Result",
+            "1.0.0",
+            WorkflowDataKind.Object,
+            "A result model.",
+            "models/result.yaml",
+            [
+                new WorkflowModelField(
+                    "done",
+                    WorkflowFieldType.Boolean,
+                    true,
+                    "Whether the work finished.",
+                    null,
+                    null,
+                    new Dictionary<string, string>(StringComparer.Ordinal)),
+            ]);
+        var package = new WorkflowPackage(
+            ".",
+            "storyforge.workflow/v2",
+            "schema-test",
+            "Schema test",
+            "1.0.0",
+            "A package for schema tests.",
+            "storyforge.workflow-runtime/v1",
+            [],
+            [
+                new WorkflowInputDefinition("brief", "models/brief.yaml", true, "The brief."),
+                new WorkflowInputDefinition("note", "models/note.yaml", false, "Optional note."),
+                new WorkflowInputDefinition("asset", "models/asset.yaml", false, null),
+            ],
+            [
+                new WorkflowOutputDefinition("report", "models/note.yaml", "write.text"),
+                new WorkflowOutputDefinition("data", "models/result.yaml", "write.result"),
+            ],
+            [brief, cast, note, asset, result],
+            [],
+            new Dictionary<string, string>(StringComparer.Ordinal));
+
+        var inputs = WorkflowJsonSchemaBuilder.BuildInputs(package);
+
+        Assert.Equal("object", inputs["type"]!.GetValue<string>());
+        Assert.False(inputs["additionalProperties"]!.GetValue<bool>());
+        Assert.Equal(
+            ["brief"],
+            inputs["required"]!.AsArray().Select(node => node!.GetValue<string>()).ToArray());
+        var inputProperties = inputs["properties"]!.AsObject();
+        Assert.Equal(
+            ["brief", "note", "asset"],
+            inputProperties.Select(pair => pair.Key).ToArray());
+        var briefSchema = inputProperties["brief"]!.AsObject();
+        Assert.Equal("The brief.", briefSchema["description"]!.GetValue<string>());
+        Assert.Equal(
+            ["title", "rating", "tags"],
+            briefSchema["required"]!.AsArray().Select(node => node!.GetValue<string>()).ToArray());
+        var briefProperties = briefSchema["properties"]!.AsObject();
+        var titleSchema = briefProperties["title"]!.AsObject();
+        Assert.Equal("string", titleSchema["type"]!.GetValue<string>());
+        Assert.Equal(2, titleSchema["minLength"]!.GetValue<long>());
+        Assert.Equal(80, titleSchema["maxLength"]!.GetValue<long>());
+        Assert.Equal("^[A-Z]", titleSchema["pattern"]!.GetValue<string>());
+        Assert.Equal("The title.", titleSchema["description"]!.GetValue<string>());
+        var ratingSchema = briefProperties["rating"]!.AsObject();
+        Assert.Equal("number", ratingSchema["type"]!.GetValue<string>());
+        Assert.Equal(0.5, ratingSchema["minimum"]!.GetValue<double>());
+        Assert.Equal(10, ratingSchema["maximum"]!.GetValue<long>());
+        Assert.Equal("boolean", briefProperties["draft"]!["type"]!.GetValue<string>());
+        var tagsSchema = briefProperties["tags"]!.AsObject();
+        Assert.Equal("array", tagsSchema["type"]!.GetValue<string>());
+        Assert.Equal(1, tagsSchema["minItems"]!.GetValue<long>());
+        Assert.Equal(5, tagsSchema["maxItems"]!.GetValue<long>());
+        Assert.Equal("string", tagsSchema["items"]!["type"]!.GetValue<string>());
+        var castItem = briefProperties["cast"]!["items"]!.AsObject();
+        Assert.Equal("object", castItem["type"]!.GetValue<string>());
+        Assert.Equal("One cast member.", castItem["description"]!.GetValue<string>());
+        Assert.False(castItem["properties"]!["name"]!.AsObject().ContainsKey("description"));
+        Assert.Equal(
+            "Whether the member is active.",
+            castItem["properties"]!["active"]!["description"]!.GetValue<string>());
+        var narrator = briefProperties["narrator"]!.AsObject();
+        Assert.Equal("Optional narrator.", narrator["description"]!.GetValue<string>());
+        Assert.Equal(
+            "Whether the member is active.",
+            narrator["properties"]!["active"]!["description"]!.GetValue<string>());
+        var noteSchema = inputProperties["note"]!.AsObject();
+        Assert.Equal("string", noteSchema["type"]!.GetValue<string>());
+        Assert.Equal("Optional note.", noteSchema["description"]!.GetValue<string>());
+        var assetSchema = inputProperties["asset"]!.AsObject();
+        Assert.Equal("object", assetSchema["type"]!.GetValue<string>());
+        Assert.Equal("An asset model.", assetSchema["description"]!.GetValue<string>());
+        Assert.Equal(
+            ["artifactId", "mediaType", "path", "sha256", "byteLength"],
+            assetSchema["required"]!.AsArray().Select(node => node!.GetValue<string>()).ToArray());
+        Assert.Equal(
+            "^[0-9a-f]{64}$",
+            assetSchema["properties"]!["sha256"]!["pattern"]!.GetValue<string>());
+        Assert.Equal(1, assetSchema["properties"]!["byteLength"]!["minimum"]!.GetValue<int>());
+
+        var outputs = WorkflowJsonSchemaBuilder.BuildOutputs(package);
+
+        Assert.Equal("object", outputs["type"]!.GetValue<string>());
+        Assert.Equal(
+            ["report", "data"],
+            outputs["required"]!.AsArray().Select(node => node!.GetValue<string>()).ToArray());
+        Assert.Equal(
+            ["report", "data"],
+            outputs["properties"]!.AsObject().Select(pair => pair.Key).ToArray());
+        Assert.Equal(
+            "string",
+            outputs["properties"]!["report"]!["type"]!.GetValue<string>());
+        Assert.Equal(
+            "boolean",
+            outputs["properties"]!["data"]!["properties"]!["done"]!["type"]!.GetValue<string>());
+
+        var withoutOutputs = package with { Outputs = [] };
+        Assert.Empty(WorkflowJsonSchemaBuilder.BuildOutputs(withoutOutputs));
     }
 
     [Fact]

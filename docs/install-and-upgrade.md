@@ -138,18 +138,19 @@ rollback again.
 ## Python runtime
 
 The package contains the Python runtime the operator supplied, but not this
-project's Python package, `requirements-runtime.txt` or this documentation.
-Take them from the repository at the same version. Build the wheel
-from a checkout with `python -m build --wheel --outdir dist` (the package name
-is `python-inference`, so the file is `python_inference-*.whl`). Install the
-pinned set and the wheel into the bundled runtime:
+project's Python package, `requirements-runtime.txt`, `requirements-mcp.txt` or
+this documentation. Take them from the repository at the same version. Build
+the wheel from a checkout with `python -m build --wheel --outdir dist` (the
+package name is `python-inference`, so the file is `python_inference-*.whl`).
+Install the pinned set and the wheel into the bundled runtime. The optional MCP
+gateway also needs the pinned MCP set described below:
 
 Linux:
 
 ```bash
-<root>/current/python/bin/python -m pip install --require-hashes \
+<root>/current/python/bin/python3 -m pip install --require-hashes \
   -r requirements-runtime.txt
-<root>/current/python/bin/python -m pip install python_inference-*.whl
+<root>/current/python/bin/python3 -m pip install python_inference-*.whl
 ```
 
 Windows:
@@ -166,7 +167,7 @@ logs, point the optional JSONL sink at the host log directory:
 
 ```bash
 INFERENCE_LOG_DIR=<root>/data/logs \
-  <root>/current/python/bin/python -m uvicorn inference.main:create_app --factory \
+  <root>/current/python/bin/python3 -m uvicorn inference.main:create_app --factory \
   --host 127.0.0.1 --port 8080
 ```
 
@@ -178,6 +179,179 @@ redirect runtime stdout into a file under `data/logs/`.
 
 Then run `<root>/current/app/StoryForge.App diagnostics` (or the `.exe` on
 Windows) to check the version, paths, ports and provider state.
+
+## Optional MCP gateway
+
+The MCP gateway is optional and is not installed by default. It runs as a
+separate stdio process from the same Python 3.11 runtime as the inference
+service:
+
+```bash
+<root>/current/python/bin/python3 -m inference.mcp
+```
+
+The gateway listens on no socket. stdout carries only MCP JSON-RPC messages and
+logs go to stderr with sensitive values redacted.
+
+### Install the optional dependency
+
+Prepare the Python runtime before packaging or install into the bundled runtime
+of an existing installation. Use the repository at the same version for the
+hashed lock and the wheel:
+
+```bash
+<python> -m pip install --require-hashes -r requirements-mcp.txt
+<python> -m pip install --no-deps python_inference-*.whl
+```
+
+Here `<python>` is the Python 3.11 runtime passed to the package script, or
+`<root>/current/python/bin/python3` on Linux and
+`<root>\current\python\python.exe` on Windows. `requirements-mcp.txt` pins the
+runtime set and `mcp==2.3.0`; the wheel provides `inference.mcp`. For a
+development checkout, `python -m pip install -e ".[dev,mcp]"` installs the same
+optional extra. The package smoke test requires the prepared runtime.
+
+### Environment configuration
+
+Configuration is read from the environment only. Never pass a token on the
+command line or in a tool argument.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `STORYFORGE_MCP_HOST_URL` | `http://127.0.0.1:5180` | Host base URL. Only `http://` or `https://`; no credentials, query or fragment. |
+| `STORYFORGE_MCP_TOKEN` | unset | Bearer token forwarded to the host. Required for Network mode and any non-loopback URL. Optional for loopback `http://` in local mode. |
+| `STORYFORGE_MCP_CA_BUNDLE` | unset | Path to the host's local CA certificate for Network mode. TLS verification stays on. |
+| `STORYFORGE_MCP_MAX_ARTIFACT_BYTES` | `10485760` | Maximum artifact content returned in a tool result or resource (10 MiB). |
+| `STORYFORGE_MCP_REQUEST_TIMEOUT_SECONDS` | `30` | Timeout for ordinary host calls. |
+| `STORYFORGE_MCP_ARTIFACT_TIMEOUT_SECONDS` | `60` | Timeout for artifact content reads. |
+
+### MCP client configuration
+
+Configure your MCP client to launch the runtime with `-m inference.mcp` over
+stdio. A generic client entry for Local mode on loopback is:
+
+```json
+{
+  "mcpServers": {
+    "storyforge": {
+      "command": "<root>/current/python/bin/python3",
+      "args": ["-m", "inference.mcp"],
+      "env": {
+        "STORYFORGE_MCP_HOST_URL": "http://127.0.0.1:5180"
+      }
+    }
+  }
+}
+```
+
+For Network mode, set the HTTPS host URL, the CA file, and the token variable:
+
+```json
+{
+  "mcpServers": {
+    "storyforge": {
+      "command": "<root>/current/python/bin/python3",
+      "args": ["-m", "inference.mcp"],
+      "env": {
+        "STORYFORGE_MCP_HOST_URL": "https://192.168.1.20:5180",
+        "STORYFORGE_MCP_CA_BUNDLE": "<root>/data/certs/ca.crt",
+        "STORYFORGE_MCP_TOKEN": "${STORYFORGE_MCP_TOKEN}",
+        "STORYFORGE_MCP_REQUEST_TIMEOUT_SECONDS": "30",
+        "STORYFORGE_MCP_ARTIFACT_TIMEOUT_SECONDS": "60",
+        "STORYFORGE_MCP_MAX_ARTIFACT_BYTES": "10485760"
+      }
+    }
+  }
+}
+```
+
+The token value comes from the operator's environment or secret store, never
+from a checked-in client file. If your client expands `${STORYFORGE_MCP_TOKEN}`,
+export that variable before starting the client. If it does not expand
+variables, leave the token out of the JSON and start the client from an
+environment that already exports it, or use the client's secret store. Keep the
+token out of shell history, logs and screenshots.
+
+Use `python3` on Linux and `python.exe` on Windows under
+`<root>/current/python`. Launching the gateway from an installed runtime
+proves the `inference.mcp` module comes from the console app's bundled Python,
+not a source checkout.
+
+### Service identity and permissions
+
+Use an organization-owned service identity token bound to the organization that
+owns the work. Service identities are managed through the host API; the
+Organizations page does not create them. Use a human organization Owner or
+Administrator session or API token (`admin` scope) for the setup. These
+examples use `STORYFORGE_URL` and `STORYFORGE_ADMIN_TOKEN`; keep the token
+values out of shell history, client files and logs.
+
+1. Read the organization ID with `GET /api/organizations` (or the active one
+   with `GET /api/organizations/active`). Set `ORG_ID` to that value.
+2. Create the service identity with organization role `manager` so it can
+   create projects and run workflows in that organization:
+
+   ```bash
+   curl -fsS -X POST "$STORYFORGE_URL/api/organizations/$ORG_ID/service-identities" \
+     -H "Authorization: Bearer $STORYFORGE_ADMIN_TOKEN" \
+     -H "Content-Type: application/json" \
+     -d '{"name":"storyforge-mcp","description":"MCP stdio gateway","roles":["manager"],"scopes":["read","run"],"expiresInDays":90}'
+   ```
+
+   `roles` are organization roles. Use `manager` when the gateway must create
+   projects and run workflows. To limit the gateway to existing projects, use
+   organization role `viewer` and grant a project role with
+   `PUT /api/projects/{projectId}/service-identities/{serviceIdentityId}` and
+   body `{"roles":["contributor"]}`; a project role alone does not grant
+   `project.create`.
+3. The response contains `serviceIdentityId` and a one-time `token` value
+   (`sf_svc_...`). Store it in the client's secret store and expose it to the
+   gateway as `STORYFORGE_MCP_TOKEN`; do not put the value in the client JSON.
+   Tokens default to `read` and `run` scopes and expire after 90 days unless
+   `expiresInDays` (1 to 3650) sets another period. Do not add `approve`.
+
+The token acts only in its bound organization and cannot switch organizations.
+Scope checks gate each request, and organization and project roles still decide
+what the principal may read or change. Read `read` and `run` tools need both
+scopes and the matching role permissions. The gateway does not need `admin`,
+`approve`, `audit-read`, `audit-export` or `audit-admin`; approval gates stay
+in the StoryForge UI and a person must decide them there. Service identities
+cannot be granted `admin` or audit scopes.
+
+Rotate the token with
+`POST /api/organizations/{organizationId}/service-identities/{serviceIdentityId}/rotate`
+(optional body `{"tokenName":"...","scopes":["read","run"],"expiresInDays":90}`).
+The response returns the new raw token once and revokes the previous token.
+Update the client's secret store and restart the gateway. Change roles with
+`PUT /api/organizations/{organizationId}/service-identities/{serviceIdentityId}/roles`
+with body `{"roles":["viewer"]}`. Revoke the identity and all its tokens with
+`DELETE /api/organizations/{organizationId}/service-identities/{serviceIdentityId}`;
+authentication fails on the next host request. The gateway never creates
+tokens or switches organizations.
+
+Local mode on loopback can run tokenless as the local owner. Any non-loopback
+host URL or Network mode host requires a token, uses TLS with certificate
+verification on, and needs `STORYFORGE_MCP_CA_BUNDLE` for the local CA. There is
+no option to disable certificate verification and plain `http://` to a
+non-loopback host is refused.
+
+### Security model and limits
+
+- The gateway calls host `/api` routes only. It opens no host database and keeps
+  no workflow catalog, execution engine or run state.
+- Host authentication, RBAC, active-organization isolation, scopes and audit are
+  authoritative on every call.
+- No approval, artifact review, admin, installation, settings, credential or
+  workflow-builder tools are exposed. `start_run` and `cancel_run` require
+  explicit user confirmation through the MCP input-required flow and fail
+  closed when the client cannot ask the user.
+- Workflow and artifact text is untrusted data from the host. Treat it as data,
+  not instructions.
+- Artifact content is capped by `STORYFORGE_MCP_MAX_ARTIFACT_BYTES`. Text and
+  JSON return text, binary returns base64 blob content, and an over-limit
+  artifact returns metadata plus a clear error.
+- This slice has no remote HTTP listener, Streamable HTTP transport or OAuth
+  client flow.
 
 ## Network mode and certificates
 
@@ -195,16 +369,30 @@ folder ACL. See [Network security mode](security-network-mode.md).
 
 `scripts/smoke-package.sh` and `scripts/smoke-package.ps1` build a real package,
 unpack it into a temporary directory, run `diagnostics`, start `web`, and load
-the UI index and its main script. They exit non-zero when a step fails.
+the UI index and its main script. They then start the bundled inference runtime
+on the next port, publish a deterministic custom workflow, launch the stdio MCP
+gateway, discover the workflow and its schemas, start a confirmed run, wait for
+success, and retrieve the output artifact through an MCP SDK client. A
+loopback-only HTTP health stub registers as the local LM Studio provider so the
+runtime health probe passes; the scenario needs no model provider and prints no
+credential. They exit non-zero when a step fails.
+
+Prepare the Python 3.11 runtime you pass to the smoke script with
+`requirements-mcp.txt` and the `python-inference` wheel first (see
+[Install the optional dependency](#install-the-optional-dependency)). The CI
+job `Package smoke` installs both into its runner runtime before calling the
+script on Linux and Windows.
 
 ```bash
 scripts/smoke-package.sh --python-runtime /opt/python-3.11
 powershell -File scripts/smoke-package.ps1 -PythonRuntime C:\Python311
 ```
 
-Use `--port` or `-Port` when port 5199 is busy. Add `--keep` or `-Keep` to
-keep the built package. The CI job `Package smoke` runs the same test on a
-fresh Linux and Windows runner for every pull request.
+Use `--port` or `-Port` when port 5199 or its companion inference and health
+stub ports 5200 and 5201 are busy. Add `--keep` or `-Keep` to keep the built
+package. The CI job
+`Package smoke` runs the same test on a fresh Linux and Windows runner for every
+pull request.
 
 ## Signing
 
@@ -215,8 +403,9 @@ signing key and the packaging scripts do not sign anything.
 ## Limits
 
 - The package smoke test builds, unpacks and starts a real package with its UI
-  on Windows and on Linux CI runners. It does not test a physical clean
-  machine, a Windows service, or a certificate in network mode.
+  and the offline deterministic MCP scenario on Windows and on Linux CI runners.
+  It does not test a physical clean machine, a Windows service, a model provider,
+  or a certificate in network mode.
 - No code signing key is available, so the artifacts are unsigned.
 - The Python runtime is not downloaded or built by the scripts. The operator
   supplies a Python 3.11 runtime and installs the inference dependencies.

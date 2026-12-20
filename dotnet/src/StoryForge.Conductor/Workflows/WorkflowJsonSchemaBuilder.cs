@@ -20,6 +20,78 @@ public static class WorkflowJsonSchemaBuilder
         return BuildModel(model, modelsByPath, new HashSet<string>(StringComparer.Ordinal));
     }
 
+    /// <summary>Builds the schema for the run-start inputs object keyed by input name.</summary>
+    public static JsonObject BuildInputs(WorkflowPackage package)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        var modelsByPath = ModelsByPath(package);
+        var schema = new JsonObject { ["type"] = "object" };
+        var properties = new JsonObject();
+        var required = new JsonArray();
+        foreach (var input in package.Inputs)
+        {
+            var property = BuildNamedModel(input.ModelPath, input.Description, modelsByPath);
+            properties[input.Name] = property;
+            if (input.Required)
+            {
+                required.Add(input.Name);
+            }
+        }
+
+        schema["properties"] = properties;
+        if (required.Count > 0)
+        {
+            schema["required"] = required;
+        }
+
+        schema["additionalProperties"] = false;
+        return schema;
+    }
+
+    /// <summary>Builds the schema for declared workflow outputs keyed by output name.</summary>
+    public static JsonObject BuildOutputs(WorkflowPackage package)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        if (package.Outputs.Count == 0)
+        {
+            return new JsonObject();
+        }
+
+        var modelsByPath = ModelsByPath(package);
+        var schema = new JsonObject { ["type"] = "object" };
+        var properties = new JsonObject();
+        var required = new JsonArray();
+        foreach (var output in package.Outputs)
+        {
+            properties[output.Name] = BuildNamedModel(output.ModelPath, null, modelsByPath);
+            required.Add(output.Name);
+        }
+
+        schema["properties"] = properties;
+        schema["required"] = required;
+        schema["additionalProperties"] = false;
+        return schema;
+    }
+
+    private static Dictionary<string, WorkflowModelDefinition> ModelsByPath(WorkflowPackage package) =>
+        package.Models.ToDictionary(model => model.SourcePath, StringComparer.Ordinal);
+
+    private static JsonObject BuildNamedModel(
+        string modelPath,
+        string? description,
+        IReadOnlyDictionary<string, WorkflowModelDefinition> modelsByPath)
+    {
+        var schema = modelsByPath.TryGetValue(modelPath, out var model)
+            ? BuildModel(model, modelsByPath, new HashSet<string>(StringComparer.Ordinal))
+            : new JsonObject { ["type"] = "object" };
+        if (!string.IsNullOrWhiteSpace(description))
+        {
+            schema["description"] = description;
+        }
+
+        return schema;
+    }
+
     private static JsonObject BuildModel(
         WorkflowModelDefinition model,
         IReadOnlyDictionary<string, WorkflowModelDefinition> modelsByPath,
@@ -32,33 +104,43 @@ public static class WorkflowJsonSchemaBuilder
 
         try
         {
+            JsonObject schema;
             switch (model.Kind)
             {
                 case WorkflowDataKind.Text:
-                    return new JsonObject { ["type"] = "string" };
+                    schema = new JsonObject { ["type"] = "string" };
+                    break;
                 case WorkflowDataKind.Binary:
-                    return new JsonObject { ["type"] = "object" };
+                    schema = BuildBinary();
+                    break;
+                default:
+                    schema = new JsonObject { ["type"] = "object" };
+                    var properties = new JsonObject();
+                    var required = new JsonArray();
+                    foreach (var field in model.Fields)
+                    {
+                        properties[field.Name] = BuildField(field, modelsByPath, visiting);
+                        if (field.Required)
+                        {
+                            required.Add(field.Name);
+                        }
+                    }
+
+                    schema["properties"] = properties;
+                    if (required.Count > 0)
+                    {
+                        schema["required"] = required;
+                    }
+
+                    schema["additionalProperties"] = false;
+                    break;
             }
 
-            var schema = new JsonObject { ["type"] = "object" };
-            var properties = new JsonObject();
-            var required = new JsonArray();
-            foreach (var field in model.Fields)
+            if (!string.IsNullOrWhiteSpace(model.Description))
             {
-                properties[field.Name] = BuildField(field, modelsByPath, visiting);
-                if (field.Required)
-                {
-                    required.Add(field.Name);
-                }
+                schema["description"] = model.Description;
             }
 
-            schema["properties"] = properties;
-            if (required.Count > 0)
-            {
-                schema["required"] = required;
-            }
-
-            schema["additionalProperties"] = false;
             return schema;
         }
         finally
@@ -96,8 +178,55 @@ public static class WorkflowJsonSchemaBuilder
             schema["pattern"] = pattern;
         }
 
+        if (!string.IsNullOrWhiteSpace(field.Description))
+        {
+            schema["description"] = field.Description;
+        }
+
         return schema;
     }
+
+    private static JsonObject BuildBinary() => new()
+    {
+        ["type"] = "object",
+        ["properties"] = new JsonObject
+        {
+            ["artifactId"] = new JsonObject
+            {
+                ["type"] = "string",
+                ["description"] = "Stored artifact id.",
+            },
+            ["mediaType"] = new JsonObject
+            {
+                ["type"] = "string",
+                ["description"] = "Media type of the stored bytes.",
+            },
+            ["path"] = new JsonObject
+            {
+                ["type"] = "string",
+                ["description"] = "Artifact location relative to the artifact store.",
+            },
+            ["sha256"] = new JsonObject
+            {
+                ["type"] = "string",
+                ["pattern"] = "^[0-9a-f]{64}$",
+                ["description"] = "Lowercase hex SHA-256 of the stored bytes.",
+            },
+            ["byteLength"] = new JsonObject
+            {
+                ["type"] = "integer",
+                ["minimum"] = 1,
+                ["description"] = "Size of the stored bytes.",
+            },
+        },
+        ["required"] = new JsonArray(
+            "artifactId",
+            "mediaType",
+            "path",
+            "sha256",
+            "byteLength"),
+        ["additionalProperties"] = false,
+    };
 
     private static JsonObject BuildArray(
         WorkflowModelField field,
