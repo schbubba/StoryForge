@@ -1,4 +1,6 @@
 using System.Collections.Concurrent;
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -723,6 +725,72 @@ public sealed class OAuthMcpTests
         Assert.False(consentQuery.ContainsKey("code"));
     }
 
+    [RequiresMcpPythonFact]
+    public async Task Host_auto_start_bridge_serves_oauth_authenticated_tool_call()
+    {
+        var python = FindMcpPython();
+        Assert.NotNull(python);
+
+        using var data = new TempDirectory();
+        WriteClientConfig(data.Path, ["read", "run"]);
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartHostAsync(
+            data.Path,
+            autoStartBridge: true,
+            pythonPath: python!);
+
+        string projectId;
+        using (var owner = Client(server))
+        {
+            using var login = await owner.PostAsJsonAsync(
+                "/api/auth/login",
+                new { name = "owner", password = Password });
+            Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+            var csrf = ReadCsrf(login);
+            using var create = new HttpRequestMessage(HttpMethod.Post, "/api/projects")
+            {
+                Content = JsonContent.Create(new { name = "Auto-start project" }),
+            };
+            create.Headers.Add("X-CSRF-Token", csrf);
+            using var created = await owner.SendAsync(create);
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+            var createdBody = await created.Content.ReadFromJsonAsync<JsonElement>();
+            projectId = createdBody.GetProperty("projectId").GetString()!;
+        }
+
+        var token = await CompleteOAuthFlowAsync(server, ["read"], "read");
+        using var client = Client(server);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
+            "Bearer",
+            token);
+        using var response = await client.SendAsync(
+            McpToolCallRequest("list_projects", new { }));
+        var payloadText = await response.Content.ReadAsStringAsync();
+        Assert.True(
+            response.StatusCode == HttpStatusCode.OK,
+            $"MCP tool call failed ({response.StatusCode}): {payloadText}");
+        Assert.Equal(
+            "2026-07-28",
+            response.Headers.GetValues("MCP-Protocol-Version").Single());
+        Assert.False(response.Headers.Contains("mcp-session-id"));
+
+        using var document = ParseMcpResponse(
+            payloadText,
+            response.Content.Headers.ContentType?.MediaType);
+        var result = document.RootElement.GetProperty("result");
+        Assert.False(
+            result.TryGetProperty("isError", out var isError)
+            && isError.ValueKind == JsonValueKind.True,
+            payloadText);
+        var toolText = result.GetProperty("content")[0].GetProperty("text").GetString();
+        Assert.False(string.IsNullOrWhiteSpace(toolText), payloadText);
+        using var projects = JsonDocument.Parse(toolText!);
+        Assert.Contains(
+            projects.RootElement.EnumerateArray(),
+            project => project.GetProperty("projectId").GetString() == projectId
+                && project.GetProperty("name").GetString() == "Auto-start project");
+    }
+
     [Fact]
     public void Auto_start_bridge_builds_a_minimal_environment_without_host_secrets()
     {
@@ -900,7 +968,9 @@ public sealed class OAuthMcpTests
         string? bridgeSecret = null,
         int rateLimitPerMinute = 120,
         long maxRequestBodyBytes = 1024 * 1024,
-        TimeSpan? timeout = null) =>
+        TimeSpan? timeout = null,
+        bool autoStartBridge = false,
+        string? pythonPath = null) =>
         new WebCommand().StartAsync(new WebCommandOptions
         {
             Host = "127.0.0.1",
@@ -912,11 +982,97 @@ public sealed class OAuthMcpTests
             UiDirectory = Path.Combine(data, "no-ui"),
             McpBridgeBaseAddress = bridgeBaseAddress,
             McpBridgeSecret = bridgeSecret,
-            McpAutoStartBridge = false,
+            McpPythonPath = pythonPath,
+            McpAutoStartBridge = autoStartBridge,
             McpRateLimitPerMinute = rateLimitPerMinute,
             McpMaxRequestBodyBytes = maxRequestBodyBytes,
             McpRequestTimeout = timeout ?? TimeSpan.FromSeconds(10),
         });
+
+    private static string? FindMcpPython()
+    {
+        var repo = RepositoryPath(".");
+        var candidates = new List<string>();
+        foreach (var variable in new[] { "STORYFORGE_TEST_PYTHON", "STORYFORGE__PYTHON" })
+        {
+            if (Environment.GetEnvironmentVariable(variable) is { Length: > 0 } configured)
+            {
+                candidates.Add(configured);
+            }
+        }
+
+        for (var directory = new DirectoryInfo(repo); directory is not null; directory = directory.Parent)
+        {
+            candidates.Add(Path.Combine(directory.FullName, ".venv", "Scripts", "python.exe"));
+            candidates.Add(Path.Combine(directory.FullName, ".venv", "bin", "python"));
+            candidates.Add(Path.Combine(directory.FullName, ".venv", "bin", "python3"));
+        }
+
+        candidates.Add("python");
+        candidates.Add("python3");
+        foreach (var candidate in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if ((candidate.Contains(Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                    || candidate.Contains(Path.AltDirectorySeparatorChar, StringComparison.Ordinal))
+                && !File.Exists(candidate))
+            {
+                continue;
+            }
+
+            try
+            {
+                var probe = new ProcessStartInfo(candidate)
+                {
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                };
+                probe.ArgumentList.Add("-c");
+                probe.ArgumentList.Add(
+                    "import sys, mcp, mcp_types, uvicorn, httpx; print(sys.executable)");
+                using var process = Process.Start(probe);
+                if (process is null)
+                {
+                    continue;
+                }
+
+                if (!process.WaitForExit(10000))
+                {
+                    process.Kill(entireProcessTree: true);
+                    continue;
+                }
+
+                if (process.ExitCode != 0)
+                {
+                    continue;
+                }
+
+                var executable = process.StandardOutput.ReadToEnd().Trim();
+                if (executable.Length > 0 && File.Exists(executable))
+                {
+                    return executable;
+                }
+            }
+            catch (Exception exception) when (
+                exception is Win32Exception or InvalidOperationException)
+            {
+                // Try the next interpreter.
+            }
+        }
+
+        return null;
+    }
+
+    private sealed class RequiresMcpPythonFactAttribute : FactAttribute
+    {
+        public RequiresMcpPythonFactAttribute()
+        {
+            if (FindMcpPython() is null)
+            {
+                Skip = "A Python runtime with the MCP dependencies is not available.";
+            }
+        }
+    }
 
     private static async Task<AuthorizationFlow> BeginAuthorizationAsync(
         WebServerHandle server,
@@ -1106,6 +1262,49 @@ public sealed class OAuthMcpTests
         message.Headers.TryAddWithoutValidation("MCP-Protocol-Version", "2026-07-28");
         message.Headers.TryAddWithoutValidation("Accept", "application/json, text/event-stream");
         return message;
+    }
+
+    private static HttpRequestMessage McpToolCallRequest(string name, object arguments)
+    {
+        var message = new HttpRequestMessage(HttpMethod.Post, "/mcp")
+        {
+            Content = JsonContent.Create(new Dictionary<string, object?>
+            {
+                ["jsonrpc"] = "2.0",
+                ["id"] = 1,
+                ["method"] = "tools/call",
+                ["params"] = new Dictionary<string, object?>
+                {
+                    ["name"] = name,
+                    ["arguments"] = arguments,
+                    ["_meta"] = new Dictionary<string, object?>
+                    {
+                        ["io.modelcontextprotocol/protocolVersion"] = "2026-07-28",
+                        ["io.modelcontextprotocol/clientCapabilities"] =
+                            new Dictionary<string, object?>(),
+                    },
+                },
+            }),
+        };
+        message.Headers.TryAddWithoutValidation("MCP-Protocol-Version", "2026-07-28");
+        message.Headers.TryAddWithoutValidation("Accept", "application/json, text/event-stream");
+        message.Headers.TryAddWithoutValidation("Mcp-Method", "tools/call");
+        message.Headers.TryAddWithoutValidation("Mcp-Name", name);
+        return message;
+    }
+
+    private static JsonDocument ParseMcpResponse(string content, string? mediaType)
+    {
+        if (!string.Equals(mediaType, "text/event-stream", StringComparison.OrdinalIgnoreCase))
+        {
+            return JsonDocument.Parse(content);
+        }
+
+        var data = content
+            .Split('\n')
+            .Select(line => line.TrimEnd('\r').Trim())
+            .First(line => line.StartsWith("data: ", StringComparison.Ordinal));
+        return JsonDocument.Parse(data["data: ".Length..]);
     }
 
     private static HttpClient Client(WebServerHandle server)
