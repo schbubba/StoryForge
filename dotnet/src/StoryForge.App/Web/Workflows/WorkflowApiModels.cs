@@ -11,7 +11,8 @@ public sealed record WorkflowPackageSummaryDto(
     string? Category,
     string? Subcategory,
     string Path,
-    IReadOnlyDictionary<string, string> Metadata);
+    IReadOnlyDictionary<string, string> Metadata,
+    string Scope);
 
 /// <summary>A workflow package with its models and steps.</summary>
 public sealed record WorkflowPackageDetailDto(
@@ -31,7 +32,8 @@ public sealed record WorkflowPackageDetailDto(
     JsonObject InputSchema,
     JsonObject OutputSchema,
     IReadOnlyList<WorkflowModelDto> Models,
-    IReadOnlyList<WorkflowStepDto> Steps);
+    IReadOnlyList<WorkflowStepDto> Steps,
+    string Scope);
 
 /// <summary>One named input supplied when a run starts.</summary>
 public sealed record WorkflowInputDto(
@@ -110,7 +112,7 @@ public sealed record WorkflowListResponseDto(
     IReadOnlyList<WorkflowDiagnosticDto> Diagnostics);
 
 /// <summary>A package-relative directory to validate.</summary>
-public sealed record WorkflowValidationRequestDto(string Path);
+public sealed record WorkflowValidationRequestDto(string Path, string? Scope = null);
 
 /// <summary>The result of validating one package directory.</summary>
 public sealed record WorkflowValidationResponseDto(

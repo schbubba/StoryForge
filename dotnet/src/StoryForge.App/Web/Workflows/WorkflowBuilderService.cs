@@ -19,9 +19,8 @@ public sealed class WorkflowBuilderService
         WriteIndented = true,
     };
 
-    private readonly string _root;
-    private readonly string _draftsDirectory;
-    private readonly string _temporaryDirectory;
+    private readonly string _dataDirectory;
+    private readonly WorkflowCatalog _catalog;
     private readonly WorkflowPackageLoader _loader;
     private readonly WorkflowRunApi? _runApi;
     private readonly SemaphoreSlim _writeGate = new(1, 1);
@@ -35,11 +34,9 @@ public sealed class WorkflowBuilderService
         ArgumentException.ThrowIfNullOrWhiteSpace(workflowsDirectory);
         ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
 
-        _root = Path.GetFullPath(workflowsDirectory);
-        var builderData = Path.Combine(Path.GetFullPath(dataDirectory), "workflow-builder");
-        _draftsDirectory = Path.Combine(builderData, "drafts");
-        _temporaryDirectory = Path.Combine(builderData, "tmp");
+        _dataDirectory = Path.GetFullPath(dataDirectory);
         _loader = loader ?? new WorkflowPackageLoader(WorkflowStepTypeCatalog.Platform);
+        _catalog = new WorkflowCatalog(workflowsDirectory, _dataDirectory, _loader);
         _runApi = runApi;
     }
 
@@ -60,19 +57,20 @@ public sealed class WorkflowBuilderService
             "A text.generate step followed by a text.review step with a final output."),
     ];
 
-    /// <summary>Lists saved drafts newest first.</summary>
-    public IReadOnlyList<WorkflowBuilderDraftSummaryDto> ListDrafts()
+    /// <summary>Lists saved drafts for one organization, newest first.</summary>
+    public IReadOnlyList<WorkflowBuilderDraftSummaryDto> ListDrafts(string organizationId)
     {
-        var published = PublishedVersions();
-        if (!Directory.Exists(_draftsDirectory))
+        var published = PublishedVersions(organizationId);
+        var draftsDirectory = DraftsDirectory(organizationId);
+        if (!Directory.Exists(draftsDirectory))
         {
             return [];
         }
 
         var drafts = new List<WorkflowBuilderDraftSummaryDto>();
-        foreach (var file in Directory.EnumerateFiles(_draftsDirectory, "*.json"))
+        foreach (var file in Directory.EnumerateFiles(draftsDirectory, "*.json"))
         {
-            var record = TryReadRecord(Path.GetFileNameWithoutExtension(file));
+            var record = TryReadRecord(organizationId, Path.GetFileNameWithoutExtension(file));
             if (record is null)
             {
                 continue;
@@ -95,19 +93,21 @@ public sealed class WorkflowBuilderService
             .ToArray();
     }
 
-    /// <summary>Returns one draft, or null when it does not exist.</summary>
-    public WorkflowBuilderDraftDto? GetDraft(string draftId)
+    /// <summary>Returns one draft in the active organization, or null when it does not exist.</summary>
+    public WorkflowBuilderDraftDto? GetDraft(string organizationId, string draftId)
     {
-        var record = TryReadRecord(draftId);
+        var record = TryReadRecord(organizationId, draftId);
         return record is null
             ? null
             : WorkflowBuilderPackage.ToDto(
                 record,
-                VersionsFor(PublishedVersions(), record.Id));
+                VersionsFor(PublishedVersions(organizationId), record.Id));
     }
 
-    /// <summary>Creates a draft from a starter template or a copy of a package.</summary>
-    public WorkflowBuilderDraftDto CreateDraft(WorkflowBuilderCreateRequestDto? request)
+    /// <summary>Creates a draft from a starter template or a copy of a visible package.</summary>
+    public WorkflowBuilderDraftDto CreateDraft(
+        string organizationId,
+        WorkflowBuilderCreateRequestDto? request)
     {
         request ??= new();
         var now = DateTimeOffset.UtcNow;
@@ -121,14 +121,14 @@ public sealed class WorkflowBuilderService
                 throw new ArgumentException("copyFromId is required to copy a package.");
             }
 
-            var discovery = _loader.Discover(_root);
+            var discovery = _catalog.Discover(organizationId);
             var package = discovery.Packages.FirstOrDefault(candidate =>
-                string.Equals(candidate.Id, request.CopyFromId.Trim(), StringComparison.Ordinal)
+                string.Equals(candidate.Package.Id, request.CopyFromId.Trim(), StringComparison.Ordinal)
                 && (string.IsNullOrWhiteSpace(request.CopyFromVersion)
                     || string.Equals(
-                        candidate.Version,
+                        candidate.Package.Version,
                         request.CopyFromVersion.Trim(),
-                        StringComparison.Ordinal)));
+                        StringComparison.Ordinal)))?.Package;
             if (package is null)
             {
                 throw new KeyNotFoundException(
@@ -148,19 +148,20 @@ public sealed class WorkflowBuilderService
             record = Starter(request.Template, draftId, now);
         }
 
-        Save(record);
+        Save(organizationId, record);
         return WorkflowBuilderPackage.ToDto(
             record,
-            VersionsFor(PublishedVersions(), record.Id));
+            VersionsFor(PublishedVersions(organizationId), record.Id));
     }
 
-    /// <summary>Replaces the editable content of one draft.</summary>
+    /// <summary>Replaces the editable content of one draft in the active organization.</summary>
     public WorkflowBuilderDraftDto UpdateDraft(
+        string organizationId,
         string draftId,
         WorkflowBuilderDraftContentDto content)
     {
         ArgumentNullException.ThrowIfNull(content);
-        var existing = ReadRecord(draftId);
+        var existing = ReadRecord(organizationId, draftId);
         var now = DateTimeOffset.UtcNow;
         var updated = new WorkflowBuilderDraftRecord(
             existing.DraftId,
@@ -186,16 +187,16 @@ public sealed class WorkflowBuilderService
             existing.CreatedAt,
             now,
             existing.AdditionalFiles);
-        Save(updated);
+        Save(organizationId, updated);
         return WorkflowBuilderPackage.ToDto(
             updated,
-            VersionsFor(PublishedVersions(), updated.Id));
+            VersionsFor(PublishedVersions(organizationId), updated.Id));
     }
 
-    /// <summary>Deletes one draft. Published packages are not touched.</summary>
-    public bool DeleteDraft(string draftId)
+    /// <summary>Deletes one draft in the active organization. Published packages are not touched.</summary>
+    public bool DeleteDraft(string organizationId, string draftId)
     {
-        var path = DraftPath(draftId);
+        var path = DraftPath(organizationId, draftId);
         if (!File.Exists(path))
         {
             return false;
@@ -205,11 +206,11 @@ public sealed class WorkflowBuilderService
         return true;
     }
 
-    /// <summary>Validates one draft through the real package loader.</summary>
-    public WorkflowBuilderValidationResponseDto ValidateDraft(string draftId)
+    /// <summary>Validates one draft in the active organization through the real package loader.</summary>
+    public WorkflowBuilderValidationResponseDto ValidateDraft(string organizationId, string draftId)
     {
-        var record = ReadRecord(draftId);
-        var staging = NewTemporaryDirectory();
+        var record = ReadRecord(organizationId, draftId);
+        var staging = NewTemporaryDirectory(organizationId);
         try
         {
             var (_, diagnostics) = LoadRecord(record, staging, overrideVersion: null);
@@ -227,10 +228,10 @@ public sealed class WorkflowBuilderService
     /// Validates a draft and publishes it as a new canonical package directory.
     /// An existing id@version is never overwritten.
     /// </summary>
-    public WorkflowBuilderPublishResponseDto PublishDraft(string draftId)
+    public WorkflowBuilderPublishResponseDto PublishDraft(string organizationId, string draftId)
     {
-        var record = ReadRecord(draftId);
-        var staging = NewTemporaryDirectory();
+        var record = ReadRecord(organizationId, draftId);
+        var staging = NewTemporaryDirectory(organizationId);
         try
         {
             var (package, diagnostics) = LoadRecord(record, staging, overrideVersion: null);
@@ -247,19 +248,30 @@ public sealed class WorkflowBuilderService
             _writeGate.Wait();
             try
             {
-                var discovery = _loader.Discover(_root);
+                var discovery = _catalog.Discover(organizationId);
+                if (discovery.CollidingIds.Contains(package.Id)
+                    || discovery.Packages.Any(candidate =>
+                        candidate.Scope == WorkflowScopes.Installation
+                        && string.Equals(candidate.Package.Id, package.Id, StringComparison.Ordinal)))
+                {
+                    throw new WorkflowBuilderConflictException(
+                        $"Workflow id '{package.Id}' is reserved by an installation package. Choose a new id.");
+                }
+
                 if (discovery.Packages.Any(candidate =>
-                    string.Equals(candidate.Id, package.Id, StringComparison.Ordinal)
-                    && string.Equals(candidate.Version, package.Version, StringComparison.Ordinal)))
+                    candidate.Scope == WorkflowScopes.Organization
+                    && string.Equals(candidate.Package.Id, package.Id, StringComparison.Ordinal)
+                    && string.Equals(candidate.Package.Version, package.Version, StringComparison.Ordinal)))
                 {
                     throw new WorkflowBuilderConflictException(
                         $"Workflow '{package.Id}@{package.Version}' is already published and cannot be overwritten. Change the version to publish a new version.");
                 }
 
-                Directory.CreateDirectory(_root);
+                var targetRoot = _catalog.OrganizationRoot(organizationId);
+                Directory.CreateDirectory(targetRoot);
                 var directoryName = $"{package.Id}-v{package.Version}";
-                var target = Path.Combine(_root, directoryName);
-                EnsureInsideRoot(target);
+                var target = Path.Combine(targetRoot, directoryName);
+                EnsureInsideRoot(targetRoot, target);
                 if (Directory.Exists(target) || File.Exists(target))
                 {
                     throw new WorkflowBuilderConflictException(
@@ -304,7 +316,7 @@ public sealed class WorkflowBuilderService
                     // into place on the workflow volume. The parent directory is
                     // outside discovery, so a partial copy is never discoverable.
                     var sibling = Path.Combine(
-                        Path.GetDirectoryName(_root) ?? _root,
+                        Path.GetDirectoryName(targetRoot) ?? targetRoot,
                         $".{directoryName}.{Guid.NewGuid():N}.tmp");
                     try
                     {
@@ -358,11 +370,11 @@ public sealed class WorkflowBuilderService
         }
     }
 
-    /// <summary>Exports one draft as a portable canonical package zip.</summary>
-    public WorkflowBuilderExportDto ExportDraft(string draftId)
+    /// <summary>Exports one draft in the active organization as a portable canonical package zip.</summary>
+    public WorkflowBuilderExportDto ExportDraft(string organizationId, string draftId)
     {
-        var record = ReadRecord(draftId);
-        var staging = NewTemporaryDirectory();
+        var record = ReadRecord(organizationId, draftId);
+        var staging = NewTemporaryDirectory(organizationId);
         try
         {
             WorkflowBuilderPackage.Materialize(record, staging);
@@ -377,13 +389,13 @@ public sealed class WorkflowBuilderService
         }
     }
 
-    /// <summary>Exports one already published package version.</summary>
-    public WorkflowBuilderExportDto ExportPublished(string id, string version)
+    /// <summary>Exports one published package version visible to the active organization.</summary>
+    public WorkflowBuilderExportDto ExportPublished(string organizationId, string id, string version)
     {
-        var discovery = _loader.Discover(_root);
+        var discovery = _catalog.Discover(organizationId);
         var package = discovery.Packages.FirstOrDefault(candidate =>
-            string.Equals(candidate.Id, id, StringComparison.Ordinal)
-            && string.Equals(candidate.Version, version, StringComparison.Ordinal));
+            string.Equals(candidate.Package.Id, id, StringComparison.Ordinal)
+            && string.Equals(candidate.Package.Version, version, StringComparison.Ordinal))?.Package;
         if (package is null)
         {
             throw new KeyNotFoundException(
@@ -396,8 +408,10 @@ public sealed class WorkflowBuilderService
             WorkflowBuilderPackage.ZipDirectoryBase64(package.RootDirectory));
     }
 
-    /// <summary>Imports a portable package archive as a new editable draft.</summary>
-    public WorkflowBuilderDraftDto ImportDraft(WorkflowBuilderImportRequestDto request)
+    /// <summary>Imports a portable package archive as a new editable draft in the active organization.</summary>
+    public WorkflowBuilderDraftDto ImportDraft(
+        string organizationId,
+        WorkflowBuilderImportRequestDto request)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (string.IsNullOrWhiteSpace(request.ContentBase64))
@@ -405,7 +419,7 @@ public sealed class WorkflowBuilderService
             throw new ArgumentException("contentBase64 is required.");
         }
 
-        var extraction = NewTemporaryDirectory();
+        var extraction = NewTemporaryDirectory(organizationId);
         try
         {
             string root;
@@ -454,10 +468,10 @@ public sealed class WorkflowBuilderService
                     root,
                     package.Models.Select(model => model.SourcePath).ToArray()),
                 now);
-            Save(record);
+            Save(organizationId, record);
             return WorkflowBuilderPackage.ToDto(
                 record,
-                VersionsFor(PublishedVersions(), record.Id));
+                VersionsFor(PublishedVersions(organizationId), record.Id));
         }
         finally
         {
@@ -465,19 +479,19 @@ public sealed class WorkflowBuilderService
         }
     }
 
-    /// <summary>Lists every discovered version of one workflow id, newest first.</summary>
-    public IReadOnlyList<WorkflowPackageSummaryDto> ListVersions(string id)
+    /// <summary>Lists every visible version of one workflow id, newest first.</summary>
+    public IReadOnlyList<WorkflowPackageSummaryDto> ListVersions(string organizationId, string id)
     {
         if (string.IsNullOrWhiteSpace(id))
         {
             return [];
         }
 
-        var discovery = _loader.Discover(_root);
+        var discovery = _catalog.Discover(organizationId);
         return discovery.Packages
-            .Where(package => string.Equals(package.Id, id.Trim(), StringComparison.Ordinal))
-            .OrderByDescending(package => package.Version, VersionComparer.Instance)
-            .Select(Summary)
+            .Where(item => string.Equals(item.Package.Id, id.Trim(), StringComparison.Ordinal))
+            .OrderByDescending(item => item.Package.Version, VersionComparer.Instance)
+            .Select(item => item.ToSummary())
             .ToArray();
     }
 
@@ -487,6 +501,7 @@ public sealed class WorkflowBuilderService
     /// distinct from a published version and is never discovered or published.
     /// </summary>
     public async Task<(WorkflowRunStartResponseDto? Response, string? Error)> TestDraftAsync(
+        string organizationId,
         string draftId,
         WorkflowBuilderTestRunRequestDto request,
         CancellationToken cancellationToken = default,
@@ -506,8 +521,8 @@ public sealed class WorkflowBuilderService
             throw new ArgumentException("Workflow inputs must be a JSON object.");
         }
 
-        var record = ReadRecord(draftId);
-        var validation = NewTemporaryDirectory();
+        var record = ReadRecord(organizationId, draftId);
+        var validation = NewTemporaryDirectory(organizationId);
         try
         {
             var (_, diagnostics) = LoadRecord(record, validation, overrideVersion: null);
@@ -523,10 +538,10 @@ public sealed class WorkflowBuilderService
             DeleteDirectory(validation);
         }
 
-        var staging = NewTemporaryDirectory();
+        var staging = NewTemporaryDirectory(organizationId);
         try
         {
-            var testVersion = TestVersion(record.Id, record.Version);
+            var testVersion = TestVersion(organizationId, record.Id, record.Version);
             var (package, diagnostics) = LoadRecord(record, staging, testVersion);
             if (package is null
                 || diagnostics.Any(diagnostic => diagnostic.Severity == "error"))
@@ -850,15 +865,15 @@ public sealed class WorkflowBuilderService
         return (loaded.Package, diagnostics);
     }
 
-    private Dictionary<string, List<string>> PublishedVersions()
+    private Dictionary<string, List<string>> PublishedVersions(string organizationId)
     {
-        var discovery = _loader.Discover(_root);
+        var discovery = _catalog.Discover(organizationId);
         return discovery.Packages
-            .GroupBy(package => package.Id, StringComparer.Ordinal)
+            .GroupBy(item => item.Package.Id, StringComparer.Ordinal)
             .ToDictionary(
                 group => group.Key,
                 group => group
-                    .Select(package => package.Version)
+                    .Select(item => item.Package.Version)
                     .OrderByDescending(version => version, VersionComparer.Instance)
                     .ToList(),
                 StringComparer.Ordinal);
@@ -872,27 +887,13 @@ public sealed class WorkflowBuilderService
             ? versions
             : [];
 
-    private WorkflowPackageSummaryDto Summary(WorkflowPackage package)
-    {
-        var relative = Path.GetRelativePath(_root, package.RootDirectory);
-        return new(
-            package.Id,
-            package.Name,
-            package.Version,
-            package.Description,
-            NullIfBlank(package.Category),
-            NullIfBlank(package.Subcategory),
-            string.IsNullOrEmpty(relative) ? "." : relative.Replace('\\', '/'),
-            package.Metadata);
-    }
-
-    private WorkflowBuilderDraftRecord ReadRecord(string draftId) =>
-        TryReadRecord(draftId)
+    private WorkflowBuilderDraftRecord ReadRecord(string organizationId, string draftId) =>
+        TryReadRecord(organizationId, draftId)
         ?? throw new KeyNotFoundException($"Workflow draft '{draftId}' was not found.");
 
-    private WorkflowBuilderDraftRecord? TryReadRecord(string draftId)
+    private WorkflowBuilderDraftRecord? TryReadRecord(string organizationId, string draftId)
     {
-        var path = DraftPath(draftId);
+        var path = DraftPath(organizationId, draftId);
         if (!File.Exists(path))
         {
             return null;
@@ -929,12 +930,13 @@ public sealed class WorkflowBuilderService
         }
     }
 
-    private void Save(WorkflowBuilderDraftRecord record)
+    private void Save(string organizationId, WorkflowBuilderDraftRecord record)
     {
-        Directory.CreateDirectory(_draftsDirectory);
-        var path = DraftPath(record.DraftId);
+        var draftsDirectory = DraftsDirectory(organizationId);
+        Directory.CreateDirectory(draftsDirectory);
+        var path = DraftPath(organizationId, record.DraftId);
         var temporary = Path.Combine(
-            _draftsDirectory,
+            draftsDirectory,
             $".{record.DraftId}.{Guid.NewGuid():N}.tmp");
         File.WriteAllText(
             temporary,
@@ -943,7 +945,7 @@ public sealed class WorkflowBuilderService
         File.Move(temporary, path, overwrite: true);
     }
 
-    private string DraftPath(string draftId)
+    private string DraftPath(string organizationId, string draftId)
     {
         if (string.IsNullOrWhiteSpace(draftId)
             || draftId.Length > 64
@@ -956,12 +958,20 @@ public sealed class WorkflowBuilderService
             throw new ArgumentException("A valid draft id is required.", nameof(draftId));
         }
 
-        return Path.Combine(_draftsDirectory, draftId + ".json");
+        return Path.Combine(DraftsDirectory(organizationId), draftId + ".json");
     }
 
-    private string NewTemporaryDirectory()
+    private string DraftsDirectory(string organizationId) =>
+        WorkflowStorageLayout.OrganizationDraftsDirectory(_dataDirectory, organizationId);
+
+    private string TemporaryDirectory(string organizationId) =>
+        WorkflowStorageLayout.OrganizationTemporaryDirectory(_dataDirectory, organizationId);
+
+    private string NewTemporaryDirectory(string organizationId)
     {
-        var path = Path.Combine(_temporaryDirectory, Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(
+            TemporaryDirectory(organizationId),
+            Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(path);
         return path;
     }
@@ -983,18 +993,15 @@ public sealed class WorkflowBuilderService
         }
     }
 
-    private void EnsureInsideRoot(string target)
+    private static void EnsureInsideRoot(string root, string target)
     {
-        var relative = Path.GetRelativePath(_root, target);
-        if (relative == ".."
-            || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
-            || Path.IsPathRooted(relative))
+        if (!WorkflowStorageLayout.IsInside(root, target))
         {
             throw new ArgumentException("The published package must stay inside the workflow root.");
         }
     }
 
-    private string TestVersion(string? id, string? version)
+    private string TestVersion(string organizationId, string? id, string? version)
     {
         var baseVersion = string.IsNullOrWhiteSpace(version)
             ? "0.0.0"
@@ -1003,11 +1010,11 @@ public sealed class WorkflowBuilderService
         var published = new HashSet<string>(StringComparer.Ordinal);
         if (!string.IsNullOrWhiteSpace(id))
         {
-            foreach (var package in _loader.Discover(_root).Packages)
+            foreach (var package in _catalog.Discover(organizationId).Packages)
             {
-                if (string.Equals(package.Id, id.Trim(), StringComparison.Ordinal))
+                if (string.Equals(package.Package.Id, id.Trim(), StringComparison.Ordinal))
                 {
-                    published.Add(package.Version);
+                    published.Add(package.Package.Version);
                 }
             }
         }

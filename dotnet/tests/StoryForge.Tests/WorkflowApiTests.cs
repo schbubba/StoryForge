@@ -16,6 +16,7 @@ using StoryForge.App.Web.Uploads;
 using StoryForge.App.Web.Workflows;
 using StoryForge.Conductor.Workflows;
 using StoryForge.Conductor.Workflows.Runs;
+using StoryForge.Core.Organizations;
 using StoryForge.Core.Workflows;
 
 namespace StoryForge.Tests;
@@ -23,6 +24,8 @@ namespace StoryForge.Tests;
 /// <summary>The workflow API uses the conductor and publishes a stable contract.</summary>
 public sealed class WorkflowApiTests
 {
+    private const string Org = OrganizationIds.LocalOrganization;
+
     [Fact]
     public void Web_options_accept_a_workflow_directory()
     {
@@ -36,7 +39,7 @@ public sealed class WorkflowApiTests
     {
         var service = new WorkflowApiService(WorkflowsDirectory());
 
-        var list = service.List();
+        var list = service.List(Org);
 
         Assert.Empty(list.Diagnostics);
         Assert.Equal(6, list.Packages.Count);
@@ -47,11 +50,11 @@ public sealed class WorkflowApiTests
         Assert.Equal("video", summary.Category);
         Assert.Equal("short-drama", summary.Subcategory);
 
-        var validation = service.Validate(summary.Path);
+        var validation = service.Validate(Org, summary.Path);
         Assert.True(validation.Valid);
         Assert.Equal("short-drama-episode", validation.Id);
 
-        var detail = service.Find("short-drama-episode", "1.0.0").Package;
+        var detail = service.Find(Org, "short-drama-episode", "1.0.0").Package;
 
         Assert.NotNull(detail);
         Assert.Equal("short-drama-episode", detail.Path);
@@ -66,7 +69,7 @@ public sealed class WorkflowApiTests
         Assert.All(detail.Inputs, input => Assert.True(input.Required));
         Assert.All(detail.Models, model => Assert.False(Path.IsPathRooted(model.Path)));
         Assert.Empty(detail.Outputs);
-        var kit = service.Find("freelancer-onboarding-kit", "1.0.0").Package;
+        var kit = service.Find(Org, "freelancer-onboarding-kit", "1.0.0").Package;
         Assert.NotNull(kit);
         Assert.Contains(
             kit.Outputs,
@@ -85,7 +88,7 @@ public sealed class WorkflowApiTests
             .Single(field => field.Name == "cast");
         Assert.Equal("reference", cast.Items?.Type);
         Assert.Equal("models/cast-member.yaml", cast.Items?.Model);
-        Assert.Null(service.Find("missing", "1.0.0").Package);
+        Assert.Null(service.Find(Org, "missing", "1.0.0").Package);
     }
 
     [Fact]
@@ -97,7 +100,7 @@ public sealed class WorkflowApiTests
             Directory.CreateDirectory(Path.Combine(root, "broken"));
             var service = new WorkflowApiService(root);
 
-            var invalid = service.Validate("broken");
+            var invalid = service.Validate(Org, "broken");
 
             Assert.False(invalid.Valid);
             Assert.Null(invalid.Id);
@@ -105,15 +108,15 @@ public sealed class WorkflowApiTests
                 invalid.Diagnostics,
                 diagnostic => diagnostic.Code == "package.manifest-missing");
 
-            Assert.Throws<ArgumentException>(() => service.Validate("../outside"));
-            Assert.Throws<ArgumentException>(() => service.Validate("/outside"));
+            Assert.Throws<ArgumentException>(() => service.Validate(Org, "../outside"));
+            Assert.Throws<ArgumentException>(() => service.Validate(Org, "/outside"));
             Assert.Throws<ArgumentException>(
-                () => service.Validate("broken/../broken"));
+                () => service.Validate(Org, "broken/../broken"));
             Assert.Throws<ArgumentException>(
-                () => service.Validate("broken/./workflow.yaml"));
+                () => service.Validate(Org, "broken/./workflow.yaml"));
 
             Directory.CreateDirectory(Path.Combine(root, ".hidden"));
-            var hidden = service.Validate(".hidden");
+            var hidden = service.Validate(Org, ".hidden");
             Assert.Equal(".hidden", hidden.Path);
             Assert.False(hidden.Valid);
             Assert.Contains(
@@ -135,7 +138,7 @@ public sealed class WorkflowApiTests
             var root = Path.Combine(parent, "missing");
             var service = new WorkflowApiService(root);
 
-            var list = service.List();
+            var list = service.List(Org);
 
             var diagnostic = Assert.Single(list.Diagnostics);
             Assert.Equal("package.discovery-failed", diagnostic.Code);
@@ -157,7 +160,7 @@ public sealed class WorkflowApiTests
             Directory.CreateDirectory(Path.Combine(root, "broken"));
             var service = new WorkflowApiService(root);
 
-            var list = service.List();
+            var list = service.List(Org);
 
             var diagnostic = Assert.Single(list.Diagnostics);
             Assert.Equal("package.manifest-missing", diagnostic.Code);
@@ -174,7 +177,7 @@ public sealed class WorkflowApiTests
     public void Service_exposes_the_shared_input_and_output_schemas()
     {
         var service = new WorkflowApiService(WorkflowsDirectory());
-        var detail = service.Find("workflow-idea-research", "1.0.0").Package;
+        var detail = service.Find(Org, "workflow-idea-research", "1.0.0").Package;
         Assert.NotNull(detail);
         var loaded = new WorkflowPackageLoader(WorkflowStepTypeCatalog.Platform)
             .Load(Path.Combine(WorkflowsDirectory(), "workflow-idea-research"));
@@ -192,7 +195,7 @@ public sealed class WorkflowApiTests
                 .AsArray()
                 .Select(node => node!.GetValue<string>())
                 .ToArray());
-        var example = service.Find("example-story", "1.0.0").Package;
+        var example = service.Find(Org, "example-story", "1.0.0").Package;
         Assert.NotNull(example);
         Assert.Empty(example!.OutputSchema);
     }

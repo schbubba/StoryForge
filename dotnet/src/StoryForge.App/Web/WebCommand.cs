@@ -701,7 +701,13 @@ public sealed class WebCommand
             options.RuntimeHttpClient);
         app.Lifetime.ApplicationStopped.Register(revisionRuntime.Dispose);
 
-        WorkflowApiEndpoints.Map(app, new WorkflowApiService(options.WorkflowsDirectory, loader));
+        WorkflowApiEndpoints.Map(
+            app,
+            new WorkflowApiService(
+                options.WorkflowsDirectory,
+                options.DataDirectory,
+                loader),
+            rbac);
         ProjectEndpoints.Map(
             app,
             new ProjectApi(projects, store.ListPendingApprovals),
@@ -786,7 +792,13 @@ public sealed class WebCommand
             connections: connectionService,
             logger: app.Services.GetService<ILoggerFactory>()?
                 .CreateLogger<WorkflowRunApi>());
-        WorkflowRunEndpoints.Map(app, runApi, options.WorkflowsDirectory, auditTrail, rbac);
+        WorkflowRunEndpoints.Map(
+            app,
+            runApi,
+            options.WorkflowsDirectory,
+            auditTrail,
+            rbac,
+            options.DataDirectory);
         WorkflowBuilderEndpoints.Map(
             app,
             new WorkflowBuilderService(

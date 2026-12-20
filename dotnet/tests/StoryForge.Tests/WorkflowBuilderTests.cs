@@ -7,6 +7,7 @@ using StoryForge.App.Web;
 using StoryForge.App.Web.Workflows;
 using StoryForge.Conductor.Workflows;
 using StoryForge.Conductor.Workflows.Runs;
+using StoryForge.Core.Organizations;
 using StoryForge.Core.Workflows;
 
 namespace StoryForge.Tests;
@@ -14,6 +15,8 @@ namespace StoryForge.Tests;
 /// <summary>Builder drafts serialize to canonical packages through the real loader.</summary>
 public sealed class WorkflowBuilderTests
 {
+    private const string Org = OrganizationIds.LocalOrganization;
+
     [Fact]
     public void Starter_drafts_validate_and_publish_through_the_normal_loader()
     {
@@ -22,10 +25,10 @@ public sealed class WorkflowBuilderTests
 
         foreach (var template in builder.Templates())
         {
-            var draft = builder.CreateDraft(new WorkflowBuilderCreateRequestDto(template.Id));
+            var draft = builder.CreateDraft(Org, new WorkflowBuilderCreateRequestDto(template.Id));
             if (template.Id == "blank")
             {
-                var invalid = builder.ValidateDraft(draft.DraftId);
+                var invalid = builder.ValidateDraft(Org, draft.DraftId);
                 Assert.False(invalid.Valid);
                 Assert.Contains(
                     invalid.Diagnostics,
@@ -39,24 +42,24 @@ public sealed class WorkflowBuilderTests
                 Id = $"{template.Id}-{temp.Id}",
                 Version = "1.0.0",
             };
-            var saved = builder.UpdateDraft(draft.DraftId, content);
-            var validation = builder.ValidateDraft(saved.DraftId);
+            var saved = builder.UpdateDraft(Org, draft.DraftId, content);
+            var validation = builder.ValidateDraft(Org, saved.DraftId);
 
             Assert.True(validation.Valid);
             Assert.DoesNotContain(
                 validation.Diagnostics,
                 item => item.Severity == "error");
 
-            var published = builder.PublishDraft(saved.DraftId);
+            var published = builder.PublishDraft(Org, saved.DraftId);
             Assert.Equal(saved.Id, published.Id);
             Assert.Equal("1.0.0", published.Version);
 
             var loader = new WorkflowPackageLoader(WorkflowStepTypeCatalog.Platform);
-            var found = loader.Discover(temp.Workflows).Packages
+            var found = loader.Discover(temp.OrgWorkflows).Packages
                 .Single(package => package.Id == saved.Id && package.Version == "1.0.0");
             Assert.Equal(saved.Steps.Count, found.Steps.Count);
-            Assert.Contains(saved.Id, loader.Discover(temp.Workflows).Packages.Select(p => p.Id));
-            Assert.Contains("1.0.0", builder.ListVersions(saved.Id).Select(v => v.Version));
+            Assert.Contains(saved.Id, loader.Discover(temp.OrgWorkflows).Packages.Select(p => p.Id));
+            Assert.Contains("1.0.0", builder.ListVersions(Org, saved.Id).Select(v => v.Version));
         }
     }
 
@@ -65,26 +68,26 @@ public sealed class WorkflowBuilderTests
     {
         using var temp = new BuilderTemp();
         var builder = new WorkflowBuilderService(temp.Workflows, temp.Data);
-        var draft = builder.CreateDraft(new WorkflowBuilderCreateRequestDto("text-generation"));
+        var draft = builder.CreateDraft(Org, new WorkflowBuilderCreateRequestDto("text-generation"));
         var content = ToContent(draft) with
         {
             Id = "context-workflow",
             RequiredCapabilities = [],
         };
-        builder.UpdateDraft(draft.DraftId, content);
+        builder.UpdateDraft(Org, draft.DraftId, content);
 
-        var validation = builder.ValidateDraft(draft.DraftId);
+        var validation = builder.ValidateDraft(Org, draft.DraftId);
 
         Assert.False(validation.Valid);
         var capability = Assert.Single(validation.Diagnostics, diagnostic =>
             diagnostic.Code == "package.capability-missing");
         Assert.Equal("generate", capability.StepId);
         var error = Assert.Throws<WorkflowBuilderValidationException>(
-            () => builder.PublishDraft(draft.DraftId));
+            () => builder.PublishDraft(Org, draft.DraftId));
         Assert.Contains(
             error.Diagnostics,
             diagnostic => diagnostic.Code == "package.capability-missing");
-        Assert.False(Directory.Exists(Path.Combine(temp.Workflows, "context-workflow-v1.0.0")));
+        Assert.False(Directory.Exists(Path.Combine(temp.OrgWorkflows, "context-workflow-v1.0.0")));
     }
 
     [Fact]
@@ -92,7 +95,7 @@ public sealed class WorkflowBuilderTests
     {
         using var temp = new BuilderTemp();
         var builder = new WorkflowBuilderService(temp.Workflows, temp.Data);
-        var draft = builder.CreateDraft(new WorkflowBuilderCreateRequestDto("text-generation"));
+        var draft = builder.CreateDraft(Org, new WorkflowBuilderCreateRequestDto("text-generation"));
         var models = draft.Models
             .Select((model, index) => index == 0
                 ? model with
@@ -115,9 +118,9 @@ public sealed class WorkflowBuilderTests
             Models = models,
             Metadata = new Dictionary<string, string> { ["apiKey"] = "not-a-real-key" },
         };
-        builder.UpdateDraft(draft.DraftId, content);
+        builder.UpdateDraft(Org, draft.DraftId, content);
 
-        var validation = builder.ValidateDraft(draft.DraftId);
+        var validation = builder.ValidateDraft(Org, draft.DraftId);
 
         Assert.False(validation.Valid);
         Assert.Contains(
@@ -144,18 +147,18 @@ public sealed class WorkflowBuilderTests
     {
         using var temp = new BuilderTemp();
         var builder = new WorkflowBuilderService(temp.Workflows, temp.Data);
-        var draft = builder.CreateDraft(new WorkflowBuilderCreateRequestDto("text-generation"));
+        var draft = builder.CreateDraft(Org, new WorkflowBuilderCreateRequestDto("text-generation"));
         var firstContent = ToContent(draft) with
         {
             Id = $"stable-{temp.Id}",
             Version = "1.0.0",
         };
-        var saved = builder.UpdateDraft(draft.DraftId, firstContent);
-        builder.PublishDraft(saved.DraftId);
-        var packageDirectory = Path.Combine(temp.Workflows, $"{saved.Id}-v1.0.0");
+        var saved = builder.UpdateDraft(Org, draft.DraftId, firstContent);
+        builder.PublishDraft(Org, saved.DraftId);
+        var packageDirectory = Path.Combine(temp.OrgWorkflows, $"{saved.Id}-v1.0.0");
         var manifestBefore = File.ReadAllText(Path.Combine(packageDirectory, "workflow.yaml"));
 
-        var edited = builder.UpdateDraft(saved.DraftId, ToContent(saved) with
+        var edited = builder.UpdateDraft(Org, saved.DraftId, ToContent(saved) with
         {
             Description = "Changed draft description.",
         });
@@ -163,18 +166,18 @@ public sealed class WorkflowBuilderTests
         Assert.Equal(manifestBefore, File.ReadAllText(Path.Combine(packageDirectory, "workflow.yaml")));
 
         var conflict = Assert.Throws<WorkflowBuilderConflictException>(
-            () => builder.PublishDraft(saved.DraftId));
+            () => builder.PublishDraft(Org, saved.DraftId));
         Assert.Contains("already published", conflict.Message, StringComparison.Ordinal);
 
-        builder.UpdateDraft(saved.DraftId, ToContent(edited) with
+        builder.UpdateDraft(Org, saved.DraftId, ToContent(edited) with
         {
             Version = "1.1.0",
         });
-        var second = builder.PublishDraft(saved.DraftId);
+        var second = builder.PublishDraft(Org, saved.DraftId);
         Assert.Equal("1.1.0", second.Version);
         Assert.Equal(
             ["1.1.0", "1.0.0"],
-            builder.ListVersions(saved.Id).Select(version => version.Version));
+            builder.ListVersions(Org, saved.Id).Select(version => version.Version));
     }
 
     [Fact]
@@ -182,18 +185,18 @@ public sealed class WorkflowBuilderTests
     {
         using var temp = new BuilderTemp();
         var builder = new WorkflowBuilderService(temp.Workflows, temp.Data);
-        var source = builder.CreateDraft(new WorkflowBuilderCreateRequestDto("review-pipeline"));
+        var source = builder.CreateDraft(Org, new WorkflowBuilderCreateRequestDto("review-pipeline"));
         var content = ToContent(source) with
         {
             Id = $"round-trip-{temp.Id}",
         };
-        var saved = builder.UpdateDraft(source.DraftId, content);
-        var exported = builder.ExportDraft(saved.DraftId);
+        var saved = builder.UpdateDraft(Org, source.DraftId, content);
+        var exported = builder.ExportDraft(Org, saved.DraftId);
 
-        var imported = builder.ImportDraft(new WorkflowBuilderImportRequestDto(
+        var imported = builder.ImportDraft(Org, new WorkflowBuilderImportRequestDto(
             exported.FileName,
             exported.ContentBase64));
-        var importedValidation = builder.ValidateDraft(imported.DraftId);
+        var importedValidation = builder.ValidateDraft(Org, imported.DraftId);
         Assert.True(importedValidation.Valid);
         Assert.Equal(saved.Id, imported.Id);
         Assert.Equal(saved.Models.Count, imported.Models.Count);
@@ -202,7 +205,7 @@ public sealed class WorkflowBuilderTests
             saved.Steps.Select(step => step.DependsOn),
             imported.Steps.Select(step => step.DependsOn));
 
-        var publish = builder.PublishDraft(imported.DraftId);
+        var publish = builder.PublishDraft(Org, imported.DraftId);
         Assert.Equal(saved.Id, publish.Id);
     }
 
@@ -216,7 +219,7 @@ public sealed class WorkflowBuilderTests
         {
             ["../escape.yaml"] = "id: escape",
         });
-        Assert.Throws<ArgumentException>(() => builder.ImportDraft(
+        Assert.Throws<ArgumentException>(() => builder.ImportDraft(Org,
             new WorkflowBuilderImportRequestDto("unsafe.zip", unsafeArchive)));
 
         var invalidArchive = Zip(new Dictionary<string, string>
@@ -224,7 +227,7 @@ public sealed class WorkflowBuilderTests
             ["workflow.yaml"] = "schema: storyforge.workflow/v1\nid: Broken Id\n",
         });
         var error = Assert.Throws<WorkflowBuilderValidationException>(
-            () => builder.ImportDraft(
+            () => builder.ImportDraft(Org,
                 new WorkflowBuilderImportRequestDto("invalid.zip", invalidArchive)));
         Assert.NotEmpty(error.Diagnostics);
     }
@@ -454,7 +457,7 @@ public sealed class WorkflowBuilderTests
             StringComparison.Ordinal);
 
         var published = new WorkflowPackageLoader(WorkflowStepTypeCatalog.Platform)
-            .Discover(temp.Workflows)
+            .Discover(temp.OrgWorkflows)
             .Packages
             .Where(package => package.Id == workflowId)
             .Select(package => package.Version)
@@ -462,7 +465,7 @@ public sealed class WorkflowBuilderTests
             .ToArray();
         Assert.Equal(new[] { "1.0.0", "1.0.0-draft" }, published);
         Assert.False(Directory.Exists(
-            Path.Combine(temp.Workflows, $"{workflowId}-v1.0.0-draft-2")));
+            Path.Combine(temp.OrgWorkflows, $"{workflowId}-v1.0.0-draft-2")));
     }
 
     private static async Task<JsonDocument> GetJsonAsync(HttpClient client, string path)
@@ -526,6 +529,9 @@ public sealed class WorkflowBuilderTests
         public string Workflows { get; }
 
         public string Data { get; }
+
+        public string OrgWorkflows =>
+            Path.Combine(Data, "workflows", OrganizationIds.LocalOrganization);
 
         public void Dispose()
         {
