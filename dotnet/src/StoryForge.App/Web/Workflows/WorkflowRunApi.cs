@@ -113,14 +113,30 @@ public sealed class WorkflowRunApi
         CancellationToken cancellationToken = default,
         string? ownerUserId = null,
         string? initiatedByUserId = null,
-        string? executingServiceIdentityId = null)
+        string? executingServiceIdentityId = null,
+        string? dataDirectory = null,
+        string? organizationId = null)
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var discovery = _loader.Discover(workflowsDirectory);
-        var package = discovery.Packages.FirstOrDefault(candidate =>
-            candidate.Id == request.WorkflowId
-            && candidate.Version == request.Version);
+        WorkflowPackage? package;
+        if (!string.IsNullOrWhiteSpace(dataDirectory)
+            && !string.IsNullOrWhiteSpace(organizationId))
+        {
+            var catalog = new WorkflowCatalog(workflowsDirectory, dataDirectory, _loader);
+            package = catalog.Discover(organizationId).Packages
+                .FirstOrDefault(candidate =>
+                    candidate.Package.Id == request.WorkflowId
+                    && candidate.Package.Version == request.Version)
+                ?.Package;
+        }
+        else
+        {
+            package = _loader.Discover(workflowsDirectory).Packages.FirstOrDefault(candidate =>
+                candidate.Id == request.WorkflowId
+                && candidate.Version == request.Version);
+        }
+
         if (package is null)
         {
             return (null, $"Workflow '{request.WorkflowId}@{request.Version}' was not found.");

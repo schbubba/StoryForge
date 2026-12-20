@@ -384,6 +384,40 @@ public sealed class WorkflowOrganizationScopingTests
             Assert.Equal(HttpStatusCode.BadRequest, unknownScope.StatusCode);
         }
 
+        string projectId;
+        using (var createProject = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            "/api/projects",
+            new { name = "Scoped workflow run project" },
+            ownerCsrf))
+        {
+            Assert.Equal(HttpStatusCode.Created, createProject.StatusCode);
+            using var json = JsonDocument.Parse(
+                await createProject.Content.ReadAsStringAsync());
+            projectId = json.RootElement.GetProperty("projectId").GetString()!;
+        }
+
+        using (var startRun = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            "/api/runs",
+            new
+            {
+                projectId,
+                workflowId,
+                version = "1.0.0",
+                inputs = new { brief = new { topic = "Scoped workflow" } },
+            },
+            ownerCsrf))
+        {
+            Assert.Equal(HttpStatusCode.Accepted, startRun.StatusCode);
+            using var json = JsonDocument.Parse(
+                await startRun.Content.ReadAsStringAsync());
+            Assert.False(string.IsNullOrWhiteSpace(
+                json.RootElement.GetProperty("runId").GetString()));
+        }
+
         using var createOrganization = await SendAsync(
             owner,
             HttpMethod.Post,

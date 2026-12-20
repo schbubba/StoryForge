@@ -23,7 +23,8 @@ internal static class WorkflowRunEndpoints
         WorkflowRunApi runs,
         string workflowsDirectory,
         AuditTrail? audit = null,
-        RbacService? rbac = null)
+        RbacService? rbac = null,
+        string? dataDirectory = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(runs);
@@ -106,6 +107,14 @@ internal static class WorkflowRunEndpoints
                         []));
                 }
 
+                if (WorkflowEndpointSupport.RequireActiveOrganization(
+                        context,
+                        rbac,
+                        out var organizationId) is { } organizationProblem)
+                {
+                    return organizationProblem;
+                }
+
                 try
                 {
                     var identity = RbacEndpointSupport.Identity(context);
@@ -116,7 +125,9 @@ internal static class WorkflowRunEndpoints
                             cancellationToken,
                             rbac is null ? ProjectAccess.UserId(context) : null,
                             RbacEndpointSupport.OwnerIdOf(identity),
-                            RbacEndpointSupport.ExecutingServiceIdOf(identity))
+                            RbacEndpointSupport.ExecutingServiceIdOf(identity),
+                            dataDirectory,
+                            organizationId)
                         .ConfigureAwait(false);
                     if (response is null)
                     {

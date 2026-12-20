@@ -792,7 +792,13 @@ public sealed class WebCommand
             connections: connectionService,
             logger: app.Services.GetService<ILoggerFactory>()?
                 .CreateLogger<WorkflowRunApi>());
-        WorkflowRunEndpoints.Map(app, runApi, options.WorkflowsDirectory, auditTrail, rbac);
+        WorkflowRunEndpoints.Map(
+            app,
+            runApi,
+            options.WorkflowsDirectory,
+            auditTrail,
+            rbac,
+            options.DataDirectory);
         WorkflowBuilderEndpoints.Map(
             app,
             new WorkflowBuilderService(
