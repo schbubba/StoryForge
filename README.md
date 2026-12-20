@@ -27,10 +27,8 @@ An approval step can ask for changes: the host then re-opens the earlier
 approval in the same set for a new round. The production package validates, but
 a full media run needs an image, speech, music and effect engine; that run is
 not yet verified. The old short-drama CLI and its review page are not part of
-the current host. The milestone summaries record the earlier work: model and
-provider management (M6),
-packaging and review UI (M7), tools and distribution (milestone #8, closed),
-and security and runtime configuration (milestone #9, closed).
+the current host. The host supports organizations, local users, built-in roles,
+invitations and service identities as described below.
 
 ## What it does
 
@@ -44,6 +42,16 @@ and security and runtime configuration (milestone #9, closed).
   project default for each service kind. Installation defaults stay read-only.
   Safe preferences cover locale, timezone, theme and default provider, model
   and reviewer.
+- **Organizations and roles:** each project belongs to one organization. The
+  installation starts with the default organization `org_local`. Any active
+  human user can create an organization and becomes its Owner. Human users can
+  switch the active organization. Organization Owners and Administrators manage
+  members and invitations; only Owners transfer organization ownership.
+  Built-in roles (`owner`, `administrator`, `manager`, `contributor`,
+  `viewer`) work at organization and project scope. Organization-owned service
+  identities have limited scopes. Project and work resources are isolated to
+  the active organization. See the
+  [organization and RBAC model](docs/design/organization-rbac.md).
 - **Step types:** text and plan steps (`text.generate`, `plan.generate`,
   `text.review`, `text.validate`, `foreach.generate`), deterministic steps
   (`template.render`, `data.select`, `data.collect`, `data.merge`,
@@ -55,10 +63,11 @@ and security and runtime configuration (milestone #9, closed).
   cancelled.
 - **Run records:** `workflow run --out <dir>` writes each step output and a
   `run.json` with the provider, model and request id of every step.
-- **Workflow API:** the `web` host serves projects, workflow discovery and
-  validation, runs, artifacts, exports, connections, preferences, settings, auth
-  and approval decisions. Local mode is loopback-only; Network mode adds TLS,
-  owner login and device pairing.
+- **Workflow API:** the `web` host serves organizations, projects, workflow
+  discovery, validation and the workflow builder, runs, batches, artifacts,
+  exports, connections, preferences, settings, diagnostics, audit and approval
+  decisions. Local mode is loopback-only; Network mode adds TLS, user login and
+  device pairing.
 - **Provider management:** the Python service discovers models, reports
   capability and locality, and enables a provider only after its endpoint passes
   a connection test.
@@ -78,7 +87,7 @@ Clients
                  ▼
 StoryForge.App (.NET 8 host)
     ├── web host                  /api, SSE to browsers, static UI, auth, TLS
-    ├── CLI commands              workflow, project, diagnostics
+    ├── CLI commands              workflow, project, diagnostics, audit
     ├── StoryForge.Conductor      package discovery, validation, run order
     ├── StoryForge.Core           workflow contracts, projects, artifacts
     ├── InferencePlatform.Client  transport, SSE, typed contracts, DI
@@ -87,22 +96,26 @@ StoryForge.App (.NET 8 host)
     │                       ├── inference and media adapters
     │                       └── provider configuration and vault
     ├── audit component           isolated /v1 audit API + loopback listener
-    ├── runs.db / app.db          durable runs, projects, accounts and grants
+    ├── runs.db / app.db          runs, projects, accounts, organizations, roles and grants
     ├── audit.db                  append-only hash-chained security audit trail
     └── workflows/ (input)        portable packages loaded by the host
 ```
 
 - **Clients:** The React web client (`ui/`) is a single-page app served by the
-  `web` host at the same origin. It covers workflows, projects, runs, approvals,
-  batches, artifacts and settings, and uses generated types from
-  `openapi.app.json`. The Capacitor connect shell pairs a mobile device with a
-  host before it loads the same UI. The CLI exposes the `workflow`, `project`,
-  `diagnostics`, `audit` and `web` commands. API tokens let scripts and
-  automation call the host API with scopes.
+  `web` host at the same origin. It covers workflows, the workflow builder,
+  projects, runs, approvals, batches, artifacts, organizations and settings, and
+  uses generated types from `openapi.app.json`. Human users can switch the
+  active organization from the header. The Capacitor connect shell pairs a
+  mobile device with a host before it loads the same UI. The CLI exposes the
+  `workflow`, `project`, `diagnostics`, `audit` and `web` commands. API tokens
+  let scripts and automation call the host API with scopes.
 - **Host:** `StoryForge.App` is the .NET 8 console host and composition root.
   `web` uses ASP.NET Core Kestrel to serve `/api` and the built UI, and it
-  streams run events to browsers over SSE. Local mode is loopback-only; Network
-  mode adds TLS, owner login, sessions, CSRF checks and device pairing.
+  streams run events to browsers over SSE. Local mode is loopback-only and acts
+  as the local owner; Network mode adds TLS, user login, sessions, CSRF checks
+  and device pairing. Every request acts for one human user or service identity,
+  with role permissions and credential scopes enforced. Installation settings,
+  provider credentials and audit access belong only to the installation owner.
 - **Workflow engine:** `StoryForge.Conductor` discovers and validates packages,
   stores runs, orders steps and handles approvals, retries, leases and restart
   recovery. `StoryForge.Core` holds reusable platform primitives, workflow
@@ -115,8 +128,10 @@ StoryForge.App (.NET 8 host)
   defines the provider-neutral contracts; `InferencePlatform.Client` wraps the
   generated Kiota client and supports streaming inference over SSE. The host
   calls the service over HTTP for workflow steps and provider settings.
-- **Storage:** Under `<data>`, `runs.db` holds projects, runs, steps, events,
-  artifacts, approvals, batches and reviews; `app.db` holds the owner account,
+- **Storage:** Under `<data>`, `runs.db` holds projects (with their
+  organization), runs, steps, events, artifacts, approvals, batches and
+  reviews; `app.db` holds users, organizations, role assignments, invitations,
+  active-organization selections, service identities, the owner account,
   sessions, API tokens, preferences, connection metadata and project grants;
   `audit.db` is the separate append-only, hash-chained security audit store.
   Project artifact files and package snapshots live under
@@ -144,7 +159,9 @@ is described in the [UI README](ui/README.md).
 | Prompts | Package `system`, `template` and `format` configuration |
 | Runs | Durable SQLite store, ordered steps, events, approval pause and resume |
 | Run records | `--out` writes per-step outputs and `run.json` with provenance |
-| Workflow API | `web` host for projects, workflows, runs, artifacts, connections, preferences, settings, auth and decisions; loopback-only in local mode, TLS and sign-in in Network mode |
+| Workflow API | `web` host for organizations, projects, workflows, workflow builder, runs, batches, artifacts, exports, connections, preferences, settings, diagnostics, audit, auth and decisions; loopback-only in local mode, TLS and sign-in in Network mode |
+| Organizations and access | Default organization `org_local`; any active human user can create an organization and switch the active one; Owners and Administrators manage members and invitations; Owners transfer organization ownership; organization and project roles (`owner`, `administrator`, `manager`, `contributor`, `viewer`); organization-owned service identities; active-organization isolation |
+| Workflow builder | Create, validate, draft-test and publish workflow packages from the web UI; drafts stay under `<data>/workflow-builder` |
 | User connections | Per-user inference and media connections with metadata, write-only runtime-vault credentials, verification, project grants and project defaults; safe user preferences in Settings |
 | Inference | Mock test harness (`scripts/serve_mock_inference.py`), plus 11 inference and 10 media definitions in the declarative integration catalog, with capability discovery |
 | Inference security | Managed encrypted runtime vault for provider and user connection credentials, opt-in Bearer keys with scopes, SQLite runtime configuration and admin endpoints |
@@ -242,7 +259,7 @@ schemas/                JSON schema for declarative integrations
 scripts/                OpenAPI export, mock service, install and CI helpers
 tests/                  Python unit, integration and mock tests
 workflows/              Declarative workflow packages
-docs/                   Design, service and milestone documentation
+docs/                   Design, service and historical milestone documentation
 openapi.json            Checked-in inference wire contract
 openapi.app.json        Checked-in application API contract
 .github/workflows/ci.yml Required checks for every pull request
@@ -251,38 +268,29 @@ openapi.app.json        Checked-in application API contract
 ## Documentation
 
 - [StoryForge target architecture](docs/design/architecture.md)
+- [Organizations, roles and RBAC](docs/design/organization-rbac.md)
 - [Platform diagnostics and error history](docs/design/diagnostics.md)
 - [Platform security audit service](docs/design/security-audit.md)
-- [Rebrand research and migration plan](docs/design/rebrand-plan.md)
-- [Weekly review cycle](docs/design/weekly-review-cycle.md)
-- [Review cadence and maintainability review](docs/design/review-cadence.md)
 - [Declarative workflow packages](docs/design/declarative-workflows.md)
 - [Workflow packages](workflows/README.md)
+- [Workflow builder](docs/workflow-builder.md)
 - [Declarative integration catalog](docs/design/declarative-integrations.md)
-- [Protected workflows](docs/design/protected-workflows.md)
-- [Label taxonomy (proposal)](docs/design/label-taxonomy.md)
 - [UI](ui/README.md)
 - [.NET application and CLI](dotnet/README.md)
 - [Install, upgrade and roll back](docs/install-and-upgrade.md)
 - [Network security mode](docs/security-network-mode.md)
 - [Python inference service](docs/inference-service.md)
 - [Provider credentials](docs/design/provider-credentials.md)
-- [User ownership and resource layer](docs/design/user-ownership-layer.md)
-- [User settings inventory](docs/design/user-settings-inventory.md)
 - [Integration responsibility model](docs/integration-responsibility-model.md)
 - [Provider acceptance requirements](docs/provider-acceptance-requirements.md)
-- [M9: media production summary](docs/m9-media-production-summary.md)
 - [UI screenshots](docs/reports/ui-screenshots.md)
-- [Tools and distribution summary (milestone #8)](docs/m8-tools-and-distribution-summary.md)
-- [Security and runtime configuration summary (milestone #9)](docs/m8-security-and-runtime-configuration-summary.md)
-- [M6: model and provider management summary](docs/m6-model-and-provider-management-summary.md)
-- [M7: packaging and interface summary](docs/m7-packaging-and-interface-summary.md)
-- [M5: jobs and batch production summary](docs/m5-jobs-and-batches-summary.md)
-- [M4: versions and revisions summary](docs/m4-versions-and-revisions-summary.md)
-- [M3: QA and review summary](docs/m3-qa-and-review-summary.md)
+- [UI icon system](docs/reports/ui-icons.md)
 - [OpenAPI contract](openapi.json)
 - [Application API contract](openapi.app.json)
 - [CI workflow](.github/workflows/ci.yml)
+
+Historical research notes, design proposals and the M3–M9 milestone summaries
+stay under `docs/` for the record.
 
 ## Contributing
 
@@ -306,14 +314,17 @@ branch workflow is in the
   and while authentication is off a non-loopback client is refused. There is no rate limiting, so keep it behind a trusted network rather
   than exposing it directly. The .NET client sends a configured
   `StoryForge:Inference:BearerToken` on every request. The `StoryForge.App web`
-  host is a single-user tool. Local mode does not authenticate visitors and
-  refuses to bind beyond loopback; Network mode adds an owner login, TLS and
-  paired devices, as described in
-  [Network security mode](docs/security-network-mode.md). Setup steps are in the
+  host is one local installation. Local mode does not authenticate visitors and
+  refuses to bind beyond loopback; it acts as the local owner and still applies
+  organization and project roles. Network mode adds user login, TLS, paired
+  devices and additional local users, as described in
+  [Network security mode](docs/security-network-mode.md). Organizations, roles
+  and service identities do not add cloud access or real-time shared editing.
+  Setup steps are in the
   [inference service README](docs/inference-service.md#database-authentication-and-admin-api).
 - Runs execute one at a time from the durable store. A run that waits for
   approval releases the worker; there is no parallel scheduler.
-- User connections, grants and preferences are single-user. The Python runtime
+- User connections, grants and preferences are scoped to one user. The Python runtime
   vault holds provider and connection secrets; host backups exclude
   `inference.db`, the vault and its key and remove connection, grant and
   project-default rows from the copied `app.db`. Project backups also exclude

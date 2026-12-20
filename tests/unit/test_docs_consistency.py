@@ -77,9 +77,3 @@ def test_the_required_rule_matches_the_loader() -> None:
 def test_the_two_m8_milestones_are_numbered() -> None:
     assert "milestone #8" in TOOLS.read_text(encoding="utf-8").splitlines()[0]
     assert "milestone #9" in SECURITY.read_text(encoding="utf-8").splitlines()[0]
-
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "milestone #8, closed" in readme
-    assert readme.index("m8-tools-and-distribution-summary.md") < readme.index(
-        "m8-security-and-runtime-configuration-summary.md"
-    )
