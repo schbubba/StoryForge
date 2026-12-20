@@ -1,10 +1,11 @@
 # M8: Security and Runtime Configuration (milestone #9) — Capability and Coverage Summary
 
-**Status:** Implementation complete and milestone #9 is closed. This is the security
-and runtime configuration milestone, which reused the M8 label; it is separate from
-tools and distribution (milestone #8). This summary describes the delivered Python service code
-and local test coverage; required CI checks are confirmed on the pull request before
-merge.
+**Status:** Historical snapshot. Implementation complete and milestone #9 is
+closed. This is the security and runtime configuration milestone, which reused
+the M8 label; it is separate from tools and distribution (milestone #8). This
+summary records the delivered Python service code and local test coverage;
+later changes are noted below. Required CI checks are confirmed on the pull
+request before merge.
 
 ## What M8 delivered
 
@@ -18,8 +19,10 @@ merge.
   the process environment. The database uses WAL, a versioned schema and
   owner-only file permissions where supported; on Windows an explicit owner-only
   DACL covers the database, WAL, SHM and rollback journal. Invalid stored values
-  fail startup with the failing setting named. Provider API keys are read only
-  from the process environment; stored keys are removed on load, and the
+  fail startup with the failing setting named. At M8, provider API keys were read
+  only from the process environment and stored keys were removed on load. Provider
+  keys now resolve from the managed encrypted vault first with a deprecated
+  environment fallback; see [provider credentials](design/provider-credentials.md). The
   database carries runtime settings and API-key hashes, not provider keys.
 - **API-key authentication (#134).** Authentication is opt-in with
   `INFERENCE_AUTH_ENABLED`. Keys carry `read`, `inference` or `admin` scopes, are

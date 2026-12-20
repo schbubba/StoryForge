@@ -1,8 +1,10 @@
 # M6: Model and Provider Management — Capability and Coverage Summary
 
-**Status:** M6 completed; the implementation merged as PR
-[#130](https://github.com/schbubba/StoryForge/pull/130). This summary describes the
-delivered code and local test coverage.
+**Status:** Historical snapshot. M6 completed; the implementation merged as PR
+[#130](https://github.com/schbubba/StoryForge/pull/130). This summary records
+the delivered code and local test coverage; flags removed later are noted
+below. Current commands are in the
+[.NET application README](../dotnet/README.md).
 
 ## What M6 delivered
 
@@ -38,14 +40,17 @@ single-model sidecar:
 - **Task-aware selection (#61).** Selection criteria carry a `balanced`, `quality`,
   `cost` or `latency` objective and caller-supplied measurements. A quality
   objective with `min_quality_score` excludes unscored and below-threshold models
-  instead of silently falling back to a cheaper model. CLI commands accept
-  `--policy balanced|quality|cost|latency`; a pinned model remains a manual override.
+  instead of silently falling back to a cheaper model. At M6, CLI commands also
+  accepted `--policy balanced|quality|cost|latency`; that flag is no longer
+  present in the current console host. The selection API remains available to
+  direct `/v1/inference` callers.
 - **Provider locality (#68, #69).** `Locality` (`local`, `cloud`, `unknown`) is an
-  explicit provider field and selection supports required and preferred locality;
-  the C# CLI maps
-  `--local-only`, `--prefer-local`, `--cloud-only` and `--prefer-cloud`. A model pin
-  combined with a required locality is a usage error, selection reasons record the
-  locality decision, and stage provenance records locality and the selection policy.
+  explicit provider field and selection supports required and preferred locality.
+  At M6, the C# CLI also mapped `--local-only`, `--prefer-local`, `--cloud-only`
+  and `--prefer-cloud`; those flags are no longer present in the current console
+  host. A model pin combined with a required locality is a usage error, selection
+  reasons record the locality decision, and stage provenance records locality
+  and the selection policy.
 
 ## Verification
 

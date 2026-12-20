@@ -486,8 +486,8 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   traps Tab/Shift+Tab inside, handles Escape and backdrop clicks unless busy,
   disables both buttons and focuses the dialog while busy, and restores focus
   on close. `RunPage` run cancel, `BatchPage` batch cancel, artifact
-  approve/reject and revision accept/reject/rollback use it; archive, restore,
-  and device revoke execute immediately.
+  approve/reject and revision accept/reject/rollback use it; archive and
+  restore execute immediately.
 - Artifact review actions are separate from run decisions. Conflict (409),
   missing artifact content or version (404), and timeout/runtime failures keep
   the draft decision note, rating note or revision instruction in place and
@@ -1005,7 +1005,8 @@ open list. Do not copy generic React advice or duplicate the root process rules.
     remain covered by jsdom tests and CI, not viewed in a browser here.
     Route-transition focus and skip link activation are jsdom-tested rather
     than manually traversed across every screen. Remaining platform and
-    verification gaps are tracked in #674 (native Android/iOS devices).
+    verification gaps are recorded in the
+    [archived mobile-shell research](../docs/research/mobile-shell-device-verification.md).
 - **Browser verification (#675):** Headless Chrome passes at 375x812 and
   1280x900 against the real .NET host with temporary data and a temporary
   scripted inference service on loopback.
@@ -1070,10 +1071,11 @@ open list. Do not copy generic React advice or duplicate the root process rules.
 - **Open question:** StrictMode double-invokes effects in `main.tsx`, while
   tests render without StrictMode. Keep effects cleanup-safe and verify in a
   dev build when adding effect-heavy behavior.
-- **Known #646 audit follow-ups not implemented:** repeated async lifecycle
-  scaffolding; redundant guards/keys (`ArtifactDetail` project mismatch guard,
-  `ProjectActions` `projectIdRef`, preview/diff keys inside already-keyed
-  detail); `ProjectPageContent` still holds artifact-list helpers/markup;
-  duplicated problem-body parsing in `request`/`requestText`; confirmation
-  coverage (see Errors, loading, busy, and confirmation); `PermissionDenied`
-  is used in `SettingsPage`, `RunPage` and `ProjectActions`.
+- **Known UI follow-up debt:** repeated async lifecycle scaffolding; redundant
+  guards/keys (`ArtifactDetail` project mismatch guard, `ProjectActions`
+  `projectIdRef`, preview/diff keys inside already-keyed detail);
+  `ProjectPageContent` still holds artifact-list helpers/markup; confirmation
+  coverage is uneven (archive and restore execute immediately; see Errors,
+  loading, busy, and confirmation). `PermissionDenied` is used
+  across pages and components, and `request`/`requestText` share one error
+  builder.
