@@ -93,9 +93,11 @@ The service never invents a value; the caller supplies measurements.
 
 ### 3.5 Workflow requirements are platform capabilities
 
-`dotnet/src/StoryForge.Core/Workflows/WorkflowCapabilities.cs` lists eight
-platform capabilities, from `text-generation` to `packaging`. A package declares
-them under `requirements.capabilities`. `WorkflowPackageValidator` (near line
+`dotnet/src/StoryForge.Core/Workflows/WorkflowCapabilities.cs` lists nine
+platform capabilities: `text-generation`, `validation`, `templating`,
+`deterministic-transform`, `media-generation`, `media-render`, `evaluation`,
+`approval` and `packaging`. A package declares them under
+`requirements.capabilities`. `WorkflowPackageValidator` (near line
 419) reports `package.capability-missing` when a step needs one that is not
 declared.
 

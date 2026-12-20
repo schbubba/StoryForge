@@ -280,6 +280,9 @@ capability is not present yet or explicitly left for a follow-up.
 | `auth.owner.reset` | host CLI | optional | Local recovery CLI (runs before the audit service starts). |
 | `auth.token.created`, `auth.token.revoked` | host auth | mandatory | API bearer token lifecycle. |
 | `auth.pairing_code.created`, `auth.pairing.confirmed`, `auth.device.revoked` | host auth | mandatory | Device pairing lifecycle; device revoke audited. |
+| `oauth.login.failed` | host OAuth | mandatory | Failed login on `/oauth/login`; no password, raw token or authorization code is recorded. |
+| `oauth.authorization.approved`, `oauth.authorization.denied` | host OAuth | mandatory | Consent approved or refused, plus pre-consent refusals for scope, CSRF, organization change or session scope; client id and, where recorded, organization id and scopes. |
+| `oauth.token.issued`, `oauth.token.revoked`, `oauth.token.denied` | host OAuth | mandatory | Authorization-code exchange, token issue or revocation and failed exchange; client id, organization id, scopes or token id only, never the raw token. |
 | `auth.request.denied` | host gate | optional | Missing/invalid host session or bearer token. |
 | `authorization.request.denied` | host gate | optional | Valid identity without the required host scope. |
 | `auth.api.denied` | Python auth dependency | optional | Missing token (authentication) or insufficient key scope (authorization). |
@@ -294,6 +297,7 @@ capability is not present yet or explicitly left for a follow-up.
 | `artifact.content.read` | host artifacts | mandatory | Reading stored artifact bytes; target is the artifact/version, not content. |
 | `audit.query`, `audit.read`, `audit.export`, `audit.integrity.verified` | host audit API and audit service | optional | Reading audit data itself; query/export filter metadata and counts only. |
 | `audit.retention.purged` | audit store | mandatory | Written in the same transaction as retention deletion. |
+| `mcp.request` | host `/mcp` endpoint | mandatory | Every `/mcp` request, including authentication failures and protocol or limit denials; protocol version, status, client id, organization id, MCP method/name and reason. No token, prompt or request body. |
 | Artifact upload/export/download, project upload, batch download, QA report access | host | deferred | No audit hook yet; artifact content read is covered. |
 | Direct provider model calls / generated content access | Python runtime | deferred | No content or prompt is stored; provider request metadata is not audited as a separate event. |
 

@@ -16,8 +16,9 @@ The words in this document have these meanings:
   and the UI.
 - **Runtime**: the Python service (FastAPI) that runs model inference, media
   engines and workflow step handlers.
-- **Client**: a desktop browser, the Capacitor native shell, the CLI or the MCP
-  gateway.
+- **Client**: a desktop browser, the Capacitor native shell or the MCP gateway.
+  The CLI accesses the local data directory directly and is not a host API
+  client.
 - **Topology**: the placement of the host, the runtime and the clients on
   machines and networks.
 
@@ -126,7 +127,7 @@ Host -> loopback or HTTPS -> Runtime
 ### T4. Remote StoryForge host
 
 ```text
-Browser / native app / CLI / MCP -> HTTPS -> Host
+Browser / native app / MCP -> HTTPS -> Host
 Host -> loopback or HTTPS -> Runtime
 ```
 
@@ -309,10 +310,11 @@ code before the service split exists.
 
 ### 4.1 Shared client contract
 
-The desktop browser, the Capacitor shell, the CLI and the MCP gateway are all
-clients of the same host API. The native app does not run or embed the .NET
-host or the Python runtime. It only loads the host UI and calls host routes.
-There is no separate native backend.
+The desktop browser, the Capacitor shell and the MCP gateway are clients of
+the same host API. The CLI is local only: it reads and writes the data directory
+directly (`--data <dir>`) and does not call a remote host API. The native app
+does not run or embed the .NET host or the Python runtime. It only loads the
+host UI and calls host routes. There is no separate native backend.
 
 The locally served web UI continues to work for a local install without a
 separate server.

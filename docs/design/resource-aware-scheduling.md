@@ -6,10 +6,12 @@ change runtime behavior. It answers issue #286.
 ## 1. Executive summary
 
 StoryForge executes one workflow run at a time. A step that fails ends the run as
-`failed`, and a failed run is terminal. The Python runtime retries a rate-limited
-text call twice inside the step handler, but the host never sees a typed
-"resource unavailable" signal from the workflow-step path. A run therefore cannot
-wait for a quota reset, and the operator cannot see why a call is worth retrying.
+`failed`, and a failed run is terminal until an operator retries it. The Python
+runtime retries a rate-limited text call up to three times inside the step
+handler. The host receives structured diagnostic occurrences with retryable
+metadata, but no provider-neutral resource constraint from the workflow-step
+path. A run therefore cannot wait for a quota reset, and the operator cannot see
+why a call is worth retrying.
 
 The recommendation is one deferred run state, a durable wait record, and a host
 scheduler loop that reads due retries from the run store. The scheduler handles a
@@ -39,38 +41,49 @@ resource wait state. `architecture.md` §7.1 shows `interrupted`; the code does 
 
 ### 2.2 Durable store
 
-`WorkflowRunStore` (`WorkflowRunStore.cs:11`) is the only writer of run state. It
-creates five tables from `WorkflowRunStore.cs:47`: `runs`, `run_steps`,
-`run_events`, `approvals` and `run_artifacts`. `Transition` changes the run
-status and appends one `run_events` row in one transaction. Every event has a
-per-run sequence number, and `GetEvents` returns events after a sequence. A
-deferred state can use the same mechanism: one transition plus a typed event, no
-new writer.
+`WorkflowRunStore` (`WorkflowRunStore.cs:11`) is the only writer of run state. Its
+`Initialize` method creates the core run tables `runs`, `run_steps`, `run_events`,
+`run_leases`, `run_feedback`, `approvals` and `run_artifacts`, plus artifact
+tables (`project_artifacts`, `project_artifact_edges`, `artifact_decisions`,
+`artifact_ratings`, `artifact_revisions`, `artifact_active_versions`) and
+`diagnostic_occurrences`. `Transition` changes the run status and appends one
+`run_events` row in one transaction. Every event has a per-run sequence number,
+and `GetEvents` returns events after a sequence. A deferred state can use the
+same mechanism: one transition plus a typed event, no new writer.
 
 ### 2.3 Execution order and concurrency
 
-`WorkflowRunService.ExecuteAsync` (`WorkflowRunService.cs:63`) takes a
-process-wide semaphore (`WorkflowRunService.cs:23`: `new SemaphoreSlim(1, 1)`).
-One run executes at a time per host process.
+`WorkflowRunService.ExecuteAsync` takes a process-wide semaphore
+(`WorkflowRunService.cs:23`: `new SemaphoreSlim(1, 1)`). One run executes at a
+time per host process. Before execution it takes a lease in `run_leases` with
+`TryAcquireLease`; the default lease is five minutes and is renewed once a
+minute (`DefaultLeaseDuration`, `DefaultLeaseHeartbeat`). A live lease stops a
+second host or a manual resume from running the same run, and an expired lease
+can be taken over.
 
 - `workflow run` executes the run before it returns. The web host starts a run
   from `POST /api/runs` and executes it in the background
   (`WorkflowRunApi.cs:151`).
 - A second request waits on the semaphore in memory. The wait is not durable, and
   a host restart loses it.
-- `ResumeAsync` (`WorkflowRunService.cs:199`) re-executes every `queued` or
-  `running` run, up to 500 rows, once at web startup (`WebCommand.cs:486`).
+- `ResumeAsync` iterates up to 500 runs from `ListRuns(500)` and executes each
+  `queued` or `running` run; `waiting_for_approval` runs stay paused. The web
+  host runs `ResumeLoopAsync` once a minute from startup (`WebCommand.cs:844`),
+  so a lease left by a crashed host is picked up after it expires.
 
-There is no claim of the next run, no queue table and no ordering or fairness
-rule. The architecture document names `RunStore.ClaimNextStep`, but the store has
-no such method.
+There is no durable queue table, next-run claim, ordering or fairness rule. The
+lease only prevents duplicate execution of the same run. The architecture
+document names `RunStore.ClaimNextStep`, but the store has no such method.
 
 ### 2.4 Failure and retry today
 
 A failed step fails the run at once. `ExecuteCoreAsync` records the failed
-attempt, then `Fail` (`WorkflowRunService.cs:715`) moves the run to `failed`.
-`ExecuteCoreAsync` returns early for a terminal run (`WorkflowRunService.cs:214`),
-so a failed run is not executed again. The only retry is a new run.
+attempt, then `Fail` moves the run to `failed`. `ExecuteCoreAsync` returns early
+for a terminal run, so the sweep does not execute a failed run again. The host
+exposes explicit retry routes: `POST /api/runs/{runId}/retry` reopens a failed
+run that has not started a step, and
+`POST /api/runs/{runId}/steps/{stepId}/retry` reopens one failed step and
+continues the run. A new run remains the way to change inputs.
 
 One text step handler retries (`src/inference/workflow/text_handlers.py`):
 
@@ -79,9 +92,12 @@ One text step handler retries (`src/inference/workflow/text_handlers.py`):
   When the error has no delay, successive retries wait 15, 45 and 90 seconds.
 - An error whose delay is above 120 seconds is not retried. A non-retryable
   error, such as an unavailable model, fails at once.
-- After the last try, the handler returns a failed step response with the
-  provider, model and request id when available. The host sees a diagnostic
-  string, not a resource error.
+- After the last try, the handler returns a failed step response with text
+  diagnostics plus structured diagnostic events for earlier retries and the
+  terminal failure. Those events carry the provider error code, `retryable` and
+  safe details including `retry_after_seconds` when present. The conductor
+  records them as occurrences but still treats the step as failed; it does not
+  defer the run.
 
 The transport client has no retry policy by design.
 `dotnet/src/InferencePlatform.Contracts/InferenceServiceOptions.cs:7-11` states
@@ -115,24 +131,31 @@ header.
 
 `WorkflowStepRuntimeClient.ExecuteAsync`
 (`dotnet/src/StoryForge.App/Workflows/WorkflowStepRuntimeClient.cs`) turns a
-non-success HTTP response into a failed `WorkflowStepResponse` with a short text
-diagnostic. The typed error code, the `retryable` flag and the `Retry-After`
-value do not reach the conductor.
+non-success HTTP response into a failed `WorkflowStepResponse` and parses the
+structured `diagnostic_events` array. The runtime's warning and terminal events
+carry the provider error code, the `retryable` flag and safe details such as
+`retry_after_seconds`; the conductor converts them to host occurrences.
 
 The direct inference client is different: `InferenceServiceException` exposes
 `Retryable` and `RetryAfter`
 (`dotnet/src/InferencePlatform.Contracts/InferenceServiceException.cs:50-60`).
-The workflow-step path does not use that client. So the host can see "step
-failed"; it cannot see "the provider is out of quota until 14:20 UTC". A
-scheduler cannot be built on the current signal.
+The workflow-step path does not use that client. The host can now record "the
+provider is out of quota until 14:20 UTC" in occurrence details, but no
+orchestration code reads that value, there is no provider-neutral resource key,
+and the run still ends `failed`. A scheduler cannot be built on the current
+signal.
 
 ## 3. Gaps
 
-1. No durable queue: waiting work lives in an in-memory semaphore.
+1. No durable queue: the execution gate is an in-memory semaphore; leases only
+   prevent duplicate execution.
 2. No deferred state: a temporary constraint and a bad package both end `failed`.
-3. No resource identity: nothing records the constrained provider, model or engine.
-4. No reset time: the upstream `Retry-After` is dropped at two client boundaries.
-5. No host retry policy: the single retry covers text steps only.
+3. No provider-neutral resource constraint: diagnostics record provider and model
+   identifiers, but no generic kind/key for scheduling.
+4. No scheduling use of reset time: `Retry-After` survives in diagnostic details,
+   but the host does not use it to defer or resume.
+5. No automatic host retry policy for resource constraints: manual run and step
+   retry routes exist, and automatic in-step retries cover text steps only.
 6. No visibility: a failed run does not separate "wait" from "fix the input".
 7. No safe substitute decision: provider and model are fixed on the run record.
 
@@ -282,7 +305,11 @@ must separate "the resource never came back" from "the request was invalid".
 
 ## 8. API and configuration
 
-Existing routes stay as they are. The additions are proposals:
+Existing routes stay as they are. `POST /api/runs/{runId}/retry` already retries
+a failed run that has not started a step, and
+`POST /api/runs/{runId}/steps/{stepId}/retry` retries one failed step. Neither
+implements a deferred wait. The additions are proposals and the wait-retry route
+needs a distinct path or explicit extended semantics:
 
 | Method | Path | Purpose |
 |---|---|---|
