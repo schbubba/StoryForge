@@ -26,7 +26,8 @@ def _run_installer(
     script: Path, package: Path, root: Path, arguments: list[str]
 ) -> subprocess.CompletedProcess[str]:
     completed = subprocess.run(
-        [*arguments, "-Package" if script.suffix == ".ps1" else "--package", str(package),
+        [*arguments, str(script),
+         "-Package" if script.suffix == ".ps1" else "--package", str(package),
          "-Root" if script.suffix == ".ps1" else "--root", str(root),
          "-NoStart" if script.suffix == ".ps1" else "--no-start"],
         cwd=ROOT,
