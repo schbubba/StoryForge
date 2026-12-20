@@ -8,89 +8,64 @@ from __future__ import annotations
 
 import hashlib
 import os
-import re
-from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from pydantic import ValidationError
-from starlette.types import Receive, Scope, Send
 
 from .. import __version__
 from ..audit import actor_for_principal, build_event, request_source
 from ..configuration.runtime import (
     runtime_document,
     runtime_settings_from_document,
-    updated_runtime_document,
-    with_config_version,
 )
-from ..configuration.settings import ServiceSettings, normalise_endpoint
+from ..configuration.settings import ServiceSettings
 from ..contracts.diagnostics import ErrorOccurrence
 from ..contracts.exceptions import (
     AuditUnavailableError,
     ConfigurationError,
-    InferenceError,
     InvalidRequestError,
     ProviderAuthenticationError,
     ProviderExecutionError,
-    ProviderNotFoundError,
 )
 from ..contracts.media import MediaRequest, MediaResponse
 from ..contracts.models import HealthReport, HealthStatus, ModelInfo, ProviderInfo
 from ..contracts.requests import InferenceRequest, LoadModelOptions
 from ..contracts.responses import (
     CapabilityReport,
-    ErrorDetail,
     ErrorResponse,
     InferenceResponse,
-    StreamEvent,
-    StreamEventType,
 )
 from ..contracts.version import CONTRACT_VERSION
 from ..integrations import IntegrationCatalog
 from ..media.credentials import media_credential_status
-from ..monitoring.diagnostics import (
-    attach_occurrence,
-    build_error_occurrence,
-    build_occurrence,
-    occurrence_log_extra,
-)
-from ..monitoring.logging import bind_log_context, clear_log_context, get_logger
+from ..monitoring.logging import get_logger
 from ..providers.openai_compatible.verification import check_endpoint
 from ..providers.registration import (
-    check_managed_integrations,
     effective_enabled,
 )
 from ..security import Principal
 from ..services.container import ServiceContainer
-from ..services.inference_service import StreamPreparation
 from ..services.provider_verification import (
     effective_endpoint,
     endpoint_state,
     health_route,
-    probe_headers,
-    probe_timeouts,
-    provider_api_key,
     provider_credential,
     routes_for,
-    same_origin,
 )
 from ..storage.config import (
-    clean_runtime_secret_update,
     redact_runtime_view,
 )
 from ..storage.connections import (
     ConnectionSecretService,
-    ConnectionSecretStatus,
     ConnectionVerificationUnsupportedError,
-    connection_secret_ref,
 )
 from ..storage.credentials import (
     CredentialResolver,
     both_sources_warning,
-    environment_fallback_warning,
 )
 from ..storage.diagnostics import DiagnosticOccurrenceQuery
 from ..storage.keys import ApiScope
@@ -104,6 +79,40 @@ from ..workflow import (
     ArtifactReference,
     WorkflowStepRequest,
     WorkflowStepResult,
+)
+from .auditing import (
+    audit_mandatory as _audit_mandatory,
+)
+from .auditing import (
+    audit_mutation_with_rollback,
+    audit_verification,
+    restore_verification,
+    verification_failure_occurrence,
+)
+from .config_helpers import (
+    apply_admin_config_update,
+    changed_settings,
+    clear_invalidated_verifications,
+    credential_settings,
+    rollback_admin_config,
+    stored_settings,
+    updated_document,
+)
+from .credentials import (
+    IntegrationCredentialSnapshot,
+    apply_integration_credential,
+    connection_credential_status,
+    credential_audit_event,
+    credential_definition,
+    integration_credential_view,
+    restore_connection_credential,
+    restore_integration_credential,
+    snapshot_connection_credential,
+    snapshot_integration_credential,
+    write_credential_with_rollback,
+)
+from .credentials import (
+    connection_id as _connection_id,
 )
 from .dependencies import get_catalog, get_container, require_scope
 from .openapi import STREAM_EVENT_REF
@@ -134,6 +143,14 @@ from .schemas import (
     RuntimeConfigResponse,
     RuntimeConfigUpdateResponse,
     ServiceHealthResponse,
+)
+from .streaming import ReleasingStreamingResponse, stream_event_source
+from .verification import (
+    connection_verification_target,
+    probe_health_route,
+    record_connection_verification,
+    verification_api_key,
+    verification_base_url,
 )
 
 logger = get_logger(__name__)
@@ -544,45 +561,6 @@ def read_workflow_artifact(
     )
 
 
-def _encode_event(event: StreamEvent) -> str:
-    return f"event: {event.type.value}\ndata: {event.model_dump_json()}\n\n"
-
-
-class _ReleasingStreamingResponse(StreamingResponse):
-    """An SSE response that frees its admission slot when it unwinds.
-
-    Starlette never closes ``body_iterator`` itself, so a client that
-    disconnects at a send boundary would otherwise leave the slot to the loop's
-    async-generator finalizer, which can be arbitrarily late.
-    """
-
-    def __init__(
-        self, content: AsyncIterator[str], *, preparation: StreamPreparation
-    ) -> None:
-        super().__init__(
-            content,
-            media_type="text/event-stream",
-            headers={
-                "Cache-Control": "no-cache",
-                "Connection": "keep-alive",
-                "X-Accel-Buffering": "no",
-            },
-        )
-        self._content = content
-        self._preparation = preparation
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        try:
-            await super().__call__(scope, receive, send)
-        finally:
-            # Close the stream first so the provider stops, but release the slot
-            # even when that close is itself cancelled.
-            try:
-                await self._content.aclose()
-            finally:
-                self._preparation.release()
-
-
 @router.post(
     "/inference/stream",
     summary="Stream inference as Server-Sent Events",
@@ -612,76 +590,11 @@ async def infer_stream(
     # Resolve, validate and load before the response starts; after this point a
     # 200 has been sent, so only failures during generation remain stream events.
     preparation = await container.inference.prepare_stream(payload)
-
-    async def event_source() -> AsyncIterator[str]:
-        trace_id = getattr(http_request.state, "trace_id", None) or payload.request_id
-        token = bind_log_context(trace_id=trace_id, request_id=payload.request_id)
-        try:
-            async for event in container.inference.stream(payload, preparation):
-                yield _encode_event(event)
-        except InferenceError as exc:
-            occurrence = build_error_occurrence(
-                exc,
-                operation="inference.stream",
-                source_boundary="inference.service",
-                trace_id=trace_id,
-                request_id=payload.request_id,
-                integration_id=exc.provider_id,
-            )
-            logger.error(
-                "Streaming request failed: %s",
-                exc.message,
-                extra={
-                    "error": exc.code,
-                    "error_message": exc.message,
-                    "provider_id": exc.provider_id,
-                    "model_id": exc.model_id,
-                    "error_details": exc.details,
-                    **occurrence_log_extra(occurrence),
-                },
-            )
-            store = getattr(container, "diagnostic_occurrences", None)
-            recorder = getattr(store, "record", None)
-            if callable(recorder):
-                recorder(occurrence)
-            yield _encode_event(
-                StreamEvent(
-                    type=StreamEventType.ERROR,
-                    request_id=payload.request_id,
-                    error=exc.to_error_detail(),
-                )
-            )
-        except Exception as exc:  # noqa: BLE001 - last-resort stream guard
-            occurrence = build_error_occurrence(
-                exc,
-                code="runtime.unhandled-exception",
-                operation="inference.stream",
-                source_boundary="inference.service",
-                trace_id=trace_id,
-                request_id=payload.request_id,
-            )
-            logger.exception(
-                "Unhandled error while streaming",
-                extra=occurrence_log_extra(occurrence),
-            )
-            store = getattr(container, "diagnostic_occurrences", None)
-            recorder = getattr(store, "record", None)
-            if callable(recorder):
-                recorder(occurrence)
-            yield _encode_event(
-                StreamEvent(
-                    type=StreamEventType.ERROR,
-                    request_id=payload.request_id,
-                    error=ErrorDetail(
-                        code="internal_error", message="Internal server error"
-                    ),
-                )
-            )
-        finally:
-            clear_log_context(token)
-
     try:
-        return _ReleasingStreamingResponse(event_source(), preparation=preparation)
+        return ReleasingStreamingResponse(
+            stream_event_source(container, payload, preparation, http_request),
+            preparation=preparation,
+        )
     except BaseException:
         # The slot is held for the stream's lifetime; never leak it when the
         # response cannot be built.
@@ -747,16 +660,6 @@ def _require_diagnostic_store(container: ServiceContainer):
     return store
 
 
-def _updated_document(
-    container: ServiceContainer, stored: dict | None, supplied: dict
-) -> dict:
-    """The complete document an update produces, or an ``invalid_request`` (400)."""
-    try:
-        return updated_runtime_document(stored, container.settings, supplied)
-    except ConfigurationError as exc:
-        raise InvalidRequestError(exc.message, details=exc.details) from exc
-
-
 def _config_view(document: dict) -> RuntimeConfig:
     """Validate a stored document against the API schema, not just the settings."""
     try:
@@ -781,15 +684,6 @@ def _require_verifications(container: ServiceContainer) -> IntegrationVerificati
             status_code=503, detail="The configuration database is not available"
         )
     return container.verifications
-
-
-def _stored_settings(
-    container: ServiceContainer, stored: dict | None
-) -> ServiceSettings:
-    """The settings a restart would use, from the stored document."""
-    return runtime_settings_from_document(
-        container.settings, _updated_document(container, stored, {})
-    )
 
 
 def _inference_definition(catalog: IntegrationCatalog, integration_id: str):
@@ -877,53 +771,6 @@ def _public_config_view(definition) -> list[PublicConfigFieldView]:
     ]
 
 
-def _credential_settings(container: ServiceContainer) -> ServiceSettings:
-    if container.config_store is None:
-        return container.settings
-    return _stored_settings(container, container.config_store.load())
-
-
-def _connection_id(connection_id: str) -> str:
-    try:
-        connection_secret_ref(connection_id)
-    except ValueError as error:
-        raise InvalidRequestError(
-            "The connection id is invalid",
-            details={"connection_id": connection_id},
-        ) from error
-    return connection_id
-
-
-def _connection_credential_status(
-    status: ConnectionSecretStatus,
-) -> IntegrationCredentialStatusResponse:
-    return IntegrationCredentialStatusResponse(
-        api_key_set=status.secret_set,
-        api_key_source="managed" if status.secret_set else "unset",
-        restart_required=status.restart_required,
-        warning=status.warning,
-    )
-
-
-def _credential_definition(catalog: IntegrationCatalog, integration_id: str):
-    if len(integration_id) > 128 or _INTEGRATION_ID.fullmatch(integration_id) is None:
-        raise InvalidRequestError(
-            "The integration id is invalid",
-            details={"field": "integration_id"},
-        )
-    for kind in ("inference", "media"):
-        loaded = catalog.get(kind, integration_id)
-        if loaded is not None:
-            return loaded.definition
-    raise HTTPException(
-        status_code=404,
-        detail=f"Integration '{integration_id}' was not found",
-    )
-
-
-_INTEGRATION_ID = re.compile(r"^[a-z0-9][a-z0-9-]*$")
-
-
 def _media_integration_views(
     catalog: IntegrationCatalog,
     credential_resolver: CredentialResolver | None = None,
@@ -954,117 +801,6 @@ def _media_integration_views(
             )
         )
     return views
-
-
-def _check_verification(
-    container: ServiceContainer,
-    catalog: IntegrationCatalog,
-    stored: dict | None,
-    supplied: dict,
-    after: ServiceSettings,
-) -> list[str]:
-    """Refuse an enable the endpoint has not passed, and list stale records.
-
-    A provider that a request turns on, or whose endpoint a request moves, needs
-    a successful test of the endpoint that request would leave in place. A
-    record that no longer describes the configuration is returned so the caller
-    clears it after the document is saved.
-    """
-    verifications = container.verifications
-    if verifications is None:
-        return []
-    before = _stored_settings(container, stored)
-    submitted = supplied.get("providers") or {}
-    invalidated: list[str] = []
-    for loaded in catalog.for_kind("inference"):
-        definition = loaded.definition
-        name = definition.id
-        state_before = endpoint_state(loaded, before, None, os.environ)
-        state_after = endpoint_state(loaded, after, verifications, os.environ)
-        # Enablement has two channels: the managed map and a legacy group's own
-        # ``enabled`` flag. Reading the effective value keeps the gate on the
-        # same path registration takes.
-        enabled_before = effective_enabled(definition, before)
-        enabled_after = effective_enabled(definition, after)
-        moved = state_before.base_url != state_after.base_url
-        turned_on = enabled_after and not enabled_before
-        # A key the request leaves unchanged would follow the endpoint. A key it
-        # supplies, replaces or removes does not carry the old secret away.
-        key_before = provider_api_key(
-            definition,
-            before,
-            os.environ,
-            credential_resolver=container.credential_resolver,
-        )
-        key_after = provider_api_key(
-            definition,
-            after,
-            os.environ,
-            credential_resolver=container.credential_resolver,
-        )
-        key_carried = key_after is not None and key_after == key_before
-        verification = state_after.verification
-        needs_pass = enabled_after and (
-            turned_on or submitted.get(name) is True or moved
-        )
-        if needs_pass and verification is None:
-            raise InvalidRequestError(
-                (
-                    f"Integration '{name}' has not passed endpoint verification; "
-                    "test the connection before enabling or moving it"
-                ),
-                    details={
-                        "definition": name,
-                        "field": (
-                            f"integration_endpoints.{name}"
-                            if moved
-                            else f"providers.{name}"
-                        ),
-                    },
-                )
-        if key_carried and (needs_pass or moved):
-            if verification is None or not verification.credential_sent:
-                raise InvalidRequestError(
-                    (
-                        f"Integration '{name}' has not passed a verification that "
-                        "used its credential; "
-                        + (
-                            "remove or replace the credential before moving its endpoint"
-                            if moved
-                            else "test the endpoint with its credential before enabling it"
-                        )
-                    ),
-                    details={
-                        "definition": name,
-                        "field": (
-                            f"integration_endpoints.{name}"
-                            if moved
-                            else f"providers.{name}"
-                        ),
-                    },
-                )
-        if state_after.stale:
-            invalidated.append(name)
-    return invalidated
-
-
-def _changed_settings(config: RuntimeConfig) -> list[str]:
-    """The supplied setting paths, including one level of nested section."""
-    changed: set[str] = set()
-    for name in config.model_fields_set:
-        value = getattr(config, name)
-        if isinstance(value, dict):
-            if value:
-                changed.update(f"{name}.{key}" for key in value)
-            else:
-                changed.add(name)
-            continue
-        nested = getattr(value, "model_fields_set", None)
-        if nested:
-            changed.update(f"{name}.{field}" for field in nested)
-        else:
-            changed.add(name)
-    return sorted(changed)
 
 
 def _actor(principal: Principal) -> dict[str, object]:
@@ -1105,26 +841,6 @@ async def _audit_preflight(
     """Validate producer, store and event before a sensitive mutation."""
     if container.audit is not None:
         await container.audit.preflight(event)
-
-
-async def _audit_mandatory(container: ServiceContainer, event: dict) -> None:
-    if container.audit is not None:
-        await container.audit.emit_mandatory(event)
-
-
-def _restore_verification(verifications, integration_id, previous) -> None:
-    """Restore the readiness gate after a failed mandatory audit write."""
-    if previous is None:
-        verifications.clear(integration_id)
-        return
-    verifications.record(
-        integration_id,
-        base_url=previous.base_url,
-        health_method=previous.health_method,
-        health_path=previous.health_path,
-        verified_at=previous.verified_at,
-        credential_sent=previous.credential_sent,
-    )
 
 
 async def _audit_best_effort(container: ServiceContainer, event: dict) -> None:
@@ -1435,7 +1151,7 @@ async def get_admin_config(
 ) -> RuntimeConfigResponse:
     store = _require_config_store(container)
     stored = store.load()
-    document = _updated_document(container, stored, {})
+    document = updated_document(container, stored, {})
     redacted, redacted_fields = redact_runtime_view(document, stored)
     settings_now = runtime_settings_from_document(container.settings, document)
     credential_restart_required = container.credential_resolver.restart_required
@@ -1470,6 +1186,7 @@ async def put_admin_config(
     catalog: IntegrationCatalog = Depends(get_catalog),
     principal: Principal = Depends(require_scope(ApiScope.ADMIN)),
 ) -> RuntimeConfigUpdateResponse:
+    changed_paths = changed_settings(config)
     await _audit_preflight(
         container,
         _audit_draft(
@@ -1480,88 +1197,52 @@ async def put_admin_config(
             "update",
             target_type="runtime_config",
             target_id="runtime",
-            metadata={"changedSettings": _changed_settings(config)},
+            metadata={"changedSettings": changed_paths},
         ),
     )
     store = _require_config_store(container)
     invalidated: list[str] = []
-
-    def apply(stored: dict | None) -> tuple[dict, dict]:
-        # Only the supplied fields are serialised, so a client can send the one
-        # setting it changes; the rest of the stored document is kept, field by
-        # field, including inside a provider section. ``null`` clears a setting.
-        raw_supplied = config.model_dump(mode="json", exclude_unset=True)
-        # Provider credentials are not stored in this document. A placeholder
-        # or null is a no-op; a plaintext key is rejected and points the caller
-        # at the write-only credential endpoint instead of the environment.
-        supplied, rejected_secrets = clean_runtime_secret_update(raw_supplied)
-        if rejected_secrets:
-            raise InvalidRequestError(
-                "Provider API keys are not set through /v1/admin/config; use "
-                "PUT /v1/admin/integrations/{integration_id}/credential or set "
-                "the provider environment variable and restart",
-                details={"setting": rejected_secrets[0]},
-            )
-        # Persist the validated, complete document, so GET returns exactly what
-        # took effect and cleared settings cannot fall back to the environment.
-        # The store strips provider credentials before the write.
-        document = _updated_document(container, stored, supplied)
-        candidate = runtime_settings_from_document(container.settings, document)
-        try:
-            check_managed_integrations(candidate, catalog)
-        except ConfigurationError as exc:
-            raise InvalidRequestError(exc.message, details=exc.details) from exc
-        invalidated.extend(
-            _check_verification(container, catalog, stored, supplied, candidate)
-        )
-        return with_config_version(document), document
-
-    def clear(connection, _document: dict) -> None:
-        verifications = container.verifications
-        if verifications is None:
-            return
-        for name in invalidated:
-            verifications.clear(name, connection=connection)
-
     previous_document = store.load()
     previous_verifications = (
         container.verifications.snapshot()
         if container.verifications is not None
         else {}
     )
-    updated_at, document = store.update(apply, after_save=clear)
-    try:
-        await _audit_mandatory(
+    updated_at, document = store.update(
+        partial(apply_admin_config_update, config, container, catalog, invalidated),
+        after_save=partial(
+            clear_invalidated_verifications, container, invalidated
+        ),
+    )
+    await audit_mutation_with_rollback(
+        container,
+        build_event(
+            "config.updated",
+            "administration",
+            "update",
+            actor=actor_for_principal(principal),
+            target_type="runtime_config",
+            target_id="runtime",
+            metadata={
+                "changedSettings": changed_paths,
+                "invalidatedIntegrations": invalidated,
+            },
+            source=request_source(http_request),
+        ),
+        partial(
+            rollback_admin_config,
+            store,
             container,
-            build_event(
-                "config.updated",
-                "administration",
-                "update",
-                actor=actor_for_principal(principal),
-                target_type="runtime_config",
-                target_id="runtime",
-                metadata={
-                    "changedSettings": _changed_settings(config),
-                    "invalidatedIntegrations": invalidated,
-                },
-                source=request_source(http_request),
-            ),
-        )
-    except AuditUnavailableError:
-        store.restore(previous_document)
-        if container.verifications is not None:
-            for name in invalidated:
-                _restore_verification(
-                    container.verifications,
-                    name,
-                    previous_verifications.get(name),
-                )
-        raise
+            previous_document,
+            invalidated,
+            previous_verifications,
+        ),
+    )
     logger.info(
         "Runtime configuration updated through the admin API",
         extra={
             **_actor(principal),
-            "changed_settings": _changed_settings(config),
+            "changed_settings": changed_paths,
             "invalidated_integrations": invalidated,
         },
     )
@@ -1613,90 +1294,58 @@ async def verify_integration(
             details={"definition": integration_id},
         )
     store = _require_config_store(container)
-    settings_now = _stored_settings(container, store.load())
-
-    candidate = None if request is None else request.base_url
-    if candidate is not None:
-        try:
-            base_url = normalise_endpoint(candidate)
-        except ValueError as exc:
-            raise InvalidRequestError(
-                f"Integration '{integration_id}' has an unusable base_url: {exc}",
-                details={"definition": integration_id, "field": "base_url"},
-            ) from exc
-    else:
-        base_url = effective_endpoint(loaded, settings_now, os.environ)
-    if base_url is None:
-        raise InvalidRequestError(
-            f"Integration '{integration_id}' has no endpoint to test",
-            details={"definition": integration_id, "field": "base_url"},
-        )
-
-    # A test must not turn admin access into a credential probe of another host:
-    # the configured key is sent only to the host the definition is configured for.
-    configured = effective_endpoint(loaded, settings_now, os.environ)
-    api_key = provider_api_key(
-        definition,
-        settings_now,
-        os.environ,
-        credential_resolver=container.credential_resolver,
+    settings_now = stored_settings(container, store.load())
+    base_url = verification_base_url(
+        loaded, definition, request, settings_now, integration_id
     )
-    if candidate is not None and (
-        configured is None or not same_origin(base_url, configured)
-    ):
-        # A different scheme, host or port must not receive the configured key.
-        api_key = None
-
+    api_key = verification_api_key(
+        container, loaded, definition, request, base_url, settings_now
+    )
     method, path = health_route(definition)
 
     async def audit_outcome(
         outcome: str, severity: str, status_code: int | None = None
     ) -> None:
-        metadata = {
+        metadata: dict[str, Any] = {
             "healthRoute": f"{method} {path}",
             "credentialSent": api_key is not None,
         }
         if status_code is not None:
             metadata["statusCode"] = status_code
-        await _audit_mandatory(
+        await audit_verification(
             container,
-            build_event(
-                "integration.verified",
-                "administration",
-                "verify",
-                actor=actor_for_principal(principal),
-                target_type="integration",
-                target_id=integration_id,
-                outcome=outcome,
-                severity=severity,
-                metadata=metadata,
-                source=request_source(http_request),
-            ),
+            principal,
+            http_request,
+            event_type="integration.verified",
+            target_type="integration",
+            target_id=integration_id,
+            outcome=outcome,
+            severity=severity,
+            metadata=metadata,
         )
 
-    try:
-        check = await check_endpoint(
-            base_url=base_url,
-            # The adapter's own headers, so a definition is tested the way its
-            # adapter sends: a bearer token for most, a key header for Anthropic.
-            headers=probe_headers(definition, api_key),
-            routes=routes_for(definition),
-            provider_id=definition.id,
-            provider_name=definition.name,
-            **probe_timeouts(loaded, settings_now, os.environ),
-        )
-    except InferenceError as error:
-        await audit_outcome("failure", "warning")
-        occurrence = build_error_occurrence(
-            error,
-            code="integration.verification-failed",
-            operation="integration.verify",
-            source_boundary="integration.catalog",
-            provider_id=integration_id,
-            integration_id=integration_id,
-        )
-        attach_occurrence(error, occurrence)
-        raise
+    check = await probe_health_route(
+        container,
+        principal,
+        http_request,
+        loaded=loaded,
+        definition=definition,
+        settings_now=settings_now,
+        base_url=base_url,
+        credential=api_key,
+        routes=routes_for(definition),
+        operation="integration.verify",
+        integration_id=integration_id,
+        connection_id=None,
+        event_type="integration.verified",
+        target_type="integration",
+        target_id=integration_id,
+        failure_metadata=lambda _error: {
+            "healthRoute": f"{method} {path}",
+            "credentialSent": api_key is not None,
+        },
+        check=check_endpoint,
+    )
     if check.status_code != 200:
         await audit_outcome("failure", "warning", check.status_code)
         if check.status_code in (401, 403):
@@ -1712,19 +1361,15 @@ async def verify_integration(
                 ),
                 provider_id=integration_id,
             )
-        occurrence = build_error_occurrence(
+        verification_failure_occurrence(
             error,
-            code="integration.verification-failed",
             operation="integration.verify",
-            source_boundary="integration.catalog",
-            provider_id=integration_id,
             integration_id=integration_id,
             details={
                 "http_status": check.status_code,
                 "status_code": check.status_code,
             },
         )
-        attach_occurrence(error, occurrence)
         raise error
     previous_verification = verifications.get(integration_id)
     record = verifications.record(
@@ -1734,27 +1379,29 @@ async def verify_integration(
         health_path=path,
         credential_sent=api_key is not None,
     )
-    try:
-        await _audit_mandatory(
-            container,
-            build_event(
-                "integration.verified",
-                "administration",
-                "verify",
-                actor=actor_for_principal(principal),
-                target_type="integration",
-                target_id=integration_id,
-                metadata={
-                    "healthRoute": f"{method} {path}",
-                    "credentialSent": api_key is not None,
-                    "statusCode": check.status_code,
-                },
-                source=request_source(http_request),
-            ),
-        )
-    except AuditUnavailableError:
-        _restore_verification(verifications, integration_id, previous_verification)
-        raise
+    await audit_mutation_with_rollback(
+        container,
+        build_event(
+            "integration.verified",
+            "administration",
+            "verify",
+            actor=actor_for_principal(principal),
+            target_type="integration",
+            target_id=integration_id,
+            metadata={
+                "healthRoute": f"{method} {path}",
+                "credentialSent": api_key is not None,
+                "statusCode": check.status_code,
+            },
+            source=request_source(http_request),
+        ),
+        partial(
+            restore_verification,
+            verifications,
+            integration_id,
+            previous_verification,
+        ),
+    )
     logger.info(
         "Integration endpoint verified",
         extra={
@@ -1790,6 +1437,8 @@ async def put_integration_credential(
     principal: Principal = Depends(require_scope(ApiScope.ADMIN)),
 ) -> IntegrationCredentialStatusResponse:
     """Write or remove one credential; the response never carries its value."""
+    action = "remove" if request.api_key is None else "set"
+    credential_action = "removed" if request.api_key is None else "set"
     await _audit_preflight(
         container,
         _audit_draft(
@@ -1797,12 +1446,12 @@ async def put_integration_credential(
             http_request,
             "integration.credential.updated",
             "credentials",
-            "remove" if request.api_key is None else "set",
+            action,
             target_type="integration",
             target_id=integration_id,
         ),
     )
-    definition = _credential_definition(catalog, integration_id)
+    definition = credential_definition(catalog, integration_id)
     if not any(
         field.name == "api_key" and field.secret for field in definition.auth.fields
     ):
@@ -1810,98 +1459,47 @@ async def put_integration_credential(
             f"Integration '{integration_id}' does not accept a credential",
             details={"definition": integration_id},
         )
-    store = container.secret_store
-    if store is None:
-        raise HTTPException(
-            status_code=503, detail="The credential vault is not available"
+
+    def apply_credential(
+        previous: IntegrationCredentialSnapshot,
+    ) -> tuple[bool, str, str | None, bool]:
+        removed = apply_integration_credential(
+            container, integration_id, request.api_key, previous
         )
+        return integration_credential_view(container, definition, removed)
 
-    previous_secret = store.read(integration_id)
-    removed = False
-    if request.api_key is None:
-        removed = store.delete(integration_id)
-    else:
-        store.set(integration_id, request.api_key)
-
-    previous_verification = (
-        container.verifications.get(integration_id)
-        if container.verifications is not None
-        else None
-    )
-    container.discovery.invalidate_health(integration_id)
-    if container.verifications is not None:
-        container.verifications.clear(integration_id)
-    if container.models is not None:
-        container.models.invalidate(integration_id)
-
-    status = media_credential_status(
-        definition,
-        environ=os.environ,
-        credential_resolver=container.credential_resolver,
-    ) if definition.kind == "media" else None
-    if status is not None:
-        api_key_set = status.api_key_set
-        api_key_source = status.api_key_source
-        warning = status.warning
-    else:
-        resolved = provider_credential(
-            definition,
-            _credential_settings(container),
-            os.environ,
-            credential_resolver=container.credential_resolver,
-        )
-        api_key_set = resolved.api_key is not None
-        api_key_source = resolved.source
-        warning = (
-            both_sources_warning() if resolved.ignored_environment else None
-        )
-    if removed and api_key_source == "environment":
-        warning = environment_fallback_warning()
-
-    restart_required = (
-        container.credential_resolver.restart_required
-        if container.credential_resolver is not None
-        else False
-    )
-    try:
-        await _audit_mandatory(
+    api_key_set, api_key_source, warning, restart_required = (
+        await write_credential_with_rollback(
             container,
-            build_event(
-                "integration.credential.updated",
-                "credentials",
-                "remove" if request.api_key is None else "set",
-                actor=actor_for_principal(principal),
+            snapshot=partial(
+                snapshot_integration_credential, container, integration_id
+            ),
+            write=apply_credential,
+            audit_event=lambda credential: credential_audit_event(
+                principal,
+                http_request,
+                event_type="integration.credential.updated",
+                action=action,
                 target_type="integration",
                 target_id=integration_id,
                 metadata={
-                    "credentialAction": "removed" if request.api_key is None else "set",
-                    "apiKeySet": api_key_set,
-                    "apiKeySource": api_key_source,
-                    "restartRequired": restart_required,
+                    "credentialAction": credential_action,
+                    "apiKeySet": credential[0],
+                    "apiKeySource": credential[1],
+                    "restartRequired": credential[3],
                 },
-                source=request_source(http_request),
+            ),
+            restore=partial(
+                restore_integration_credential, container, integration_id
             ),
         )
-    except AuditUnavailableError:
-        if previous_secret is None:
-            store.delete(integration_id)
-        else:
-            store.set(integration_id, previous_secret)
-        container.discovery.invalidate_health(integration_id)
-        if container.verifications is not None:
-            _restore_verification(
-                container.verifications, integration_id, previous_verification
-            )
-        if container.models is not None:
-            container.models.invalidate(integration_id)
-        raise
-
+    )
     logger.info(
         "Integration credential updated through the admin API",
         extra={
             **_actor(principal),
             "integration_id": integration_id,
-            "credential_action": "removed" if request.api_key is None else "set",
+            "credential_action": credential_action,
             "api_key_set": api_key_set,
             "api_key_source": api_key_source,
             "restart_required": restart_required,
@@ -1930,7 +1528,7 @@ async def get_connection_credential(
     status = ConnectionSecretService(container.secret_store).status(
         _connection_id(connection_id)
     )
-    return _connection_credential_status(status)
+    return connection_credential_status(status)
 
 
 @router.put(
@@ -1947,6 +1545,8 @@ async def put_connection_credential(
     principal: Principal = Depends(require_scope(ApiScope.ADMIN)),
 ) -> IntegrationCredentialStatusResponse:
     """Write or remove one connection credential; the response never carries it."""
+    action = "remove" if request.api_key is None else "set"
+    credential_action = "removed" if request.api_key is None else "set"
     await _audit_preflight(
         container,
         _audit_draft(
@@ -1954,52 +1554,47 @@ async def put_connection_credential(
             http_request,
             "connection.credential.updated",
             "credentials",
-            "remove" if request.api_key is None else "set",
+            action,
             target_type="connection",
             target_id=connection_id,
         ),
     )
     connection_id = _connection_id(connection_id)
-    if container.secret_store is None:
-        raise HTTPException(
-            status_code=503, detail="The credential vault is not available"
-        )
-    service = ConnectionSecretService(container.secret_store)
-    previous_secret = container.secret_store.read(connection_secret_ref(connection_id))
-    status = service.set(connection_id, request.api_key)
-    try:
-        await _audit_mandatory(
-            container,
-            build_event(
-                "connection.credential.updated",
-                "credentials",
-                "remove" if request.api_key is None else "set",
-                actor=actor_for_principal(principal),
-                target_type="connection",
-                target_id=connection_id,
-                metadata={
-                    "credentialAction": "removed" if request.api_key is None else "set",
-                    "apiKeySet": status.secret_set,
-                    "restartRequired": status.restart_required,
-                },
-                source=request_source(http_request),
-            ),
-        )
-    except AuditUnavailableError:
-        service.set(connection_id, previous_secret)
-        raise
+    status = await write_credential_with_rollback(
+        container,
+        snapshot=partial(
+            snapshot_connection_credential, container, connection_id
+        ),
+        write=lambda previous: previous.service.set(
+            connection_id, request.api_key
+        ),
+        audit_event=lambda credential: credential_audit_event(
+            principal,
+            http_request,
+            event_type="connection.credential.updated",
+            action=action,
+            target_type="connection",
+            target_id=connection_id,
+            metadata={
+                "credentialAction": credential_action,
+                "apiKeySet": credential.secret_set,
+                "restartRequired": credential.restart_required,
+            },
+        ),
+        restore=partial(restore_connection_credential, connection_id),
+    )
     logger.info(
         "Connection credential updated through the admin API",
         extra={
             **_actor(principal),
             "connection_id": connection_id,
             "secret_ref": status.secret_ref,
-            "credential_action": "removed" if request.api_key is None else "set",
+            "credential_action": credential_action,
             "api_key_set": status.secret_set,
             "restart_required": status.restart_required,
         },
     )
-    return _connection_credential_status(status)
+    return connection_credential_status(status)
 
 
 @router.post(
@@ -2030,150 +1625,69 @@ async def verify_connection(
             metadata={"serviceKind": request.service_kind},
         ),
     )
-    connection_id = _connection_id(connection_id)
-    kind, _, integration_id = request.service_kind.partition(":")
-    loaded = catalog.get(kind, integration_id)
-    if loaded is None:
-        raise ProviderNotFoundError(
-            f"Integration '{integration_id}' was not found",
-            provider_id=integration_id,
-        )
-    definition = loaded.definition
-    if definition.endpoint is None or definition.protocol == "none":
-        raise ConnectionVerificationUnsupportedError(
-            f"Integration '{integration_id}' has no endpoint to verify",
-            details={"service_kind": request.service_kind},
-        )
-    if not any(
-        capability.id == "health" and capability.path
-        for capability in definition.capabilities
-    ):
-        raise ConnectionVerificationUnsupportedError(
-            f"Integration '{integration_id}' declares no health route",
-            details={"service_kind": request.service_kind},
-        )
-    try:
-        routes = routes_for(definition)
-        method, path = health_route(definition)
-    except ConfigurationError as error:
-        raise ConnectionVerificationUnsupportedError(
-            f"Integration '{integration_id}' declares no usable health route",
-            details={"service_kind": request.service_kind},
-        ) from error
-
+    target = connection_verification_target(
+        connection_id, request.service_kind, catalog
+    )
+    connection_id, integration_id, loaded, definition, routes, method, path = target
     secret = ConnectionSecretService(container.secret_store).resolve(connection_id)
-    settings_now = _credential_settings(container)
+    settings_now = credential_settings(container)
     base_url = effective_endpoint(loaded, settings_now, os.environ)
     if base_url is None:
         raise ConnectionVerificationUnsupportedError(
             f"Integration '{integration_id}' has no endpoint to verify",
             details={"service_kind": request.service_kind},
         )
-    try:
-        check = await check_endpoint(
-            base_url=base_url,
-            headers=probe_headers(definition, secret),
-            routes=routes,
-            provider_id=definition.id,
-            provider_name=definition.name,
-            **probe_timeouts(loaded, settings_now, os.environ),
-        )
-    except InferenceError as error:
-        await _audit_mandatory(
-            container,
-            build_event(
-                "connection.verified",
-                "administration",
-                "verify",
-                actor=actor_for_principal(principal),
-                target_type="connection",
-                target_id=connection_id,
-                outcome="failure",
-                severity="warning",
-                metadata={
-                    "serviceKind": request.service_kind,
-                    "errorCode": error.code,
-                },
-                source=request_source(http_request),
-            ),
-        )
-        occurrence = build_error_occurrence(
-            error,
-            code="integration.verification-failed",
-            operation="connection.verify",
-            source_boundary="integration.catalog",
-            provider_id=integration_id,
-            integration_id=integration_id,
-            connection_id=connection_id,
-        )
-        attach_occurrence(error, occurrence)
-        raise
+    check = await probe_health_route(
+        container,
+        principal,
+        http_request,
+        loaded=loaded,
+        definition=definition,
+        settings_now=settings_now,
+        base_url=base_url,
+        credential=secret,
+        routes=routes,
+        operation="connection.verify",
+        integration_id=integration_id,
+        connection_id=connection_id,
+        event_type="connection.verified",
+        target_type="connection",
+        target_id=connection_id,
+        failure_metadata=lambda error: {
+            "serviceKind": request.service_kind,
+            "errorCode": error.code,
+        },
+        check=check_endpoint,
+    )
     passed = check.status_code == 200
     checked_at = datetime.now(UTC)
-    log_extra = {
-        **_actor(principal),
-        "connection_id": connection_id,
-        "service_kind": request.service_kind,
-        "health_route": f"{method} {path}",
-        "passed": passed,
-        "status_code": check.status_code,
-        "latency_ms": check.latency_ms,
-    }
-    await _audit_mandatory(
+    await audit_verification(
         container,
-        build_event(
-            "connection.verified",
-            "administration",
-            "verify",
-            actor=actor_for_principal(principal),
-            target_type="connection",
-            target_id=connection_id,
-            outcome="success" if passed else "failure",
-            severity="info" if passed else "warning",
-            metadata={
-                "serviceKind": request.service_kind,
-                "healthRoute": f"{method} {path}",
-                "passed": passed,
-                "statusCode": check.status_code,
-            },
-            source=request_source(http_request),
-        ),
+        principal,
+        http_request,
+        event_type="connection.verified",
+        target_type="connection",
+        target_id=connection_id,
+        outcome="success" if passed else "failure",
+        severity="info" if passed else "warning",
+        metadata={
+            "serviceKind": request.service_kind,
+            "healthRoute": f"{method} {path}",
+            "passed": passed,
+            "statusCode": check.status_code,
+        },
     )
-    if passed:
-        logger.info("Connection verified through the admin API", extra=log_extra)
-    else:
-        occurrence = build_occurrence(
-            severity="warning",
-            code="integration.verification-failed",
-            operation="connection.verify",
-            message=(
-                f"Integration '{integration_id}' connection verification returned "
-                f"HTTP {check.status_code}"
-            ),
-            source_boundary="integration.catalog",
-            provider_id=integration_id,
-            integration_id=integration_id,
-            connection_id=connection_id,
-            details={
-                "http_status": check.status_code,
-                "status_code": check.status_code,
-            },
-        )
-        logger.warning(
-            "Connection verified through the admin API",
-            extra={
-                **log_extra,
-                "diagnostic_code": occurrence.code,
-                "category": occurrence.category.value,
-                "source_boundary": occurrence.source_boundary.value,
-                "occurrence_id": occurrence.occurrence_id,
-                "fingerprint": occurrence.fingerprint,
-            },
-        )
-        store = container.diagnostic_occurrences
-        recorder = getattr(store, "record", None)
-        if callable(recorder):
-            recorder(occurrence)
+    record_connection_verification(
+        container,
+        actor=_actor(principal),
+        passed=passed,
+        integration_id=integration_id,
+        connection_id=connection_id,
+        service_kind=request.service_kind,
+        health_route=f"{method} {path}",
+        status_code=check.status_code,
+        latency_ms=check.latency_ms,
+    )
     return ConnectionVerificationResponse(
         service_kind=request.service_kind,
         passed=passed,
