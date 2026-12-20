@@ -10,6 +10,7 @@ bridge listens only on a loopback ephemeral port and has no public listener.
 Related documents: [declarative workflow packages](declarative-workflows.md),
 [declarative integration catalog](declarative-integrations.md),
 [organization and RBAC](organization-rbac.md),
+[workflow organization scoping](workflow-organization-scoping.md),
 [network security mode](../security-network-mode.md),
 [Python inference service](../inference-service.md), and
 [target architecture](architecture.md).
@@ -213,11 +214,14 @@ are audited and redact credentials.
   catalog.
 - `get_workflow` and `resources/read` call
   `GET /api/workflows/{id}/{version}`.
-- A workflow published through the workflow builder becomes a valid package
-  under the workflow root and is returned by `/api/workflows` immediately. MCP
-  needs no registration, restart, manifest, or code edit.
-- Workflow-builder drafts and draft test runs are not exposed. Only valid
-  published packages are discoverable.
+- Under the decided rule in [workflow organization scoping](workflow-organization-scoping.md),
+  a workflow published through the workflow builder will become a valid
+  package under the publisher's organization root and will be returned by
+  `/api/workflows` for that organization only. Host implementation is pending.
+  MCP needs no registration, restart, manifest, or code edit.
+- Workflow-builder drafts and draft test runs are never exposed. Only valid
+  published packages visible to the caller's active organization will be
+  discoverable. See §5.4.
 
 ### 5.2 Host-generated JSON Schema
 
@@ -241,24 +245,31 @@ a generated MCP tool per workflow.
 
 ### 5.3 Versions and run snapshots
 
-- Identity is `workflowId@version`. Published versions are immutable and are
-  never overwritten.
+- Identity within one organization's visible catalog is
+  `workflowId@version`. Published versions are immutable and are never
+  overwritten.
 - `start_run` requires an explicit `workflowId` and `version`. The gateway does
   not guess "latest".
 - The host snapshots the chosen package when it starts a run. Later package
   changes cannot alter a run in progress or its artifacts.
 - Publishing a new version adds a new resource. Old versions remain available
-  and runnable.
+  and runnable within their scope.
 - The host has no workflow-change event stream for the catalog. The first slice
   uses live calls or a short TTL and does not send `listChanged`; clients refresh
   by calling the list again.
 
 ### 5.4 Visibility and binary inputs
 
-The host workflow catalog is installation-global today: every principal with
+The host catalog is installation-global today: every principal with
 `workflow.read` sees every valid published package, and drafts are not
-organization-scoped. MCP exposes exactly what the host returns and does not add
-its own filter. Issue #816 decides whether that rule changes.
+organization-scoped. The decided rule in
+[workflow organization scoping](workflow-organization-scoping.md) is that
+installation packages are visible to every active organization, while
+workflow-builder packages and drafts belong to one organization and are visible
+only when that organization is active. Host implementation is pending. MCP
+exposes exactly what `GET /api/workflows` and the workflow detail route return
+and adds no filter or owner lookup. A token bound to another organization will
+get the host's `404` behavior.
 
 Binary workflow inputs use the host upload-reference contract. The first slice
 has no upload tool. A client can pass an existing project upload id only when
@@ -273,7 +284,7 @@ scopes are the minimum credential gates.
 
 | Tool | Host call | Credential gate | Notes |
 | --- | --- | --- | --- |
-| `list_workflows` | `GET /api/workflows` | `read` | Valid published packages and diagnostics. |
+| `list_workflows` | `GET /api/workflows` | `read` | Valid published packages visible to the caller and diagnostics. |
 | `get_workflow` | `GET /api/workflows/{id}/{version}` | `read` | Detail plus input and output JSON Schema. |
 | `list_projects` | `GET /api/projects` | `read` | Host filters by active organization and permissions. |
 | `get_project` | `GET /api/projects/{projectId}` | `read` | Project summary. |
@@ -390,9 +401,12 @@ through MCP. Lists come from host list routes, which apply the principal's
 active organization and permissions; direct cross-organization access follows
 the host's 404 rule. The gateway does not store project or artifact data.
 
-Published workflow packages are global today; issue #816 owns that decision.
-The MCP design does not claim per-organization workflow isolation before the
-host provides it.
+Workflow visibility follows [workflow organization scoping](workflow-organization-scoping.md):
+installation packages are shared, and workflow-builder packages and drafts are
+owned by one organization. Host implementation is pending. Once implemented,
+the host will return installation packages plus packages owned by the caller's
+active organization, and the gateway will rely on that host result without
+changing its code.
 
 ### 7.3 Approvals and separation of duties
 
@@ -421,7 +435,7 @@ Artifact decisions and revisions are also absent from the first slice.
 | --- | --- | --- |
 | Workflow detail has model metadata but no JSON Schema. | A Python converter would duplicate the package validator. | #814 adds host-generated input and output schemas. |
 | `Idempotency-Key` is handled only for `POST /api/runs`. | Retried project creation could duplicate a project. | #815 extends idempotency coverage to MCP-exposed writes. |
-| Published workflows are global and drafts are not organization-scoped. | Workflow discovery is not isolated by organization. | #816 decides the visibility rule; MCP reflects host output. |
+| Published workflows are global and drafts are not organization-scoped. | Workflow discovery is not isolated by organization. | Decided in [workflow organization scoping](workflow-organization-scoping.md): installation packages are shared, and builder packages and drafts are organization-owned. Host implementation is pending; follow-up issues are listed there. MCP adds no filter. |
 | The host OAuth authorization server and PRM are implemented for MCP. | Older clients without OAuth support need a manual token flow. | #819 adds the protected-resource auth foundation; #821 adds the host HTTP transport and delegation. |
 | The MCP SDK is not a dependency. | The gateway cannot start in a default install. | #817 adds an optional pinned, hashed dependency group and lock updates. |
 | Host artifact content supports byte ranges, but MCP content is not streamed. | Large media cannot fit in one MCP result. | Size cap and metadata response in #820; streaming is out of scope. |
@@ -439,7 +453,7 @@ independently.
 | --- | --- | --- | --- |
 | 1 | #814 | Host-generated input and output JSON Schema on the workflow detail. | None. |
 | 2 | #815 | `Idempotency-Key` coverage for `POST /api/projects`. | None. |
-| 3 | #816 | Decide organization visibility for published workflows and drafts. | None; can run in parallel. |
+| 3 | #816 | Decided organization visibility for published workflows and drafts; see [workflow organization scoping](workflow-organization-scoping.md). | None; design complete, implementation pending. |
 | 4 | #817 | Python stdio gateway with read-only discovery tools, resources, templates, and prompt. | #814. |
 | 5 | #820 | Gateway execution, project creation, run monitoring, cancel, artifact retrieval, consent, and the end-to-end acceptance scenario. | #814, #815, #817. |
 | 6 | #818 | Operator and client setup docs plus a packaged MCP acceptance smoke test. | #817, #820. |
@@ -477,6 +491,9 @@ workflow code:
 9. Verify authorization and isolation: a read-only token cannot start a run, a
    run-only token cannot list or read, a token from another organization gets
    the host's 404 behavior, and no approval decision is available through MCP.
+   After host implementation of workflow organization scoping, `list_workflows`
+   must return installation packages and the token organization's own packages
+   only, and resources must match that list.
    A workflow that reaches `human.approval` waits until a person decides it in
    the StoryForge UI, then resumes and can be monitored with `get_run`.
 10. Verify operations: stdout contains only MCP protocol messages, logs contain
@@ -490,12 +507,14 @@ or the MCP tool surface. It does not add approval, review, admin, credential,
 or workflow-authoring tools. Later issues #819 and #821 add the host `/mcp`
 transport, OAuth foundation, and loopback adapter bridge described above.
 
+Organization visibility for workflows and drafts is decided in
+[workflow organization scoping](workflow-organization-scoping.md).
+
 Decisions left for the implementation issues:
 
 - Default artifact size cap and whether streaming is needed later.
 - Whether a generated per-workflow prompt alias is worth adding beyond the
   generic `run_workflow` prompt.
-- Organization visibility for workflows and drafts (#816).
 - Host OAuth and delegation design for remote MCP (#819, #821).
 - Whether approval decisions can ever be made through MCP with independent
   human consent, or stay UI-only.

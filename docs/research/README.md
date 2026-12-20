@@ -18,7 +18,7 @@ plan document named in each file stays the source of truth.
 | StoryForge rebrand | [rebrand.md](rebrand.md) | [#776](https://github.com/schbubba/StoryForge/issues/776) | Planning complete; blocked on owner decisions. Plan in [rebrand-plan.md](../design/rebrand-plan.md). |
 | RTX 2080 SUPER baseline | [rtx-2080-super-baseline.md](rtx-2080-super-baseline.md) | [#784](https://github.com/schbubba/StoryForge/issues/784) | Open hardware investigation; needs the Windows test machine. |
 | RTX 2080 SUPER nvdriver evaluation | [rtx-2080-super-nvdriver-evaluation.md](rtx-2080-super-nvdriver-evaluation.md) | [#785](https://github.com/schbubba/StoryForge/issues/785) | Open hardware investigation; starts after the baseline. |
-| Workflow organization scoping | [workflow-organization-scoping.md](workflow-organization-scoping.md) | [#816](https://github.com/schbubba/StoryForge/issues/816) | Open design spike; priority later. |
+| Workflow organization scoping | [workflow-organization-scoping.md](workflow-organization-scoping.md) | [#816](https://github.com/schbubba/StoryForge/issues/816) | Decided; design in [workflow organization scoping](../design/workflow-organization-scoping.md). |
 
 Not archived here:
 

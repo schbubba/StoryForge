@@ -291,6 +291,7 @@ openapi.app.json        Checked-in application API contract
 - [Declarative workflow packages](docs/design/declarative-workflows.md)
 - [Workflow packages](workflows/README.md)
 - [Workflow builder](docs/workflow-builder.md)
+- [Workflow organization scoping](docs/design/workflow-organization-scoping.md)
 - [Declarative integration catalog](docs/design/declarative-integrations.md)
 - [UI](ui/README.md)
 - [.NET application and CLI](dotnet/README.md)

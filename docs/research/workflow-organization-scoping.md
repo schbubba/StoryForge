@@ -1,16 +1,17 @@
 # Define organization scoping for published workflows and drafts
 
-Status: open design spike; priority later. Archived from GitHub issue
+Status: decided design spike. Archived from GitHub issue
 [#816](https://github.com/schbubba/StoryForge/issues/816) on 2026-12-20.
-Related design: [MCP server](../design/mcp-server.md).
+Related design: [workflow organization scoping](../design/workflow-organization-scoping.md)
+and [MCP server](../design/mcp-server.md).
 
 ## Objective
 
 Decide whether published workflow packages and workflow-builder drafts should
 remain installation-global or have organization ownership and visibility.
-Today the workflow catalog is shared by all organizations: any principal with
-`workflow.read` can list all valid published packages, and drafts under the
-data directory are not organization-scoped.
+At the time of the spike, the workflow catalog was shared by all organizations:
+any principal with `workflow.read` could list all valid published packages, and
+drafts under the data directory were not organization-scoped.
 
 MCP discovery must expose exactly what the host allows. This item resolves the
 underlying visibility rule; the MCP gateway must not add its own filtering.
@@ -35,10 +36,19 @@ This is part of the MCP server backlog from #811. The design is recorded in
 - No MCP implementation.
 - No workflow package or RBAC change in this item.
 
+## Outcome
+
+[Workflow organization scoping](../design/workflow-organization-scoping.md)
+decides the rule. Installation packages stay shared. Workflow-builder packages
+and drafts belong to one organization and are visible only when that
+organization is active. The host catalog is authoritative; MCP adds no filter.
+The implementation is split into the follow-up issue proposals listed in the
+design. No GitHub issues were opened by this spike.
+
 ## Acceptance criteria
 
-- [ ] A design decision is recorded in `docs/design/` and linked from the MCP
+- [x] A design decision is recorded in `docs/design/` and linked from the MCP
   design.
-- [ ] The impact on custom workflow discovery and organization isolation is
+- [x] The impact on custom workflow discovery and organization isolation is
   explicit.
-- [ ] Any implementation work is split into separate issues.
+- [x] Any implementation work is split into separate issues in the design.
