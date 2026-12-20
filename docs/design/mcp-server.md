@@ -1,0 +1,472 @@
+# MCP server support through the Python integration interface
+
+Status: spike for issue #811. This document records an architecture
+recommendation and a reviewable implementation backlog. It does not implement an
+MCP server, change an integration contract, or commit to a transport.
+
+Related documents: [declarative workflow packages](declarative-workflows.md),
+[declarative integration catalog](declarative-integrations.md),
+[organization and RBAC](organization-rbac.md),
+[network security mode](../security-network-mode.md),
+[Python inference service](../inference-service.md), and
+[target architecture](architecture.md).
+
+## 1. Recommendation
+
+Add MCP as an opt-in **inbound Python gateway**, not as an outbound integration
+definition. The gateway translates MCP into existing StoryForge host API calls
+and owns no workflow state.
+
+| Decision | Recommendation |
+| --- | --- |
+| Shape | A separate process, `python -m inference.mcp`, in the same Python distribution and virtual environment as the inference service. |
+| Protocol | Official Python MCP SDK v2.3.x, protocol revision `2026-07-28`, Python 3.11+. |
+| First transport | stdio, configured by environment. No new listening port. |
+| Host connection | Host URL and caller bearer token from environment; every request goes to `/api` with that token. |
+| Data source | Host HTTP APIs only. No database, no local workflow catalog, no execution engine. |
+| Workflow discovery | Live `GET /api/workflows` and workflow detail from the host, with host-generated JSON Schema for inputs and outputs. |
+| MCP surface | Generic tools, resources, resource templates, and one generic workflow prompt. No per-workflow MCP code. |
+| Consequential actions | Start and cancel need user confirmation. Approval decisions stay in the StoryForge UI in the first slice. |
+| Later transport | Streamable HTTP on the host Network listener, after OAuth 2.1 protected-resource authentication exists. |
+
+The proposed issues are #814, #815, #816, #817, #818, #819, #820, and #821.
+Section 9 orders them.
+
+## 2. Why this shape
+
+The constraints in #811 decide the boundary:
+
+- MCP must not become a workflow engine.
+- MCP must not keep a second workflow catalog.
+- MCP must not open the databases.
+- Existing host APIs and authorization stay authoritative.
+- A custom workflow published in StoryForge must work without MCP-specific code.
+
+The host already owns package discovery, run creation, run state, approvals,
+projects, artifacts, organization isolation, RBAC, scopes, and audit. The Python
+runtime already owns model calls and workflow step handlers. MCP adds a protocol
+front door for external agents; it must not add a third owner of work state.
+
+The Python inference service is a trusted internal process. It holds provider
+credentials, a managed vault, and admin authority through the host's runtime
+token. It has no user or organization context. Putting an external MCP endpoint
+inside that FastAPI application would mix external client traffic with internal
+runtime authority and make accidental admin exposure harder to prevent.
+
+A separate Python process uses the same language, SDK, runtime, and deployment
+package, but has no runtime admin token and no database. It can be enabled,
+restarted, or removed without changing the inference service.
+
+## 3. Integration architecture
+
+### 3.1 MCP is not an integration definition
+
+The declarative integration catalog describes **outbound** provider
+capabilities. Its schema version 2 allows only `kind: inference` and
+`kind: media`, and its definitions select adapters that call provider endpoints.
+MCP is an **inbound** server that clients connect to, with different
+configuration, authentication, lifecycle, and protocol rules.
+
+An `integration.yaml` entry would either stretch the outbound schema or require
+a contract change that #811 excludes. MCP therefore stays out of the
+`integrations/` catalog for now. Its configuration is process and client
+configuration (environment variables), not a provider definition.
+
+If a later decision wants an enable switch in host settings or the UI, that is a
+separate setting, not an integration definition.
+
+### 3.2 Process and trust boundary
+
+```text
+MCP client (IDE, desktop agent, CLI)
+        │  MCP over stdio (JSON-RPC)
+        ▼
+python -m inference.mcp  (inbound MCP gateway)
+        │  HTTP or HTTPS + Bearer token
+        ▼
+StoryForge.App  /api
+        ├── auth, scopes, RBAC, active organization
+        ├── workflow catalog and package detail
+        ├── conductor, runs, approvals, run snapshots
+        └── projects, artifacts, exports, audit
+        │  loopback HTTP + internal runtime token
+        ▼
+Python inference runtime (FastAPI)  — unchanged, no MCP routes
+```
+
+| Component | Owns | Must not own |
+| --- | --- | --- |
+| MCP gateway | Protocol framing, tool and resource mapping, user-consent prompts, response size limits, error translation. | Identity, permissions, workflow catalog, runs, artifacts, database access. |
+| StoryForge host | Authentication and authorization, organization and project scope, discovery and validation, run snapshots and execution, approvals, artifact storage, audit. | MCP protocol details. |
+| Python inference runtime | Model calls, media engines, workflow step handlers, provider configuration and vault. | MCP, projects, runs, workflow discovery. |
+
+### 3.3 Why not inside the inference FastAPI app
+
+- The inference app already exposes internal provider and admin routes. A
+  separate process keeps MCP clients off those routes and gives the gateway no
+  runtime admin token.
+- The inference app's startup, dependency locks, and port are managed as a
+  trusted sidecar. MCP is opt-in and may not be installed in every deployment.
+- A stdio gateway needs no HTTP listener, so it does not change the host or
+  runtime network surface.
+- A separate entry point is easy to test against a fake host without starting
+  model providers or a runtime.
+
+## 4. Transport and hosting
+
+### 4.1 First transport: stdio
+
+An MCP client launches the gateway as a child process. stdout carries only MCP
+JSON-RPC messages; logs go to stderr and redact tokens. The gateway listens on
+no socket.
+
+Configuration is read from the environment:
+
+| Variable | Meaning |
+| --- | --- |
+| `STORYFORGE_MCP_HOST_URL` | Host base URL. Default `http://127.0.0.1:5180`. |
+| `STORYFORGE_MCP_TOKEN` | Bearer token forwarded to the host on every request. Required for Network mode and any non-loopback URL. Optional for a loopback host in local mode. |
+| `STORYFORGE_MCP_CA_BUNDLE` | Optional CA certificate file for a host with a local CA certificate. |
+| `STORYFORGE_MCP_MAX_ARTIFACT_BYTES` | Maximum artifact content returned in a tool result or resource. |
+| `STORYFORGE_MCP_REQUEST_TIMEOUT_SECONDS` | Timeout for ordinary host calls. Default 30. |
+| `STORYFORGE_MCP_ARTIFACT_TIMEOUT_SECONDS` | Timeout for artifact content reads. Default 60. |
+
+The token is never accepted as a command-line argument, a tool argument, or a
+logged value. Changing or revoking the token takes effect on the next host
+request; rotating the token requires updating the MCP client configuration and
+restarting the gateway.
+
+TLS verification stays on. For a Network mode host with the local CA, the
+operator supplies the CA file. There is no option to disable certificate
+verification. The gateway uses the configured host URL only.
+
+### 4.2 Credentials for the gateway
+
+The gateway accepts any host bearer token but recommends the least-privilege
+choice:
+
+- An organization-owned service identity token (`sf_svc_...`) with `read` and
+  `run` scopes is the normal choice. The service identity is bound to one
+  organization and is subject to its role assignments. It does not need
+  `approve` because the first slice has no approval-decision tool.
+- An installation owner API token is for an owner-run desktop agent that needs
+  the owner's context.
+- Local mode on loopback can run tokenless as the local owner. Any non-loopback
+  URL or Network mode host requires a token.
+
+The gateway never creates tokens, switches organizations, or calls admin and
+installation routes. The host resolves the token's principal, organization,
+roles, and scopes on each request.
+
+### 4.3 Streamable HTTP is deferred
+
+MCP revision `2026-07-28` defines Streamable HTTP as one POST endpoint with
+protocol headers, JSON or SSE responses, and Origin validation; it has no
+session id and no GET stream. The MCP authorization guidance expects HTTP
+servers to use OAuth 2.1, RFC 9728 protected-resource metadata, and RFC 8707
+resource indicators, and to reject tokens that were not issued for the server's
+own resource.
+
+The host does not have an OAuth 2.1 authorization server, protected-resource
+metadata, or audience-bound tokens. StoryForge bearer tokens are opaque and not
+audience-bound. Exposing Streamable HTTP directly from Python would duplicate
+TLS, Origin, authentication, RBAC, and organization isolation outside the host.
+
+If remote MCP is approved later, the host Network listener should own `/mcp`
+and its TLS, Origin, authentication, and authorization. Issue #819 covers the
+OAuth 2.1 protected-resource foundation; issue #821 covers the host `/mcp`
+transport. The host validates the MCP-audience token and never forwards it to
+`/api`. It calls the Python adapter over a loopback-only internal bridge and
+supplies a short-lived `/api` delegation derived from the same principal,
+organization, roles, and scopes. The gateway never receives a runtime admin
+token or mints credentials. The exact exchange or in-process service path is
+part of #821. There is no new public Python listener.
+
+## 5. Workflow discovery, schemas, and versions
+
+### 5.1 Host catalog is the only catalog
+
+- `list_workflows` and `resources/list` call `GET /api/workflows`. They may use
+  a very short private cache, but never read files, SQLite, or a separate
+  catalog.
+- `get_workflow` and `resources/read` call
+  `GET /api/workflows/{id}/{version}`.
+- A workflow published through the workflow builder becomes a valid package
+  under the workflow root and is returned by `/api/workflows` immediately. MCP
+  needs no registration, restart, manifest, or code edit.
+- Workflow-builder drafts and draft test runs are not exposed. Only valid
+  published packages are discoverable.
+
+### 5.2 Host-generated JSON Schema
+
+`GET /api/workflows/{id}/{version}` currently returns package models, fields,
+constraints, inputs, outputs, steps, and required capabilities. Mapping those
+rules to JSON Schema inside the
+Python gateway would duplicate the package validator and could drift from it.
+
+Issue #814 adds host-generated JSON Schema 2020-12 for the run input object and
+declared outputs. The gateway returns these schemas as structured JSON in
+workflow detail and resources and summarizes them in the generic prompt. They
+describe the `inputs` field; they do not replace the tool's own
+`inputSchema` or `outputSchema`, which describe the generic tool call and
+result envelope. The host stays the single source of truth for required fields,
+string length and pattern, numeric ranges, array limits and item types, model
+references, and text or binary kinds.
+
+Tool schemas stay generic (`workflowId`, `version`, `projectId`, `inputs`).
+The workflow-specific input schema is data returned by workflow discovery, not
+a generated MCP tool per workflow.
+
+### 5.3 Versions and run snapshots
+
+- Identity is `workflowId@version`. Published versions are immutable and are
+  never overwritten.
+- `start_run` requires an explicit `workflowId` and `version`. The gateway does
+  not guess "latest".
+- The host snapshots the chosen package when it starts a run. Later package
+  changes cannot alter a run in progress or its artifacts.
+- Publishing a new version adds a new resource. Old versions remain available
+  and runnable.
+- The host has no workflow-change event stream for the catalog. The first slice
+  uses live calls or a short TTL and does not send `listChanged`; clients refresh
+  by calling the list again.
+
+### 5.4 Visibility and binary inputs
+
+The host workflow catalog is installation-global today: every principal with
+`workflow.read` sees every valid published package, and drafts are not
+organization-scoped. MCP exposes exactly what the host returns and does not add
+its own filter. Issue #816 decides whether that rule changes.
+
+Binary workflow inputs use the host upload-reference contract. The first slice
+has no upload tool. A client can pass an existing project upload id only when
+the host contract permits it; upload support is a later follow-up if needed.
+
+## 6. MCP surface
+
+### 6.1 Tools
+
+Tools are stable and generic. Permissions are enforced by the host; the listed
+scopes are the minimum credential gates.
+
+| Tool | Host call | Credential gate | Notes |
+| --- | --- | --- | --- |
+| `list_workflows` | `GET /api/workflows` | `read` | Valid published packages and diagnostics. |
+| `get_workflow` | `GET /api/workflows/{id}/{version}` | `read` | Detail plus input and output JSON Schema. |
+| `list_projects` | `GET /api/projects` | `read` | Host filters by active organization and permissions. |
+| `get_project` | `GET /api/projects/{projectId}` | `read` | Project summary. |
+| `list_runs` | `GET /api/runs` or project runs | `read` | Filters passed to the host. |
+| `get_run` | `GET /api/runs/{runId}` | `read` | Status, steps and waiting approvals. Artifacts are listed separately. Never decides an approval. |
+| `list_run_artifacts` | `GET /api/runs/{runId}/artifacts` | `read` | Declared outputs and artifact references. |
+| `get_artifact` | Artifact metadata and content routes | `read` | Requires `projectId`; returns metadata and bounded content. Never returns a storage path. |
+| `create_project` | `POST /api/projects` | `run` | Uses the host's active organization; sends `Idempotency-Key`. |
+| `start_run` | `POST /api/runs` | `run` | Sends `Idempotency-Key`; requires user confirmation; returns run id and status. |
+| `cancel_run` | `POST /api/runs/{runId}/cancel` | `run` | Requires user confirmation. |
+
+Not exposed in the first slice:
+
+- Approval decisions and artifact review decisions.
+- Retry, resume, batch creation, or workflow-builder writes.
+- Connections, provider settings, credentials, installation settings, audit,
+  organization administration, token management, or diagnostics.
+- Any route that needs `admin`, `approve`, or audit scopes.
+
+### 6.2 Consequential actions and annotations
+
+Read-only tools set `readOnlyHint: true`. Write tools set appropriate
+annotations (`readOnlyHint: false`, `destructiveHint`, `idempotentHint`,
+`openWorldHint`), but annotations are hints and are not security controls.
+
+`start_run` and `cancel_run` require explicit user consent using the revision
+`2026-07-28` input-required flow. The request names the workflow, version,
+project, and a short input summary. If the client cannot ask the user for input,
+the gateway fails closed and tells the user to use the StoryForge UI or a client
+with elicitation support. A confirmation argument the model can set is not user
+consent.
+
+`create_project` is a normal write tool protected by host permissions and the
+host idempotency key. It does not change data outside StoryForge.
+
+Workflow approval gates (`human.approval`) stay in StoryForge. The MCP client
+can see `waiting_for_approval` through `get_run` and tell the user what is
+waiting, but a person must approve or request changes in the StoryForge UI.
+Artifact review decisions follow the same rule.
+
+### 6.3 Resources and resource templates
+
+Resources are read-only views of host API responses:
+
+| URI | Content |
+| --- | --- |
+| `storyforge://workflows/{workflowId}/{version}` | Workflow detail and schemas as JSON. |
+| `storyforge://projects/{projectId}` | Project information as JSON. |
+| `storyforge://runs/{runId}` | Run status, steps and approval state as JSON. |
+| `storyforge://projects/{projectId}/artifacts/{artifactId}/versions/{version}` | Artifact content. Text artifacts return text; binary artifacts return base64 blob content under the size limit. |
+
+`resources/list` can enumerate published workflows with their concrete
+`workflowId` and `version` URIs. `resources/templates/list` declares the
+parameterized workflow, project, run, and artifact URIs; projects, runs, and
+artifacts are not enumerated eagerly. The artifact URI includes `projectId`
+because the host content route is project-scoped and that makes organization
+isolation explicit.
+
+Artifact content is capped by `STORYFORGE_MCP_MAX_ARTIFACT_BYTES`. An artifact
+over the limit returns a clear error and metadata through `get_artifact`; the
+user can download it in the StoryForge UI. MCP has no streaming content in the
+first slice.
+
+### 6.4 Prompts
+
+One generic prompt, `run_workflow`, accepts `workflowId` and `version`. On
+`prompts/get`, it reads the host workflow detail and builds instructions that
+name the workflow, summarize its declared inputs and outputs, and tell the
+agent to confirm with the user before starting, poll with `get_run`, and
+retrieve the resulting artifact. Workflow descriptions are quoted as
+host-supplied data; no per-workflow prompt file or MCP-specific integration is
+needed.
+
+### 6.5 Protocol and errors
+
+The official SDK handles the stateless `2026-07-28` protocol, including
+`server/discover`, and provides compatibility with older clients. The gateway
+advertises tools, resources, and prompts; `tools/list` is deterministic and
+does not depend on the connection. Workflow resources can use a short private
+cache TTL so newly published packages appear quickly; no background watcher is
+required.
+
+Host error responses map to stable MCP errors while preserving the host
+decision:
+
+- `401`: authentication is missing or invalid.
+- `403`: the host principal or scope lacks permission.
+- `404`: not found; another organization's resource stays indistinguishable
+  from a missing one.
+- `400`, `409`, `422`: validation or state conflict with the host message and
+  diagnostics.
+- `5xx`: host or runtime unavailable; no automatic retry of a non-idempotent
+  write unless it reuses the same `Idempotency-Key`.
+
+## 7. Security and authorization
+
+### 7.1 Token flow
+
+Every host call uses the configured bearer token unchanged. The gateway does
+not mint tokens, cache identity decisions, accept a token from a model-supplied
+tool argument, or call `/api/auth`, `/api/settings`, `/api/organizations`, or
+other admin routes. The host resolves identity, roles, scopes, and active
+organization on each call.
+
+### 7.2 Organization and user isolation
+
+The host remains authoritative for organizations, projects, runs, artifacts,
+and scopes. A token bound to one organization cannot switch organizations
+through MCP. Lists come from host list routes, which apply the principal's
+active organization and permissions; direct cross-organization access follows
+the host's 404 rule. The gateway does not store project or artifact data.
+
+Published workflow packages are global today; issue #816 owns that decision.
+The MCP design does not claim per-organization workflow isolation before the
+host provides it.
+
+### 7.3 Approvals and separation of duties
+
+The gateway exposes no approval decision tool. An agent that can start a run
+cannot also approve its own human gate through MCP. A person reviews and
+decides in the StoryForge UI, which records the actor and audits the decision.
+Artifact decisions and revisions are also absent from the first slice.
+
+### 7.4 Data handling and limits
+
+- The gateway reads no local files except the configured CA bundle and no
+  database files.
+- Host responses are untrusted data to the model, including workflow
+  descriptions, diagnostics, and artifact content.
+- Tokens are redacted from logs. Artifact content is size-capped. Errors do not
+  include tokens, absolute paths, or storage paths.
+- TLS verification stays on. The first slice has no inbound listener. The host
+  has no general rate limit; stdio runs under the user's local process, and
+  remote HTTP exposure must add rate limits in #821.
+
+## 8. Dependencies and gaps
+
+| Gap | Effect | Resolution |
+| --- | --- | --- |
+| Workflow detail has model metadata but no JSON Schema. | A Python converter would duplicate the package validator. | #814 adds host-generated input and output schemas. |
+| `Idempotency-Key` is handled only for `POST /api/runs`. | Retried project creation could duplicate a project. | #815 extends idempotency coverage to MCP-exposed writes. |
+| Published workflows are global and drafts are not organization-scoped. | Workflow discovery is not isolated by organization. | #816 decides the visibility rule; MCP reflects host output. |
+| The host has no OAuth 2.1 authorization server, PRM, or audience-bound tokens. | Streamable HTTP cannot be exposed safely. | #819 adds the protected-resource auth foundation; #821 adds the host HTTP transport and delegation. |
+| The MCP SDK is not a dependency. | The gateway cannot start in a default install. | #817 adds an optional pinned, hashed dependency group and lock updates. |
+| Host artifact content supports byte ranges, but MCP content is not streamed. | Large media cannot fit in one MCP result. | Size cap and metadata response in #820; streaming is out of scope. |
+| Binary inputs need a project upload. | MCP cannot upload a new binary input in the first slice. | Existing upload ids only; upload tool is a later follow-up. |
+| No catalog change event stream exists. | No `listChanged` notification. | Live calls or short private TTL in #817. |
+| A local CA is not trusted by Python by default. | Network mode with the local CA needs explicit trust. | `STORYFORGE_MCP_CA_BUNDLE`; no verification bypass. |
+| The host has no general rate limit. | Remote HTTP clients could flood the host. | Rate limits and quotas are required in #821. |
+
+## 9. Implementation sequence
+
+The issues are separate so host readiness and the two gateway slices can land
+independently.
+
+| Order | Issue | Scope | Depends on |
+| --- | --- | --- | --- |
+| 1 | #814 | Host-generated input and output JSON Schema on the workflow detail. | None. |
+| 2 | #815 | `Idempotency-Key` coverage for `POST /api/projects`. | None. |
+| 3 | #816 | Decide organization visibility for published workflows and drafts. | None; can run in parallel. |
+| 4 | #817 | Python stdio gateway with read-only discovery tools, resources, templates, and prompt. | #814. |
+| 5 | #820 | Gateway execution, project creation, run monitoring, cancel, artifact retrieval, consent, and the end-to-end acceptance scenario. | #814, #815, #817. |
+| 6 | #818 | Operator and client setup docs plus a packaged MCP acceptance smoke test. | #817, #820. |
+| 7 | #819 | Host OAuth 2.1 authorization server, protected-resource metadata, and audience-bound tokens for MCP. | None; can run after this spike decision. |
+| 8 | #821 | Streamable HTTP `/mcp` transport on the host Network listener with request delegation to the Python adapter. | #817, #819, #820. |
+
+## 10. End-to-end acceptance criteria
+
+The acceptance scenario from #811 must pass with a real host and no MCP-specific
+workflow code:
+
+1. Start the host and publish a custom workflow through the workflow builder.
+   The package has named inputs and outputs and can run with a deterministic
+   step for an offline smoke test.
+2. Configure an MCP client to launch `python -m inference.mcp` with the host URL
+   and an organization-bound bearer token. The gateway opens stdio only.
+3. Complete MCP discovery with protocol revision `2026-07-28` and list tools,
+   resources, resource templates, and prompts.
+4. Discover the custom workflow through `list_workflows`, `get_workflow`, and
+   the workflow resource without changing MCP code or restarting the gateway.
+   The input and output schemas match the host schemas.
+5. Start a run with `start_run`, a project id, the explicit workflow version,
+   inputs, and user confirmation. The host returns a run id and the run uses the
+   published version snapshot.
+6. Poll `get_run` until the run succeeds. Declared output artifacts are listed
+   through `list_run_artifacts`.
+7. Retrieve the resulting artifact through `get_artifact` and the artifact
+   resource. Content and metadata match the host artifact content endpoint; a
+   text or JSON artifact returns text, and a binary artifact under the cap
+   returns blob content.
+8. Publish version 2 of the same workflow id. Both versions appear in discovery
+   and resources, version 1 detail is unchanged, and the existing run still
+   reports version 1 with unchanged artifacts. Start a new run with version 2
+   and confirm it uses the new snapshot.
+9. Verify authorization and isolation: a read-only token cannot start a run, a
+   run-only token cannot list or read, a token from another organization gets
+   the host's 404 behavior, and no approval decision is available through MCP.
+   A workflow that reaches `human.approval` waits until a person decides it in
+   the StoryForge UI, then resumes and can be monitored with `get_run`.
+10. Verify operations: stdout contains only MCP protocol messages, logs contain
+    no token, a stopped host returns a clear tool error, and host audit entries
+    record the service identity and run and artifact actions.
+
+## 11. Non-goals and open decisions
+
+This spike does not implement MCP, add a listening port, change integration
+definitions, change workflow packages, or expose Streamable HTTP. It does not
+add approval, review, admin, credential, or workflow-authoring tools.
+
+Decisions left for the implementation issues:
+
+- Default artifact size cap and whether streaming is needed later.
+- Whether a generated per-workflow prompt alias is worth adding beyond the
+  generic `run_workflow` prompt.
+- Organization visibility for workflows and drafts (#816).
+- Host OAuth and delegation design for remote MCP (#819, #821).
+- Whether approval decisions can ever be made through MCP with independent
+  human consent, or stay UI-only.

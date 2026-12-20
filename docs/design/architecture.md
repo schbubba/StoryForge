@@ -19,8 +19,9 @@ covers user ownership, service connections and project grants,
 [`review-cadence.md`](review-cadence.md) covers the maintainability review
 and nightly review cadence, [`resource-aware-scheduling.md`](resource-aware-scheduling.md)
 covers deferred work and resource limits, [`provider-specialization.md`](provider-specialization.md)
-covers domain metadata and evaluation, and [`vocabulary-frequency.md`](vocabulary-frequency.md)
-covers usage word counts.
+covers domain metadata and evaluation, [`vocabulary-frequency.md`](vocabulary-frequency.md)
+covers usage word counts, and [`mcp-server.md`](mcp-server.md) covers the MCP
+server plan.
 
 Checked against the merged implementation on 2026-12-16 and updated for
 organization management, the workflow builder and the current UI on 2026-12-20.
