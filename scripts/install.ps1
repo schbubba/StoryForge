@@ -62,6 +62,28 @@ function Switch-Current {
     Write-Host "current: $Version"
 }
 
+function Preserve-PreviousWorkflows {
+    param([string]$Previous, [string]$Destination)
+
+    if (-not $Previous) {
+        return
+    }
+    $previousWorkflows = Join-Path $Previous 'workflows'
+    if (-not (Test-Path -LiteralPath $previousWorkflows -PathType Container)) {
+        return
+    }
+    $destinationWorkflows = Join-Path $Destination 'workflows'
+    New-Item -ItemType Directory -Path $destinationWorkflows -Force | Out-Null
+    foreach ($entry in Get-ChildItem -LiteralPath $previousWorkflows -Directory) {
+        $target = Join-Path $destinationWorkflows $entry.Name
+        if (Test-Path -LiteralPath $target) {
+            continue
+        }
+        Copy-Item -LiteralPath $entry.FullName -Destination $target -Recurse
+        Write-Host "preserved legacy workflow: $($entry.Name)"
+    }
+}
+
 function Start-Host {
     $exe = Join-Path $currentDir 'app/StoryForge.App.exe'
     if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
@@ -154,8 +176,20 @@ try {
         Stop-Install "version '$version' is already installed. Use -Rollback to switch."
     }
 
+    $previousDir = $null
+    if (Test-Path -LiteralPath $currentDir) {
+        $previousTarget = (Get-Item -LiteralPath $currentDir).Target
+        if ($previousTarget) {
+            if (-not [System.IO.Path]::IsPathRooted($previousTarget)) {
+                $previousTarget = Join-Path $Root $previousTarget
+            }
+            $previousDir = $previousTarget
+        }
+    }
+
     New-Item -ItemType Directory -Path $destination -Force | Out-Null
     Copy-Item -Path (Join-Path $source '*') -Destination $destination -Recurse -Force
+    Preserve-PreviousWorkflows -Previous $previousDir -Destination $destination
     Switch-Current -Version $version
 
     if (-not $NoStart) {

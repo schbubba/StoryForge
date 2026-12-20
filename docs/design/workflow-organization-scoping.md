@@ -1,8 +1,9 @@
 # Workflow organization scoping
 
-Status: design decision for issue #816. This document defines the rule; it does
-not implement it. Implementation is split into the follow-up issues in
-§12 and is not started.
+Status: design decision for issue #816. This document defines the rule.
+Implementation is split into the follow-up issues in §12. Catalog and builder
+scoping, run resolution, and migration, backup and upgrade preservation are
+implemented; the remaining issues stay tracked there.
 
 Related documents: [MCP server](mcp-server.md),
 [organization and RBAC](organization-rbac.md),
@@ -26,11 +27,11 @@ The host filters the catalog by the caller's active organization. The MCP
 gateway keeps using the host catalog and adds no filter. Cross-organization
 sharing is an explicit export and import into the target organization.
 
-## 2. Current state
+## 2. State before organization scoping
 
-The code and the organization model do not agree today.
+This baseline behavior motivated the decision.
 
-| Area | Current behavior |
+| Area | Baseline behavior |
 | --- | --- |
 | Catalog discovery | `WorkflowApiService.List` and `Find` call `WorkflowPackageLoader.Discover` on one `--workflows` root. Every valid package under that root is returned to every caller who passes the route permission. |
 | Draft storage | `WorkflowBuilderService` stores drafts as `<DataDirectory>/workflow-builder/drafts/<draftId>.json`. The directory has no organization segment. Any caller who can pass the draft route can list every draft. |
@@ -40,7 +41,7 @@ The code and the organization model do not agree today.
 | Draft test run | The route checks `workflow.execute` on the selected project, then materializes the draft from the global draft store. It does not check that the draft belongs to the project's organization. |
 | Route policy | Workflow and builder routes use `RbacScopeKind.AnyOrganization`. `HasAnyPermission` uses the active organization and also accepts matching project grants for project-scoped permissions. The permission gate is active-organization aware; the data behind it is not scoped. |
 | Builder mutation gate | Create, update, delete, import and publish also require the `admin` credential scope. Service tokens have only `read`, `run` and `approve`, so they cannot author or publish. |
-| Installer layout | `install.sh` and `install.ps1` pass `--workflows <version>/workflows`. Builder packages therefore live inside one installed version directory. Host backups include `app.db`, `runs.db`, settings and project directories, but not workflows or drafts. |
+| Installer layout | Before #832, `install.sh` and `install.ps1` passed `--workflows <version>/workflows`, builder packages lived inside one installed version directory, and host backups did not include workflows or drafts. Upgrades now preserve legacy workflow directories and host backups include organization packages and builder drafts. |
 | MCP | `list_workflows` calls `GET /api/workflows`. `get_workflow` calls `GET /api/workflows/{id}/{version}`. Resources come from the list result. The gateway has no filter. A service identity token is bound to one organization. |
 
 The workflow permissions are `workflow.read`, `workflow.write` and
@@ -293,10 +294,11 @@ organization-owned: stop the host, move its directory from the installation
 root into `<DataDirectory>/workflows/<organizationId>/`, and start the host.
 Do not edit a package in place. Existing run snapshots stay unchanged.
 
-The installer currently points `--workflows` at a version directory. Publishing
-will no longer write there. The migration issue must cover preserving legacy
-builder-published packages across an upgrade; a new install or upgrade must not
-strand them in an old version folder.
+The installer previously pointed `--workflows` at a version directory.
+Publishing no longer writes there. The installer now copies missing workflow
+directories from the previous version into the new version before switching
+`current`, so an upgrade does not strand legacy builder-published packages in
+an old version folder.
 
 ### 8.3 Backups
 

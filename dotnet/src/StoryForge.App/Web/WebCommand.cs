@@ -527,6 +527,9 @@ public sealed class WebCommand
         });
 
         var app = builder.Build();
+        WorkflowDraftMigration.MigrateLegacyDrafts(
+            options.DataDirectory,
+            app.Services.GetService<ILoggerFactory>()?.CreateLogger("WorkflowDraftMigration"));
         SystemEndpoints.UseRequestId(app);
         app.Use(async (context, next) =>
         {

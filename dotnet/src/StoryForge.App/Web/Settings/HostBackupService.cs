@@ -4,13 +4,15 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using StoryForge.App.Security;
+using StoryForge.App.Web.Workflows;
 
 namespace StoryForge.App.Web.Settings;
 
 /// <summary>
 /// Writes and lists host backups under <c>data/backups</c>. One backup holds a
-/// consistent copy of the app and run databases, the host settings and the
-/// project files. No absolute path leaves the service.
+/// consistent copy of the app and run databases, the host settings, the
+/// project files, organization workflow packages and builder drafts. No
+/// absolute path leaves the service.
 /// </summary>
 internal sealed class HostBackupService
 {
@@ -104,6 +106,24 @@ internal sealed class HostBackupService
                 if (Directory.Exists(projects))
                 {
                     CopyDirectory(projects, Path.Combine(staging, "projects"));
+                }
+
+                var workflows = WorkflowStorageLayout.DataWorkflowsDirectory(_dataDirectory);
+                if (Directory.Exists(workflows))
+                {
+                    CopyDirectory(workflows, Path.Combine(staging, "workflows"));
+                }
+
+                var workflowBuilder = WorkflowStorageLayout.WorkflowBuilderDirectory(_dataDirectory);
+                if (Directory.Exists(workflowBuilder))
+                {
+                    CopyDirectory(
+                        workflowBuilder,
+                        Path.Combine(staging, "workflow-builder"),
+                        excludedDirectoryNames: new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                        {
+                            WorkflowStorageLayout.TemporaryDirectoryName,
+                        });
                 }
 
                 await File.WriteAllTextAsync(
@@ -246,17 +266,32 @@ internal sealed class HostBackupService
         return connection;
     }
 
-    private static void CopyDirectory(string source, string destination)
+    private static void CopyDirectory(
+        string source,
+        string destination,
+        IReadOnlySet<string>? excludedDirectoryNames = null)
     {
         Directory.CreateDirectory(destination);
-        foreach (var file in Directory.EnumerateFiles(
-                     source,
-                     "*",
-                     SearchOption.AllDirectories))
+        foreach (var file in Directory.EnumerateFiles(source))
         {
-            var target = Path.Combine(destination, Path.GetRelativePath(source, file));
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.Copy(file, target, overwrite: true);
+            File.Copy(
+                file,
+                Path.Combine(destination, Path.GetFileName(file)),
+                overwrite: true);
+        }
+
+        foreach (var directory in Directory.EnumerateDirectories(source))
+        {
+            var name = Path.GetFileName(directory);
+            if (excludedDirectoryNames?.Contains(name) == true)
+            {
+                continue;
+            }
+
+            CopyDirectory(
+                directory,
+                Path.Combine(destination, name),
+                excludedDirectoryNames);
         }
     }
 

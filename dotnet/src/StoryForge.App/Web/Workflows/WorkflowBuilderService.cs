@@ -947,13 +947,7 @@ public sealed class WorkflowBuilderService
 
     private string DraftPath(string organizationId, string draftId)
     {
-        if (string.IsNullOrWhiteSpace(draftId)
-            || draftId.Length > 64
-            || !draftId.All(character =>
-                char.IsAsciiLetterLower(character)
-                || char.IsAsciiDigit(character)
-                || character == '-')
-            || draftId[0] == '-')
+        if (!WorkflowStorageLayout.IsValidDraftId(draftId))
         {
             throw new ArgumentException("A valid draft id is required.", nameof(draftId));
         }

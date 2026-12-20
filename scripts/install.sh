@@ -114,6 +114,27 @@ switch_to() {
   echo "current: $version"
 }
 
+preserve_previous_workflows() {
+  local previous="$1"
+  local destination="$2"
+  [ -n "$previous" ] || return 0
+  local previous_workflows="$previous/workflows"
+  [ -d "$previous_workflows" ] || return 0
+  local destination_workflows="$destination/workflows"
+  mkdir -p "$destination_workflows"
+  local entry name target
+  for entry in "$previous_workflows"/*; do
+    [ -d "$entry" ] || continue
+    name="$(basename "$entry")"
+    target="$destination_workflows/$name"
+    if [ -e "$target" ]; then
+      continue
+    fi
+    cp -R "$entry" "$target"
+    echo "preserved legacy workflow: $name"
+  done
+}
+
 if [ "$rollback" -eq 1 ]; then
   [ -f "$history" ] || fail "there is no install history to roll back."
   mapfile -t versions <"$history"
@@ -178,8 +199,14 @@ if [ -d "$destination" ]; then
   fail "version '$version' is already installed. Use --rollback to switch."
 fi
 
+previous=""
+if [ -L "$current" ]; then
+  previous="$(cd "$current" 2>/dev/null && pwd -P || true)"
+fi
+
 mkdir -p "$destination"
 cp -R "$source_dir/." "$destination/"
+preserve_previous_workflows "$previous" "$destination"
 switch_to "$version"
 
 if [ "$start" -eq 1 ]; then

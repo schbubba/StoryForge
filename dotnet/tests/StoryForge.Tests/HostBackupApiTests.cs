@@ -37,6 +37,32 @@ public sealed class HostBackupApiTests
         var projectFile = Path.Combine(data, "projects", "p1", "notes.txt");
         Directory.CreateDirectory(Path.GetDirectoryName(projectFile)!);
         File.WriteAllText(projectFile, "hello");
+        var organizationWorkflow = Path.Combine(
+            data,
+            "workflows",
+            "org_alpha",
+            "custom-v1.0.0",
+            "workflow.yaml");
+        Directory.CreateDirectory(Path.GetDirectoryName(organizationWorkflow)!);
+        File.WriteAllText(organizationWorkflow, "id: custom\n");
+        var organizationDraft = Path.Combine(
+            data,
+            "workflow-builder",
+            "organizations",
+            "org_alpha",
+            "drafts",
+            "draft-1.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(organizationDraft)!);
+        File.WriteAllText(organizationDraft, "{}");
+        var builderTemp = Path.Combine(
+            data,
+            "workflow-builder",
+            "organizations",
+            "org_alpha",
+            "tmp",
+            "scratch.txt");
+        Directory.CreateDirectory(Path.GetDirectoryName(builderTemp)!);
+        File.WriteAllText(builderTemp, "temporary");
         var secrets = Path.Combine(data, "secrets");
         Directory.CreateDirectory(secrets);
         File.WriteAllText(Path.Combine(secrets, "vault.json"), "VAULT-JSON-MARKER");
@@ -67,6 +93,20 @@ public sealed class HostBackupApiTests
             Assert.Contains(
                 archive.Entries,
                 entry => entry.FullName == "projects/p1/notes.txt");
+            Assert.Contains(
+                archive.Entries,
+                entry => entry.FullName
+                    == "workflows/org_alpha/custom-v1.0.0/workflow.yaml");
+            Assert.Contains(
+                archive.Entries,
+                entry => entry.FullName
+                    == "workflow-builder/organizations/org_alpha/drafts/draft-1.json");
+            Assert.DoesNotContain(
+                archive.Entries,
+                entry => entry.FullName.StartsWith(
+                        "workflow-builder/",
+                        StringComparison.Ordinal)
+                    && entry.FullName.Contains("/tmp/", StringComparison.Ordinal));
             foreach (var archiveEntry in archive.Entries)
             {
                 Assert.DoesNotContain(

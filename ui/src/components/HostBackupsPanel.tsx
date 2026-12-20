@@ -67,8 +67,8 @@ export function HostBackupsPanel() {
         Backups
       </h2>
       <p className="muted small">
-        Host backups include the databases, host settings, and project files.
-        They are stored on the host.
+        Host backups include the databases, host settings, project files,
+        workflow packages, and builder drafts. They are stored on the host.
       </p>
       {!canRead && (
         <p className="muted small">

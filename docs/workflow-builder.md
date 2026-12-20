@@ -26,8 +26,25 @@ Saving, creating, deleting, importing and publishing need `workflow.write`.
 ## Authoring
 
 A draft is stored as JSON under
-`<DataDirectory>/workflow-builder/drafts/<draftId>.json`. The loader never
-discovers a draft. A draft becomes a workflow only when the user publishes it.
+`<DataDirectory>/workflow-builder/organizations/<organizationId>/drafts/<draftId>.json`.
+Published organization packages live under
+`<DataDirectory>/workflows/<organizationId>/<id>-v<version>/`. The loader
+never discovers a draft. A draft becomes a workflow only when the user
+publishes it.
+
+On host start, before requests are served, legacy drafts under
+`<DataDirectory>/workflow-builder/drafts/*.json` move one file at a time into
+the `org_local` organization draft directory. The migration does not overwrite
+an existing target. A file whose name is not a valid draft id stays untouched
+and logs a warning. Repeated or interrupted starts retry safely; the legacy
+directory is removed when it is empty.
+
+Packages already in the configured `--workflows` installation root stay in
+installation scope and remain visible to every active organization. To make a
+legacy builder-published package organization-owned, stop the host, move its
+package directory from the installation root to
+`<DataDirectory>/workflows/<organizationId>/`, and start the host. Existing run
+snapshots stay unchanged.
 
 1. Start from a template: **Blank workflow**, **Text generation starter** or
    **Draft and review starter**.

@@ -1,4 +1,6 @@
+using System.IO.Compression;
 using StoryForge.App.Web.Settings;
+using StoryForge.App.Web.Workflows;
 
 namespace StoryForge.Tests;
 
@@ -69,6 +71,82 @@ public sealed class HostBackupServiceTests
             Delete(data);
         }
     }
+
+    [Fact]
+    public async Task Host_backup_round_trips_organization_workflows_and_drafts_without_builder_tmp()
+    {
+        var data = TemporaryDirectory();
+        var restored = TemporaryDirectory();
+        try
+        {
+            var installation = Path.Combine(data, "installation");
+            Directory.CreateDirectory(installation);
+            var builder = new WorkflowBuilderService(installation, data);
+            const string organizationId = "org_alpha";
+            var draft = builder.CreateDraft(
+                organizationId,
+                new WorkflowBuilderCreateRequestDto("text-generation"));
+            var saved = builder.UpdateDraft(
+                organizationId,
+                draft.DraftId,
+                ToContent(draft) with
+                {
+                    Id = "org-backup-workflow",
+                    Version = "1.0.0",
+                    Description = "Backup round trip workflow",
+                });
+            builder.PublishDraft(organizationId, saved.DraftId);
+            var temporaryFile = Path.Combine(
+                data,
+                "workflow-builder",
+                "organizations",
+                organizationId,
+                "tmp",
+                "scratch.txt");
+            Directory.CreateDirectory(Path.GetDirectoryName(temporaryFile)!);
+            File.WriteAllText(temporaryFile, "temporary builder material");
+
+            var backup = await new HostBackupService(data).CreateAsync();
+            var archivePath = Path.Combine(data, "backups", backup.BackupId + ".zip");
+            ZipFile.ExtractToDirectory(archivePath, restored);
+            Assert.False(Directory.Exists(Path.Combine(
+                restored,
+                "workflow-builder",
+                "organizations",
+                organizationId,
+                "tmp")));
+            var restoredInstallation = Path.Combine(restored, "installation");
+            Directory.CreateDirectory(restoredInstallation);
+            var restoredBuilder = new WorkflowBuilderService(restoredInstallation, restored);
+            Assert.NotNull(restoredBuilder.GetDraft(organizationId, saved.DraftId));
+            var restoredCatalog = new WorkflowCatalog(restoredInstallation, restored);
+            Assert.NotNull(restoredCatalog.FindPackage(
+                organizationId,
+                "org-backup-workflow",
+                "1.0.0"));
+        }
+        finally
+        {
+            Delete(data);
+            Delete(restored);
+        }
+    }
+
+    private static WorkflowBuilderDraftContentDto ToContent(WorkflowBuilderDraftDto draft) =>
+        new(
+            draft.Schema,
+            draft.Id,
+            draft.Name,
+            draft.Version,
+            draft.Description,
+            draft.Category,
+            draft.Subcategory,
+            draft.Metadata,
+            draft.RequiredCapabilities,
+            draft.Inputs,
+            draft.Outputs,
+            draft.Models,
+            draft.Steps);
 
     private static string TemporaryDirectory()
     {
