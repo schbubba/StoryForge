@@ -62,7 +62,12 @@ internal sealed class BatchService
         CancellationToken cancellationToken = default,
         string? ownerUserId = null,
         string? initiatedByUserId = null,
-        string? executingServiceIdentityId = null)
+        string? executingServiceIdentityId = null,
+        string? executingAgentId = null,
+        string? executingAgentName = null,
+        int? executingAgentInstructionRevision = null,
+        string? executingAgentInstructionSha256 = null,
+        Func<RunAgentAttribution>? agentAttribution = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (string.IsNullOrWhiteSpace(request.ProjectId))
@@ -119,6 +124,15 @@ internal sealed class BatchService
             starts.Add(new WorkflowBatchStart(package, inputs));
         }
 
+        if (agentAttribution is not null)
+        {
+            var resolvedAttribution = agentAttribution();
+            executingAgentId = resolvedAttribution.AgentId;
+            executingAgentName = resolvedAttribution.AgentName;
+            executingAgentInstructionRevision = resolvedAttribution.InstructionRevision;
+            executingAgentInstructionSha256 = resolvedAttribution.InstructionsSha256;
+        }
+
         // One transaction creates every queued run, so a failure starts none.
         var runIds = _runs.Runs.StartBatch(
             starts,
@@ -127,7 +141,11 @@ internal sealed class BatchService
             projectId,
             connections: connections,
             initiatedByUserId: initiatedByUserId,
-            executingServiceIdentityId: executingServiceIdentityId);
+            executingServiceIdentityId: executingServiceIdentityId,
+            executingAgentId: executingAgentId,
+            executingAgentName: executingAgentName,
+            executingAgentInstructionRevision: executingAgentInstructionRevision,
+            executingAgentInstructionSha256: executingAgentInstructionSha256);
         var batch = new BatchRecord(
             NewBatchId(),
             projectId,

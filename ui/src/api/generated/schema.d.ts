@@ -2850,6 +2850,10 @@ export interface components {
             projectId?: string | null;
             initiatedByUserId?: string | null;
             executingServiceIdentityId?: string | null;
+            executingAgentId?: string | null;
+            executingAgentName?: string | null;
+            executingAgentInstructionRevision?: number | null;
+            executingAgentInstructionSha256?: string | null;
         };
         WorkflowRunStep: {
             stepId: string;
@@ -2929,6 +2933,10 @@ export interface components {
             } | null;
             initiatedByUserId?: string | null;
             executingServiceIdentityId?: string | null;
+            executingAgentId?: string | null;
+            executingAgentName?: string | null;
+            executingAgentInstructionRevision?: number | null;
+            executingAgentInstructionSha256?: string | null;
         };
         WorkflowRunArtifact: {
             stepId: string;

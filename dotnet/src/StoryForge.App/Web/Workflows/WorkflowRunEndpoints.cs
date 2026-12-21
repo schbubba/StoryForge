@@ -113,6 +113,9 @@ internal static class WorkflowRunEndpoints
                 try
                 {
                     var identity = RbacEndpointSupport.Identity(context);
+                    var attribution = RunAgentAttribution.Empty;
+                    var initiatedByUserId = RbacEndpointSupport.OwnerIdOf(identity);
+                    var executingServiceIdentityId = RbacEndpointSupport.ExecutingServiceIdOf(identity);
                     var (response, error) = await runs
                         .StartAsync(
                             workflowsDirectory,
@@ -120,8 +123,10 @@ internal static class WorkflowRunEndpoints
                             request,
                             cancellationToken,
                             rbac is null ? ProjectAccess.UserId(context) : null,
-                            RbacEndpointSupport.OwnerIdOf(identity),
-                            RbacEndpointSupport.ExecutingServiceIdOf(identity))
+                            initiatedByUserId,
+                            executingServiceIdentityId,
+                            agentAttribution: () => attribution =
+                                RbacEndpointSupport.RunAgentAttributionOf(rbac, identity))
                         .ConfigureAwait(false);
                     if (response is null)
                     {
@@ -144,8 +149,12 @@ internal static class WorkflowRunEndpoints
                             projectId = request.ProjectId,
                             workflowId = request.WorkflowId,
                             workflowVersion = request.Version,
-                            initiatedByUserId = RbacEndpointSupport.OwnerIdOf(identity),
-                            executingServiceIdentityId = RbacEndpointSupport.ExecutingServiceIdOf(identity),
+                            initiatedByUserId,
+                            executingServiceIdentityId,
+                            executingAgentId = attribution.AgentId,
+                            executingAgentName = attribution.AgentName,
+                            executingAgentInstructionRevision = attribution.InstructionRevision,
+                            executingAgentInstructionSha256 = attribution.InstructionsSha256,
                         });
                     return Results.Accepted($"/api/runs/{response.RunId}", response);
                 }

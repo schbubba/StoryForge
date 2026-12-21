@@ -22,7 +22,11 @@ public sealed record WorkflowRunSeed(
     string? OutPath,
     string? ConnectionsJson = null,
     string? InitiatedByUserId = null,
-    string? ExecutingServiceIdentityId = null);
+    string? ExecutingServiceIdentityId = null,
+    string? ExecutingAgentId = null,
+    string? ExecutingAgentName = null,
+    int? ExecutingAgentInstructionRevision = null,
+    string? ExecutingAgentInstructionSha256 = null);
 
 /// <summary>
 /// The durable run store. It is the only writer of runs, steps, events and
@@ -82,7 +86,11 @@ public partial class WorkflowRunStore
                 package_snapshot_path TEXT NULL,
                 connections_json TEXT NULL,
                 initiated_by_user_id TEXT NULL,
-                executing_service_identity_id TEXT NULL
+                executing_service_identity_id TEXT NULL,
+                executing_agent_id TEXT NULL,
+                executing_agent_name TEXT NULL,
+                executing_agent_instruction_revision INTEGER NULL,
+                executing_agent_instruction_sha256 TEXT NULL
             );
             CREATE TABLE IF NOT EXISTS run_steps (
                 run_id TEXT NOT NULL,
@@ -217,6 +225,10 @@ public partial class WorkflowRunStore
         AddColumn(connection, "runs", "connections_json", "TEXT NULL");
         AddColumn(connection, "runs", "initiated_by_user_id", "TEXT NULL");
         AddColumn(connection, "runs", "executing_service_identity_id", "TEXT NULL");
+        AddColumn(connection, "runs", "executing_agent_id", "TEXT NULL");
+        AddColumn(connection, "runs", "executing_agent_name", "TEXT NULL");
+        AddColumn(connection, "runs", "executing_agent_instruction_revision", "INTEGER NULL");
+        AddColumn(connection, "runs", "executing_agent_instruction_sha256", "TEXT NULL");
         AddColumn(connection, "run_steps", "service_kind", "TEXT NULL");
         AddColumn(connection, "run_steps", "connection_id", "TEXT NULL");
         AddColumn(connection, "run_steps", "operation", "TEXT NULL");
@@ -375,7 +387,13 @@ public partial class WorkflowRunStore
         string? model,
         string? projectId = null,
         string? packageHash = null,
-        string? packageSnapshotPath = null)
+        string? packageSnapshotPath = null,
+        string? initiatedByUserId = null,
+        string? executingServiceIdentityId = null,
+        string? executingAgentId = null,
+        string? executingAgentName = null,
+        int? executingAgentInstructionRevision = null,
+        string? executingAgentInstructionSha256 = null)
     {
         CreateRuns(
             [
@@ -388,7 +406,14 @@ public partial class WorkflowRunStore
                     projectId,
                     packageHash,
                     packageSnapshotPath,
-                    null),
+                    null,
+                    null,
+                    initiatedByUserId,
+                    executingServiceIdentityId,
+                    executingAgentId,
+                    executingAgentName,
+                    executingAgentInstructionRevision,
+                    executingAgentInstructionSha256),
             ]);
     }
 
@@ -425,10 +450,13 @@ public partial class WorkflowRunStore
                         provider, model, inputs_json, error, created_at, updated_at,
                         project_id, package_hash, package_snapshot_path, out_path,
                         connections_json, initiated_by_user_id,
-                        executing_service_identity_id)
+                        executing_service_identity_id, executing_agent_id,
+                        executing_agent_name, executing_agent_instruction_revision,
+                        executing_agent_instruction_sha256)
                     VALUES ($id, $workflow, $version, $path, $status, $provider,
                         $model, $inputs, NULL, $now, $now, $project, $hash, $snapshot,
-                        $out, $connections, $initiator, $service);
+                        $out, $connections, $initiator, $service, $agent, $agentName,
+                        $agentRevision, $agentSha);
                     """;
                 command.Parameters.AddWithValue("$id", run.RunId);
                 command.Parameters.AddWithValue("$workflow", run.Package.Id);
@@ -453,6 +481,18 @@ public partial class WorkflowRunStore
                 command.Parameters.AddWithValue(
                     "$service",
                     (object?)run.ExecutingServiceIdentityId ?? DBNull.Value);
+                command.Parameters.AddWithValue(
+                    "$agent",
+                    (object?)run.ExecutingAgentId ?? DBNull.Value);
+                command.Parameters.AddWithValue(
+                    "$agentName",
+                    (object?)run.ExecutingAgentName ?? DBNull.Value);
+                command.Parameters.AddWithValue(
+                    "$agentRevision",
+                    (object?)run.ExecutingAgentInstructionRevision ?? DBNull.Value);
+                command.Parameters.AddWithValue(
+                    "$agentSha",
+                    (object?)run.ExecutingAgentInstructionSha256 ?? DBNull.Value);
                 command.Parameters.AddWithValue("$now", now);
                 command.ExecuteNonQuery();
             }
@@ -2243,7 +2283,11 @@ public partial class WorkflowRunStore
         reader.FieldCount > 14 && !reader.IsDBNull(14) ? reader.GetString(14) : null,
         reader.FieldCount > 15 && !reader.IsDBNull(15) ? reader.GetString(15) : null,
         reader.FieldCount > 16 && !reader.IsDBNull(16) ? reader.GetString(16) : null,
-        reader.FieldCount > 17 && !reader.IsDBNull(17) ? reader.GetString(17) : null);
+        reader.FieldCount > 17 && !reader.IsDBNull(17) ? reader.GetString(17) : null,
+        reader.FieldCount > 18 && !reader.IsDBNull(18) ? reader.GetString(18) : null,
+        reader.FieldCount > 19 && !reader.IsDBNull(19) ? reader.GetString(19) : null,
+        reader.FieldCount > 20 && !reader.IsDBNull(20) ? reader.GetInt32(20) : null,
+        reader.FieldCount > 21 && !reader.IsDBNull(21) ? reader.GetString(21) : null);
 
     protected virtual SqliteConnection Open()
     {

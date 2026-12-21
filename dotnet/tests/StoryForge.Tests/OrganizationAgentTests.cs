@@ -771,15 +771,22 @@ public sealed class OrganizationAgentTests
                     provider, model, inputs_json, error, created_at, updated_at,
                     project_id, package_hash, package_snapshot_path, out_path,
                     connections_json, initiated_by_user_id,
-                    executing_service_identity_id)
+                    executing_service_identity_id, executing_agent_id,
+                    executing_agent_name, executing_agent_instruction_revision,
+                    executing_agent_instruction_sha256)
                 VALUES ('run_agent_reset', 'pkg', '1.0.0', '/tmp/pkg', 'queued',
                     NULL, NULL, '{}', NULL, $now, $now, $project, NULL, NULL,
-                    NULL, NULL, $initiator, $service);
+                    NULL, NULL, $initiator, $service, $agent, $agentName,
+                    $agentRevision, $agentSha);
                 """;
             run.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
             run.Parameters.AddWithValue("$project", project.ProjectId);
             run.Parameters.AddWithValue("$initiator", UserIds.LocalOwner);
             run.Parameters.AddWithValue("$service", local.Agent.ServiceIdentityId);
+            run.Parameters.AddWithValue("$agent", local.Agent.AgentId);
+            run.Parameters.AddWithValue("$agentName", local.Agent.Name);
+            run.Parameters.AddWithValue("$agentRevision", local.Agent.CurrentInstructionRevision);
+            run.Parameters.AddWithValue("$agentSha", local.Agent.InstructionsSha256);
             run.ExecuteNonQuery();
             using var artifact = connection.CreateCommand();
             artifact.CommandText = """
@@ -820,6 +827,14 @@ public sealed class OrganizationAgentTests
         Assert.NotNull(storedRun);
         Assert.Equal(UserIds.LocalOwner, storedRun!.InitiatedByUserId);
         Assert.Equal(local.Agent.ServiceIdentityId, storedRun.ExecutingServiceIdentityId);
+        Assert.Equal(local.Agent.AgentId, storedRun.ExecutingAgentId);
+        Assert.Equal(local.Agent.Name, storedRun.ExecutingAgentName);
+        Assert.Equal(
+            local.Agent.CurrentInstructionRevision,
+            storedRun.ExecutingAgentInstructionRevision);
+        Assert.Equal(
+            local.Agent.InstructionsSha256,
+            storedRun.ExecutingAgentInstructionSha256);
         using (var connection = new SqliteConnection($"Data Source={runsDb}"))
         {
             connection.Open();

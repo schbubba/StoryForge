@@ -27,7 +27,11 @@ public sealed record WorkflowRunSummaryDto(
     DateTimeOffset UpdatedAt,
     string? ProjectId = null,
     string? InitiatedByUserId = null,
-    string? ExecutingServiceIdentityId = null);
+    string? ExecutingServiceIdentityId = null,
+    string? ExecutingAgentId = null,
+    string? ExecutingAgentName = null,
+    int? ExecutingAgentInstructionRevision = null,
+    string? ExecutingAgentInstructionSha256 = null);
 
 /// <summary>One step attempt in a run.</summary>
 public sealed record WorkflowRunStepDto(
@@ -98,7 +102,11 @@ public sealed record WorkflowRunDetailDto(
     string? Model = null,
     IReadOnlyDictionary<string, string>? Connections = null,
     string? InitiatedByUserId = null,
-    string? ExecutingServiceIdentityId = null);
+    string? ExecutingServiceIdentityId = null,
+    string? ExecutingAgentId = null,
+    string? ExecutingAgentName = null,
+    int? ExecutingAgentInstructionRevision = null,
+    string? ExecutingAgentInstructionSha256 = null);
 
 /// <summary>
 /// One content-addressed step result. Outputs names the declared workflow
