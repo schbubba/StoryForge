@@ -279,7 +279,9 @@ the host contract permits it; upload support is a later follow-up if needed.
 ### 6.1 Tools
 
 Tools are stable and generic. Permissions are enforced by the host; the listed
-scopes are the minimum credential gates.
+scopes are the minimum credential gates. Linked agent tokens use the host's
+`agent` execution gate for `start_run` and `cancel_run`; `create_project` stays
+`run` only. The gateway forwards the token, and the host enforces the gate.
 
 | Tool | Host call | Credential gate | Notes |
 | --- | --- | --- | --- |
