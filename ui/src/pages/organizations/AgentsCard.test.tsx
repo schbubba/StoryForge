@@ -477,6 +477,9 @@ describe('AgentsCard', () => {
     );
 
     expect(await screen.findByText('CEO')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByLabelText('Agent name')).toHaveValue('CEO'),
+    );
     const nameInput = screen.getByLabelText('Agent name');
     await user.clear(nameInput);
     await user.type(nameInput, 'Chief agent');
