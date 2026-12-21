@@ -15,6 +15,8 @@ public static class RbacPermissions
     public const string OrganizationRemove = "organization.remove";
     public const string OrganizationServiceIdentitiesRead = "organization.service_identities.read";
     public const string OrganizationServiceIdentitiesManage = "organization.service_identities.manage";
+    public const string OrganizationAgentsRead = "organization.agents.read";
+    public const string OrganizationAgentsManage = "organization.agents.manage";
 
     public const string ProjectCreate = "project.create";
     public const string ProjectRead = "project.read";
@@ -56,6 +58,8 @@ public static class RbacPermissions
         OrganizationRemove,
         OrganizationServiceIdentitiesRead,
         OrganizationServiceIdentitiesManage,
+        OrganizationAgentsRead,
+        OrganizationAgentsManage,
         ProjectCreate,
         ProjectRead,
         ProjectUpdate,
@@ -130,6 +134,8 @@ public static class RbacPermissions
             OrganizationRemove,
             OrganizationServiceIdentitiesRead,
             OrganizationServiceIdentitiesManage,
+            OrganizationAgentsRead,
+            OrganizationAgentsManage,
             ProjectCreate,
         ],
         StringComparer.Ordinal);
@@ -331,6 +337,14 @@ public static class RbacCatalog
                 RbacPermissions.ArtifactWrite,
             ],
             StringComparer.Ordinal);
+        var agent = new HashSet<string>(
+            [
+                RbacPermissions.WorkflowRead,
+                RbacPermissions.WorkflowExecute,
+                RbacPermissions.ProjectRead,
+                RbacPermissions.ArtifactRead,
+            ],
+            StringComparer.Ordinal);
         var approve = new HashSet<string>(
             [RbacPermissions.ApprovalReview],
             StringComparer.Ordinal);
@@ -343,6 +357,7 @@ public static class RbacCatalog
         {
             ["read"] = read,
             ["run"] = run,
+            ["agent"] = agent,
             ["approve"] = approve,
             ["admin"] = admin,
             ["audit-read"] = new HashSet<string>(

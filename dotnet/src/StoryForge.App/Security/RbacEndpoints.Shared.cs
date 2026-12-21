@@ -217,6 +217,7 @@ internal static partial class RbacEndpoints
             throw new ArgumentException("At least one scope is required.");
         }
 
+        AgentTokenRules.RejectForNonAgent(scopes);
         foreach (var scope in scopes)
         {
             if (!allowed.Contains(scope, StringComparer.Ordinal))

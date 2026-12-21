@@ -21,7 +21,8 @@ internal enum RbacScopeKind
 internal sealed record RbacRequirement(
     RbacScopeKind Kind,
     string? Permission,
-    bool HumanOnly = false);
+    bool HumanOnly = false,
+    bool AgentProjectRead = false);
 
 /// <summary>
 /// One central route-to-permission map. Endpoint handlers ask for permission
@@ -51,9 +52,13 @@ internal static class RbacRoutePolicy
         var map = new Dictionary<string, RbacRequirement>(StringComparer.Ordinal);
 
         void Add(string method, string pattern, RbacScopeKind kind, string? permission = null,
-            bool humanOnly = false)
+            bool humanOnly = false, bool agentProjectRead = false)
         {
-            map[Key(method, pattern)] = new RbacRequirement(kind, permission, humanOnly);
+            map[Key(method, pattern)] = new RbacRequirement(
+                kind,
+                permission,
+                humanOnly,
+                agentProjectRead);
         }
 
         void Any(string method, string pattern, string permission, bool humanOnly = false) =>
@@ -62,8 +67,10 @@ internal static class RbacRoutePolicy
         void Org(string method, string pattern, string permission, bool humanOnly = false) =>
             Add(method, pattern, RbacScopeKind.Organization, permission, humanOnly);
 
-        void ActiveOrg(string method, string pattern, string permission, bool humanOnly = false) =>
-            Add(method, pattern, RbacScopeKind.ActiveOrganization, permission, humanOnly);
+        void ActiveOrg(string method, string pattern, string permission, bool humanOnly = false,
+            bool agentProjectRead = false) =>
+            Add(method, pattern, RbacScopeKind.ActiveOrganization, permission, humanOnly,
+                agentProjectRead);
 
         void Project(string method, string pattern, string permission, bool humanOnly = false) =>
             Add(method, pattern, RbacScopeKind.Project, permission, humanOnly);
@@ -216,11 +223,13 @@ internal static class RbacRoutePolicy
         Project("GET", "/api/exports/{exportId}", RbacPermissions.ArtifactRead);
 
         // Workflows and connections.
-        ActiveOrg("GET", "/api/workflows", RbacPermissions.WorkflowRead);
+        ActiveOrg("GET", "/api/workflows", RbacPermissions.WorkflowRead,
+            agentProjectRead: true);
         Any("GET", "/api/workflows/{id}/{version}", RbacPermissions.WorkflowRead);
         Any("GET", "/api/workflows/{id}/{version}/export", RbacPermissions.WorkflowRead);
         ActiveOrg("POST", "/api/workflows/validate", RbacPermissions.WorkflowRead);
-        ActiveOrg("GET", "/api/workflow-contracts", RbacPermissions.WorkflowRead);
+        ActiveOrg("GET", "/api/workflow-contracts", RbacPermissions.WorkflowRead,
+            agentProjectRead: true);
         ActiveOrg("GET", "/api/workflow-builder/templates", RbacPermissions.WorkflowRead);
         ActiveOrg("GET", "/api/workflow-builder/drafts", RbacPermissions.WorkflowRead);
         ActiveOrg("POST", "/api/workflow-builder/drafts", RbacPermissions.WorkflowWrite);
@@ -405,6 +414,20 @@ internal static class RbacAccess
                         identity,
                         StatusCodes.Status403Forbidden,
                         "This action is not permitted.",
+                        requirement.Permission)
+                    .ConfigureAwait(false);
+                return;
+            }
+
+            if (rbac.DeniesAgentApproval(principal, requirement.Permission))
+            {
+                await Deny(
+                        context,
+                        rbac,
+                        audit,
+                        identity,
+                        StatusCodes.Status403Forbidden,
+                        "Agent-linked identities cannot approve.",
                         requirement.Permission)
                     .ConfigureAwait(false);
                 return;
@@ -615,11 +638,21 @@ internal static class RbacAccess
                 case RbacScopeKind.ActiveOrganization:
                 {
                     var activeOrganizationId = rbac.EffectiveActiveOrganizationId(principal);
-                    if (activeOrganizationId is null
-                        || !rbac.HasOrganizationPermission(
+                    var allowed = activeOrganizationId is not null
+                        && rbac.HasOrganizationPermission(
                             principal,
                             activeOrganizationId,
-                            requirement.Permission!))
+                            requirement.Permission!);
+                    if (!allowed
+                        && activeOrganizationId is not null
+                        && requirement.AgentProjectRead
+                        && rbac.IsAgentLinked(principal)
+                        && rbac.HasAnyPermission(principal, requirement.Permission!))
+                    {
+                        allowed = true;
+                    }
+
+                    if (!allowed)
                     {
                         await Deny(
                                 context,

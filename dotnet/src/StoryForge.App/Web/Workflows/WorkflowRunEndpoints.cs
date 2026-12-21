@@ -179,7 +179,7 @@ internal static class WorkflowRunEndpoints
                         []));
                 }
             })
-            .WithMetadata(new RequiredScope("run"));
+            .WithMetadata(new RequiredScope("run", AgentExecution: true));
 
         app.MapGet(
             "/api/runs/{runId}",
@@ -240,7 +240,7 @@ internal static class WorkflowRunEndpoints
                     return Results.Conflict(Refused(runs, runId, exception));
                 }
             })
-            .WithMetadata(new RequiredScope("run"));
+            .WithMetadata(new RequiredScope("run", AgentExecution: true));
 
         app.MapPost(
             "/api/runs/{runId}/steps/{stepId}/retry",
@@ -274,7 +274,7 @@ internal static class WorkflowRunEndpoints
                     return Results.Conflict(Refused(runs, runId, exception));
                 }
             })
-            .WithMetadata(new RequiredScope("run"));
+            .WithMetadata(new RequiredScope("run", AgentExecution: true));
 
         app.MapPost(
             "/api/runs/{runId}/resume",
@@ -302,7 +302,7 @@ internal static class WorkflowRunEndpoints
                     return Results.Conflict(Refused(runs, runId, exception));
                 }
             })
-            .WithMetadata(new RequiredScope("run"));
+            .WithMetadata(new RequiredScope("run", AgentExecution: true));
 
         app.MapPost(
             "/api/runs/{runId}/cancel",
@@ -323,7 +323,7 @@ internal static class WorkflowRunEndpoints
                 RecordRun(context, audit, "run.cancelled", "cancel", runId);
                 return Results.Ok(runs.Get(runId));
             })
-            .WithMetadata(new RequiredScope("run"));
+            .WithMetadata(new RequiredScope("run", AgentExecution: true));
 
         app.MapPost(
             "/api/runs/{runId}/steps/{stepId}/decision",

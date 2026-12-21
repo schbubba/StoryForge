@@ -144,6 +144,7 @@ internal sealed partial class SecurityStore
         DateTimeOffset? expiresAt,
         string? tokenName = null)
     {
+        AgentTokenRules.RejectForNonAgent(scopes);
         var serviceIdentityId = $"svc_{Guid.NewGuid():N}";
         var nowValue = DateTimeOffset.UtcNow;
         var now = Timestamp(nowValue);
@@ -245,6 +246,10 @@ internal sealed partial class SecurityStore
                 }
 
                 scopes = AgentTokenRules.Validate(scopes);
+            }
+            else
+            {
+                AgentTokenRules.RejectForNonAgent(scopes);
             }
 
             var nowValue = DateTimeOffset.UtcNow;

@@ -5,7 +5,8 @@ internal sealed record RbacPrincipal(
     string Type,
     string Id,
     IReadOnlySet<string>? ScopePermissions = null,
-    string? OrganizationId = null)
+    string? OrganizationId = null,
+    string? AgentId = null)
 {
     public const string HumanType = "human";
     public const string UserType = "user";
@@ -14,6 +15,8 @@ internal sealed record RbacPrincipal(
     public bool IsUser => string.Equals(Type, UserType, StringComparison.Ordinal);
 
     public bool IsService => string.Equals(Type, ServiceType, StringComparison.Ordinal);
+
+    public bool IsAgent => !string.IsNullOrWhiteSpace(AgentId);
 
     public static RbacPrincipal From(AuthIdentity identity)
     {
@@ -25,7 +28,8 @@ internal sealed record RbacPrincipal(
                 ServiceType,
                 identity.ServiceIdentityId,
                 RbacCatalog.PermissionsForScopes(identity.Scopes),
-                identity.OrganizationId);
+                identity.OrganizationId,
+                identity.AgentId);
         }
 
         return new RbacPrincipal(

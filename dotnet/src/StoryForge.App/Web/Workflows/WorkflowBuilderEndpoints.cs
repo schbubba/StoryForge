@@ -194,7 +194,8 @@ internal static class WorkflowBuilderEndpoints
                 {
                     return Failure(exception);
                 }
-            });
+            })
+            .WithMetadata(new RequiredScope("run"));
 
         app.MapPost(
             "/api/workflow-builder/drafts/{draftId}/publish",
@@ -370,7 +371,7 @@ internal static class WorkflowBuilderEndpoints
                     return Failure(exception);
                 }
             })
-            .WithMetadata(new RequiredScope("run"));
+            .WithMetadata(new RequiredScope("run", AgentExecution: true));
 
         app.MapGet(
             "/api/workflows/{id}/{version}/export",
@@ -399,7 +400,8 @@ internal static class WorkflowBuilderEndpoints
                 {
                     return Failure(exception);
                 }
-            });
+            })
+            .WithMetadata(new RequiredScope("run"));
     }
 
     private static IResult Failure(Exception exception) =>

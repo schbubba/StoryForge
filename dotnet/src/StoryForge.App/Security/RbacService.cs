@@ -50,6 +50,16 @@ internal sealed class RbacService
         principal.IsUser
         && string.Equals(principal.Id, UserIds.LocalOwner, StringComparison.Ordinal);
 
+    public bool IsAgentLinked(RbacPrincipal principal) =>
+        principal.IsService && principal.IsAgent;
+
+    public bool DeniesAgentApproval(RbacPrincipal principal, string? permission) =>
+        IsAgentLinked(principal)
+        && string.Equals(
+            permission,
+            RbacPermissions.ApprovalReview,
+            StringComparison.Ordinal);
+
     public bool IsActive(RbacPrincipal principal)
     {
         if (principal.IsService)
@@ -148,6 +158,16 @@ internal sealed class RbacService
             && !string.Equals(organization.Status, "active", StringComparison.Ordinal))
         {
             return false;
+        }
+
+        if (IsAgentLinked(principal))
+        {
+            var service = _store.GetServiceIdentityById(principal.Id);
+            return service is not null
+                && string.Equals(
+                    service.OrganizationId,
+                    organization.OrganizationId,
+                    StringComparison.Ordinal);
         }
 
         return _store.HasActiveOrganizationRole(
