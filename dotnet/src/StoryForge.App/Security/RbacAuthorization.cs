@@ -974,4 +974,39 @@ internal static class RbacEndpointSupport
         && string.Equals(identity.PrincipalType, RbacPrincipal.ServiceType, StringComparison.Ordinal)
             ? identity.ServiceIdentityId
             : null;
+
+    public static RunAgentAttribution RunAgentAttributionOf(
+        RbacService? rbac,
+        AuthIdentity? identity)
+    {
+        if (rbac is null
+            || identity is null
+            || string.IsNullOrWhiteSpace(identity.AgentId)
+            || string.IsNullOrWhiteSpace(identity.ServiceIdentityId))
+        {
+            return RunAgentAttribution.Empty;
+        }
+
+        var agent = rbac.Store.GetAgentByServiceIdentityId(identity.ServiceIdentityId);
+        if (agent is null
+            || !string.Equals(agent.AgentId, identity.AgentId, StringComparison.Ordinal))
+        {
+            return RunAgentAttribution.Empty;
+        }
+
+        return new RunAgentAttribution(
+            agent.AgentId,
+            agent.Name,
+            agent.CurrentInstructionRevision,
+            agent.InstructionsSha256);
+    }
+}
+
+public sealed record RunAgentAttribution(
+    string? AgentId,
+    string? AgentName,
+    int? InstructionRevision,
+    string? InstructionsSha256)
+{
+    public static readonly RunAgentAttribution Empty = new(null, null, null, null);
 }

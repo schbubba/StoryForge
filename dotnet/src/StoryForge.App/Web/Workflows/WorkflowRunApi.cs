@@ -114,7 +114,12 @@ public sealed class WorkflowRunApi
         CancellationToken cancellationToken = default,
         string? ownerUserId = null,
         string? initiatedByUserId = null,
-        string? executingServiceIdentityId = null)
+        string? executingServiceIdentityId = null,
+        string? executingAgentId = null,
+        string? executingAgentName = null,
+        int? executingAgentInstructionRevision = null,
+        string? executingAgentInstructionSha256 = null,
+        Func<RunAgentAttribution>? agentAttribution = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(workflowsDirectory);
         ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
@@ -140,7 +145,12 @@ public sealed class WorkflowRunApi
                 request,
                 cancellationToken,
                 initiatedByUserId,
-                executingServiceIdentityId)
+                executingServiceIdentityId,
+                executingAgentId,
+                executingAgentName,
+                executingAgentInstructionRevision,
+                executingAgentInstructionSha256,
+                agentAttribution)
             .ConfigureAwait(false);
     }
 
@@ -151,7 +161,12 @@ public sealed class WorkflowRunApi
         CancellationToken cancellationToken = default,
         string? ownerUserId = null,
         string? initiatedByUserId = null,
-        string? executingServiceIdentityId = null)
+        string? executingServiceIdentityId = null,
+        string? executingAgentId = null,
+        string? executingAgentName = null,
+        int? executingAgentInstructionRevision = null,
+        string? executingAgentInstructionSha256 = null,
+        Func<RunAgentAttribution>? agentAttribution = null)
     {
         ArgumentNullException.ThrowIfNull(package);
         ArgumentNullException.ThrowIfNull(request);
@@ -166,7 +181,12 @@ public sealed class WorkflowRunApi
                 request,
                 cancellationToken,
                 initiatedByUserId,
-                executingServiceIdentityId)
+                executingServiceIdentityId,
+                executingAgentId,
+                executingAgentName,
+                executingAgentInstructionRevision,
+                executingAgentInstructionSha256,
+                agentAttribution)
             .ConfigureAwait(false);
     }
 
@@ -200,7 +220,12 @@ public sealed class WorkflowRunApi
         WorkflowRunStartRequestDto request,
         CancellationToken cancellationToken,
         string? initiatedByUserId,
-        string? executingServiceIdentityId)
+        string? executingServiceIdentityId,
+        string? executingAgentId,
+        string? executingAgentName,
+        int? executingAgentInstructionRevision,
+        string? executingAgentInstructionSha256,
+        Func<RunAgentAttribution>? agentAttribution)
     {
         Dictionary<string, JsonNode?> inputs;
         if (request.Inputs is null || request.Inputs.Value.ValueKind == JsonValueKind.Null)
@@ -241,6 +266,14 @@ public sealed class WorkflowRunApi
                 inputs,
                 cancellationToken)
             .ConfigureAwait(false);
+        if (agentAttribution is not null)
+        {
+            var resolvedAttribution = agentAttribution();
+            executingAgentId = resolvedAttribution.AgentId;
+            executingAgentName = resolvedAttribution.AgentName;
+            executingAgentInstructionRevision = resolvedAttribution.InstructionRevision;
+            executingAgentInstructionSha256 = resolvedAttribution.InstructionsSha256;
+        }
 
         var runId = _runs.Start(
             package,
@@ -250,7 +283,11 @@ public sealed class WorkflowRunApi
             projectId,
             connections,
             initiatedByUserId,
-            executingServiceIdentityId);
+            executingServiceIdentityId,
+            executingAgentId,
+            executingAgentName,
+            executingAgentInstructionRevision,
+            executingAgentInstructionSha256);
         if (_autoRun)
         {
             RunInBackground(runId);
@@ -638,7 +675,11 @@ public sealed class WorkflowRunApi
         run.UpdatedAt,
         run.ProjectId,
         run.InitiatedByUserId,
-        run.ExecutingServiceIdentityId);
+        run.ExecutingServiceIdentityId,
+        run.ExecutingAgentId,
+        run.ExecutingAgentName,
+        run.ExecutingAgentInstructionRevision,
+        run.ExecutingAgentInstructionSha256);
 
     private WorkflowRunDetailDto Detail(WorkflowRunRecord run)
     {
@@ -703,7 +744,11 @@ public sealed class WorkflowRunApi
             run.Model,
             Connections(run.ConnectionsJson),
             run.InitiatedByUserId,
-            run.ExecutingServiceIdentityId);
+            run.ExecutingServiceIdentityId,
+            run.ExecutingAgentId,
+            run.ExecutingAgentName,
+            run.ExecutingAgentInstructionRevision,
+            run.ExecutingAgentInstructionSha256);
     }
 
     private static IReadOnlyDictionary<string, string>? Connections(string? connectionsJson)

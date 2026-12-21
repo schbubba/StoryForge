@@ -95,7 +95,11 @@ public sealed class WorkflowRunService
         string? projectId = null,
         IReadOnlyDictionary<string, string>? connections = null,
         string? initiatedByUserId = null,
-        string? executingServiceIdentityId = null) =>
+        string? executingServiceIdentityId = null,
+        string? executingAgentId = null,
+        string? executingAgentName = null,
+        int? executingAgentInstructionRevision = null,
+        string? executingAgentInstructionSha256 = null) =>
         StartBatch(
             [new WorkflowBatchStart(package, inputs)],
             provider,
@@ -103,7 +107,11 @@ public sealed class WorkflowRunService
             projectId,
             connections: connections,
             initiatedByUserId: initiatedByUserId,
-            executingServiceIdentityId: executingServiceIdentityId)[0];
+            executingServiceIdentityId: executingServiceIdentityId,
+            executingAgentId: executingAgentId,
+            executingAgentName: executingAgentName,
+            executingAgentInstructionRevision: executingAgentInstructionRevision,
+            executingAgentInstructionSha256: executingAgentInstructionSha256)[0];
 
     /// <summary>Creates every queued run in one transaction, or none.</summary>
     public IReadOnlyList<string> StartBatch(
@@ -114,7 +122,11 @@ public sealed class WorkflowRunService
         string? outRoot = null,
         IReadOnlyDictionary<string, string>? connections = null,
         string? initiatedByUserId = null,
-        string? executingServiceIdentityId = null)
+        string? executingServiceIdentityId = null,
+        string? executingAgentId = null,
+        string? executingAgentName = null,
+        int? executingAgentInstructionRevision = null,
+        string? executingAgentInstructionSha256 = null)
     {
         ArgumentNullException.ThrowIfNull(runs);
         ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
@@ -181,7 +193,11 @@ public sealed class WorkflowRunService
                     : Path.GetFullPath(Path.Combine(outRoot, runId)),
                 connectionsJson,
                 initiatedByUserId,
-                executingServiceIdentityId));
+                executingServiceIdentityId,
+                executingAgentId,
+                executingAgentName,
+                executingAgentInstructionRevision,
+                executingAgentInstructionSha256));
         }
 
         _store.CreateRuns(seeds);

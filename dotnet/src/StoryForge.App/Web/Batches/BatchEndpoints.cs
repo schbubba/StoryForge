@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using StoryForge.App.Audit;
 using StoryForge.App.Security;
 using StoryForge.App.Web.Connections;
 using StoryForge.App.Web.Projects;
@@ -11,7 +12,11 @@ namespace StoryForge.App.Web.Batches;
 /// <summary>Batch routes. A batch starts child runs and cancels waiting ones.</summary>
 internal static class BatchEndpoints
 {
-    public static void Map(WebApplication app, BatchService batches, RbacService? rbac = null)
+    public static void Map(
+        WebApplication app,
+        BatchService batches,
+        RbacService? rbac = null,
+        AuditTrail? audit = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(batches);
@@ -23,6 +28,12 @@ internal static class BatchEndpoints
                     HttpContext context,
                     CancellationToken cancellationToken) =>
                 {
+                    if (audit is not null
+                        && AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
+                    {
+                        return unavailable;
+                    }
+
                     if (rbac is not null
                         && !string.IsNullOrWhiteSpace(request.ProjectId)
                         && RbacEndpointSupport.RequireProject(
@@ -37,14 +48,47 @@ internal static class BatchEndpoints
                     try
                     {
                         var identity = RbacEndpointSupport.Identity(context);
+                        var attribution = RunAgentAttribution.Empty;
+                        var initiatedByUserId = RbacEndpointSupport.OwnerIdOf(identity);
+                        var executingServiceIdentityId =
+                            RbacEndpointSupport.ExecutingServiceIdOf(identity);
                         var created = await batches
                             .CreateAsync(
                                 request,
                                 cancellationToken,
                                 rbac is null ? ProjectAccess.UserId(context) : null,
-                                RbacEndpointSupport.OwnerIdOf(identity),
-                                RbacEndpointSupport.ExecutingServiceIdOf(identity))
+                                initiatedByUserId,
+                                executingServiceIdentityId,
+                                agentAttribution: () => attribution =
+                                    RbacEndpointSupport.RunAgentAttributionOf(rbac, identity))
                             .ConfigureAwait(false);
+                        foreach (var child in created.Runs)
+                        {
+                            AuditEndpointSupport.Record(
+                                context,
+                                audit,
+                                "run.started",
+                                "workflows",
+                                "start",
+                                "success",
+                                "info",
+                                "run",
+                                child.RunId,
+                                new
+                                {
+                                    projectId = created.ProjectId,
+                                    workflowId = created.WorkflowId,
+                                    workflowVersion = created.WorkflowVersion,
+                                    batchId = created.BatchId,
+                                    initiatedByUserId,
+                                    executingServiceIdentityId,
+                                    executingAgentId = attribution.AgentId,
+                                    executingAgentName = attribution.AgentName,
+                                    executingAgentInstructionRevision = attribution.InstructionRevision,
+                                    executingAgentInstructionSha256 = attribution.InstructionsSha256,
+                                });
+                        }
+
                         return Results.Created($"/api/batches/{created.BatchId}", created);
                     }
                     catch (KeyNotFoundException exception)

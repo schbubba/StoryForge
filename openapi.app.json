@@ -7369,6 +7369,22 @@
           "executingServiceIdentityId": {
             "type": "string",
             "nullable": true
+          },
+          "executingAgentId": {
+            "type": "string",
+            "nullable": true
+          },
+          "executingAgentName": {
+            "type": "string",
+            "nullable": true
+          },
+          "executingAgentInstructionRevision": {
+            "type": "integer",
+            "nullable": true
+          },
+          "executingAgentInstructionSha256": {
+            "type": "string",
+            "nullable": true
           }
         }
       },
@@ -7630,6 +7646,22 @@
             "nullable": true
           },
           "executingServiceIdentityId": {
+            "type": "string",
+            "nullable": true
+          },
+          "executingAgentId": {
+            "type": "string",
+            "nullable": true
+          },
+          "executingAgentName": {
+            "type": "string",
+            "nullable": true
+          },
+          "executingAgentInstructionRevision": {
+            "type": "integer",
+            "nullable": true
+          },
+          "executingAgentInstructionSha256": {
             "type": "string",
             "nullable": true
           }

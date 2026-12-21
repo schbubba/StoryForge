@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using StoryForge.App.Security;
 using StoryForge.App.Web.Projects;
 using StoryForge.Conductor.Workflows;
 using StoryForge.Core.Workflows;
@@ -506,7 +507,12 @@ public sealed class WorkflowBuilderService
         CancellationToken cancellationToken = default,
         string? ownerUserId = null,
         string? initiatedByUserId = null,
-        string? executingServiceIdentityId = null)
+        string? executingServiceIdentityId = null,
+        string? executingAgentId = null,
+        string? executingAgentName = null,
+        int? executingAgentInstructionRevision = null,
+        string? executingAgentInstructionSha256 = null,
+        Func<RunAgentAttribution>? agentAttribution = null)
     {
         ArgumentNullException.ThrowIfNull(request);
         if (_runApi is null)
@@ -565,7 +571,12 @@ public sealed class WorkflowBuilderService
                     cancellationToken,
                     ownerUserId,
                     initiatedByUserId,
-                    executingServiceIdentityId)
+                    executingServiceIdentityId,
+                    executingAgentId,
+                    executingAgentName,
+                    executingAgentInstructionRevision,
+                    executingAgentInstructionSha256,
+                    agentAttribution)
                 .ConfigureAwait(false);
         }
         finally

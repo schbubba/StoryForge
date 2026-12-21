@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using StoryForge.App.Audit;
 using StoryForge.App.Security;
 using StoryForge.App.Web.Projects;
 using StoryForge.Core.Projects;
@@ -13,7 +14,8 @@ internal static class WorkflowBuilderEndpoints
         WebApplication app,
         WorkflowBuilderService builder,
         IProjectStore projects,
-        RbacService? rbac = null)
+        RbacService? rbac = null,
+        AuditTrail? audit = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(builder);
@@ -301,6 +303,12 @@ internal static class WorkflowBuilderEndpoints
                         []));
                 }
 
+                if (audit is not null
+                    && AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
+                {
+                    return unavailable;
+                }
+
                 ProjectRecord? project;
                 if (rbac is not null)
                 {
@@ -337,6 +345,10 @@ internal static class WorkflowBuilderEndpoints
                 try
                 {
                     var identity = RbacEndpointSupport.Identity(context);
+                    var attribution = RunAgentAttribution.Empty;
+                    var initiatedByUserId = RbacEndpointSupport.OwnerIdOf(identity);
+                    var executingServiceIdentityId =
+                        RbacEndpointSupport.ExecutingServiceIdOf(identity);
                     var (response, error) = await builder
                         .TestDraftAsync(
                             organizationId,
@@ -344,8 +356,10 @@ internal static class WorkflowBuilderEndpoints
                             request,
                             cancellationToken,
                             rbac is null ? ProjectAccess.UserId(context) : null,
-                            RbacEndpointSupport.OwnerIdOf(identity),
-                            RbacEndpointSupport.ExecutingServiceIdOf(identity))
+                            initiatedByUserId,
+                            executingServiceIdentityId,
+                            agentAttribution: () => attribution =
+                                RbacEndpointSupport.RunAgentAttributionOf(rbac, identity))
                         .ConfigureAwait(false);
                     if (response is null)
                     {
@@ -354,6 +368,27 @@ internal static class WorkflowBuilderEndpoints
                             []));
                     }
 
+                    AuditEndpointSupport.Record(
+                        context,
+                        audit,
+                        "run.started",
+                        "workflows",
+                        "start",
+                        "success",
+                        "info",
+                        "run",
+                        response.RunId,
+                        new
+                        {
+                            projectId = request.ProjectId,
+                            draftId,
+                            initiatedByUserId,
+                            executingServiceIdentityId,
+                            executingAgentId = attribution.AgentId,
+                            executingAgentName = attribution.AgentName,
+                            executingAgentInstructionRevision = attribution.InstructionRevision,
+                            executingAgentInstructionSha256 = attribution.InstructionsSha256,
+                        });
                     return Results.Accepted(
                         $"/api/runs/{response.RunId}",
                         response);
