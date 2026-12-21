@@ -38,5 +38,8 @@
     "typescript": "^5.9.3",
     "vite": "^8.4.3",
     "vitest": "^4.1.12"
+  },
+  "overrides": {
+    "plist": "5.0.1"
   }
 }
