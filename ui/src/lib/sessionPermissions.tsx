@@ -15,6 +15,7 @@ export type SessionIdentity = {
   scopes: string[];
   permissions?: string[];
   principalType?: string;
+  activeOrganizationId?: string | null;
 };
 
 export interface SessionPermissionsValue {

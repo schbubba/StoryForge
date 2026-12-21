@@ -468,6 +468,21 @@ code {
   margin-right: 0;
 }
 
+.state-active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.state-disabled {
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+.state-revoked {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
 .package-scope-row {
   display: flex;
   align-items: center;
@@ -1512,6 +1527,16 @@ ul.outputs {
 
 .provider-model p {
   margin: 0.25rem 0 0;
+}
+
+.agent-instructions {
+  margin: 0.5rem 0;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .one-time-token {

@@ -190,6 +190,15 @@ export type Organization = components['schemas']['Organization'];
 export type OrganizationInvitation =
   components['schemas']['OrganizationInvitation'];
 export type OrganizationMember = components['schemas']['OrganizationMember'];
+export type Agent = components['schemas']['Agent'];
+export type AgentProjectRole = components['schemas']['AgentProjectRole'];
+export type AgentToken = components['schemas']['AgentToken'];
+export type AgentCreateRequest = components['schemas']['AgentCreateRequest'];
+export type AgentUpdateRequest = components['schemas']['AgentUpdateRequest'];
+export type AgentRotateRequest = components['schemas']['AgentRotateRequest'];
+export type AgentCreated = components['schemas']['AgentCreated'];
+export type AgentTokenRotated = components['schemas']['AgentTokenRotated'];
+export type AgentRevision = components['schemas']['AgentRevision'];
 export type OrganizationInvitationRequest =
   components['schemas']['OrganizationInvitationRequest'];
 export type Me = {

@@ -16,6 +16,10 @@ import {
   type ErrorState,
 } from '../components/Feedback';
 import { PageHeader } from '../components/PageHeader';
+import {
+  RunAgentAttribution,
+  hasAgentAttribution,
+} from '../components/RunAgentAttribution';
 import { RunApprovalCard } from '../components/RunApprovalCard';
 import { RunDecisionsCard } from '../components/RunDecisionsCard';
 import { RunDeliverables } from '../components/RunDeliverables';
@@ -53,7 +57,7 @@ function RunPageContent({ runId }: { runId: string }) {
   const [busy, setBusy] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
-  const { scopes, can } = useSessionPermissions();
+  const { identity, scopes, can } = useSessionPermissions();
   const refreshRequest = useRef(0);
   const actionRequest = useRef(0);
   const alive = useRef(true);
@@ -138,11 +142,16 @@ function RunPageContent({ runId }: { runId: string }) {
   const canApprove =
     scopes === null || can('approval.review', 'approve');
   const canRun = scopes === null || can('workflow.execute', 'run');
+  const canReadAgentHistory =
+    scopes === null || can('organization.agents.read', 'read');
   const history = attempts ?? (run ? attemptsFromSteps(run.steps) : []);
   const recovery = run ? recoveryFor(run, history) : null;
   const sections = run
     ? [
         { id: 'run-summary', label: 'Run details' },
+        ...(hasAgentAttribution(run)
+          ? [{ id: 'run-agent', label: 'Agent' }]
+          : []),
         ...(run.pendingStepId && canApprove
           ? [{ id: 'run-approval', label: 'Approval' }]
           : []),
@@ -301,6 +310,14 @@ function RunPageContent({ runId }: { runId: string }) {
       <SectionNav label="Run sections" items={sections} />
 
       <RunSummaryCard run={run} />
+
+      {hasAgentAttribution(run) && (
+        <RunAgentAttribution
+          run={run}
+          canReadHistory={canReadAgentHistory}
+          fallbackOrganizationId={identity?.activeOrganizationId ?? null}
+        />
+      )}
 
       {run.pendingStepId && (
         <RunApprovalCard run={run} busy={busy} onDecide={decide} />
