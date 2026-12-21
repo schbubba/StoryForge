@@ -96,12 +96,20 @@ id, display-name snapshot, instruction revision and instruction SHA-256.
   SHA-256 hashes. Owners and Administrators manage agents in the Organizations
   page (`organization.agents.read` and `organization.agents.manage`): create,
   update, rotate tokens, disable, enable and revoke. Agent tokens carry only
-  `read` and `agent`; they can read and execute workflows under project roles
-  but cannot approve, write, export or manage. An external runtime reads its own
-  profile with `GET /api/agents/me` and starts runs through the host API or MCP.
-  The host does not run an autonomous agent loop; agent instructions are stored
-  text and are never executed or added to step prompts. Run start, batch and
-  draft test paths capture the agent, snapshot name, revision and hash. See the
+  `read` and `agent`. Under project roles they can read project data and
+  artifacts and execute workflows; they cannot approve, export, manage the
+  installation, create or change projects, uploads or QA data, or directly
+  write artifacts. They can still produce artifacts through authorized workflow
+  execution. An external
+  runtime reads its own profile with `GET /api/agents/me` and uses the host API
+  or MCP to read and execute. The host does not run an autonomous agent loop;
+  agent instructions are stored text and are never executed or added to step
+  prompts. Agent tokens can start runs, create and cancel batches, and start
+  draft tests when the linked service identity has `workflow.execute` on the
+  project and the workflow or draft is available in that organization. All
+  three paths record the agent, snapshot name, revision and hash when the caller
+  is that agent; human and plain service identity calls make no agent
+  attribution. See the
   [declarative agents design](docs/design/declarative-agents.md).
 - **User connections and preferences:** a user can add inference or media
   connections with non-secret metadata and a write-only credential in the
@@ -136,7 +144,10 @@ id, display-name snapshot, instruction revision and instruction SHA-256.
   paired devices and OAuth 2.1/PKCE. The MCP gateway is available over stdio
   (`python -m inference.mcp`) and in Network mode over Streamable HTTP at
   `/mcp`; it forwards to host `/api` routes so RBAC and audit stay
-  authoritative.
+  authoritative. The MCP tool catalog lists the full gateway surface, not a
+  per-identity grant: host RBAC and token scopes decide which tools each
+  identity can use. For example, `create_project` needs `run` scope and is
+  denied to agent tokens.
 - **Security audit and diagnostics:** security-relevant actions write to a
   separate append-only, hash-chained `audit.db` with its own loopback `/v1` API
   and scoped access; the API queries, exports, verifies and purges it, and the
@@ -259,18 +270,18 @@ is described in the [UI README](ui/README.md).
 | Packages and catalog | Six shipped installation packages; organization packages and drafts; installation or organization scope labels; `workflow types`, `list`, `validate`, `run`, `runs`, `approve`, `cancel`, `batch`, `artifacts`; content-hash package snapshots per run |
 | Step types | Built-in catalog: `text.generate`, `plan.generate`, `text.review`, `text.validate`, `foreach.generate`, `template.render`, `foreach.apply`, `data.select`, `data.collect`, `data.merge`, `timeline.build`, `svg.sanitize`, `evaluate`, `media.generate`, `timeline.render`, `bundle.package`, `export.package` and `human.approval` |
 | Workflow builder | Templates; create, copy or import drafts; edit profile, capabilities, models, typed inputs and outputs, steps, dependencies, conditions and order; validate, export, delete and draft-test; publish and inspect versions; organization-scoped packages and drafts under `<data>/workflow-builder/organizations/<organizationId>/drafts/` |
-| Runs and recovery | Durable `runs.db` store; ordered steps with attempts, diagnostics, outputs and request IDs; SSE events; approval pause, change-request rounds and decisions; evaluate retries; retry step, retry run, resume and cancel; leases and restart recovery; `--out` run records and `run.json`; agent attribution on single, batch and draft test runs |
-| Batches | CLI and API/UI multi-run batches with per-item status, failure isolation, child-run links, cancel for queued children, and `batch.json` counters and report |
+| Runs and recovery | Durable `runs.db` store; ordered steps with attempts, diagnostics, outputs and request IDs; SSE events; approval pause, change-request rounds and decisions; evaluate retries; retry step, retry run, resume and cancel; leases and restart recovery; `--out` run records and `run.json`; agent attribution on single, batch and draft test runs when the caller is an agent token |
+| Batches | CLI and API/UI multi-run batches with per-item status, failure isolation, child-run links, cancel for queued children, and `batch.json` counters and report; agent tokens can create and cancel batches under `workflow.execute` |
 | Projects and deliverables | Organization-owned projects; archive and restore with active-run conflict; project members, roles, ownership transfer and service-identity project roles via API; uploads as artifact references and run-input handoff; project connection grants and defaults; deliverables with produced versions; Markdown export with review gate and lineage; project backup and restore CLI |
 | Artifacts, review and QA | Content-addressed immutable artifact families and versions with lineage and byte-range content; text, JSON, image, audio and video preview; deterministic diff; approve/reject decisions, 1–5 ratings, revision request and accept/reject/rollback; QA reports, model judgments, status and gate, calibration and reviews; export gate |
 | Organizations and access | Default `org_local`; create, switch, disable, enable and remove organizations; members, invitations and ownership transfer; local users; built-in organization and project roles; service identities with `read`, `run` and `approve` scopes, roles, rotation and revocation, managed through the API; human-only gates; active-organization isolation; authenticated resource calls check RBAC permissions and credential scopes |
-| Agents | Organization profiles linked one to one to a service identity; immutable instruction revisions and hashes; management API and Organizations Agents UI; create, update, rotate, disable, enable and revoke (no hard delete); tokens with only `read` and `agent`; project-only roles allowed; `GET /api/agents/me`; run attribution with id, name snapshot, revision and SHA-256; historical revision route with unavailable state after reset; approvals human-only |
+| Agents | Organization profiles linked one to one to a service identity; immutable instruction revisions and hashes; management API and Organizations Agents UI; create, update, rotate, disable, enable and revoke (no hard delete); tokens with only `read` and `agent`; project-only roles allowed; can start runs, batches and draft tests under `workflow.execute`; cannot approve, export, manage the installation, or directly write project data or artifacts, but workflow runs can produce artifacts; `GET /api/agents/me`; run attribution with id, name snapshot, revision and SHA-256 recorded when the caller is an agent token; historical revision route with unavailable state after reset; approvals human-only |
 | Web UI and mobile shell | Catalog, workflow builder, projects, artifacts, runs, approvals, batches, organizations (members and agents) and settings; generated OpenAPI types; Capacitor connect shell with QR pairing, one-time code, host check and certificate pinning |
 | Application API and CLI | `openapi.app.json` API; local loopback owner mode or Network TLS, login, sessions, CSRF, rate limit, devices and OAuth; CLI commands for workflows, project backup/restore, diagnostics, audit and web (`--reset-owner`) |
 | Settings and operations | Host settings with restart status; inference provider enable/disable, endpoints, credentials, verification and model load/unload; user connections and preferences; TLS generate/import/CA download; host backups; diagnostics bundles; queryable error and warning occurrences and fingerprints; password change; API tokens; devices and pairing. Media integration credentials use the runtime admin integration endpoints |
 | Security audit | Separate hash-chained `audit.db` and loopback `/v1` API; host and Python producers; scoped query, export, integrity and purge; verified audit backup and restore; audit excluded from host and project backups |
 | MCP gateway | Optional stdio gateway (`python -m inference.mcp`) and Network-mode Streamable HTTP `/mcp` with OAuth 2.1/PKCE and per-request API delegation; host `/api`, RBAC and audit stay authoritative; no database, catalog, execution engine or approval tools |
-| MCP surface | Tools `list_workflows`, `get_workflow`, `list_projects`, `get_project`, `list_runs`, `get_run`, `create_project`, `start_run`, `cancel_run`, `list_run_artifacts` and `get_artifact`; workflow, project, run and run-artifact resources; `run_workflow` prompt; linked agent tokens can use read tools and confirmed `start_run` and `cancel_run` under the `agent` scope |
+| MCP surface | Tools `list_workflows`, `get_workflow`, `list_projects`, `get_project`, `list_runs`, `get_run`, `create_project`, `start_run`, `cancel_run`, `list_run_artifacts` and `get_artifact`; workflow, project, run and run-artifact resources; `run_workflow` prompt; the catalog lists the full surface and does not grant every tool to every identity (host RBAC and token scopes decide; `create_project` needs `run` and is denied to agent tokens); linked agent tokens can use read tools and confirmed `start_run` and `cancel_run` under the `agent` scope |
 | Inference and media | Mock test harness (`scripts/serve_mock_inference.py`); declarative integration catalog with 11 inference and 10 media definitions; capability and locality discovery; connection verification and managed encrypted vault; opt-in runtime Bearer keys with scopes; streaming SSE; reasoning and log probabilities; token usage and estimated cost; deterministic fake media engines; real OpenAI/Together image, Kokoro/Deepgram speech and ACE-Step music adapters; ffmpeg timeline render |
 
 ## Getting started
