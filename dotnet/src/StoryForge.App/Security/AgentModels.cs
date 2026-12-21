@@ -214,7 +214,18 @@ internal static class AgentRules
 
 internal static class AgentTokenRules
 {
-    public static readonly string[] FixedScopes = ["read", "agent"];
+    public const string AgentScope = "agent";
+
+    public static readonly string[] FixedScopes = ["read", AgentScope];
+
+    public static void RejectForNonAgent(IEnumerable<string>? scopes)
+    {
+        if (scopes is not null && scopes.Contains(AgentScope, StringComparer.Ordinal))
+        {
+            throw new ArgumentException(
+                "The agent scope is valid only on agent-linked service identity tokens.");
+        }
+    }
 
     public static string[] Validate(IEnumerable<string>? requested)
     {

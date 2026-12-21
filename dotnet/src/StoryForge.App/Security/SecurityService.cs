@@ -49,7 +49,7 @@ internal sealed record CreatedToken(
     DateTimeOffset ExpiresAt);
 
 /// <summary>The scope one endpoint requires, independent of its path.</summary>
-internal sealed record RequiredScope(string Scope);
+internal sealed record RequiredScope(string Scope, bool AgentExecution = false);
 
 /// <summary>
 /// The Network mode security service. It owns the owner account, sessions,
@@ -503,6 +503,25 @@ internal sealed class SecurityService
         // cannot inherit a broader scope because its path looks similar.
         if (endpoint?.Metadata.GetMetadata<RequiredScope>() is { } required)
         {
+            if (required.Scope == "run")
+            {
+                if (identity.AgentId is not null)
+                {
+                    // Linked agents execute only through the agent capability
+                    // gate; a run scope on an agent token never opens writes.
+                    return required.AgentExecution && identity.Has("agent");
+                }
+
+                return HasScope(identity, "run");
+            }
+
+            if (identity.AgentId is not null
+                && (required.Scope is "approve" or "admin"
+                    || IsAuditScope(required.Scope)))
+            {
+                return false;
+            }
+
             return HasScope(identity, required.Scope);
         }
 
@@ -514,7 +533,7 @@ internal sealed class SecurityService
 
         if (route.StartsWith("/api/auth/", StringComparison.Ordinal))
         {
-            return identity.Has("admin");
+            return identity.AgentId is null && identity.Has("admin");
         }
 
         // Audit access is deliberately separate from the ordinary admin scope.
@@ -534,7 +553,7 @@ internal sealed class SecurityService
             return identity.Has("read");
         }
 
-        return identity.Has("admin");
+        return identity.AgentId is null && identity.Has("admin");
     }
 
     public static bool IsAuditScope(string scope) =>
@@ -550,6 +569,7 @@ internal sealed class SecurityService
         string? organizationId = null)
     {
         var scopes = requestedScopes.Length == 0 ? ["read", "run"] : requestedScopes;
+        AgentTokenRules.RejectForNonAgent(scopes);
         if (scopes.Any(scope => !AllScopes.Contains(scope, StringComparer.Ordinal)))
         {
             throw new ArgumentException(
@@ -627,6 +647,7 @@ internal sealed class SecurityService
         string? organizationId = null)
     {
         var scopes = requestedScopes.Length == 0 ? ["read"] : requestedScopes;
+        AgentTokenRules.RejectForNonAgent(scopes);
         if (scopes.Any(scope => !AllScopes.Contains(scope, StringComparer.Ordinal)))
         {
             throw new ArgumentException(

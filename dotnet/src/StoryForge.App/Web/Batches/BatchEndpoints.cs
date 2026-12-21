@@ -76,7 +76,7 @@ internal static class BatchEndpoints
                             []));
                     }
                 })
-            .WithMetadata(new RequiredScope("run"));
+            .WithMetadata(new RequiredScope("run", AgentExecution: true));
 
         app.MapGet(
             "/api/batches",
@@ -127,6 +127,6 @@ internal static class BatchEndpoints
                             []));
                     }
                 })
-            .WithMetadata(new RequiredScope("run"));
+            .WithMetadata(new RequiredScope("run", AgentExecution: true));
     }
 }
