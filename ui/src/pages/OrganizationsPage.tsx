@@ -10,6 +10,7 @@ import {
   SessionPermissionsBoundary,
   useSessionPermissions,
 } from '../lib/sessionPermissions';
+import { AgentsCard } from './organizations/AgentsCard';
 import { CreateOrganizationCard } from './organizations/CreateOrganizationCard';
 import { MembersCard } from './organizations/MembersCard';
 import { OrganizationInvitationsCard } from './organizations/OrganizationInvitationsCard';
@@ -196,6 +197,12 @@ function OrganizationsPageContent() {
                 onInviteRolesChange={setInviteRoles}
                 onInvite={inviteMember}
                 onRevoke={revokeInvitation}
+              />
+
+              <AgentsCard
+                organization={selected}
+                canRead={allow('organization.agents.read')}
+                canManage={allow('organization.agents.manage')}
               />
 
               {allow('organization.ownership.transfer') && (

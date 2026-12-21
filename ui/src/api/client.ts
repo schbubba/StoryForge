@@ -1,3 +1,4 @@
+import { agentsApi } from './agentsApi';
 import { artifactsApi } from './artifactsApi';
 import { authApi } from './authApi';
 import { batchesApi } from './batchesApi';
@@ -12,6 +13,15 @@ import { workflowsApi } from './workflowsApi';
 
 export { ApiError } from './http';
 export type {
+  Agent,
+  AgentCreateRequest,
+  AgentCreated,
+  AgentProjectRole,
+  AgentRevision,
+  AgentRotateRequest,
+  AgentToken,
+  AgentTokenRotated,
+  AgentUpdateRequest,
   ApiToken,
   ArtifactDecision,
   ArtifactDecisionRequest,
@@ -103,6 +113,7 @@ export type {
 } from './types';
 
 export const api = {
+  ...agentsApi,
   ...authApi,
   ...settingsApi,
   ...diagnosticsApi,
