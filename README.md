@@ -25,52 +25,124 @@ A real run of `short-drama-episode` produced an outline, a draft and a review
 against a local LM Studio model. Runs are durable and can pause for approval.
 An approval step can ask for changes: the host then re-opens the earlier
 approval in the same set for a new round. The production package validates, but
-a full media run needs an image, speech, music and effect engine; that run is
-not yet verified. The old short-drama CLI and its review page are not part of
-the current host. The host supports organizations, local users, built-in roles,
-invitations and service identities as described below.
+a full media run needs an image, speech, music and effect engine; the automated
+suites use fake media engines. The old short-drama CLI and its review page are
+not part of the current host. The host supports organizations, local users,
+built-in roles, invitations, service identities and organization agents as
+described below. Agents can start runs, and each run records the executing agent
+id, display-name snapshot, instruction revision and instruction SHA-256.
 
 ## What it does
 
 - **Declarative packages:** a package holds the process, the data models and the
-  prompts. It contains no executable code and no provider choice.
+  prompts. It contains no executable code and no provider choice. Shipped
+  installation packages are shared with every active organization; published
+  organization packages are visible only inside their organization.
+- **Workflow builder:** create a draft from a starter template, copy a visible
+  package or import a package zip; edit profile, capabilities, models, inputs,
+  outputs, steps, dependencies and conditions; validate, export or delete a
+  draft; run a draft test; and inspect, export or publish organization-scoped
+  versions.
 - **Validation before a run:** the conductor checks step types, ports, models,
-  connections, configuration, capabilities and prompt placeholders.
+  connections, configuration, capabilities and prompt placeholders. Every run
+  stores a content-hash snapshot of the package it started from.
+- **Step types:** built-in steps cover text and plan generation, review and
+  validation, deterministic data, template, foreach and evaluate operations,
+  SVG sanitize, media generation and timeline build/render, packaging and human
+  approval. The [Current capabilities](#current-capabilities) table and
+  `workflow types` list the full catalog.
+- **Durable runs, recovery and batches:** run, step, event and approval records
+  live in `<data>/runs.db`. A run can pause for approval, resume after a
+  restart, cancel, retry a failed step or retry before its first step. A lease
+  prevents two hosts from running the same run, and the host resumes queued or
+  interrupted runs on start and once a minute. Batches queue several runs and
+  run them one at a time. `workflow run --out <dir>` writes each step output and
+  a `run.json` with the provider, model and request id of every step.
+- **Run attribution and approvals:** approvals pause a run and can ask for
+  changes; the host re-runs the earlier step in the same approval set for a new
+  round. Each run records a human or service identity, and a run started by an
+  agent records the agent id, display-name snapshot, instruction revision and
+  instruction SHA-256 at creation. Run detail shows these values and can open
+  the historical instruction revision.
+- **Projects, uploads and deliverables:** each project belongs to one
+  organization and supports archive and restore, file uploads as artifact
+  references for run inputs, project connection grants and defaults, and a
+  declared-deliverables view built from run outputs. Project members,
+  service-identity project roles and project ownership transfer are available
+  through the API. Project backup and restore are available from the CLI.
+- **Artifacts, review, revisions and QA:** every successful result is stored as
+  a content-addressed artifact with lineage. Users can preview and download
+  content, compare versions with a deterministic diff, approve or reject a
+  version with a note, add a 1–5 rating, request a revision, and accept, reject
+  or roll back revisions. QA supports stored reports, rubric-based model
+  judgments, calibration against human ratings, review status and a content-hash
+  gate. Project export renders Markdown only after the review gate allows it and
+  keeps the source lineage.
+- **Organizations and roles:** each project belongs to one organization. The
+  installation starts with the default organization `org_local`. Any active
+  human user can create an organization and becomes its Owner. Human users can
+  switch the active organization. Organization Owners and Administrators manage
+  members and invitations; only Owners transfer organization ownership.
+  Built-in roles (`owner`, `administrator`, `manager`, `contributor`, `viewer`)
+  work at organization and project scope. Organization-owned service identities
+  have limited token scopes (`read`, `run`, `approve`) and can hold organization
+  and project roles. Service identity management uses the API; the Organizations
+  page manages agents. Project and work resources are isolated to the active
+  organization, and authenticated resource calls check both role permissions
+  and credential scopes. See the
+  [organization and RBAC model](docs/design/organization-rbac.md).
+- **Agents:** an organization agent links one to one to a service identity and
+  stores a declarative profile with immutable Markdown instruction revisions and
+  SHA-256 hashes. Owners and Administrators manage agents in the Organizations
+  page (`organization.agents.read` and `organization.agents.manage`): create,
+  update, rotate tokens, disable, enable and revoke. Agent tokens carry only
+  `read` and `agent`; they can read and execute workflows under project roles
+  but cannot approve, write, export or manage. An external runtime reads its own
+  profile with `GET /api/agents/me` and starts runs through the host API or MCP.
+  The host does not run an autonomous agent loop; agent instructions are stored
+  text and are never executed or added to step prompts. Run start, batch and
+  draft test paths capture the agent, snapshot name, revision and hash. See the
+  [declarative agents design](docs/design/declarative-agents.md).
 - **User connections and preferences:** a user can add inference or media
   connections with non-secret metadata and a write-only credential in the
   runtime vault, verify them, grant allowed operations to projects and select a
   project default for each service kind. Installation defaults stay read-only.
   Safe preferences cover locale, timezone, theme and default provider, model
   and reviewer.
-- **Organizations and roles:** each project belongs to one organization. The
-  installation starts with the default organization `org_local`. Any active
-  human user can create an organization and becomes its Owner. Human users can
-  switch the active organization. Organization Owners and Administrators manage
-  members and invitations; only Owners transfer organization ownership.
-  Built-in roles (`owner`, `administrator`, `manager`, `contributor`,
-  `viewer`) work at organization and project scope. Organization-owned service
-  identities have limited scopes. Project and work resources are isolated to
-  the active organization. See the
-  [organization and RBAC model](docs/design/organization-rbac.md).
-- **Step types:** text and plan steps (`text.generate`, `plan.generate`,
-  `text.review`, `text.validate`, `foreach.generate`), deterministic steps
-  (`template.render`, `foreach.apply`, `data.select`, `data.collect`, `data.merge`,
-  `timeline.build`, `svg.sanitize`, `evaluate`), media steps (`media.generate`,
-  `timeline.render`), packaging steps (`bundle.package`, `export.package`)
-  and `human.approval`.
-- **Durable runs:** a run, its steps, events and approvals live in
-  `<data>/runs.db`. A run can pause for approval, resume after a restart and be
-  cancelled.
-- **Run records:** `workflow run --out <dir>` writes each step output and a
-  `run.json` with the provider, model and request id of every step.
-- **Workflow API:** the `web` host serves organizations, projects, workflow
-  discovery, validation and the workflow builder, runs, batches, artifacts,
-  exports, connections, preferences, settings, diagnostics, audit and approval
-  decisions. Local mode is loopback-only; Network mode adds TLS, user login and
-  device pairing.
-- **Provider management:** the Python service discovers models, reports
-  capability and locality, and enables a provider only after its endpoint passes
-  a connection test.
+- **Provider and model management:** the Python service owns provider and media
+  configuration and the encrypted runtime vault. It discovers models, reports
+  capability and locality, enables an inference provider only after its
+  endpoint passes a connection test, and can load or unload models. Provider
+  and media adapters use a declarative integration catalog with 11 inference
+  and 10 media definitions and a deterministic mock harness. Settings provider
+  controls apply to inference providers; media integration credentials use the
+  runtime admin integration endpoints.
+- **Settings and operations:** the host manages host settings, TLS certificate
+  generation and PEM import with CA download, host backups, diagnostics bundles,
+  queryable errors and warnings with fingerprints and run/step links, API tokens
+  with scopes and one-time reveal, device pairing and revoke, owner password
+  change, and an explicit local owner security reset (`--reset-owner`).
+- **Web UI and mobile shell:** the React single-page app covers the workflow
+  catalog, workflow builder, projects, artifacts, runs, approvals, batches,
+  organizations (members, invitations, ownership and agents) and settings. A
+  Capacitor connect shell pairs a mobile device with a host, verifies its
+  identity and pins the certificate fingerprint before loading the same UI.
+  Human users can switch the active organization from the header.
+- **Application API and MCP gateway:** the `web` host serves organizations,
+  projects, workflows, the workflow builder, runs, batches, artifacts, QA,
+  revisions, exports, connections, preferences, settings, diagnostics, audit and
+  approval decisions. Local mode is loopback-only and acts as the local owner;
+  Network mode adds TLS, user login, sessions, CSRF checks, a login rate limit,
+  paired devices and OAuth 2.1/PKCE. The MCP gateway is available over stdio
+  (`python -m inference.mcp`) and in Network mode over Streamable HTTP at
+  `/mcp`; it forwards to host `/api` routes so RBAC and audit stay
+  authoritative.
+- **Security audit and diagnostics:** security-relevant actions write to a
+  separate append-only, hash-chained `audit.db` with its own loopback `/v1` API
+  and scoped access; the API queries, exports, verifies and purges it, and the
+  CLI also backs up and restores it. Diagnostics collect error and warning
+  occurrences and fingerprinted groups without exposing secrets or filesystem
+  paths.
 
 ## Architecture
 
@@ -102,8 +174,10 @@ StoryForge.App (.NET 8 host)
 ```
 
 - **Clients:** The React web client (`ui/`) is a single-page app served by the
-  `web` host at the same origin. It covers workflows, the workflow builder,
-  projects, runs, approvals, batches, artifacts, organizations and settings, and
+  `web` host at the same origin. It covers the workflow catalog and builder,
+  projects (uploads, deliverables, connection grants, QA review and export), the
+  artifact browser, runs and agent attribution, approvals, batches,
+  organizations (members, invitations and the Agents section) and settings, and
   uses generated types from `openapi.app.json`. Human users can switch the
   active organization from the header. The Capacitor connect shell pairs a
   mobile device with a host before it loads the same UI. The CLI exposes the
@@ -113,9 +187,11 @@ StoryForge.App (.NET 8 host)
   `web` uses ASP.NET Core Kestrel to serve `/api` and the built UI, and it
   streams run events to browsers over SSE. Local mode is loopback-only and acts
   as the local owner; Network mode adds TLS, user login, sessions, CSRF checks
-  and device pairing. Every request acts for one human user or service identity,
-  with role permissions and credential scopes enforced. Installation settings,
-  provider credentials and audit access belong only to the installation owner.
+  and device pairing. Authenticated requests act for one human user, service
+  identity or agent; resource calls enforce role permissions and credential
+  scopes. Organization agents link to service identities and store immutable
+  instruction revisions. Installation settings, provider credentials and audit
+  access belong only to the installation owner.
 - **Workflow engine:** `StoryForge.Conductor` discovers and validates packages,
   stores runs, orders steps and handles approvals, retries, leases and restart
   recovery. `StoryForge.Core` holds reusable platform primitives, workflow
@@ -132,11 +208,14 @@ StoryForge.App (.NET 8 host)
   generated Kiota client and supports streaming inference over SSE. The host
   calls the service over HTTP or HTTPS for workflow steps and provider settings.
 - **Storage:** Under `<data>`, `runs.db` holds projects (with their
-  organization), runs, steps, events, artifacts, approvals, batches and
-  reviews; `app.db` holds users, organizations, role assignments, invitations,
-  active-organization selections, service identities, the owner account,
-  sessions, API tokens, preferences, connection metadata and project grants;
-  `audit.db` is the separate append-only, hash-chained security audit store.
+  organization), runs (with attribution), steps, events, artifacts, artifact
+  versions and lineage, approvals, batches, QA reports and reviews, artifact
+  revisions, decisions and ratings; `app.db` holds users, organizations, role
+  assignments, invitations, active-organization selections, service identities,
+  organization agents and their instruction revisions, the owner account,
+  sessions, pairing codes, OAuth MCP state, API tokens, preferences, connection
+  metadata and project grants; `audit.db` is the separate append-only,
+  hash-chained security audit store.
   Project artifact files and package snapshots live under
   `<data>/projects/<projectId>/`. The Python service keeps runtime
   configuration and verification state in `inference.db` and credentials in a
@@ -155,11 +234,13 @@ StoryForge.App (.NET 8 host)
 User-facing workflow authoring, validation, versioning and execution in the
 app are described in the [workflow builder guide](docs/workflow-builder.md).
 MCP server support is an optional stdio gateway in the Python runtime,
-started with `python -m inference.mcp`. It exposes workflow discovery,
-project and run tools, confirmed run start and cancel, and bounded artifact
-content through host `/api` routes only. In Network mode the host also serves
-Streamable HTTP at `/mcp` with OAuth 2.1/PKCE, consent, audience-bound MCP
-tokens, per-request `/api` delegation and a loopback-only adapter bridge.
+started with `python -m inference.mcp`. It exposes workflow discovery, project
+and run tools, confirmed run start and cancel, and bounded artifact content
+through host `/api` routes only. A linked agent token can use the read tools
+plus confirmed `start_run` and `cancel_run` under its `agent` scope. In Network
+mode the host also serves Streamable HTTP at `/mcp` with OAuth 2.1/PKCE,
+consent, audience-bound MCP tokens, per-request `/api` delegation and a
+loopback-only adapter bridge.
 Setup, client configuration, OAuth clients, service-identity scopes and
 security limits are in the
 [MCP gateway setup](docs/install-and-upgrade.md#optional-mcp-gateway) and
@@ -175,19 +256,22 @@ is described in the [UI README](ui/README.md).
 
 | Area | What is available |
 |---|---|
-| Packages | `workflow types`, `list`, `validate`, `run`, `runs`, `approve`, `cancel`, `batch`, `artifacts` |
-| Step types | `workflow types` lists the catalog: text, deterministic, media, packaging and approval steps |
-| Prompts | Package `system`, `template` and `format` configuration |
-| Runs | Durable SQLite store, ordered steps, events, approval pause and resume |
-| Run records | `--out` writes per-step outputs and `run.json` with provenance |
-| Workflow API | `web` host for organizations, projects, workflows, workflow builder, runs, batches, artifacts, exports, connections, preferences, settings, diagnostics, audit, auth and decisions; loopback-only in local mode, TLS and sign-in in Network mode |
-| Organizations and access | Default organization `org_local`; any active human user can create an organization and switch the active one; Owners and Administrators manage members and invitations; Owners transfer organization ownership; organization and project roles (`owner`, `administrator`, `manager`, `contributor`, `viewer`); organization-owned service identities; active-organization isolation |
-| Workflow builder | Create, validate, draft-test and publish organization-scoped workflow packages from the web UI; drafts are organization-scoped under `<data>/workflow-builder/organizations/<organizationId>/drafts/` |
-| MCP gateway | Optional stdio gateway (`python -m inference.mcp`) and Network-mode Streamable HTTP `/mcp` with OAuth 2.1/PKCE and per-request API delegation; read tools for workflows, projects and runs, write tools for project creation, confirmed run start and cancel, artifact tools and resource, and a generic `run_workflow` prompt; host `/api`, RBAC and audit stay authoritative; no database, catalog, execution engine or approval decisions |
-| User connections | Per-user inference and media connections with metadata, write-only runtime-vault credentials, verification, project grants and project defaults; safe user preferences in Settings |
-| Inference | Mock test harness (`scripts/serve_mock_inference.py`), plus 11 inference and 10 media definitions in the declarative integration catalog, with capability discovery |
-| Inference security | Managed encrypted runtime vault for provider and user connection credentials, opt-in Bearer keys with scopes, SQLite runtime configuration and admin endpoints |
-| Security audit | Dedicated loopback audit API and separate hash-chained `audit.db`, versioned event contract, restricted scopes/roles, integrity verification, retention, verified backup/restore and host/Python producers |
+| Packages and catalog | Six shipped installation packages; organization packages and drafts; installation or organization scope labels; `workflow types`, `list`, `validate`, `run`, `runs`, `approve`, `cancel`, `batch`, `artifacts`; content-hash package snapshots per run |
+| Step types | Built-in catalog: `text.generate`, `plan.generate`, `text.review`, `text.validate`, `foreach.generate`, `template.render`, `foreach.apply`, `data.select`, `data.collect`, `data.merge`, `timeline.build`, `svg.sanitize`, `evaluate`, `media.generate`, `timeline.render`, `bundle.package`, `export.package` and `human.approval` |
+| Workflow builder | Templates; create, copy or import drafts; edit profile, capabilities, models, typed inputs and outputs, steps, dependencies, conditions and order; validate, export, delete and draft-test; publish and inspect versions; organization-scoped packages and drafts under `<data>/workflow-builder/organizations/<organizationId>/drafts/` |
+| Runs and recovery | Durable `runs.db` store; ordered steps with attempts, diagnostics, outputs and request IDs; SSE events; approval pause, change-request rounds and decisions; evaluate retries; retry step, retry run, resume and cancel; leases and restart recovery; `--out` run records and `run.json`; agent attribution on single, batch and draft test runs |
+| Batches | CLI and API/UI multi-run batches with per-item status, failure isolation, child-run links, cancel for queued children, and `batch.json` counters and report |
+| Projects and deliverables | Organization-owned projects; archive and restore with active-run conflict; project members, roles, ownership transfer and service-identity project roles via API; uploads as artifact references and run-input handoff; project connection grants and defaults; deliverables with produced versions; Markdown export with review gate and lineage; project backup and restore CLI |
+| Artifacts, review and QA | Content-addressed immutable artifact families and versions with lineage and byte-range content; text, JSON, image, audio and video preview; deterministic diff; approve/reject decisions, 1–5 ratings, revision request and accept/reject/rollback; QA reports, model judgments, status and gate, calibration and reviews; export gate |
+| Organizations and access | Default `org_local`; create, switch, disable, enable and remove organizations; members, invitations and ownership transfer; local users; built-in organization and project roles; service identities with `read`, `run` and `approve` scopes, roles, rotation and revocation, managed through the API; human-only gates; active-organization isolation; authenticated resource calls check RBAC permissions and credential scopes |
+| Agents | Organization profiles linked one to one to a service identity; immutable instruction revisions and hashes; management API and Organizations Agents UI; create, update, rotate, disable, enable and revoke (no hard delete); tokens with only `read` and `agent`; project-only roles allowed; `GET /api/agents/me`; run attribution with id, name snapshot, revision and SHA-256; historical revision route with unavailable state after reset; approvals human-only |
+| Web UI and mobile shell | Catalog, workflow builder, projects, artifacts, runs, approvals, batches, organizations (members and agents) and settings; generated OpenAPI types; Capacitor connect shell with QR pairing, one-time code, host check and certificate pinning |
+| Application API and CLI | `openapi.app.json` API; local loopback owner mode or Network TLS, login, sessions, CSRF, rate limit, devices and OAuth; CLI commands for workflows, project backup/restore, diagnostics, audit and web (`--reset-owner`) |
+| Settings and operations | Host settings with restart status; inference provider enable/disable, endpoints, credentials, verification and model load/unload; user connections and preferences; TLS generate/import/CA download; host backups; diagnostics bundles; queryable error and warning occurrences and fingerprints; password change; API tokens; devices and pairing. Media integration credentials use the runtime admin integration endpoints |
+| Security audit | Separate hash-chained `audit.db` and loopback `/v1` API; host and Python producers; scoped query, export, integrity and purge; verified audit backup and restore; audit excluded from host and project backups |
+| MCP gateway | Optional stdio gateway (`python -m inference.mcp`) and Network-mode Streamable HTTP `/mcp` with OAuth 2.1/PKCE and per-request API delegation; host `/api`, RBAC and audit stay authoritative; no database, catalog, execution engine or approval tools |
+| MCP surface | Tools `list_workflows`, `get_workflow`, `list_projects`, `get_project`, `list_runs`, `get_run`, `create_project`, `start_run`, `cancel_run`, `list_run_artifacts` and `get_artifact`; workflow, project, run and run-artifact resources; `run_workflow` prompt; linked agent tokens can use read tools and confirmed `start_run` and `cancel_run` under the `agent` scope |
+| Inference and media | Mock test harness (`scripts/serve_mock_inference.py`); declarative integration catalog with 11 inference and 10 media definitions; capability and locality discovery; connection verification and managed encrypted vault; opt-in runtime Bearer keys with scopes; streaming SSE; reasoning and log probabilities; token usage and estimated cost; deterministic fake media engines; real OpenAI/Together image, Kokoro/Deepgram speech and ACE-Step music adapters; ffmpeg timeline render |
 
 ## Getting started
 
@@ -293,6 +377,8 @@ openapi.app.json        Checked-in application API contract
 - [Deployment topologies](docs/design/deployment-topologies.md)
 - [Research and open backlog archive](docs/research/README.md)
 - [Organizations, roles and RBAC](docs/design/organization-rbac.md)
+- [Declarative agents](docs/design/declarative-agents.md)
+- [MCP server](docs/design/mcp-server.md)
 - [Platform diagnostics and error history](docs/design/diagnostics.md)
 - [Platform security audit service](docs/design/security-audit.md)
 - [Declarative workflow packages](docs/design/declarative-workflows.md)
@@ -342,10 +428,11 @@ branch workflow is in the
   `StoryForge:Inference:BearerToken` on every request. The `StoryForge.App web`
   host is one local installation. Local mode does not authenticate visitors and
   refuses to bind beyond loopback; it acts as the local owner and still applies
-  organization and project roles. Network mode adds user login, TLS, paired
+  organization and project roles.   Network mode adds user login, TLS, paired
   devices and additional local users, as described in
-  [Network security mode](docs/security-network-mode.md). Organizations, roles
-  and service identities do not add cloud access or real-time shared editing.
+  [Network security mode](docs/security-network-mode.md). Organizations, roles,
+  service identities and agents do not add cloud access or real-time shared
+  editing.
   Setup steps are in the
   [inference service README](docs/inference-service.md#database-authentication-and-admin-api).
   The runtime endpoint is configurable and validated at startup: plain `http`
@@ -357,6 +444,17 @@ branch workflow is in the
   [Deployment topologies](docs/design/deployment-topologies.md).
 - Runs execute one at a time from the durable store. A run that waits for
   approval releases the worker; there is no parallel scheduler.
+- Agents do not run an autonomous loop inside the host. An external runtime
+  uses an agent token with `read` and `agent` scopes to call the host API or
+  MCP. Agent instructions are stored text; the host never executes them or adds
+  them to step prompts. Agent approval decisions are human-only, and agent
+  profile export and import are not defined in this phase.
+- Projects use archive and restore; there is no hard-delete route. Project
+  export renders one Markdown file. Project backup covers one project at a time
+  with project rows, artifacts, runs and approval data; it is not encrypted and
+  does not include `app.db`, credentials, runtime state or the audit trail. It
+  also omits QA reports, artifact decisions, ratings and revisions, batch
+  records, run leases and diagnostics.
 - User connections, grants and preferences are scoped to one user. The Python runtime
   vault holds provider and connection secrets; host backups exclude
   `inference.db`, the vault and its key and remove connection, grant and
@@ -367,10 +465,15 @@ branch workflow is in the
   The initial audit service runs inside the host process with its own loopback
   listener, API, tokens and database; see
   [Platform security audit service](docs/design/security-audit.md).
-- The production package needs an image, speech, music and effect engine.
-  Shipped definitions provide real image, speech and music engines; video and
-  effect engines remain deterministic fakes. ffmpeg assembles the timeline from
-  stills.
+- The production package needs an image, speech, music and effect engine, plus
+  ffmpeg for `timeline.render`. Shipped definitions and adapters cover real
+  image (OpenAI, Together), speech (Kokoro, Deepgram Aura 2) and music
+  (ACE-Step) engines, while deterministic fake engines implement the same
+  contracts for every modality and run the automated suites. Live runs against
+  real engines are not part of the automated suites. Real effect and generative
+  video engines are not implemented: sound effects and video use deterministic
+  fakes, and `timeline.render` assembles stills and audio into an MP4 with
+  ffmpeg.
 - For `format: json`, workflow text steps send the declared output model as a
   `json_schema` response format. If the provider rejects the schema shape, the
   runtime retries once without the schema and parses one JSON object from the
@@ -378,8 +481,3 @@ branch workflow is in the
   enforcement.
 - Inference-time model loading is off by default (`auto_load_models` in
   `/v1/admin/config`), and the service never downloads weights for a request.
-- There is no generative video engine. `timeline.render` assembles the stills
-  and audio tracks into an MP4 with ffmpeg. Image generation has a
-  deterministic fake engine only.
-- Real Kokoro and ACE-Step runs are unverified. The test suites exercise the
-  deterministic fake engines and the media contracts they implement.
