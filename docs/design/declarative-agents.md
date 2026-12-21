@@ -371,7 +371,7 @@ rotate or revoke agents.
 | Create, update, revoke an agent | `organization.agents.manage` in the organization | Human-only | Creation creates the linked service identity and token in one transaction. Revoking also revokes tokens. |
 | Set agent organization roles | `organization.agents.manage` in the organization | Human-only | Assignable built-in roles only; Owner is rejected by the existing role validation. |
 | Rotate agent token | `organization.agents.manage` in the organization | Human-only | Uses the service token rules: `read`, `run` and `approve` only; revokes all active tokens; returns the new token once. |
-| Set or remove agent project roles | `project.members.manage` on the project | Human-only | Existing service identity project role routes can be reused with the linked `serviceIdentityId`. |
+| Set or remove agent project roles | `project.members.manage` on the project | Human-only | Agent project roles use the existing service identity project role routes with the linked `serviceIdentityId`. |
 | Read own agent profile | Authenticated service token linked to the agent | Token bound to the organization | Proposed `GET /api/agents/me`. Returns only the caller's own current profile; no organization permission is needed because the route reads no other resource. |
 | Read instruction revision history | `organization.agents.read` in the organization | Human-only | Returns an immutable revision's instructions and SHA-256 so an old run can be traced to its exact text. |
 | Start a run, batch or draft test | `workflow.execute` on the project | `run` | Existing route policy, project-organization catalog and project visibility rules stay authoritative. |
@@ -404,11 +404,11 @@ Notes:
   token scope, every agent therefore reads every project in its organization.
   Project roles narrow execute, artifact write and export, not read visibility.
   The first slice accepts this limitation. Narrower read access is a roadmap
-  commitment in §7, with the target model in open decision 7.
+  commitment in §7, with the target model in section 6.
 - Adding an optional per-agent project or workflow allowlist is not part of
   the first slice. RBAC already defines what the agent can reach. Any later
   narrow filter must only narrow RBAC and belongs with the narrower read model
-  in §7 and open decision 7.
+  in §7 and section 6.
 - A project role adds permissions to one project; an organization role applies
   to every project in the organization. Both are additive and revocable.
 - Because token scopes are independent gates, the permission that matters is
@@ -419,7 +419,7 @@ Notes:
   `project.update` or `project.export` can use those permissions today. The
   scope map is shared with service identities. The first slice accepts this;
   a narrower agent-only scope is a roadmap commitment in §7, with details in
-  open decision 5.
+  section 6.
 
 ### 4.6 Authentication and run attribution
 
@@ -474,8 +474,9 @@ identities with no agent keep a null value.
 The existing `initiated_by_user_id` for a service token is the human that
 created the token or service identity. That remains the delegating human for
 agent-started runs; it is not proof that the human confirmed each run. The
-external runtime owns any per-action user confirmation. Whether future
-scheduled runs need a separate trigger or consent field is an open decision.
+external runtime owns any per-action user confirmation. Future scheduled runs
+and any trigger or consent field belong to a separate host runner design and
+are out of scope here.
 
 ### 4.7 Lifecycle, audit and isolation
 
@@ -573,73 +574,47 @@ loader and runtime outputs are unchanged.
 - Cross-organization agent sharing. Any later export and import copies profile
   content only and requires new local grants.
 
-## 6. Open decisions
+## 6. Pending decisions
 
-1. **Record shape.** Use a separate `organization_agents` row linked one to one
-   to `service_identities` (recommended), or add agent fields and a kind to
-   `service_identities`? The separate row keeps existing service identity
-   behavior and RBAC untouched, at the cost of a join and a second lifecycle
-   record.
-2. **Instruction format and limit.** Store Markdown text in `app.db`
-   (recommended), or use organization-scoped Markdown files as the source of
-   truth? If Markdown files become editable config, define validation,
-   containment, audit and sync with the service identity. Set the instruction
-   size limit, and decide whether the optional Markdown/YAML export format is
-   in scope now or later.
-3. **Agent management permissions.** Add
-   `organization.agents.read`/`organization.agents.manage` for Owner and
-   Administrator (recommended), reuse `organization.service_identities.*`, or
-   let Manager read agents? Decide whether agent management gets its own
-   permissions or reuses service identity permissions.
-4. **Project role route and UI.** Reuse the existing project service identity
-   role routes with `serviceIdentityId` (recommended), or add
-   `/api/projects/{projectId}/agents/{agentId}` wrappers? Decide how the UI
-   labels the linked service identity and where the Agents screen belongs.
-5. **Agent token scope details.** The first slice uses the existing `read`,
-   `run` and `approve` scopes; §7 puts a narrower agent scope on the roadmap.
-   Decide the narrower scope's exact permission set. A candidate is workflow
-   read and execute, project read and artifact read, with approval as a
-   separate opt-in, excluding project create, update and export and artifact
-   write. Also decide whether an agent may have more than one active token.
-   The current HTTP surface issues one token at creation and rotation revokes
-   active tokens; the store keeps token history, but no route adds a second
-   active token.
-6. **Agent approval authority.** Keep the default `read run` and human-only
-   approvals (recommended for the first slice), or allow an explicit `approve`
-   scope plus `approval.review` grant? The host API already permits a service
-   identity with both, while MCP exposes no approval tool. Decide whether the
-   host should also refuse agent approval decisions by policy.
-7. **Narrower read model.** The first slice accepts organization-wide read
-   access; §7 puts narrower read permissions on the roadmap. Decide the target
-   model: allow an agent to hold project roles without an organization role
-   (a service identity validation change), add a narrower organization read
-   role, or add an optional project or `workflowId@version` allowlist that only
-   narrows RBAC. Define how workflow versions and later package versions are
-   handled.
-8. **Self-read and runtime configuration.** Add `GET /api/agents/me`
-   (recommended), put instructions in `GET /api/auth/me`, or keep instructions
-   in the external runtime configuration? Decide whether reading the profile
-   needs a scope or only a valid linked agent token.
-9. **Instruction revision retention and run response shape.** Storing the
-   revision and SHA-256 on each run, the separate human-only revision read
-   route, and append-only revisions are settled. Decide the retention period
-   for old revisions and whether revisions referenced by runs must be kept
-   permanently. Decide whether run summary/detail responses include an agent
-   display name snapshot or only ids, revision and hash.
-10. **Disable and hard-delete semantics.** Revocation keeps the profile and
-    all instruction revisions for audit and old runs, matching service
-    identity delete (settled). Decide whether an agent can be disabled without
-    revoking tokens, and whether a hard-delete path is ever allowed after
-    retention expires. Local owner reset removes instruction text by design.
-11. **Autonomous triggers and consent.** External execution is the agreed
-    starting point, and no host runner is planned here. If a future external
-    scheduler or trigger starts runs, decide how it records consent or a
-    trigger owner. Service tokens record the human that created the token or
-    service identity as delegating user; there is no per-request human after
-    creation.
-12. **Export and import.** Decide whether organizations need a portable agent
-    profile package, and confirm that roles, tokens and project grants never
-    travel with it and must be granted again locally.
+Only choices that earlier sections do not settle appear here.
+
+1. **Agent approval authority.** Keep human-only approvals for the first slice
+   (recommended), or allow an explicit `approve` scope plus `approval.review`
+   grant? The host API already permits a service identity with both, while MCP
+   exposes no approval tool. Decide whether the host should also refuse agent
+   approval decisions by policy.
+2. **Self-read authorization.** Decide whether `GET /api/agents/me` requires a
+   token scope such as `read`, or only a valid service token linked to the
+   agent. Section 4.5 already leaves out an organization permission because
+   the route reads only the caller's own profile.
+3. **Agent UI placement.** Decide where the Agents screen belongs and how it
+   labels the linked service identity. The management API and project role
+   route are settled in sections 4.5 and 4.8.
+4. **Instruction size limit.** Confirm the final limit for one instruction
+   revision. 64 KiB is the proposed starting cap.
+5. **Instruction revision retention and run response shape.** Decide how long
+   old revisions are kept and whether revisions referenced by runs must be
+   kept permanently. Decide whether run summary and detail responses include
+   an agent display name snapshot or only ids, revision and hash.
+6. **Disable and hard-delete semantics.** Decide whether an agent can be
+   disabled without revoking tokens, and whether a hard-delete path is ever
+   allowed after retention expires. Revocation retention and local owner reset
+   behavior are settled in section 4.7.
+7. **Narrower read model.** Decide the target model for the roadmap
+   commitment: allow an agent to hold project roles without an organization
+   role (a service identity validation change), add a narrower organization
+   read role, or add an optional project or `workflowId@version` allowlist
+   that only narrows RBAC. Define how workflow versions and later package
+   versions are handled.
+8. **Narrower agent token scope details.** Decide the exact permission set for
+   the roadmap scope. A candidate is workflow read and execute, project read
+   and artifact read, with approval as a separate opt-in, excluding project
+   create, update and export and artifact write. Also decide whether an agent
+   may have more than one active token.
+9. **Export and import.** Decide whether organizations need portable agent
+   profile export and import at all. Export is already a later, optional
+   feature; roles, tokens and project grants never travel with it, as stated
+   in section 4.3.
 
 ## 7. Incremental path, roadmap and criteria
 
