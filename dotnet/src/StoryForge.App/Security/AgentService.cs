@@ -138,6 +138,8 @@ internal sealed class AgentService
                 organizationId,
                 name = updated.Name,
                 description = updated.Description,
+                revision = updated.CurrentInstructionRevision,
+                instructionsSha256 = updated.InstructionsSha256,
             },
             rollback: () => _store.UpdateAgentDetails(
                 organizationId,
@@ -194,6 +196,142 @@ internal sealed class AgentService
         return result;
     }
 
+    public AgentUpdateResult? UpdateAgent(
+        HttpContext context,
+        AuditTrail? audit,
+        string organizationId,
+        string agentId,
+        bool updateDetails,
+        string? name,
+        string? description,
+        bool updateInstructions,
+        string? instructions,
+        bool updateRoles,
+        IReadOnlyList<string>? roles)
+    {
+        var trail = RequireAudit(audit);
+        var previous = _store.GetAgent(organizationId, agentId);
+        if (previous is null)
+        {
+            return null;
+        }
+
+        var actor = RbacEndpointSupport.OwnerIdOf(RbacEndpointSupport.Identity(context));
+        var result = _store.UpdateAgent(
+            organizationId,
+            agentId,
+            updateDetails,
+            name,
+            description,
+            updateInstructions,
+            instructions,
+            updateRoles,
+            roles,
+            actor);
+        if (result is null)
+        {
+            return null;
+        }
+
+        void Rollback()
+        {
+            if (result.RolesChanged)
+            {
+                _store.SetAgentOrganizationRoles(
+                    organizationId,
+                    agentId,
+                    previous.OrganizationRoles,
+                    actor);
+            }
+
+            if (result.InstructionsChanged && result.NewRevision is { } revision)
+            {
+                _store.RollbackAgentRevision(
+                    organizationId,
+                    agentId,
+                    revision.Revision,
+                    result.PreviousRevision);
+            }
+
+            if (result.DetailsChanged)
+            {
+                _store.UpdateAgentDetails(
+                    organizationId,
+                    agentId,
+                    previous.Name,
+                    previous.Description);
+            }
+        }
+
+        if (result.DetailsChanged)
+        {
+            AuditEndpointSupport.Record(
+                context,
+                trail,
+                "agent.updated",
+                "agents",
+                "update",
+                "success",
+                "info",
+                "agent",
+                agentId,
+                new
+                {
+                    organizationId,
+                    name = result.Agent.Name,
+                    description = result.Agent.Description,
+                    revision = result.Agent.CurrentInstructionRevision,
+                    instructionsSha256 = result.Agent.InstructionsSha256,
+                },
+                rollback: Rollback);
+        }
+
+        if (result.InstructionsChanged && result.NewRevision is { } changedRevision)
+        {
+            AuditEndpointSupport.Record(
+                context,
+                trail,
+                "agent.instructions.updated",
+                "agents",
+                "update_instructions",
+                "success",
+                "info",
+                "agent",
+                agentId,
+                new
+                {
+                    organizationId,
+                    revision = changedRevision.Revision,
+                    instructionsSha256 = changedRevision.InstructionsSha256,
+                },
+                rollback: Rollback);
+        }
+
+        if (result.RolesChanged)
+        {
+            AuditEndpointSupport.Record(
+                context,
+                trail,
+                "agent.roles.updated",
+                "agents",
+                "update_roles",
+                "success",
+                "info",
+                "agent",
+                agentId,
+                new
+                {
+                    organizationId,
+                    roles = result.Agent.OrganizationRoles,
+                    revision = result.Agent.CurrentInstructionRevision,
+                    instructionsSha256 = result.Agent.InstructionsSha256,
+                },
+                rollback: Rollback);
+        }
+
+        return result;
+    }
+
     public AgentRecord? SetAgentOrganizationRoles(
         HttpContext context,
         AuditTrail? audit,
@@ -233,6 +371,8 @@ internal sealed class AgentService
             {
                 organizationId,
                 roles = updated.OrganizationRoles,
+                revision = updated.CurrentInstructionRevision,
+                instructionsSha256 = updated.InstructionsSha256,
             },
             rollback: () => _store.SetAgentOrganizationRoles(
                 organizationId,
@@ -340,6 +480,8 @@ internal sealed class AgentService
                 scopes = created.Scopes,
                 expiresAt = expiry,
                 revokedTokenCount = previousActiveTokenIds.Length,
+                revision = agent.CurrentInstructionRevision,
+                instructionsSha256 = agent.InstructionsSha256,
             },
             rollback: () =>
             {
@@ -395,6 +537,8 @@ internal sealed class AgentService
                     organizationId,
                     status = change.Agent.Status,
                     revokedTokenCount = change.RevokedTokenIds.Count,
+                    revision = change.Agent.CurrentInstructionRevision,
+                    instructionsSha256 = change.Agent.InstructionsSha256,
                 },
                 rollback: () =>
                 {

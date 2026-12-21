@@ -289,6 +289,158 @@
         }
       }
     },
+    "/api/agents/me": {
+      "get": {
+        "tags": ["agents"],
+        "operationId": "getAgentSelf",
+        "summary": "Read the linked agent profile",
+        "responses": {
+          "200": {"description": "The caller's own agent profile.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Agent"}}}},
+          "401": {"description": "Authentication is required."},
+          "403": {"description": "The token lacks the read scope."},
+          "404": {"description": "The caller is not a linked agent.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
+    },
+    "/api/organizations/{organizationId}/agents": {
+      "get": {
+        "tags": ["agents"],
+        "operationId": "listAgents",
+        "summary": "List agents",
+        "parameters": [{"name": "organizationId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "Agents in the organization.", "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/Agent"}}}}},
+          "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "404": {"description": "The organization was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      },
+      "post": {
+        "tags": ["agents"],
+        "operationId": "createAgent",
+        "summary": "Create an agent and its linked service identity token",
+        "parameters": [{"name": "organizationId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AgentCreateRequest"}}}},
+        "responses": {
+          "201": {"description": "The created agent and raw token. The token is shown once.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AgentCreated"}}}},
+          "400": {"description": "The request is invalid.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "404": {"description": "The organization was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
+    },
+    "/api/organizations/{organizationId}/agents/{agentId}": {
+      "get": {
+        "tags": ["agents"],
+        "operationId": "getAgent",
+        "summary": "Get an agent",
+        "parameters": [{"name": "organizationId", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "agentId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "The agent profile.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Agent"}}}},
+          "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "404": {"description": "The organization or agent was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      },
+      "patch": {
+        "tags": ["agents"],
+        "operationId": "updateAgent",
+        "summary": "Update an agent profile, instructions or organization roles",
+        "parameters": [{"name": "organizationId", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "agentId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AgentUpdateRequest"}}}},
+        "responses": {
+          "200": {"description": "The updated agent.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Agent"}}}},
+          "400": {"description": "The request is invalid.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "404": {"description": "The organization or agent was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "409": {"description": "The agent is revoked or cannot be updated.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
+    },
+    "/api/organizations/{organizationId}/agents/{agentId}/roles": {
+      "put": {
+        "tags": ["agents"],
+        "operationId": "setAgentOrganizationRoles",
+        "summary": "Set agent organization roles",
+        "parameters": [{"name": "organizationId", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "agentId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AgentRolesRequest"}}}},
+        "responses": {
+          "200": {"description": "The agent with updated organization roles.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Agent"}}}},
+          "400": {"description": "The request is invalid.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "404": {"description": "The organization or agent was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "409": {"description": "The agent is revoked or cannot be updated.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
+    },
+    "/api/organizations/{organizationId}/agents/{agentId}/disable": {
+      "post": {
+        "tags": ["agents"],
+        "operationId": "disableAgent",
+        "summary": "Disable an agent",
+        "parameters": [{"name": "organizationId", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "agentId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "The disabled agent.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Agent"}}}},
+          "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "404": {"description": "The organization or agent was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "409": {"description": "The agent is revoked or cannot be disabled.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
+    },
+    "/api/organizations/{organizationId}/agents/{agentId}/enable": {
+      "post": {
+        "tags": ["agents"],
+        "operationId": "enableAgent",
+        "summary": "Enable a disabled agent",
+        "parameters": [{"name": "organizationId", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "agentId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "The enabled agent.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Agent"}}}},
+          "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "404": {"description": "The organization or agent was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "409": {"description": "The agent is revoked and cannot be enabled.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
+    },
+    "/api/organizations/{organizationId}/agents/{agentId}/revoke": {
+      "post": {
+        "tags": ["agents"],
+        "operationId": "revokeAgent",
+        "summary": "Revoke an agent and its active token",
+        "parameters": [{"name": "organizationId", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "agentId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "The revoked agent.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Agent"}}}},
+          "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "404": {"description": "The organization or agent was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
+    },
+    "/api/organizations/{organizationId}/agents/{agentId}/rotate": {
+      "post": {
+        "tags": ["agents"],
+        "operationId": "rotateAgentToken",
+        "summary": "Rotate an agent token",
+        "parameters": [{"name": "organizationId", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "agentId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AgentRotateRequest"}}}},
+        "responses": {
+          "200": {"description": "The new agent token. The token is shown once.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AgentTokenRotated"}}}},
+          "400": {"description": "The request is invalid.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "404": {"description": "The organization or agent was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "409": {"description": "The agent is not active or cannot receive a token.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
+    },
+    "/api/organizations/{organizationId}/agents/{agentId}/revisions/{revision}": {
+      "get": {
+        "tags": ["agents"],
+        "operationId": "getAgentRevision",
+        "summary": "Read an agent instruction revision",
+        "parameters": [{"name": "organizationId", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "agentId", "in": "path", "required": true, "schema": {"type": "string"}}, {"name": "revision", "in": "path", "required": true, "schema": {"type": "integer", "format": "int32"}}],
+        "responses": {
+          "200": {"description": "The immutable instruction revision and SHA-256.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AgentRevision"}}}},
+          "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "404": {"description": "The organization, agent or revision was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
+    },
     "/api/organizations/{organizationId}/service-identities": {
       "get": {
         "tags": ["organizations"],
@@ -335,7 +487,8 @@
           "200": {"description": "The updated service identity.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceIdentity"}}}},
           "400": {"description": "The request is invalid.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
           "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
-          "404": {"description": "The service identity was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+          "404": {"description": "The service identity was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "409": {"description": "Agent-linked service identities must be managed through the agent API.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
         }
       },
       "delete": {
@@ -346,7 +499,8 @@
         "responses": {
           "204": {"description": "The service identity was revoked."},
           "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
-          "404": {"description": "The service identity was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+          "404": {"description": "The service identity was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "409": {"description": "Agent-linked service identities must be managed through the agent API.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
         }
       }
     },
@@ -362,7 +516,7 @@
           "400": {"description": "The request is invalid.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
           "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
           "404": {"description": "The service identity was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
-          "409": {"description": "The service identity is not active.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+          "409": {"description": "The service identity is not active or is agent-linked and must be managed through the agent API.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
         }
       }
     },
@@ -377,7 +531,8 @@
           "200": {"description": "The updated service identity.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ServiceIdentity"}}}},
           "400": {"description": "The request is invalid.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
           "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
-          "404": {"description": "The service identity was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+          "404": {"description": "The service identity was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "409": {"description": "Agent-linked service identities must be managed through the agent API.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
         }
       }
     },
@@ -8248,6 +8403,7 @@
           "displayName": { "type": "string" },
           "principalType": { "type": "string", "nullable": true },
           "serviceIdentityId": { "type": "string", "nullable": true },
+          "agentId": { "type": "string", "nullable": true },
           "delegatedByUserId": { "type": "string", "nullable": true },
           "activeOrganizationId": { "type": "string", "nullable": true },
           "permissions": { "type": "array", "items": { "type": "string" }, "nullable": true },
@@ -8403,6 +8559,7 @@
         "properties": {
           "serviceIdentityId": { "type": "string" },
           "organizationId": { "type": "string" },
+          "agentId": { "type": "string", "nullable": true, "readOnly": true },
           "name": { "type": "string" },
           "description": { "type": "string", "nullable": true },
           "status": { "type": "string" },
@@ -8492,6 +8649,126 @@
           "token": { "type": "string" },
           "scopes": { "type": "array", "items": { "type": "string" } },
           "expiresAt": { "type": "string", "format": "date-time", "nullable": true },
+          "createdAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "Agent": {
+        "type": "object",
+        "required": ["agentId", "organizationId", "serviceIdentityId", "name", "status", "organizationRoles", "projectRoles", "instructions", "currentInstructionRevision", "instructionsSha256", "tokens", "createdAt", "updatedAt"],
+        "properties": {
+          "agentId": { "type": "string" },
+          "organizationId": { "type": "string" },
+          "serviceIdentityId": { "type": "string" },
+          "name": { "type": "string" },
+          "description": { "type": "string", "nullable": true },
+          "status": { "type": "string", "enum": ["active", "disabled", "revoked"] },
+          "createdByUserId": { "type": "string", "nullable": true },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "updatedAt": { "type": "string", "format": "date-time" },
+          "organizationRoles": { "type": "array", "items": { "type": "string" } },
+          "projectRoles": { "type": "array", "items": { "$ref": "#/components/schemas/AgentProjectRole" } },
+          "instructions": { "type": "string" },
+          "currentInstructionRevision": { "type": "integer" },
+          "instructionsSha256": { "type": "string" },
+          "tokens": { "type": "array", "items": { "$ref": "#/components/schemas/AgentToken" } }
+        }
+      },
+      "AgentProjectRole": {
+        "type": "object",
+        "required": ["projectId", "roles"],
+        "properties": {
+          "projectId": { "type": "string" },
+          "roles": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "AgentToken": {
+        "type": "object",
+        "required": ["tokenId", "name", "prefix", "scopes", "createdAt"],
+        "properties": {
+          "tokenId": { "type": "string" },
+          "name": { "type": "string" },
+          "prefix": { "type": "string" },
+          "scopes": { "type": "array", "items": { "type": "string" } },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "expiresAt": { "type": "string", "format": "date-time", "nullable": true },
+          "lastUsedAt": { "type": "string", "format": "date-time", "nullable": true },
+          "revokedAt": { "type": "string", "format": "date-time", "nullable": true }
+        }
+      },
+      "AgentCreateRequest": {
+        "type": "object",
+        "required": ["name", "instructions"],
+        "properties": {
+          "name": { "type": "string" },
+          "description": { "type": "string", "nullable": true },
+          "instructions": { "type": "string" },
+          "roles": { "type": "array", "items": { "type": "string" }, "nullable": true },
+          "scopes": { "type": "array", "items": { "type": "string" }, "nullable": true, "description": "When present, must be exactly read and agent." },
+          "expiresInDays": { "type": "integer", "nullable": true },
+          "tokenName": { "type": "string", "nullable": true }
+        }
+      },
+      "AgentUpdateRequest": {
+        "type": "object",
+        "properties": {
+          "name": { "type": "string", "nullable": true },
+          "description": { "type": "string", "nullable": true },
+          "instructions": { "type": "string", "nullable": true },
+          "roles": { "type": "array", "items": { "type": "string" }, "nullable": true }
+        }
+      },
+      "AgentRolesRequest": {
+        "type": "object",
+        "required": ["roles"],
+        "properties": {
+          "roles": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "AgentRotateRequest": {
+        "type": "object",
+        "properties": {
+          "tokenName": { "type": "string", "nullable": true },
+          "expiresInDays": { "type": "integer", "nullable": true },
+          "scopes": { "type": "array", "items": { "type": "string" }, "nullable": true, "description": "When present, must be exactly read and agent." }
+        }
+      },
+      "AgentIssuedToken": {
+        "type": "object",
+        "required": ["tokenId", "tokenPrefix", "token", "scopes"],
+        "properties": {
+          "tokenId": { "type": "string" },
+          "tokenPrefix": { "type": "string" },
+          "token": { "type": "string" },
+          "scopes": { "type": "array", "items": { "type": "string" } },
+          "expiresAt": { "type": "string", "format": "date-time", "nullable": true }
+        }
+      },
+      "AgentCreated": {
+        "type": "object",
+        "required": ["agent", "token"],
+        "properties": {
+          "agent": { "$ref": "#/components/schemas/Agent" },
+          "token": { "$ref": "#/components/schemas/AgentIssuedToken" }
+        }
+      },
+      "AgentTokenRotated": {
+        "type": "object",
+        "required": ["agentId", "serviceIdentityId", "token"],
+        "properties": {
+          "agentId": { "type": "string" },
+          "serviceIdentityId": { "type": "string" },
+          "token": { "$ref": "#/components/schemas/AgentIssuedToken" }
+        }
+      },
+      "AgentRevision": {
+        "type": "object",
+        "required": ["agentId", "revision", "instructions", "instructionsSha256", "createdAt"],
+        "properties": {
+          "agentId": { "type": "string" },
+          "revision": { "type": "integer" },
+          "instructions": { "type": "string" },
+          "instructionsSha256": { "type": "string" },
+          "createdByUserId": { "type": "string", "nullable": true },
           "createdAt": { "type": "string", "format": "date-time" }
         }
       },

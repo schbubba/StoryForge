@@ -38,6 +38,14 @@ internal sealed record AgentStatusChange(
     bool Changed,
     IReadOnlyList<string> RevokedTokenIds);
 
+internal sealed record AgentUpdateResult(
+    AgentRecord Agent,
+    bool DetailsChanged,
+    bool InstructionsChanged,
+    AgentRevisionRecord? NewRevision,
+    int PreviousRevision,
+    bool RolesChanged);
+
 internal sealed record AgentCreateCommand(
     string OrganizationId,
     string? Name,
@@ -226,6 +234,13 @@ internal static class AgentTokenRules
                 "The agent scope is valid only on agent-linked service identity tokens.");
         }
     }
+
+    public static bool HasDisallowedPersistedScopes(IEnumerable<string>? scopes) =>
+        scopes is not null
+        && scopes.Any(scope =>
+            !string.Equals(scope, "read", StringComparison.Ordinal)
+            && !string.Equals(scope, "run", StringComparison.Ordinal)
+            && !string.Equals(scope, AgentScope, StringComparison.Ordinal));
 
     public static string[] Validate(IEnumerable<string>? requested)
     {

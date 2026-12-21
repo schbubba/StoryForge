@@ -118,6 +118,7 @@ internal static partial class RbacEndpoints
         {
             serviceIdentityId = identity.ServiceIdentityId,
             organizationId = identity.OrganizationId,
+            agentId = rbac.Store.GetAgentIdForServiceIdentity(identity.ServiceIdentityId),
             name = identity.Name,
             description = identity.Description,
             status = identity.Status,
