@@ -1,8 +1,9 @@
 # Organization-level agent identities
 
-Status: design decision record; proposal only. This document adds no code,
-schema field or runtime behavior. It replaces the earlier package-local
-agent-profile proposal.
+Status: design decision record; documentation only. This document adds no
+code, schema field or runtime behavior. It replaces the earlier package-local
+agent-profile proposal. The decisions in this document are authoritative for
+the first implementation.
 
 ## 1. Decision
 
@@ -14,7 +15,7 @@ It belongs to exactly one organization and operates under explicit RBAC
 permissions. It is not package content, not a step prompt and not a workflow
 step setting.
 
-The recommendation:
+The decisions:
 
 1. Keep agents outside packages. Do not add `agents/` files, a package `agents`
    list or a step `agent` field. Package format, package hashes, package
@@ -22,19 +23,27 @@ The recommendation:
 2. Reuse service identities as the security principal. An agent links one to
    one to an organization-owned service identity. The service identity keeps
    tokens, scopes, organization roles and project roles. The agent adds a
-   declarative profile: purpose, instructions and lifecycle.
+   declarative profile: name, description, instructions and lifecycle.
 3. Use explicit RBAC only. An agent gets no permission from the human who
    created it. Grants stay on the linked service identity as organization and
-   project roles. Service-token scopes (`read`, `run`, `approve`) narrow those
-   grants. Tokens never get `admin` or audit scopes. The first slice accepts
-   the current role and scope reach, including organization-wide read and the
-   shared `run` scope. Narrower read access and a narrower agent scope are
-   explicit roadmap commitments, not the final least-privilege model.
+   project roles. Agent service identities may hold project roles without an
+   organization role; project-level grants then determine project visibility.
+   Do not introduce workflow-version allowlists in this phase. Agent tokens
+   carry exactly two scopes: `read` and the dedicated `agent` scope. The
+   `agent` scope allows only workflow read and execution, project read and
+   artifact read. It excludes approval, project creation, project updates,
+   project exports and direct artifact writes. Agent tokens never carry `run`,
+   `approve`, `admin` or audit scopes. Agent approvals are human-only in the
+   first release; agent tokens cannot use `approve` even when the linked
+   service identity has `approval.review`.
 4. Store agent profiles in `app.db`, with immutable instruction revisions and
    Markdown instructions as text. Do not use package files or
-   organization-owned workflow directories as the source of truth. A
-   Markdown-with-YAML-front-matter form can serve later export and import of
-   non-secret profile content only.
+   organization-owned workflow directories as the source of truth. Limit each
+   instruction revision to 64 KiB (65,536 bytes) of normalized UTF-8 content.
+   Retain instruction revisions permanently while their associated agent/run
+   audit history is retained. Agent profile export and import is deferred
+   until there is a demonstrated need. Credentials, tokens and permission
+   grants must never be included in any future export.
 5. Keep the agent loop outside the host in the first slice. This is the agreed
    starting point: an external agent runtime signs in with the agent's service
    token and uses the existing host API or MCP to list workflows, start runs
@@ -42,22 +51,34 @@ The recommendation:
    before the requirements are understood. A host-side scheduler or autonomous
    loop needs a separate design.
 6. Record the agent and the instructions it used on each run it starts. Store
-   the executing agent id, instruction revision and instruction SHA-256 beside
-   the existing `initiated_by_user_id` and `executing_service_identity_id`.
-   Each instruction edit creates a new immutable revision, so an old run can
-   be traced to the exact text.
+   the executing agent id, an agent display-name snapshot, instruction revision
+   and instruction SHA-256 beside the existing `initiated_by_user_id` and
+   `executing_service_identity_id`. Include the display-name snapshot in run
+   summaries and details beside the other agent fields. Each instruction edit
+   creates a new immutable revision, so an old run can be traced to the exact
+   text.
+7. Keep lifecycle reversible only while disabled. Disabling an agent
+   immediately blocks authentication while retaining its tokens and history.
+   Enabling a disabled agent restores authentication with its retained token.
+   Revocation is permanent and revokes the active token. Do not provide
+   ordinary hard deletion; physical deletion is reserved for an explicit
+   security/data-retention reset.
+8. Place the Agents section on the Organizations page. Show each agent's name
+   and description in the list, with its linked service identity and
+   permissions available in its details.
 
 ## 2. Definitions
 
 | Term | Meaning |
 |---|---|
 | **Agent** | An organization-owned profile for a non-human actor that initiates and oversees workflows. It links to one service identity and stores instructions, instruction revisions and lifecycle data. |
-| **Service identity** | The existing non-human RBAC principal owned by one organization. It owns tokens, scopes, role assignments and run attribution. |
+| **Service identity** | The existing non-human RBAC principal owned by one organization. It owns tokens, scopes, role assignments and run attribution. For an agent, organization roles are optional. |
 | **Workflow package** | A portable process definition with steps, prompts, models, formats, connections and package metadata. It knows no agent. |
-| **Initiate** | Start a run, batch or draft test for a visible workflow in a project, under `workflow.execute` and the `run` scope. |
-| **Oversee** | Read project, run, step, approval and artifact state under read permissions. Cancel, retry, resume or decide approvals only when the matching permission and scope are granted. |
+| **Initiate** | Start a run, batch or draft test for a visible workflow in a project, under `workflow.execute` and the `agent` scope. |
+| **Oversee** | Read project, run, step, approval and artifact state under read permissions. Cancel, retry or resume when `workflow.execute` and the `agent` scope allow. Agent approval decisions are human-only; agents cannot approve. |
+| **Agent token scope** | The dedicated `agent` scope plus the `read` scope required by `GET /api/agents/me`. Its usable workflow, project and artifact permissions are workflow read and execution, project read and artifact read, with no write, creation, export or approval action. |
 | **Agent instructions** | Markdown text that describes the agent's purpose and behavior to its external runtime. The host stores and returns it; the host never executes it or treats it as authority. |
-| **Instruction revision** | One immutable snapshot of an agent's instructions, numbered from 1, with a SHA-256 hash. Each run records the revision it used. |
+| **Instruction revision** | One immutable snapshot of an agent's instructions, numbered from 1, with a SHA-256 hash and a maximum of 64 KiB of normalized UTF-8 content. Each run records the revision it used. |
 
 An agent is not an autonomous loop inside StoryForge. It has no built-in
 memory, schedule, tool registry or model call path in this design. An agent is
@@ -93,12 +114,21 @@ organization; organization packages are visible only in their owning
 organization, per
 [workflow organization scoping](workflow-organization-scoping.md).
 
+This design adds the dedicated `agent` scope and a capability-aware execution
+gate for agent-linked tokens. Existing human and plain service identity
+credentials keep the rules above; §4.5 defines the agent rules.
+
 MCP is an inbound gateway over the host API. Its first-slice tools are
 read-only workflow, project, run and artifact calls, plus `create_project`,
 `start_run` and `cancel_run` with `run` scope. Start and cancel require client
 user confirmation. MCP exposes no approval, review, retry, resume, batch or
 builder tools, and the gateway recommends a service identity token with `read`
-and `run` scopes. See [MCP server](mcp-server.md).
+and `run` scopes. See [MCP server](mcp-server.md). The gateway forwards the
+bearer token and the host enforces permissions, so the gateway needs no scope
+logic change. With a linked agent token, the existing `list_workflows` and
+`get_workflow` tools use the host read routes, and `start_run` and `cancel_run`
+pass the host execution gate for the `agent` scope. `create_project` stays
+`run` only and is denied to agent tokens. No MCP tool is added.
 
 ### 3.2 Service identities already provide organization actors
 
@@ -146,6 +176,13 @@ For example, `run` also allows project create, update and export and artifact
 writes when the role grants those permissions. A service identity's effective
 authority is the intersection of its roles and its token scopes.
 
+This design adds a fourth scope, `agent`, for tokens linked to agents. It can
+allow workflow read, `workflow.execute`, project read and artifact read, and no
+write or approval permission. Agent tokens carry exactly `read` and `agent`;
+plain service identities keep using the existing scopes above. The `agent`
+scope is valid only on tokens belonging to an agent-linked service identity.
+Every other token issuance path rejects it.
+
 ### 3.3 What is missing
 
 Service identities can already start and monitor multiple workflows across
@@ -154,13 +191,17 @@ projects in one organization. The missing pieces are:
 - No first-class agent record, purpose, instruction text or instruction
   history.
 - No agent management permission, route or UI.
-- No agent id, instruction revision or instruction hash in authentication
-  state, run records, run summaries, audit details or API responses.
+- No agent id, display-name snapshot, instruction revision or instruction hash
+  in authentication state, run records, run summaries, audit details or API
+  responses.
 - No agent self-read route for an external runtime to load its instructions.
+- No dedicated agent token scope, and no agent exception for project-only roles
+  without an organization role.
+- No reversible disable separate from permanent revocation.
 - No rule that separates an agent profile from its linked security principal
   and lifecycle.
 
-## 4. Proposed model
+## 4. Design
 
 ### 4.1 Responsibilities
 
@@ -169,7 +210,7 @@ projects in one organization. The missing pieces are:
 | Workflow package | Steps, prompts, models, formats, input/output contracts, conditions, retry routing, package version and package content (covered by the package hash). | Agent identity, RBAC grants, token scopes, run approval policy or who may start the workflow. |
 | Organization agent | Declarative actor profile: purpose, instruction revisions, linked service identity, lifecycle, audit trail. | Step definitions, step prompts, model calls, permissions, tokens, secrets or approval rules. |
 | Service identity | Authentication, token hashes, token scopes, organization and project roles, organization binding, delegating human. | Workflow content, agent instructions or business purpose text. |
-| Run | Attribution: `run_id`, project, workflow id and version, recorded package hash and snapshot copy, inputs, `executing_agent_id`, `executing_agent_instruction_revision`, `executing_agent_instruction_sha256`, `executing_service_identity_id`, `initiated_by_user_id`. | A copy of the instruction text or authority to change RBAC. |
+| Run | Attribution: `run_id`, project, workflow id and version, recorded package hash and snapshot copy, inputs, `executing_agent_id`, `executing_agent_name`, `executing_agent_instruction_revision`, `executing_agent_instruction_sha256`, `executing_service_identity_id`, `initiated_by_user_id`. | A copy of the instruction text or authority to change RBAC. |
 
 Rules:
 
@@ -177,20 +218,21 @@ Rules:
   workflow versions.
 - An agent can use any workflow visible in its active organization and allowed
   by its project permissions. Multiple workflows need no extra link record;
-  the role grants decide.
+  the role grants decide. No workflow-version allowlists exist in this phase.
 - Agent instructions do not grant permissions and do not change workflow
   behavior. The host never injects them into a step's `system` prompt.
-- Runs keep their package snapshot and hash and record the agent instruction
-  revision and hash at start. Changing an agent profile does not change any
-  package hash, snapshot or old run attribution.
+- Runs keep their package snapshot and hash and record the agent id, display
+  name snapshot, instruction revision and instruction hash at start. Changing
+  an agent profile or display name does not change any package hash, snapshot
+  or old run attribution.
 
 ### 4.2 Agent record
 
 An agent profile is a host record linked one to one with a service identity in
-the same organization. To avoid two names for one actor, the linked service
-identity keeps the canonical `name` and `description`. The agent record holds
-the link to its instruction history. An API response merges the two records
-into one agent view.
+the same organization. To avoid two live names for one actor, the linked
+service identity keeps the canonical `name` and `description`. The agent
+record holds the link to its instruction history. An API response merges the
+two records into one agent view.
 
 | Field | Meaning |
 |---|---|
@@ -203,7 +245,7 @@ Instruction revisions live in a second table, `organization_agent_revisions`:
 | Field | Meaning |
 |---|---|
 | `agent_id`, `revision` | Composite key. Revision numbers increase by one per content change. |
-| `instructions` | Required UTF-8 Markdown body for this revision. Literal text; placeholders are not rendered. Set one size limit; 64 KiB is a reasonable starting cap. |
+| `instructions` | Required UTF-8 Markdown body for this revision. Literal text; placeholders are not rendered. Each revision is limited to 64 KiB (65,536 bytes) of normalized UTF-8 content. |
 | `instructions_sha256` | Lowercase hex SHA-256 of the normalized UTF-8 instructions stored for this revision. |
 | `created_by_user_id`, `created_at` | Human that saved the revision and its time. |
 
@@ -226,8 +268,15 @@ Schema rules:
   update does not create a revision.
 - Store normalized text: normalize line endings to `\n`, allow line breaks and
   tabs, and reject other control characters. Hash the stored UTF-8 bytes.
-- Reset cleanup removes revisions before agents and before service identities.
-  Normal revocation keeps all revisions for audit and old runs.
+  Measure the stored normalized UTF-8 byte length, not the character count. If
+  it exceeds 65,536 bytes, reject the revision before storing it and keep the
+  prior current revision unchanged.
+- Revision rows are retained permanently while their associated agent/run
+  audit history is retained. Normal lifecycle actions (disable, enable,
+  revoke, organization disable, soft organization removal) never delete or
+  rewrite a revision. Only an explicit security/data-retention reset, such as
+  the local owner reset, may physically delete revisions. Reset cleanup
+  removes revisions before agents and before service identities.
 
 `name`, `description`, `status`, `roles`, project roles and tokens come from the
 linked service identity. The identity row is also the single owner of creation
@@ -237,13 +286,19 @@ current revision's `created_at`.
 
 - The agent view is active only when the linked service identity is active and
   its organization is active.
-- Disabling, removing or revoking through existing lifecycle paths blocks
-  authentication through the normal service identity checks.
-- Revoking an agent revokes its linked service identity and all of its tokens,
-  using the existing status and token revocation behavior. The agent profile
-  and service identity row remain for audit and run history.
+- Disabling an agent sets the linked service identity status to `disabled`.
+  Authentication fails immediately while the tokens and history remain stored
+  and unrevoked. Enabling a disabled agent returns the identity status to
+  `active`; an existing unexpired, unrevoked token can authenticate again.
+- Revoking an agent sets the linked service identity status to `revoked` and
+  revokes its active token, using the existing status and token revocation
+  behavior. Revocation is permanent; a revoked agent cannot be enabled. The
+  agent profile and service identity row remain for audit and run history.
+- There is no ordinary hard-delete route for an agent or its revisions.
+  Physical deletion is reserved for an explicit security/data-retention reset.
 - No second `active` flag lives on the agent record, so the two records cannot
-  disagree.
+  disagree. `active`, `disabled` and `revoked` are statuses on the linked
+  service identity.
 
 The agent record contains no model, provider, temperature, token budget,
 credentials or connection. Those are runtime or host settings, not agent
@@ -251,7 +306,7 @@ identity.
 
 ### 4.3 Storage and format
 
-**Recommendation: store the profile in `app.db` in two new tables,
+**Decision: store the profile in `app.db` in two new tables,
 `organization_agents` and `organization_agent_revisions`.** Service identity
 creation, role assignment, token issuance, audit rollback and organization
 lifecycle already run in `app.db`. Keeping both tables in the same database
@@ -266,88 +321,99 @@ audit trail, and risk drift between a service identity name, status and role
 grants and a separate file.
 
 Markdown instructions are readable text in the database and in API responses.
-Each revision is immutable and kept for old runs. A later export and import
-feature can serialize the current non-secret profile as Markdown with YAML
-front matter:
+Each revision is immutable and retained permanently while the associated
+agent/run audit history is retained.
 
-```markdown
----
-schema: storyforge.agent/v1
-name: CEO
-description: Oversees finance, hiring and strategy work in the organization.
----
-You are the organization's chief executive agent. Choose the next work from
-the projects and workflows available to you. Report results and open approvals
-to the human owner.
-```
+Agent profile export and import is deferred until there is a demonstrated
+need. It is not part of any implementation phase, and no export format is
+defined in this phase. If export and import are added later, they may serialize
+only non-secret profile content such as name, description and current
+instructions. Credentials, tokens and permission grants must never be
+included in any future export. That exclusion covers token values, token
+hashes and prefixes, organization roles, project roles, token scopes,
+organization ids, user ids and old revision history. A future import would
+create local records only after a human chooses new local roles and scopes.
 
-Export and import never carry roles, token scopes, token values, project
-grants, organization ids or old revision history. Import creates a new local
-service identity, agent and revision 1 only after a human chooses its roles
-and scopes. The host does not need a YAML front-matter parser for the
-database-backed first slice.
-
-### 4.4 Example: a CEO agent across workflows
+### 4.4 Example: a CEO agent with project-only roles
 
 An organization has three projects: Finance, Hiring and Strategy. It publishes
 a budget workflow, a hiring-plan workflow and a quarterly-review workflow.
 
 A human Owner or Administrator creates an agent named CEO:
 
-1. The human supplies the CEO instructions, an organization role and token
-   scopes `read run`. A service identity must hold at least one organization
-   role; the example uses Viewer. Every built-in organization role includes
-   `project.read`, `workflow.read` and `artifact.read` on every project in the
-   organization, so with the `read` scope this agent can read all projects in
-   the organization, including projects outside Finance, Hiring and Strategy.
-   The first slice accepts this limitation; narrower read access is on the
-   roadmap in §7.
-2. The host creates the agent row, instruction revision 1, the linked service
-   identity and one token in one transaction, and returns the token once. The
-   created agent cannot use `admin` or audit scopes.
+1. The human supplies the name, description and CEO instructions. The request
+   may leave organization roles empty because agent service identities may hold
+   project roles without an organization role.
+2. The host creates the agent row, instruction revision 1 (at most 64 KiB),
+   the linked service identity with no organization roles and one token in one
+   transaction, and returns the raw token once. The token carries exactly
+   `read` and `agent`. It never carries `run`, `approve`, `admin` or audit
+   scopes, and the agent cannot choose different scopes.
 3. The human adds the linked service identity to Finance, Hiring and Strategy
    with the Contributor project role through the existing
    `/api/projects/{projectId}/service-identities/{serviceIdentityId}` route.
-   That role adds `workflow.execute`, `artifact.write` and `project.export` on
-   those three projects (it also includes `workflow.read`, `artifact.read` and
-   `project.read`). Organization Viewer already grants read permissions on
-   every project in the organization, so project roles narrow where the agent
-   may start runs, write artifacts and export; they do not narrow read
-   visibility.
+   The agent has no organization role, so project-level grants determine
+   project visibility: it can see and read only Finance, Hiring and Strategy.
+   Among the workflow, project and artifact permissions, the token scopes
+   intersect with Contributor permissions as follows: `workflow.read`,
+   `workflow.execute`, `project.read` and `artifact.read` remain effective,
+   while `artifact.write` and `project.export` from the project role are filtered
+   out by the token scopes. Its usable workflow, project and artifact
+   capabilities on those three projects are therefore workflow read and
+   execution, project read and artifact read. Read permissions whose routes
+   are human-only, such as project connection reads, remain unavailable.
 
 The CEO runtime then uses the token:
 
-- It reads its own profile through the proposed `GET /api/agents/me` route to
-  load its instructions and ids.
-- It lists workflows with `GET /api/workflows`. The host returns installation
-  packages and the organization's packages.
+- It reads its own profile through `GET /api/agents/me` with the `read` scope.
+  No organization permission is required because the route returns only the
+  caller's own profile. It receives the name, description, current
+  instructions, instruction revision and SHA-256.
+- It lists projects with `GET /api/projects` and sees only Finance, Hiring and
+  Strategy. It lists workflows with `GET /api/workflows`. Because the agent
+  has `workflow.read` on at least one visible project, the host returns the
+  installation packages and the organization's packages; it needs no
+  organization role for this read-only discovery. It can read workflow
+  contracts and package details under the same project-level `workflow.read`
+  grant. There are no workflow-version allowlists.
 - It starts the budget workflow in Finance, the hiring-plan workflow in Hiring
   and the quarterly-review workflow in Strategy with `POST /api/runs`. Each
-  start checks `workflow.execute` on that project and the `run` scope. The
+  start checks `workflow.execute` on that project and the `agent` scope. The
   package must be visible in the project organization. Starting several runs
   queues them; runs execute one at a time from the durable store. Each run
-  stores the agent id, current instruction revision and instruction SHA-256 at
-  the moment it starts.
-- It reads run status, steps, events and artifacts with the `read` scope and
-  the project read permissions from organization Viewer. That access covers
-  every project in the organization, not only the three projects with project
-  roles. It sees waiting approvals.
+  stores the agent id, the display-name snapshot `CEO`, the current instruction
+  revision and the instruction SHA-256 at the moment it starts.
+- It reads run status, steps, events and artifacts with its read permissions on
+  those projects. It sees waiting approvals.
 - It can cancel, retry or resume a run because Contributor has
-  `workflow.execute` and the token has `run` scope.
+  `workflow.execute` on the project and the token has the `agent` scope.
 
-The same agent cannot edit or publish workflows, because builder writes need
-the `admin` scope; it cannot manage connections, members, tokens, agents or
-organization lifecycle, because those routes are human-only or need scopes
-that service tokens never receive. It cannot decide an approval because the
-CEO agent has no `approve` scope and no `approval.review` grant. A person
-decides in the StoryForge UI.
+The same agent cannot edit or publish or export workflows, because those
+routes need the `admin` scope or the `run` scope. It cannot create, update or
+export projects, write artifacts or artifact revisions, upload inputs or run QA
+write routes, because the `agent` scope excludes those permissions and the
+token never carries `run`. It cannot manage connections, members, tokens,
+agents or organization lifecycle, because those routes are human-only or need
+scopes that agent tokens never receive. It cannot decide an approval because
+approvals are human-only for agents: the token cannot carry `approve`, the
+`agent` scope never includes `approval.review`, and the host denies agent-linked
+identities on approval routes even when the linked service identity has
+`approval.review`. A person decides in the StoryForge UI.
 
 If a human edits the CEO instructions later, the next run records the new
-revision and hash. Runs already started keep the revision and hash they
-recorded.
+revision and hash. Runs already started keep the revision, hash and display
+name they recorded. If a human later renames the agent, old runs still show
+the `CEO` snapshot while new runs record the new name. Instruction revisions
+stay stored permanently while the associated agent/run audit history is
+retained.
 
-Adding a project role lets the agent start another workflow; revoking the role
-or token removes that access on the next request. No package edit or agent
+A human can disable the agent to block authentication immediately while
+keeping its token and history. Enabling it restores access with the retained
+token. Revoking it is permanent and revokes the token. Only an explicit
+security/data-retention reset deletes the agent and its revisions.
+
+Adding or removing a project role changes project visibility and start access
+on the next request. No package edit, workflow-version allowlist or agent
 field is needed for each workflow.
 
 ### 4.5 Permissions and RBAC
@@ -363,22 +429,41 @@ permission except ownership transfer and organization removal, so both roles
 receive the two agent permissions automatically. Manager, Contributor and
 Viewer do not receive them, matching service identity management. All agent
 management routes are human-only. Service tokens cannot list, create, edit,
-rotate or revoke agents.
+rotate, disable, enable or revoke agents.
+
+Add the `agent` token scope to the scope map with only these permissions:
+
+- `workflow.read`
+- `workflow.execute`
+- `project.read`
+- `artifact.read`
+
+The `agent` scope cannot allow `approval.review`, `workflow.write`,
+`project.create`, `project.update`, `project.export`, `artifact.write` or any
+admin or audit permission. Agent tokens carry exactly `read` and `agent`.
+The `read` scope is required by `GET /api/agents/me`; the `agent` scope adds
+workflow execution and limits execution to the four permissions above. Agent
+tokens never carry `run`, `approve`, `admin` or audit scopes. Existing plain
+service identities keep the `read`, `run` and `approve` scope rules.
 
 | Action | RBAC requirement | Credential gate | Notes |
 |---|---|---|---|
-| List or read agents | `organization.agents.read` in the organization | Human-only | Agent view includes name, description, instructions, linked service identity, roles and token metadata; token values are never returned. |
-| Create, update, revoke an agent | `organization.agents.manage` in the organization | Human-only | Creation creates the linked service identity and token in one transaction. Revoking also revokes tokens. |
-| Set agent organization roles | `organization.agents.manage` in the organization | Human-only | Assignable built-in roles only; Owner is rejected by the existing role validation. |
-| Rotate agent token | `organization.agents.manage` in the organization | Human-only | Uses the service token rules: `read`, `run` and `approve` only; revokes all active tokens; returns the new token once. |
-| Set or remove agent project roles | `project.members.manage` on the project | Human-only | Agent project roles use the existing service identity project role routes with the linked `serviceIdentityId`. |
-| Read own agent profile | Authenticated service token linked to the agent | Token bound to the organization | Proposed `GET /api/agents/me`. Returns only the caller's own current profile; no organization permission is needed because the route reads no other resource. |
+| List or read agents | `organization.agents.read` in the organization | Human-only | Merged agent view includes name, description, instructions, linked service identity, organization roles, project roles and token metadata. Token values are never returned. |
+| Create or update an agent | `organization.agents.manage` in the organization | Human-only | Creation creates the linked service identity, revision 1 and one token in one transaction. Organization roles may be empty for an agent. An instruction change appends a revision. |
+| Disable or enable an agent | `organization.agents.manage` in the organization | Human-only | Disable sets the linked identity to `disabled`, blocking authentication immediately while retaining tokens and history. Enable returns `disabled` to `active`; a revoked agent cannot be enabled. |
+| Revoke an agent | `organization.agents.manage` in the organization | Human-only | Permanent. Sets the linked identity to `revoked` and revokes its active token. Profile and revisions remain for audit. There is no ordinary hard-delete route. |
+| Set agent organization roles | `organization.agents.manage` in the organization | Human-only | Assignable built-in roles only; Owner is rejected by the existing role validation. The role list may be empty for an agent. |
+| Rotate agent token | `organization.agents.manage` in the organization | Human-only | Issues one new token with exactly `read` and `agent`; revokes the previous active token and returns the new token once. Only one token may be active per agent. |
+| Set or remove agent project roles | `project.members.manage` on the project | Human-only | Agent project roles use the existing service identity project role routes with the linked `serviceIdentityId`. With no organization role, these grants determine project visibility. |
+| Read own agent profile | Valid linked agent service token | `read` | `GET /api/agents/me`. No additional organization permission is required. Returns only the caller's own current profile. A human or plain service identity gets `404`; a token without `read` is denied. |
 | Read instruction revision history | `organization.agents.read` in the organization | Human-only | Returns an immutable revision's instructions and SHA-256 so an old run can be traced to its exact text. |
-| Start a run, batch or draft test | `workflow.execute` on the project | `run` | Existing route policy, project-organization catalog and project visibility rules stay authoritative. |
-| Read runs, steps, events, approvals | `project.read` on the project | `read` | Existing route policy. |
-| Read artifacts and content | `artifact.read` on the project | `read` | Existing route policy. |
-| Cancel, retry, resume | `workflow.execute` on the project | `run` | Existing route policy. |
-| Decide a step, artifact decision or revision | `approval.review` on the project | `approve` | Not granted by default. Existing host API policy; MCP exposes no such tool. |
+| List workflows, read workflow contracts or package details | `workflow.read` from an organization role or from a project role on a visible project | `read` / `agent` | Agent tokens have both scopes. An agent with `workflow.read` on at least one visible project may use read-only catalog and contract discovery without an organization role. No workflow-version allowlist applies. |
+| Start a run, batch or draft test | `workflow.execute` on the project | `agent` | Capability-aware execution gate accepts the existing `run` scope for plain service identities and the `agent` scope for linked agent tokens. |
+| Read runs, steps, events, approvals | `project.read` on the project | `read` / `agent` | Both token scopes include `project.read`. Existing route policy decides visibility from role grants. |
+| Read artifacts and content | `artifact.read` on the project | `read` / `agent` | Both token scopes include `artifact.read`. Direct artifact writes are not allowed to agent tokens. |
+| Cancel, retry, resume | `workflow.execute` on the project | `agent` | Same execution gate as run start. The `read` scope alone cannot cancel, retry or resume. |
+| Create, update or export projects; write artifacts or revisions; upload inputs; run QA writes; export workflow packages | Matching role permission | `run` only | Agent tokens never carry `run`, and the `agent` scope excludes these permissions. Agent requests are denied. |
+| Decide a step, artifact decision or revision | `approval.review` on the project | Human session or existing plain service identity policy; agent-linked identities always denied | Agent approvals are human-only in the first release. Agent tokens cannot carry `approve`, and the host denies agent-linked identities even when the linked identity has `approval.review`. MCP exposes no approval tool. |
 | Edit or publish workflows | `workflow.write` in the organization | `admin` | Service tokens never carry `admin`, so agents cannot author workflows. |
 | Manage connections, members, tokens, organization lifecycle | Human-only permissions | Human-only | Unchanged. |
 
@@ -391,35 +476,70 @@ Notes:
   role is not assignable anyway; Administrator is assignable if a human
   explicitly grants it, so use the least role that covers the work.
 - **One owner for the linked identity.** Agent routes own creation, name and
-  description changes, organization roles, token rotation and revocation for
-  an agent-linked service identity. Legacy organization service-identity read
-  responses gain a nullable read-only `agentId` field so a client can tell a
-  linked identity from a plain one. Legacy PATCH, DELETE, rotate and role
-  routes on an agent-linked identity return `409 Conflict` and point to the
-  agent route. Plain service identities keep using the legacy routes
-  unchanged. Agent-linked mutations record the `agent.*` audit events.
-- **Read reach of built-in roles.** Every built-in organization role grants
-  `organization.read`, `workflow.read`, `project.read` and `artifact.read`, and
-  a service identity must hold at least one organization role. With the `read`
-  token scope, every agent therefore reads every project in its organization.
-  Project roles narrow execute, artifact write and export, not read visibility.
-  The first slice accepts this limitation. Narrower read access is a roadmap
-  commitment in §7, with the target model in section 6.
-- Adding an optional per-agent project or workflow allowlist is not part of
-  the first slice. RBAC already defines what the agent can reach. Any later
-  narrow filter must only narrow RBAC and belongs with the narrower read model
-  in §7 and section 6.
+  description changes, organization roles, token issuance and rotation,
+  disable, enable, revocation and self-read for an agent-linked service
+  identity. Legacy organization service-identity read responses gain a
+  nullable read-only `agentId` field so a client can tell a linked identity
+  from a plain one. Legacy organization service-identity mutation routes
+  (`/api/organizations/{organizationId}/service-identities/{serviceIdentityId}`
+  PATCH, DELETE, rotate and the organization `/roles` route) return
+  `409 Conflict` for an agent-linked identity and point to the agent route.
+  The project role routes
+  `PUT/DELETE /api/projects/{projectId}/service-identities/{serviceIdentityId}`
+  remain allowed for agent-linked identities; they are the supported way to
+  set and remove project roles. Plain service identities keep using the legacy
+  routes unchanged. Agent-linked mutations record the `agent.*` audit events.
+  There is no agent `DELETE` route that hard-deletes a profile.
+- **Project-only agent roles.** Agent service identities may hold zero
+  organization roles. Agent creation accepts an empty organization-role list,
+  unlike plain service identity creation. RBAC resolves an agent-linked
+  identity's active organization from its bound active organization, so the
+  agent can be evaluated for project-level routes without an organization
+  role. Project visibility then requires an active project role. Organization
+  permissions still require an organization role. For workflow discovery, an
+  agent with `workflow.read` from at least one visible project role may call
+  the read-only catalog and contract routes (`GET /api/workflows`,
+  `GET /api/workflow-contracts`) and package detail routes; these return the
+  same organization-visible catalog as for other organization actors. No
+  builder, admin or write route is opened by this exception.
+- **Organization roles remain optional, not required.** If a human grants an
+  organization role, its built-in permissions apply across the organization,
+  filtered by the token's scopes. Every built-in organization role grants
+  `organization.read`, `workflow.read`, `project.read` and `artifact.read`, so
+  an agent with an organization role can read every project in its
+  organization. Use project-only roles when organization-wide read is not
+  wanted.
+- **No workflow-version allowlists in this phase.** Agents have no per-agent
+  workflow or workflow-version allowlist, link table or package field. Access
+  to a workflow follows package visibility in the organization and project
+  RBAC grants, filtered by token scope. A future narrowing filter needs a
+  separate design and must only narrow these grants; it is not part of this
+  design.
+- **Agent token scopes are fixed and exclusive to agents.** The `agent` scope
+  is valid only on tokens belonging to an agent-linked service identity.
+  Plain service identity tokens, user or personal tokens, pairing grants and
+  OAuth clients reject it. Agent creation and rotation issue exactly `read`
+  and `agent`. The API rejects attempts to add `run`, `approve`, `admin` or
+  audit scopes to an agent token. One token may be active per agent; rotation
+  revokes the previous token. A second active token route does not exist.
 - A project role adds permissions to one project; an organization role applies
   to every project in the organization. Both are additive and revocable.
 - Because token scopes are independent gates, the permission that matters is
   the intersection of the linked identity's roles and the token scopes. An
-  agent created with only `read` cannot start a run even if its role has
-  `workflow.execute`.
-- An agent with `run` scope and a role that includes `project.create`,
-  `project.update` or `project.export` can use those permissions today. The
-  scope map is shared with service identities. The first slice accepts this;
-  a narrower agent-only scope is a roadmap commitment in §7, with details in
-  section 6.
+  agent token has `read` and `agent`, but without a role grant that includes
+  `workflow.execute` on the project it cannot start a run.
+- The `agent` scope excludes project creation, project updates, project
+  exports and direct artifact writes even when the linked identity's role
+  grants those permissions. The scope also excludes QA writes, uploads and
+  workflow package export. Existing plain service identity scopes remain
+  unchanged.
+- **Agent UI placement.** The Agents section lives on the Organizations page.
+  The list shows each agent's name and description. The agent details show the
+  linked service identity and its permissions (organization roles, project
+  roles and token scopes), along with instructions, token metadata and actions
+  for update, token rotation, disable, enable and revoke. Raw token values are
+  never shown. Run detail shows the agent id, display-name snapshot, revision
+  and hash and links to the revision when it is retained.
 
 ### 4.6 Authentication and run attribution
 
@@ -429,47 +549,65 @@ organization. Add a lookup from the service identity to its linked agent and
 put the nullable `agent_id` on the authenticated identity. Legacy service
 identities with no agent keep a null value.
 
+- A linked service identity with status `disabled` or `revoked` fails
+  authentication immediately. Disabling an agent does not delete or revoke its
+  token rows; enabling it restores authentication for an unexpired, unrevoked
+  token.
 - `GET /api/auth/me` gains `agentId` (nullable) beside `principalType`,
-  `serviceIdentityId`, `delegatedByUserId` and `activeOrganizationId`.
-- A proposed `GET /api/agents/me` returns the linked agent profile, current
-  instructions, current revision and SHA-256 to the authenticated agent. A
-  human or a plain service identity gets `404`; an agent never sees another
-  agent through this route.
-- Add three nullable fields to the run record and the `runs` table, using the
-  existing migration pattern: `executing_agent_id`,
+  `serviceIdentityId`, `delegatedByUserId` and `activeOrganizationId`. When an
+  agent has no organization role, its active organization still resolves from
+  its bound active organization so project grants can be evaluated.
+- `GET /api/agents/me` requires a valid linked agent service token with the
+  `read` scope. No additional organization permission is required. It returns
+  the linked agent profile, current instructions, current revision and SHA-256
+  to the authenticated agent. A human or a plain service identity gets `404`;
+  a token without `read` is denied; a disabled or revoked identity fails
+  authentication before the route. An agent never sees another agent through
+  this route.
+- Add four nullable fields to the run record and the `runs` table, using the
+  existing migration pattern: `executing_agent_id`, `executing_agent_name`,
   `executing_agent_instruction_revision` and
   `executing_agent_instruction_sha256`. Names in the record are
-  `ExecutingAgentId`, `ExecutingAgentInstructionRevision` and
+  `ExecutingAgentId`, `ExecutingAgentName`,
+  `ExecutingAgentInstructionRevision` and
   `ExecutingAgentInstructionSha256`.
-- At run start, resolve the agent's current revision row and store all three
-  values with the existing `initiated_by_user_id` and
-  `executing_service_identity_id`. Pass them on every run creation path:
-  single run, batch start and draft test run. Capture them when each run is
-  created; a later instruction edit does not change that run. Each run in a
-  batch stores the revision current at its own creation.
+- At run start, resolve the agent's current revision row and the linked
+  service identity's current name, and store all four values with the existing
+  `initiated_by_user_id` and `executing_service_identity_id`. Pass them on
+  every run creation path: single run, batch start and draft test run. Capture
+  them when each run is created; a later instruction edit or agent rename
+  does not change that run. Each run in a batch stores the revision and display
+  name current at its own creation.
 - Do not copy instruction text into each run. The append-only revision row is
   the single stored copy. A run resolves its exact instructions from its
   agent id and revision number, and the SHA-256 verifies the text retrieved.
-- Add the three nullable fields to the run summary and detail DTOs in
+- Add four nullable fields to the run summary and detail DTOs in
   `openapi.app.json` and generated UI types: `executingAgentId`,
-  `executingAgentInstructionRevision` and
+  `executingAgentName`, `executingAgentInstructionRevision` and
   `executingAgentInstructionSha256`. Runs from humans or plain service
   identities return null. Add the human-only route
   `GET /api/organizations/{organizationId}/agents/{agentId}/revisions/{revision}`
   under `organization.agents.read` to return historical instructions and hash.
   When the revision row is absent, that route returns `404`.
 - Run detail stays loadable when a recorded revision is missing. It keeps
-  showing the agent id, revision and hash and marks the revision text
-  unavailable. It never substitutes current instructions or fails the run
-  detail request. This state occurs after a local owner reset, which
-  intentionally removes stored instruction text while keeping old run
-  attribution.
+  showing the agent id, display-name snapshot, revision and hash and marks the
+  revision text unavailable. It never substitutes current instructions or
+  fails the run detail request. This state occurs after an explicit local
+  owner security/data-retention reset, which intentionally removes stored
+  instruction text while keeping old run attribution.
 - The conductor execution path, package loader, package snapshot, package
   hash, Python runtime, step request contract, `openapi.json` and the
   generated C# client do not change.
-- The stored agent id, revision and hash are historical attribution. Revoking
-  an agent keeps old run rows and revision rows valid; do not cascade delete
-  runs or revision rows, and do not replace the stored values with null.
+- The stored agent id, display-name snapshot, revision and hash are historical
+  attribution. Revoking an agent or disabling it keeps old run rows and
+  revision rows valid; do not cascade delete runs or revision rows, and do not
+  replace the stored values with null. Instruction revisions remain stored
+  permanently while the associated agent/run audit history is retained.
+- The approval routes explicitly deny a linked agent principal even when the
+  role assignment contains `approval.review` or a token row unexpectedly
+  carries `approve`. Token issuance also refuses `approve` for agent tokens.
+  Human approval sessions and existing plain service identity policy remain
+  unchanged.
 
 The existing `initiated_by_user_id` for a service token is the human that
 created the token or service identity. That remains the delegating human for
@@ -481,47 +619,71 @@ are out of scope here.
 ### 4.7 Lifecycle, audit and isolation
 
 - **Creation.** In one transaction, create the agent row, instruction revision
-  1 and linked service identity, assign the explicit organization roles,
-  create the initial token and record audit `agent.created` with the revision
-  and hash. Return the raw token once. Audit rollback removes all created rows.
+  1, the linked service identity, the explicit organization roles (which may
+  be empty for an agent), the initial token with exactly `read` and `agent`,
+  and record audit `agent.created` with the revision and hash. Return the raw
+  token once. Audit rollback removes all created rows. Reject instructions
+  above 64 KiB of normalized UTF-8 content before storing anything.
 - **Updates.** Update instructions, name, description or organization roles
   under `organization.agents.manage`. An instructions change that changes the
   normalized text appends the next revision and moves
   `current_instruction_revision`; record `agent.instructions.updated` with the
   revision and hash. A no-op instructions update records no new revision.
-  Other audit events include `agent.updated`, `agent.roles.updated` and
-  `agent.token.rotated`. Existing service identity update and rotation
-  behavior stays the authority. Every mutation records a rollback action; a
-  rollback removes only an uncommitted revision row and never rewrites an old
-  revision.
-- **Revocation.** `DELETE` on an agent revokes the linked service identity and
-  its active tokens through the existing status path, records
-  `agent.revoked`, and keeps rows for audit. Rotation revokes all active
-  tokens and returns a new token once. There is no route to revoke one service
-  token while keeping another active token. All instruction revisions remain
-  for audit and run history.
+  Renaming the linked identity does not change existing run display-name
+  snapshots. Other audit events include `agent.updated`,
+  `agent.roles.updated` and `agent.token.rotated`. Existing service identity
+  update and rotation behavior stays the authority. Every mutation records a
+  rollback action; a rollback removes only an uncommitted revision row and
+  never rewrites an old revision.
+- **Disable and enable.** `POST /api/organizations/{organizationId}/agents/{agentId}/disable`
+  sets the linked service identity status to `disabled` and records
+  `agent.disabled`. Authentication fails immediately on the next request.
+  Tokens are retained unrevoked, and instruction revisions and history remain.
+  `POST /api/organizations/{organizationId}/agents/{agentId}/enable` returns a
+  disabled identity to `active` and records `agent.enabled`; an existing
+  unexpired, unrevoked token can authenticate again. Enabling a revoked agent
+  is refused with `409 Conflict`. Both routes are human-only under
+  `organization.agents.manage`.
+- **Revocation.** `POST /api/organizations/{organizationId}/agents/{agentId}/revoke`
+  sets the linked service identity status to `revoked`, revokes its active
+  token and records `agent.revoked`. The rows and all instruction revisions
+  remain for audit and run history. Revocation is permanent and a revoked
+  agent cannot be enabled. Rotation revokes the previous active token and
+  returns a new token once. There is no route to revoke one service token
+  while keeping another active token, and only one token may be active per
+  agent.
+- **No ordinary hard deletion.** There is no `DELETE` route for an agent and no
+  route that physically deletes instruction revisions. The legacy organization
+  service-identity `DELETE` route stays forbidden for agent-linked identities
+  (`409 Conflict`). The project role `DELETE` route remains allowed and removes
+  only that project role assignment. Physical deletion of agent profiles,
+  service identities and revisions is reserved for explicit
+  security/data-retention resets, such as the local owner reset below.
 - **Organization lifecycle.** Disabling an organization already revokes service
   tokens; removing an organization revokes service identities and tokens. An
   agent's access follows the linked identity, so no separate auth check is
-  needed. Soft-removed organizations keep identity rows for audit. The
-  organization lifecycle snapshot and rollback must include agent and
-  revision rows if any lifecycle action changes them.
-- **Local owner reset.** `ResetSecurity` deletes service identities, tokens,
-  roles and organizations. It must first delete `organization_agent_revisions`
-  and then `organization_agents` so no stale profile or revision remains after
-  a reset. Project runs and artifacts remain, and their stored agent ids,
-  revisions and hashes stay as plain historical values. Reset intentionally
-  removes the instruction text, so old run detail shows the revision text as
-  unavailable instead of failing or falling back to current instructions.
+  needed. Soft-removed organizations keep identity rows and instruction
+  revisions for audit. The organization lifecycle snapshot and rollback must
+  include agent and revision rows if any lifecycle action changes them.
+- **Local owner reset.** `ResetSecurity` is an explicit security/data-retention
+  reset. It deletes service identities, tokens, roles and organizations. It
+  must first delete `organization_agent_revisions` and then
+  `organization_agents` so no stale profile or revision remains after a reset.
+  Project runs and artifacts remain, and their stored agent ids, display-name
+  snapshots, revisions and hashes stay as plain historical values. Reset
+  intentionally removes the instruction text, so old run detail shows the
+  revision text as unavailable instead of failing or falling back to current
+  instructions. No ordinary agent lifecycle action performs this deletion.
 - **Isolation.** Every agent route resolves the organization from the route or
   the token's bound organization. An agent from another organization returns
   `404` just like other organization-owned resources. There are no
   installation-level agents; the default `org_local` organization can hold
   agents like any other active organization.
 - **Audit.** Agent mutations go to the existing audit trail, including
-  instruction revision and hash on instruction updates. Run start, approval
-  decisions and artifact decisions keep using the existing audit and actor
-  paths; add the agent id, instruction revision and hash to run audit details
+  instruction revision and hash on instruction updates, token rotation and
+  disable, enable and revoke events. Run start, approval decisions and artifact
+  decisions keep using the existing audit and actor paths; add the agent id,
+  display-name snapshot, instruction revision and hash to run audit details
   beside the service identity id.
 
 ### 4.8 Code placement
@@ -530,27 +692,62 @@ The change stays in the host and the conductor run record:
 
 | Area | Change |
 |---|---|
-| `StoryForge.App/Security/RbacCatalog.cs` | Add `organization.agents.read` and `organization.agents.manage`; add both to `All` and `OrganizationScoped`. |
-| `StoryForge.App/Security/RbacAuthorization.cs` | Map agent management routes as human-only with the new permissions; map `GET /api/agents/me` as an authenticated agent route and the revision history read route as human-only; add helpers that resolve agent id, current revision and SHA-256 from the authenticated identity. |
-| `StoryForge.App/Security` | New agent endpoints, request models and store partial; `organization_agents` and `organization_agent_revisions` table init and migration in `SecurityStore`; legacy org service-identity read responses add nullable `agentId`, and legacy mutation routes reject agent-linked identities; auth lookup in `SecurityService`; `AuthEndpoints` returns `agentId`. |
-| `StoryForge.App/Web/Workflows` | Run start and draft test pass the agent id, instruction revision and SHA-256; run summary/detail DTOs add the fields; audit detail includes them. |
-| `StoryForge.App/Web/Batches` | Batch start passes the agent id, instruction revision and SHA-256 into batch and run creation. |
-| `StoryForge.Conductor/Workflows/Runs` | `WorkflowRunRecord`, `WorkflowRunStore`, `WorkflowRunService` and run creation accept and persist nullable `ExecutingAgentId`, `ExecutingAgentInstructionRevision` and `ExecutingAgentInstructionSha256`. |
-| `openapi.app.json`, generated UI types | Additive `agentId`, `executingAgentId`, `executingAgentInstructionRevision` and `executingAgentInstructionSha256` fields; agent management route models and revision history route when the UI ships. |
-| `ui/` | Later phase: Agents section on the Organizations page or a dedicated page; run detail shows the agent identity, instruction revision and hash and links to that revision. |
+| `StoryForge.App/Security/RbacCatalog.cs` | Add `organization.agents.read` and `organization.agents.manage`; add both to `All` and `OrganizationScoped`. Add the `agent` scope to the scope map with only `workflow.read`, `workflow.execute`, `project.read` and `artifact.read`. |
+| `StoryForge.App/Security/RbacService.cs` | For linked agent service identities, resolve organization visibility and active organization from the bound active organization so project roles work with zero organization roles. Keep organization permissions tied to organization roles. Project visibility continues to come from active project roles. |
+| `StoryForge.App/Security/RbacAuthorization.cs` | Map agent management routes as human-only with the new permissions, including disable, enable and revoke routes; map `GET /api/agents/me` as an authenticated agent route requiring `read` and no organization permission; map the revision history read route as human-only. Add helpers that resolve agent id, current revision and SHA-256 from the authenticated identity. Add the project-role workflow catalog/contracts discovery exception for linked agents, the execution capability gate that accepts `agent` only on workflow execution routes, and an explicit denial for agent-linked identities on approval routes regardless of role grants. |
+| `StoryForge.App/Security` | New agent endpoints, request models and store partial; `organization_agents` and `organization_agent_revisions` table init and migration in `SecurityStore`; legacy organization service-identity read responses add nullable `agentId`, and legacy organization mutation routes reject agent-linked identities while project role routes remain allowed; auth lookup in `SecurityService`; enforce at every issuance path that `agent` is valid only on tokens of an agent-linked service identity and reject it for plain service identities, user or personal tokens, pairing grants and OAuth clients; block agent identities carrying `run`, `approve`, `admin` or audit scopes; issue exactly `read` and `agent` for agent tokens; one active token per agent with rotation revoking the previous token; status handling for `disabled`; `AuthEndpoints` returns `agentId`. |
+| `StoryForge.App/Web/Workflows` | Run start, draft test and run control pass the agent id, display-name snapshot, instruction revision and SHA-256; run summary/detail DTOs add the four fields; audit detail includes them. Extend the required-scope gate on workflow execution routes (run start, retry, step retry, resume, cancel and draft test) to accept `agent` for linked agent tokens while `run`-only write routes reject it. Keep approval decisions closed to agent-linked identities. |
+| `StoryForge.App/Web/Batches` | Batch start passes the agent id, display-name snapshot, instruction revision and SHA-256 into batch and run creation; batch create and cancel accept the agent execution gate. |
+| `StoryForge.App/Web/Projects`, `Web/Artifacts`, `Web/Exports`, `Web/Uploads` | Keep project create/update/export, artifact and revision writes, uploads and QA writes as `run`-only routes. Agent tokens are denied. |
+| `StoryForge.Conductor/Workflows/Runs` | `WorkflowRunRecord`, `WorkflowRunStore`, `WorkflowRunService` and run creation accept and persist nullable `ExecutingAgentId`, `ExecutingAgentName`, `ExecutingAgentInstructionRevision` and `ExecutingAgentInstructionSha256`. |
+| `openapi.app.json`, generated UI types | Additive `agentId`, `executingAgentId`, `executingAgentName`, `executingAgentInstructionRevision` and `executingAgentInstructionSha256` fields; agent management, disable, enable, revoke, token rotation and revision history route models. |
+| `ui/` | Phase 2: Agents section on the Organizations page. The list shows each agent's name and description. Agent details show the linked service identity and its permissions, instructions, token metadata and lifecycle actions. Run detail shows the agent identity, display-name snapshot, instruction revision and hash and links to that revision when available. |
+| MCP gateway (`src/inference/mcp`) | No change. The gateway forwards the bearer token and the host enforces scopes. Existing `start_run` and `cancel_run` work with linked agent tokens through the host execution gate; `create_project` remains `run` only and is denied to agent tokens. No approval or new tools. |
 | Package loader, validator, snapshot, hash, runtime | No change. |
 
-Tests for implementation should cover the permission matrix and human-only
-gates, `409` on legacy routes for agent-linked identities, cross-organization
-`404`, token scope intersection, atomic create and rollback, migration of
-`organization_agents`, `organization_agent_revisions` and the three `runs`
-attribution columns, instruction revision creation on changed text, no new
-revision on a no-op update, hash verification, rejection of orphan revision
-rows, missing-revision handling, token rotation and revocation, organization
-disable and remove behavior, `GET /api/agents/me`, revision history read, run
-attribution of agent id, revision and SHA-256 for single, batch and draft test
-runs, retention of revisions after revocation, and confirmation that package
-loader and runtime outputs are unchanged.
+Tests for implementation should cover:
+
+- The permission matrix and human-only gates, including
+  `organization.agents.read` and `organization.agents.manage`.
+- Creation of an agent with zero organization roles, project-role visibility,
+  denial of unassigned projects, read-only workflow catalog, contracts and
+  package detail under a project `workflow.read` grant, and absence of
+  workflow-version allowlists.
+- `GET /api/agents/me` with a linked token and `read` scope without any
+  organization permission, denial without `read`, `404` for human and plain
+  service identities, and denial for disabled or revoked identities.
+- Explicit approval denial for agent-linked identities even when the linked
+  identity has `approval.review`, and refusal to issue `approve` to an agent
+  token.
+- Fixed `read` and `agent` token scopes, rejection of `run`, `approve`, `admin`
+  and audit scopes, and rejection of `agent` on every non-agent issuance path
+  (plain service identities, personal tokens, pairing grants and OAuth
+  clients).
+- One active token per agent, rotation revoking the previous token, token
+  scope enforcement on workflow execution routes, and rejection on `run`-only
+  project, artifact, upload, QA and export routes.
+- `409` on legacy organization service-identity mutation routes for
+  agent-linked identities, while project role assignment and removal routes
+  stay allowed; cross-organization `404`.
+- Atomic create and rollback; migration of `organization_agents`,
+  `organization_agent_revisions` and the four `runs` attribution columns.
+- Instruction size limit of exactly 65,536 normalized UTF-8 bytes accepted and
+  65,537 rejected, with multibyte content counted by bytes and control
+  characters rejected; revision creation on changed text, no new revision on
+  a no-op update, hash verification and rejection of orphan revision rows.
+- Permanent revision retention across disable, enable, revocation,
+  organization disable and soft removal, and missing-revision handling after
+  explicit reset.
+- Disable blocking authentication immediately while retaining tokens and
+  history, enable restoring with the retained token, revoked agents refusing
+  enable, revoke revoking the token permanently, and absence of an ordinary
+  hard-delete route; organization disable and remove behavior.
+- Run attribution of agent id, display-name snapshot, revision and SHA-256 for
+  single, batch and draft test runs; stable display-name snapshots after an
+  agent rename; revision history read.
+- UI tests for the Organizations page list and details showing name,
+  description, linked service identity and permissions.
+- Confirmation that package loader and runtime outputs are unchanged.
 
 ## 5. Out of scope
 
@@ -561,107 +758,81 @@ loader and runtime outputs are unchanged.
 - A host-side agent execution loop, scheduler, triggers, memory, tool registry
   or agent-to-agent messaging. External execution is the agreed starting
   point; a host loop needs a separate design.
-- Narrower agent read permissions and a dedicated agent token scope in the
-  first slice. These are roadmap commitments in §7, not first-slice work.
+- Agent approval decisions in the first release. Approvals by agents are
+  human-only; agent tokens never carry `approve` and agent-linked identities
+  are denied approval routes.
+- Workflow-version allowlists, new organization read roles, custom roles, deny
+  grants, or additional agent token scopes beyond the dedicated `agent` scope.
+- Ordinary hard deletion of agent profiles or instruction revisions. Physical
+  deletion is reserved for explicit security/data-retention resets.
+- Agent profile export and import until there is a demonstrated need.
+  Credentials, tokens and permission grants must never be included in any
+  future export.
 - Model, provider, sampling, token budget or credential settings in an agent
   record. The external runtime owns its model configuration.
 - Agent-owned service connections or provider credentials. Workflows keep
   using project connection grants and runtime capability tokens.
-- Automatic inheritance from a human user, custom roles, deny grants, admin or
-  audit service token scopes, and approval rights implied by management.
-- MCP approval, review, retry, resume, batch or builder tools. MCP rules stay
-  as recorded in [MCP server](mcp-server.md).
-- Cross-organization agent sharing. Any later export and import copies profile
-  content only and requires new local grants.
+- Automatic inheritance from a human user, admin or audit service token scopes,
+  and approval rights implied by management.
+- MCP approval, review, retry, resume, batch or builder tools, or MCP gateway
+  scope logic. The gateway stays scope-agnostic and the host enforces scopes.
+  Existing `start_run` and `cancel_run` work with linked agent tokens through
+  the host execution gate; `create_project` stays closed to agents. MCP tool
+  rules stay as recorded in [MCP server](mcp-server.md).
+- Cross-organization agent sharing.
 
 ## 6. Pending decisions
 
-Only choices that earlier sections do not settle appear here.
-
-1. **Agent approval authority.** Keep human-only approvals for the first slice
-   (recommended), or allow an explicit `approve` scope plus `approval.review`
-   grant? The host API already permits a service identity with both, while MCP
-   exposes no approval tool. Decide whether the host should also refuse agent
-   approval decisions by policy.
-2. **Self-read authorization.** Decide whether `GET /api/agents/me` requires a
-   token scope such as `read`, or only a valid service token linked to the
-   agent. Section 4.5 already leaves out an organization permission because
-   the route reads only the caller's own profile.
-3. **Agent UI placement.** Decide where the Agents screen belongs and how it
-   labels the linked service identity. The management API and project role
-   route are settled in sections 4.5 and 4.8.
-4. **Instruction size limit.** Confirm the final limit for one instruction
-   revision. 64 KiB is the proposed starting cap.
-5. **Instruction revision retention and run response shape.** Decide how long
-   old revisions are kept and whether revisions referenced by runs must be
-   kept permanently. Decide whether run summary and detail responses include
-   an agent display name snapshot or only ids, revision and hash.
-6. **Disable and hard-delete semantics.** Decide whether an agent can be
-   disabled without revoking tokens, and whether a hard-delete path is ever
-   allowed after retention expires. Revocation retention and local owner reset
-   behavior are settled in section 4.7.
-7. **Narrower read model.** Decide the target model for the roadmap
-   commitment: allow an agent to hold project roles without an organization
-   role (a service identity validation change), add a narrower organization
-   read role, or add an optional project or `workflowId@version` allowlist
-   that only narrows RBAC. Define how workflow versions and later package
-   versions are handled.
-8. **Narrower agent token scope details.** Decide the exact permission set for
-   the roadmap scope. A candidate is workflow read and execute, project read
-   and artifact read, with approval as a separate opt-in, excluding project
-   create, update and export and artifact write. Also decide whether an agent
-   may have more than one active token.
-9. **Export and import.** Decide whether organizations need portable agent
-   profile export and import at all. Export is already a later, optional
-   feature; roles, tokens and project grants never travel with it, as stated
-   in section 4.3.
+None. All earlier pending items are resolved and recorded in §1, §4.2, §4.4,
+§4.5, §4.6, §4.7, §4.8 and §7.
 
 ## 7. Incremental path, roadmap and criteria
 
-### Roadmap commitments
+### Roadmap and later work
 
-These items address review findings and follow the first slice. They are
-commitments, not optional nice-to-haves.
+All resolved decisions are part of the first implementation. Project-only agent
+roles and the dedicated `agent` token scope are first-slice requirements, not
+a later least-privilege phase. There is no separate follow-up phase for them.
 
-1. **Narrower read permissions for agents.** Today every built-in organization
-   role grants read on every project, so an agent with any organization role
-   can read the whole organization. Define the least-privilege read model:
-   project-only agent identities or a narrower organization read role, plus
-   optional project or workflow allowlists that only narrow RBAC. Add tests
-   proving reads never exceed explicit grants.
-2. **Narrower agent token scope.** Today the shared `run` scope can also allow
-   project create, update and export and artifact writes when the role grants
-   them. Design a dedicated agent scope for initiating and overseeing work.
-   It should cover workflow read and execute, project read and artifact read,
-   keep approval as a separate opt-in, and exclude project create, update and
-   export and artifact write unless a concrete need is shown. Existing service
-   identity scopes stay unchanged.
-3. **Later optional items.** Markdown profile export and import and documented
-   external runner examples come only when needed. A host-side agent loop,
-   scheduler or tool system needs its own security and architecture design and
-   does not start here.
+Later optional work needs a demonstrated need and a separate design or change:
+
+- Agent profile export and import is deferred. Credentials, tokens and
+  permission grants must never be included in any future export.
+- Documented external runner examples can be added when needed. A host-side
+  agent loop, scheduler or tool system needs its own security and architecture
+  design and does not start here.
+- New organization read roles, workflow-version allowlists or broader agent
+  permissions are not planned in this design. They would need a separate
+  decision and must not weaken existing project visibility or approval rules.
 
 **Phase 1 — agent identity, instruction history, RBAC and management.** Add
 `organization_agents` and `organization_agent_revisions`, the two agent
-permissions, human-only management routes, revision history read route, agent
-creation with atomic service identity and token creation, revision 1 on
-create, new revision on changed instructions, rotation, revocation,
-organization lifecycle integration, audit, and `GET /api/agents/me`. Add
-`agentId` to authentication state and `GET /api/auth/me`. Add store, RBAC,
-revision and lifecycle tests. No run schema change yet.
+permissions, the `agent` token scope and its permission map, human-only
+management routes including disable, enable and revoke, revision history read
+route, agent creation with optional organization roles and atomic service
+identity and token creation, revision 1 on create, new revision on changed
+instructions, the 64 KiB normalized instruction limit, fixed `read` and
+`agent` token scopes that are valid only on agent-linked tokens and rejected
+on other issuance paths, one active token with rotation revoking the previous
+token, organization lifecycle integration, audit, and `GET /api/agents/me`
+requiring a linked token and `read` scope with no organization permission. Add
+`agentId` to authentication state and `GET /api/auth/me`. Add the RBAC
+exceptions for project-only agents, the execution capability gate, the explicit
+approval denial for agent-linked identities, and read-only workflow catalog
+discovery for agents with a project `workflow.read` grant. Add store, RBAC,
+scope, revision, approval-denial and lifecycle tests. No run schema change yet.
 
 **Phase 2 — run attribution and UI.** Add `ExecutingAgentId`,
-`ExecutingAgentInstructionRevision` and `ExecutingAgentInstructionSha256` to
-run records, store, migration, run creation paths, summaries, details and
-audit. Capture the current revision and hash at each run start. Update
-`openapi.app.json` and generated UI types. Add the agent list and editor to the
-organizations area and show the executing agent identity, revision and hash on
-run detail with a link to the revision. Add run attribution tests for single
-runs, batches and draft test runs, including a revision change between runs.
-
-**Phase 3 — roadmap least privilege.** Implement the narrower read permissions
-and narrower agent token scope in the roadmap section above. Then add the
-optional items only when an organization needs them.
+`ExecutingAgentName`, `ExecutingAgentInstructionRevision` and
+`ExecutingAgentInstructionSha256` to run records, store, migration, run
+creation paths, summaries, details and audit. Capture the current revision,
+hash and display-name snapshot at each run start. Update `openapi.app.json` and
+generated UI types. Add the Agents section on the Organizations page: the list
+shows name and description, and the details show the linked service identity
+and permissions. Show the executing agent identity, display-name snapshot,
+revision and hash on run detail with a link to the revision when retained. Add
+run attribution tests for single runs, batches and draft test runs, including a
+revision or name change between runs.
 
 Start phase 1 when an organization needs a named non-human actor with a
 purpose, instructions and audit trail that works across more than one workflow
@@ -674,35 +845,48 @@ agents add a profile and attribution layer, not new authority.
   file inside a workflow or a host loop that acts alone. Keep the terms
   explicit: agent is an organization identity, package step prompts stay in
   the package, and the first slice runs no loop in the host.
-- **Over-broad grants and organization-wide read.** Built-in roles are coarse,
-  every built-in organization role grants read on every project, and `run`
-  includes more than workflow execution. Project roles narrow execute and
-  write, but not read. The first slice accepts these limits. Until §7 delivers
-  narrower read permissions and a narrower agent scope, least privilege needs
-  a reviewed organization role and scope set. No owner inheritance and no
-  admin or audit scopes limit the damage, but explicit grants still need
-  review.
+- **Over-broad grants if an organization role is given.** Built-in
+  organization roles grant read on every project. Project-only agent roles
+  avoid that reach: with no organization role, project grants determine
+  visibility and reads. The dedicated `agent` scope limits execution to
+  workflow read and execute, project read and artifact read, so even a broad
+  project role cannot give an agent project write or export through its token.
+  A human can still deliberately grant Administrator plus an organization
+  role; review role grants, do not inherit them from the creator, and keep
+  approval human-only.
 - **Instructions are untrusted text.** The host never authorizes from agent
   instructions. An external runtime can still be exposed to prompt injection
   through workflow or artifact content; that runtime must treat host content
-  as data. The host should cap instruction size, normalize line endings, allow
-  line breaks and tabs, and reject other control characters.
+  as data. The host caps each normalized revision at 64 KiB, normalizes line
+  endings, allows line breaks and tabs, and rejects other control characters.
 - **Profile drift.** Keeping name, description and status only on the service
-  identity prevents two copies from disagreeing. A separate agent status flag
-  or editable name would reintroduce drift.
+  identity prevents two live copies from disagreeing. A run records a
+  display-name snapshot only for historical attribution; it is not a second
+  live profile or status flag.
 - **Instruction history growth and retention.** Append-only revision rows plus
   the revision and hash on each run preserve the exact instructions an old run
-  used. Revisions grow with edits, up to the per-revision size limit. Decide a
-  retention period and whether a revision referenced by a run can ever be
-  removed. Never rewrite a revision row or fall back to current instructions
-  for an old run.
+  used. Each revision is capped at 64 KiB, but repeated edits still grow
+  storage. Revisions are retained permanently while associated agent/run audit
+  history is retained. Only an explicit security/data-retention reset may
+  remove them. Never rewrite a revision row or fall back to current
+  instructions for an old run.
+- **Disable and revocation confusion.** Disable is reversible and retains
+  tokens and history; revocation is permanent and revokes the active token.
+  Do not map a delete action to disabling or revocation silently. There is no
+  ordinary hard-delete route.
 - **Transactional creation and reset cleanup.** Agent and service identity
   rows must be created and rolled back together. A missing delete in
   `ResetSecurity` or lifecycle rollback leaves orphan records or stale
-  permissions.
+  permissions. Reset must delete revisions before agents and before service
+  identities.
+- **Profile export scope.** Export and import are deferred. Including
+  credentials, tokens or permission grants in a future export would turn a
+  profile file into a privilege transfer. Any future export design must
+  exclude them and test that exclusion.
 - **External runtime trust.** The host cannot control how an external runtime
   interprets instructions or where it stores its token. The token still
-  follows service token revocation and organization isolation rules.
+  follows service token revocation, agent disable and organization isolation
+  rules.
 
 ## 9. Related documents
 
