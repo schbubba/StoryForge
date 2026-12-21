@@ -499,6 +499,12 @@ internal sealed class SecurityService
         string path,
         Endpoint? endpoint = null)
     {
+        if (identity.AgentId is not null
+            && AgentTokenRules.HasDisallowedPersistedScopes(identity.Scopes))
+        {
+            return false;
+        }
+
         // Workflow actions declare their scope on the endpoint, so a new route
         // cannot inherit a broader scope because its path looks similar.
         if (endpoint?.Metadata.GetMetadata<RequiredScope>() is { } required)
@@ -515,11 +521,10 @@ internal sealed class SecurityService
                 return HasScope(identity, "run");
             }
 
-            if (identity.AgentId is not null
-                && (required.Scope is "approve" or "admin"
-                    || IsAuditScope(required.Scope)))
+            if (identity.AgentId is not null)
             {
-                return false;
+                return required.Scope is "read" or "agent"
+                    && identity.Has(required.Scope);
             }
 
             return HasScope(identity, required.Scope);

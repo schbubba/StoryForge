@@ -343,6 +343,7 @@ internal static class AuthEndpoints
                     displayName = identity.DisplayName,
                     principalType = identity.PrincipalType,
                     serviceIdentityId = identity.ServiceIdentityId,
+                    agentId = identity.AgentId,
                     delegatedByUserId = identity.DelegatedByUserId,
                     activeOrganizationId,
                     permissions,

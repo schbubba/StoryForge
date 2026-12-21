@@ -21,6 +21,7 @@ internal static partial class RbacEndpoints
         ArgumentNullException.ThrowIfNull(rbac);
 
         MapOrganizations(app, security, rbac, audit);
+        MapAgents(app, rbac, audit);
         MapProjectMembers(app, security, rbac, audit);
     }
 }

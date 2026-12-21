@@ -143,6 +143,29 @@ internal static class RbacRoutePolicy
         Org("PUT", "/api/organizations/{organizationId}/service-identities/{serviceIdentityId}/roles",
             RbacPermissions.OrganizationServiceIdentitiesManage, humanOnly: true);
 
+        // Agents.
+        Add("GET", "/api/agents/me", RbacScopeKind.Authenticated);
+        Org("GET", "/api/organizations/{organizationId}/agents",
+            RbacPermissions.OrganizationAgentsRead, humanOnly: true);
+        Org("POST", "/api/organizations/{organizationId}/agents",
+            RbacPermissions.OrganizationAgentsManage, humanOnly: true);
+        Org("GET", "/api/organizations/{organizationId}/agents/{agentId}",
+            RbacPermissions.OrganizationAgentsRead, humanOnly: true);
+        Org("PATCH", "/api/organizations/{organizationId}/agents/{agentId}",
+            RbacPermissions.OrganizationAgentsManage, humanOnly: true);
+        Org("PUT", "/api/organizations/{organizationId}/agents/{agentId}/roles",
+            RbacPermissions.OrganizationAgentsManage, humanOnly: true);
+        Org("POST", "/api/organizations/{organizationId}/agents/{agentId}/disable",
+            RbacPermissions.OrganizationAgentsManage, humanOnly: true);
+        Org("POST", "/api/organizations/{organizationId}/agents/{agentId}/enable",
+            RbacPermissions.OrganizationAgentsManage, humanOnly: true);
+        Org("POST", "/api/organizations/{organizationId}/agents/{agentId}/revoke",
+            RbacPermissions.OrganizationAgentsManage, humanOnly: true);
+        Org("POST", "/api/organizations/{organizationId}/agents/{agentId}/rotate",
+            RbacPermissions.OrganizationAgentsManage, humanOnly: true);
+        Org("GET", "/api/organizations/{organizationId}/agents/{agentId}/revisions/{revision:int}",
+            RbacPermissions.OrganizationAgentsRead, humanOnly: true);
+
         // Projects and project members.
         ProjectList("GET", "/api/projects", RbacPermissions.ProjectRead);
         Any("POST", "/api/projects", RbacPermissions.ProjectCreate);

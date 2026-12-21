@@ -360,6 +360,172 @@ internal sealed partial class SecurityStore
         }
     }
 
+    public AgentUpdateResult? UpdateAgent(
+        string organizationId,
+        string agentId,
+        bool updateDetails,
+        string? name,
+        string? description,
+        bool updateInstructions,
+        string? instructions,
+        bool updateRoles,
+        IReadOnlyList<string>? roles,
+        string? createdByUserId)
+    {
+        var cleanName = updateDetails ? AgentRules.NormalizeName(name) : null;
+        var cleanDescription = updateDetails ? AgentRules.NormalizeDescription(description) : null;
+        string? normalizedInstructions = null;
+        string? instructionsSha256 = null;
+        if (updateInstructions)
+        {
+            (normalizedInstructions, instructionsSha256) = AgentInstructions.Normalize(instructions);
+        }
+
+        var cleanRoles = updateRoles ? AgentRules.NormalizeRoles(roles ?? []) : null;
+        lock (_gate)
+        {
+            int previousRevision = 0;
+            var instructionsChanged = false;
+            AgentRevisionRecord? newRevision = null;
+            using (var connection = Open())
+            using (var transaction = connection.BeginTransaction(deferred: false))
+            {
+                string serviceIdentityId;
+                int currentRevision;
+                string currentInstructions;
+                string currentSha256;
+                using (var read = connection.CreateCommand())
+                {
+                    read.Transaction = transaction;
+                    read.CommandText = """
+                        SELECT a.service_identity_id, si.status,
+                            a.current_instruction_revision,
+                            r.instructions, r.instructions_sha256
+                        FROM organization_agents a
+                        JOIN service_identities si
+                            ON si.service_identity_id = a.service_identity_id
+                        JOIN organization_agent_revisions r
+                            ON r.agent_id = a.agent_id
+                           AND r.revision = a.current_instruction_revision
+                        WHERE si.organization_id = $org AND a.agent_id = $id;
+                        """;
+                    Add(read, "$org", organizationId);
+                    Add(read, "$id", agentId);
+                    using var reader = read.ExecuteReader();
+                    if (!reader.Read())
+                    {
+                        return null;
+                    }
+
+                    serviceIdentityId = reader.GetString(0);
+                    var status = reader.GetString(1);
+                    currentRevision = reader.GetInt32(2);
+                    currentInstructions = reader.GetString(3);
+                    currentSha256 = reader.GetString(4);
+                    if (string.Equals(status, "revoked", StringComparison.Ordinal))
+                    {
+                        throw new InvalidOperationException("A revoked agent cannot be updated.");
+                    }
+                }
+
+                AgentInstructions.Verify(currentInstructions, currentSha256);
+                var nowValue = DateTimeOffset.UtcNow;
+                var now = Timestamp(nowValue);
+                instructionsChanged = updateInstructions
+                    && !string.Equals(
+                        normalizedInstructions,
+                        currentInstructions,
+                        StringComparison.Ordinal);
+                previousRevision = currentRevision;
+
+                if (updateDetails)
+                {
+                    using var update = connection.CreateCommand();
+                    update.Transaction = transaction;
+                    update.CommandText = """
+                        UPDATE service_identities
+                        SET name = $name, description = $description, updated_at = $updated
+                        WHERE service_identity_id = $id AND status != 'revoked';
+                        """;
+                    Add(update, "$name", cleanName);
+                    Add(update, "$description", cleanDescription);
+                    Add(update, "$updated", now);
+                    Add(update, "$id", serviceIdentityId);
+                    update.ExecuteNonQuery();
+                }
+
+                if (instructionsChanged)
+                {
+                    var revision = currentRevision + 1;
+                    using (var insert = connection.CreateCommand())
+                    {
+                        insert.Transaction = transaction;
+                        insert.CommandText = """
+                            INSERT INTO organization_agent_revisions (
+                                agent_id, revision, instructions, instructions_sha256,
+                                created_by_user_id, created_at)
+                            VALUES ($agent, $revision, $instructions, $sha, $by, $now);
+                            """;
+                        Add(insert, "$agent", agentId);
+                        Add(insert, "$revision", revision);
+                        Add(insert, "$instructions", normalizedInstructions);
+                        Add(insert, "$sha", instructionsSha256);
+                        Add(insert, "$by", createdByUserId);
+                        Add(insert, "$now", now);
+                        insert.ExecuteNonQuery();
+                    }
+
+                    using (var update = connection.CreateCommand())
+                    {
+                        update.Transaction = transaction;
+                        update.CommandText = """
+                            UPDATE organization_agents
+                            SET current_instruction_revision = $revision
+                            WHERE agent_id = $id;
+                            """;
+                        Add(update, "$revision", revision);
+                        Add(update, "$id", agentId);
+                        update.ExecuteNonQuery();
+                    }
+
+                    newRevision = new AgentRevisionRecord(
+                        agentId,
+                        revision,
+                        normalizedInstructions!,
+                        instructionsSha256!,
+                        createdByUserId,
+                        nowValue);
+                }
+
+                if (updateRoles)
+                {
+                    ReplaceRoleAssignments(
+                        connection,
+                        transaction,
+                        organizationId,
+                        "organization",
+                        organizationId,
+                        RbacPrincipal.ServiceType,
+                        serviceIdentityId,
+                        cleanRoles!,
+                        createdByUserId);
+                }
+
+                transaction.Commit();
+            }
+
+            var agent = GetAgent(organizationId, agentId)
+                ?? throw new InvalidOperationException("The updated agent could not be read.");
+            return new AgentUpdateResult(
+                agent,
+                updateDetails,
+                instructionsChanged,
+                newRevision,
+                previousRevision,
+                updateRoles);
+        }
+    }
+
     public AgentInstructionsUpdateResult? UpdateAgentInstructions(
         string organizationId,
         string agentId,

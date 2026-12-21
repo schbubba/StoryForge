@@ -159,6 +159,14 @@ internal static partial class RbacEndpoints
                     return ServiceIdentityNotFound(serviceIdentityId);
                 }
 
+                if (RejectAgentLinkedServiceIdentity(
+                        rbac,
+                        organizationId,
+                        serviceIdentityId) is { } agentConflict)
+                {
+                    return agentConflict;
+                }
+
                 string name;
                 string? description;
                 try
@@ -219,6 +227,14 @@ internal static partial class RbacEndpoints
                     return ServiceIdentityNotFound(serviceIdentityId);
                 }
 
+                if (RejectAgentLinkedServiceIdentity(
+                        rbac,
+                        organizationId,
+                        serviceIdentityId) is { } agentConflict)
+                {
+                    return agentConflict;
+                }
+
                 var activeTokens = rbac.Store.ListServiceIdentityTokens(serviceIdentityId)
                     .Where(token => token.RevokedAt is null)
                     .Select(token => token.TokenId)
@@ -275,6 +291,14 @@ internal static partial class RbacEndpoints
                 if (identity is null)
                 {
                     return ServiceIdentityNotFound(serviceIdentityId);
+                }
+
+                if (RejectAgentLinkedServiceIdentity(
+                        rbac,
+                        organizationId,
+                        serviceIdentityId) is { } agentConflict)
+                {
+                    return agentConflict;
                 }
 
                 if (!string.Equals(identity.Status, "active", StringComparison.Ordinal))
@@ -379,6 +403,14 @@ internal static partial class RbacEndpoints
                     return ServiceIdentityNotFound(serviceIdentityId);
                 }
 
+                if (RejectAgentLinkedServiceIdentity(
+                        rbac,
+                        organizationId,
+                        serviceIdentityId) is { } agentConflict)
+                {
+                    return agentConflict;
+                }
+
                 string[] roles;
                 try
                 {
@@ -417,6 +449,21 @@ internal static partial class RbacEndpoints
                     organizationId,
                     roles = updated,
                 });
+            });
+    }
+
+    private static IResult? RejectAgentLinkedServiceIdentity(
+        RbacService rbac,
+        string organizationId,
+        string serviceIdentityId)
+    {
+        var agentId = rbac.Store.GetAgentIdForServiceIdentity(serviceIdentityId);
+        return agentId is null
+            ? null
+            : Results.Conflict(new
+            {
+                error = $"Service identity '{serviceIdentityId}' belongs to agent '{agentId}'. " +
+                    $"Manage it through /api/organizations/{organizationId}/agents/{agentId}.",
             });
     }
 }
