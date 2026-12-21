@@ -236,6 +236,17 @@ internal sealed partial class SecurityStore
                     $"Service identity '{serviceIdentityId}' is {identity.Status}, so it cannot receive a token.");
             }
 
+            if (GetAgentIdForServiceIdentity(connection, serviceIdentityId, transaction) is not null)
+            {
+                if (!revokeExisting)
+                {
+                    throw new InvalidOperationException(
+                        "Agent tokens must replace the previous active token.");
+                }
+
+                scopes = AgentTokenRules.Validate(scopes);
+            }
+
             var nowValue = DateTimeOffset.UtcNow;
             var now = Timestamp(nowValue);
             if (revokeExisting)
@@ -369,6 +380,16 @@ internal sealed partial class SecurityStore
         {
             using var connection = Open();
             using var transaction = connection.BeginTransaction(deferred: false);
+            if (GetAgentIdForServiceIdentity(connection, serviceIdentityId, transaction) is not null)
+            {
+                if (status is not ("active" or "disabled" or "revoked"))
+                {
+                    throw new ArgumentException("Unsupported agent status.", nameof(status));
+                }
+
+                revokeTokens = string.Equals(status, "revoked", StringComparison.Ordinal);
+            }
+
             var now = Timestamp(DateTimeOffset.UtcNow);
             using var command = connection.CreateCommand();
             command.Transaction = transaction;

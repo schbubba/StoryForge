@@ -49,3 +49,15 @@ internal static class PasswordHash
         Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(value)))
             .ToLowerInvariant();
 }
+
+internal static class ServiceTokenFactory
+{
+    public static (string Raw, string Prefix, string Hash) NewServiceToken()
+    {
+        var raw = "sf_svc_" + Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
+            .TrimEnd('=')
+            .Replace('+', '-')
+            .Replace('/', '_');
+        return (raw, raw[..11], PasswordHash.Hash(raw));
+    }
+}

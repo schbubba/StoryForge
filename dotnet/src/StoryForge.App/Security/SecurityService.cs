@@ -24,7 +24,8 @@ internal sealed record AuthIdentity(
     string PrincipalType = RbacPrincipal.HumanType,
     string? ServiceIdentityId = null,
     string? DelegatedByUserId = null,
-    string? OrganizationId = null)
+    string? OrganizationId = null,
+    string? AgentId = null)
 {
     public bool Has(string scope) => Scopes.Contains(scope, StringComparer.Ordinal);
 }
@@ -392,6 +393,7 @@ internal sealed class SecurityService
                     var delegatedBy = serviceToken.CreatedByUserId
                         ?? service.CreatedByUserId
                         ?? UserIds.LocalOwner;
+                    var agentId = _store.GetAgentIdForServiceIdentity(service.ServiceIdentityId);
                     return new AuthIdentity(
                         service.Name,
                         serviceToken.Scopes,
@@ -402,7 +404,8 @@ internal sealed class SecurityService
                         service.Name,
                         RbacPrincipal.ServiceType,
                         service.ServiceIdentityId,
-                        delegatedBy);
+                        delegatedBy,
+                        AgentId: agentId);
                 }
 
                 var record = _store.FindToken(tokenHash);

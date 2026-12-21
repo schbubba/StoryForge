@@ -113,6 +113,25 @@ internal sealed partial class SecurityStore
                     organization_id TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS organization_agents (
+                    agent_id TEXT PRIMARY KEY,
+                    service_identity_id TEXT NOT NULL UNIQUE
+                        REFERENCES service_identities(service_identity_id),
+                    current_instruction_revision INTEGER NOT NULL CHECK (
+                        current_instruction_revision > 0)
+                );
+                CREATE TABLE IF NOT EXISTS organization_agent_revisions (
+                    agent_id TEXT NOT NULL
+                        REFERENCES organization_agents(agent_id),
+                    revision INTEGER NOT NULL CHECK (revision > 0),
+                    instructions TEXT NOT NULL,
+                    instructions_sha256 TEXT NOT NULL,
+                    created_by_user_id TEXT NULL,
+                    created_at TEXT NOT NULL,
+                    PRIMARY KEY (agent_id, revision)
+                );
+                CREATE INDEX IF NOT EXISTS organization_agent_revisions_agent
+                    ON organization_agent_revisions (agent_id, revision);
                 """;
             command.ExecuteNonQuery();
             EnsureOrganizationColumns(connection, transaction);
