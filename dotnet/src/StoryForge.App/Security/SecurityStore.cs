@@ -431,9 +431,10 @@ internal sealed partial class SecurityStore
 
     /// <summary>
     /// Remove host access and credential state so setup can run again.
-    /// Additional users, organizations, role assignments, service identities,
-    /// connection records, project connection grants and all owner, user,
-    /// service-identity, API-token, session and pairing credentials are removed.
+    /// Additional users, organizations, role assignments, agents, agent
+    /// instruction revisions, service identities, connection records, project
+    /// connection grants and all owner, user, service-identity, API-token,
+    /// session and pairing credentials are removed.
     /// The local owner user record, local owner preferences, run database and
     /// artifacts stay. Runtime vault secrets and the separate audit service are
     /// not touched.
@@ -455,6 +456,8 @@ internal sealed partial class SecurityStore
                 DELETE FROM user_preferences WHERE user_id <> $owner;
                 DELETE FROM organization_invitations;
                 DELETE FROM user_active_organizations;
+                DELETE FROM organization_agent_revisions;
+                DELETE FROM organization_agents;
                 DELETE FROM role_assignments;
                 DELETE FROM service_identity_tokens;
                 DELETE FROM service_identities;
@@ -931,6 +934,9 @@ internal sealed partial class SecurityStore
     {
         var connection = new SqliteConnection(_connection);
         connection.Open();
+        using var pragma = connection.CreateCommand();
+        pragma.CommandText = "PRAGMA foreign_keys = ON;";
+        pragma.ExecuteNonQuery();
         return connection;
     }
 

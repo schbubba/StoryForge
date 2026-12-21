@@ -278,14 +278,8 @@ internal static partial class RbacEndpoints
         return text;
     }
 
-    private static (string Raw, string Prefix, string Hash) NewServiceToken()
-    {
-        var raw = "sf_svc_" + Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
-            .TrimEnd('=')
-            .Replace('+', '-')
-            .Replace('/', '_');
-        return (raw, raw[..11], PasswordHash.Hash(raw));
-    }
+    private static (string Raw, string Prefix, string Hash) NewServiceToken() =>
+        ServiceTokenFactory.NewServiceToken();
 
     private static IResult Unauthorized() =>
         Results.Json(

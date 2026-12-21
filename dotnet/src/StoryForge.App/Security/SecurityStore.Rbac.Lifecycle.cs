@@ -30,6 +30,11 @@ internal sealed partial class SecurityStore
             using var command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
+                DELETE FROM organization_agent_revisions
+                    WHERE agent_id IN (
+                        SELECT agent_id FROM organization_agents
+                        WHERE service_identity_id = $id);
+                DELETE FROM organization_agents WHERE service_identity_id = $id;
                 DELETE FROM service_identity_tokens WHERE service_identity_id = $id;
                 DELETE FROM role_assignments
                     WHERE principal_type = 'service' AND principal_id = $id;
@@ -50,6 +55,16 @@ internal sealed partial class SecurityStore
             using var command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
+                DELETE FROM organization_agent_revisions
+                    WHERE agent_id IN (
+                        SELECT a.agent_id FROM organization_agents a
+                        JOIN service_identities si
+                            ON si.service_identity_id = a.service_identity_id
+                        WHERE si.organization_id = $org);
+                DELETE FROM organization_agents
+                    WHERE service_identity_id IN (
+                        SELECT service_identity_id FROM service_identities
+                        WHERE organization_id = $org);
                 DELETE FROM organization_invitations WHERE organization_id = $org;
                 DELETE FROM user_active_organizations WHERE organization_id = $org;
                 DELETE FROM role_assignments WHERE organization_id = $org;
@@ -211,11 +226,27 @@ internal sealed partial class SecurityStore
                 }
             }
 
+            var disabledIdentities = new List<string>();
+            using (var command = connection.CreateCommand())
+            {
+                command.CommandText = """
+                    SELECT service_identity_id FROM service_identities
+                    WHERE organization_id = $org AND status = 'disabled';
+                    """;
+                Add(command, "$org", organizationId);
+                using var reader = command.ExecuteReader();
+                while (reader.Read())
+                {
+                    disabledIdentities.Add(reader.GetString(0));
+                }
+            }
+
             return new OrganizationLifecycleSnapshot(
                 organization,
                 invitations,
                 tokens,
-                identities);
+                identities,
+                disabledIdentities);
         }
     }
 
@@ -355,6 +386,20 @@ internal sealed partial class SecurityStore
                 restore.CommandText = """
                     UPDATE service_identities
                     SET status = 'active', revoked_at = NULL, updated_at = $now
+                    WHERE service_identity_id = $id;
+                    """;
+                Add(restore, "$now", Timestamp(DateTimeOffset.UtcNow));
+                Add(restore, "$id", identityId);
+                restore.ExecuteNonQuery();
+            }
+
+            foreach (var identityId in snapshot.DisabledServiceIdentityIds)
+            {
+                using var restore = connection.CreateCommand();
+                restore.Transaction = transaction;
+                restore.CommandText = """
+                    UPDATE service_identities
+                    SET status = 'disabled', revoked_at = NULL, updated_at = $now
                     WHERE service_identity_id = $id;
                     """;
                 Add(restore, "$now", Timestamp(DateTimeOffset.UtcNow));

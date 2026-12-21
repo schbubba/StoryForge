@@ -70,7 +70,8 @@ internal sealed record OrganizationLifecycleSnapshot(
     OrganizationRecord Organization,
     IReadOnlyList<string> ActiveInvitationIds,
     IReadOnlyList<string> ActiveServiceTokenIds,
-    IReadOnlyList<string> ActiveServiceIdentityIds);
+    IReadOnlyList<string> ActiveServiceIdentityIds,
+    IReadOnlyList<string> DisabledServiceIdentityIds);
 
 internal sealed record RoleAssignmentRecord(
     string AssignmentId,
