@@ -1,0 +1,67 @@
+{
+  "typeKey": "statement_of_work",
+  "label": "Statement of work",
+  "description": "Scoped deliverable, fee and effective date agreed with a client.",
+  "schema": {
+    "initialState": "draft",
+    "states": ["draft", "issued", "accepted", "closed"],
+    "transitions": {
+      "draft": ["issued"],
+      "issued": ["accepted"],
+      "accepted": ["closed"],
+      "closed": []
+    },
+    "fields": [
+      {
+        "name": "title",
+        "type": "text",
+        "required": true,
+        "searchable": true,
+        "maxLength": 200
+      },
+      {
+        "name": "scope",
+        "type": "long_text",
+        "required": true,
+        "searchable": false,
+        "maxLength": 4000
+      },
+      {
+        "name": "fee_amount",
+        "type": "number",
+        "required": false,
+        "searchable": false,
+        "sensitivity": "financial",
+        "min": 0
+      },
+      {
+        "name": "currency",
+        "type": "enum",
+        "required": true,
+        "searchable": false,
+        "enumValues": ["USD", "EUR", "GBP", "CAD"]
+      },
+      {
+        "name": "effective_date",
+        "type": "date",
+        "required": false,
+        "searchable": false
+      }
+    ],
+    "relations": [
+      {
+        "name": "client",
+        "target": "party",
+        "cardinality": "one",
+        "required": true
+      },
+      {
+        "name": "engagement",
+        "target": "record",
+        "cardinality": "one",
+        "required": true,
+        "targetTypeKey": "engagement"
+      }
+    ]
+  }
+}

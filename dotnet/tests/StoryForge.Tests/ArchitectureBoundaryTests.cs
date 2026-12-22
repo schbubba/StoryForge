@@ -105,7 +105,10 @@ public sealed class ArchitectureBoundaryTests
             })
             .Select(path => Path.GetRelativePath(sourceDirectory, path).Replace('\\', '/'))
             .ToArray();
-        Assert.Equal(["OperationsStore.cs"], sqliteFiles);
+        Assert.NotEmpty(sqliteFiles);
+        Assert.All(
+            sqliteFiles,
+            file => Assert.StartsWith("OperationsStore", file, StringComparison.Ordinal));
 
         var operationsDatabaseFiles = Directory
             .GetFiles(

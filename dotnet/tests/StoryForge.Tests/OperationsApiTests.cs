@@ -1,0 +1,1024 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+using StoryForge.App.Security;
+using StoryForge.App.Web;
+using StoryForge.Core.Organizations;
+
+namespace StoryForge.Tests;
+
+/// <summary>Host API tests for the P1.2 operations routes.</summary>
+public sealed class OperationsApiTests
+{
+    [Fact]
+    public async Task Host_operations_api_supports_definitions_operations_records_links_commitments_and_audit()
+    {
+        using var data = new TempDirectory();
+        await using var server = await StartLocalAsync(data.Path);
+        using var client = server.CreateClient();
+
+        using (var samplesResponse = await client.GetAsync("/api/operations/definition-samples"))
+        {
+            Assert.Equal(HttpStatusCode.OK, samplesResponse.StatusCode);
+            using var samples = JsonDocument.Parse(await samplesResponse.Content.ReadAsStringAsync());
+            var items = samples.RootElement.GetProperty("samples");
+            Assert.Equal(1, items.GetArrayLength());
+            Assert.Equal("professional-services", items[0].GetProperty("sampleKey").GetString());
+            Assert.Equal("v1", items[0].GetProperty("version").GetString());
+        }
+
+        using (var missingKey = await SendAsync(client, HttpMethod.Post, "/api/operations/definition-samples/import",
+                   new { }, idempotencyKey: null))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, missingKey.StatusCode);
+        }
+
+        string firstImportBody;
+        using (var firstImport = await SendAsync(client, HttpMethod.Post, "/api/operations/definition-samples/import",
+                   new { sampleKey = "professional-services", version = "v1" }, idempotencyKey: "import-1"))
+        {
+            Assert.Equal(HttpStatusCode.OK, firstImport.StatusCode);
+            firstImportBody = await firstImport.Content.ReadAsStringAsync();
+            using var result = JsonDocument.Parse(firstImportBody);
+            var operationTypes = result.RootElement.GetProperty("operationTypes");
+            Assert.Equal(1, operationTypes.GetArrayLength());
+            Assert.Equal("engagement", operationTypes[0].GetProperty("typeKey").GetString());
+            Assert.Equal(1, operationTypes[0].GetProperty("version").GetInt32());
+            Assert.False(operationTypes[0].GetProperty("reused").GetBoolean());
+            var recordTypes = result.RootElement.GetProperty("recordTypes");
+            Assert.Equal(4, recordTypes.GetArrayLength());
+            Assert.All(recordTypes.EnumerateArray(), item =>
+            {
+                Assert.Equal(1, item.GetProperty("version").GetInt32());
+                Assert.Equal("published", item.GetProperty("state").GetString());
+            });
+        }
+
+        using (var replayImport = await SendAsync(client, HttpMethod.Post, "/api/operations/definition-samples/import",
+                   new { sampleKey = "professional-services", version = "v1" }, idempotencyKey: "import-1"))
+        {
+            Assert.Equal(HttpStatusCode.OK, replayImport.StatusCode);
+            Assert.True(replayImport.Headers.TryGetValues("Idempotency-Replayed", out var values));
+            Assert.Equal("true", values!.Single());
+            Assert.Equal(firstImportBody, await replayImport.Content.ReadAsStringAsync());
+        }
+
+        using (var repeatedImport = await SendAsync(client, HttpMethod.Post, "/api/operations/definition-samples/import",
+                   new { sampleKey = "professional-services", version = "v1" }, idempotencyKey: "import-2"))
+        {
+            Assert.Equal(HttpStatusCode.OK, repeatedImport.StatusCode);
+            using var result = JsonDocument.Parse(await repeatedImport.Content.ReadAsStringAsync());
+            Assert.All(
+                result.RootElement.GetProperty("operationTypes").EnumerateArray(),
+                item =>
+                {
+                    Assert.Equal(1, item.GetProperty("version").GetInt32());
+                    Assert.True(item.GetProperty("reused").GetBoolean());
+                });
+            Assert.All(
+                result.RootElement.GetProperty("recordTypes").EnumerateArray(),
+                item =>
+                {
+                    Assert.Equal(1, item.GetProperty("version").GetInt32());
+                    Assert.True(item.GetProperty("reused").GetBoolean());
+                });
+        }
+
+        using (var definitions = await client.GetAsync("/api/operations/operation-types"))
+        {
+            Assert.Equal(HttpStatusCode.OK, definitions.StatusCode);
+            using var body = JsonDocument.Parse(await definitions.Content.ReadAsStringAsync());
+            Assert.Equal(1, body.RootElement.GetProperty("items").GetArrayLength());
+        }
+
+        string operationId;
+        string etag;
+        using (var noKey = await SendAsync(client, HttpMethod.Post, "/api/operations", new
+               {
+                   operationTypeKey = "engagement",
+                   title = "Acme onboarding",
+                   fields = new { engagement_summary = "Intake", service_line = "advisory" },
+               }, idempotencyKey: null))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, noKey.StatusCode);
+        }
+
+        using (var create = await SendAsync(client, HttpMethod.Post, "/api/operations", new
+               {
+                   operationTypeKey = "engagement",
+                   title = "Acme onboarding",
+                   fields = new { engagement_summary = "Intake", service_line = "advisory" },
+               }, idempotencyKey: "op-create-1"))
+        {
+            Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+            etag = create.Headers.ETag?.Tag ?? string.Empty;
+            Assert.False(string.IsNullOrWhiteSpace(etag));
+            using var body = JsonDocument.Parse(await create.Content.ReadAsStringAsync());
+            operationId = body.RootElement.GetProperty("operationId").GetString()!;
+            Assert.Equal("intake", body.RootElement.GetProperty("state").GetString());
+            Assert.Equal("advisory", body.RootElement.GetProperty("fields").GetProperty("service_line").GetString());
+        }
+
+        using (var replay = await SendAsync(client, HttpMethod.Post, "/api/operations", new
+               {
+                   operationTypeKey = "engagement",
+                   title = "Acme onboarding",
+                   fields = new { engagement_summary = "Intake", service_line = "advisory" },
+               }, idempotencyKey: "op-create-1"))
+        {
+            Assert.Equal(HttpStatusCode.Created, replay.StatusCode);
+            Assert.True(replay.Headers.TryGetValues("Idempotency-Replayed", out var replayed));
+            Assert.Equal("true", replayed!.Single());
+            using var body = JsonDocument.Parse(await replay.Content.ReadAsStringAsync());
+            Assert.Equal(operationId, body.RootElement.GetProperty("operationId").GetString());
+        }
+
+        using (var conflict = await SendAsync(client, HttpMethod.Post, "/api/operations", new
+               {
+                   operationTypeKey = "engagement",
+                   title = "Different body",
+                   fields = new { engagement_summary = "Intake", service_line = "advisory" },
+               }, idempotencyKey: "op-create-1"))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+        }
+
+        using (var stalePatch = await SendAsync(client, HttpMethod.Patch, $"/api/operations/{operationId}",
+                   new { title = "Stale" }, ifMatch: "\"stale\""))
+        {
+            Assert.Equal(HttpStatusCode.PreconditionFailed, stalePatch.StatusCode);
+        }
+
+        using (var update = await SendAsync(client, HttpMethod.Patch, $"/api/operations/{operationId}",
+                   new
+                   {
+                       title = "Acme onboarding updated",
+                       description = "Updated scope",
+                       priority = "high",
+                       fields = new { engagement_summary = "Updated", service_line = "audit" },
+                   }, ifMatch: etag))
+        {
+            Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+            etag = update.Headers.ETag?.Tag ?? string.Empty;
+            using var body = JsonDocument.Parse(await update.Content.ReadAsStringAsync());
+            Assert.Equal("Acme onboarding updated", body.RootElement.GetProperty("title").GetString());
+            Assert.Equal("audit", body.RootElement.GetProperty("fields").GetProperty("service_line").GetString());
+        }
+
+        using (var transition = await SendAsync(client, HttpMethod.Post,
+                   $"/api/operations/{operationId}/transition", new { state = "active" },
+                   idempotencyKey: "transition-1", ifMatch: etag))
+        {
+            Assert.Equal(HttpStatusCode.OK, transition.StatusCode);
+            etag = transition.Headers.ETag?.Tag ?? string.Empty;
+            using var body = JsonDocument.Parse(await transition.Content.ReadAsStringAsync());
+            Assert.Equal("active", body.RootElement.GetProperty("state").GetString());
+        }
+
+        using (var invalidTransition = await SendAsync(client, HttpMethod.Post,
+                   $"/api/operations/{operationId}/transition", new { state = "intake" },
+                   idempotencyKey: "transition-2", ifMatch: etag))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, invalidTransition.StatusCode);
+        }
+
+        using (var deliver = await SendAsync(client, HttpMethod.Post,
+                   $"/api/operations/{operationId}/transition", new { state = "delivered" },
+                   idempotencyKey: "transition-deliver", ifMatch: etag))
+        {
+            Assert.Equal(HttpStatusCode.OK, deliver.StatusCode);
+            etag = deliver.Headers.ETag?.Tag ?? string.Empty;
+        }
+
+        using (var close = await SendAsync(client, HttpMethod.Post,
+                   $"/api/operations/{operationId}/close", new { outcomeCode = "delivered" },
+                   idempotencyKey: "close-1", ifMatch: etag))
+        {
+            Assert.Equal(HttpStatusCode.OK, close.StatusCode);
+            etag = close.Headers.ETag?.Tag ?? string.Empty;
+            using var body = JsonDocument.Parse(await close.Content.ReadAsStringAsync());
+            Assert.Equal("closed", body.RootElement.GetProperty("state").GetString());
+            Assert.Equal("delivered", body.RootElement.GetProperty("outcomeCode").GetString());
+        }
+
+        using (var secondClose = await SendAsync(client, HttpMethod.Post,
+                   $"/api/operations/{operationId}/close", new { }, idempotencyKey: "close-2", ifMatch: etag))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, secondClose.StatusCode);
+        }
+
+        string secondOperationId;
+        using (var second = await SendAsync(client, HttpMethod.Post, "/api/operations", new
+               {
+                   operationTypeKey = "engagement",
+                   title = "Second engagement",
+                   fields = new { engagement_summary = "Second", service_line = "tax" },
+               }, idempotencyKey: "op-create-2"))
+        {
+            Assert.Equal(HttpStatusCode.Created, second.StatusCode);
+            using var body = JsonDocument.Parse(await second.Content.ReadAsStringAsync());
+            secondOperationId = body.RootElement.GetProperty("operationId").GetString()!;
+        }
+
+        using (var cancel = await SendAsync(client, HttpMethod.Post,
+                   $"/api/operations/{secondOperationId}/cancel", new { reasonCode = "client_withdrew" },
+                   idempotencyKey: "cancel-1"))
+        {
+            Assert.Equal(HttpStatusCode.OK, cancel.StatusCode);
+            using var body = JsonDocument.Parse(await cancel.Content.ReadAsStringAsync());
+            Assert.Equal("cancelled", body.RootElement.GetProperty("state").GetString());
+            Assert.Equal("client_withdrew", body.RootElement.GetProperty("cancellationReasonCode").GetString());
+        }
+
+        string partyId;
+        using (var party = await SendAsync(client, HttpMethod.Post, "/api/operations/parties", new
+               {
+                   displayName = "Acme Client",
+                   kind = "organization",
+                   contactReference = "crm:123",
+               }, idempotencyKey: "party-1"))
+        {
+            Assert.Equal(HttpStatusCode.Created, party.StatusCode);
+            using var body = JsonDocument.Parse(await party.Content.ReadAsStringAsync());
+            partyId = body.RootElement.GetProperty("partyId").GetString()!;
+        }
+
+        using (var partyPatch = await SendAsync(client, HttpMethod.Patch, $"/api/operations/parties/{partyId}",
+                   new { displayName = "Acme Client Ltd", contactReference = "" }))
+        {
+            Assert.Equal(HttpStatusCode.OK, partyPatch.StatusCode);
+            using var body = JsonDocument.Parse(await partyPatch.Content.ReadAsStringAsync());
+            Assert.Equal("Acme Client Ltd", body.RootElement.GetProperty("displayName").GetString());
+            Assert.Equal(JsonValueKind.Null, body.RootElement.GetProperty("contactReference").ValueKind);
+        }
+
+        string recordId;
+        using (var record = await SendAsync(client, HttpMethod.Post,
+                   $"/api/operations/{operationId}/records", new
+                   {
+                       recordTypeKey = "client",
+                       data = new { legal_name = "Acme Client" },
+                   }, idempotencyKey: "record-1"))
+        {
+            Assert.Equal(HttpStatusCode.Created, record.StatusCode);
+            using var body = JsonDocument.Parse(await record.Content.ReadAsStringAsync());
+            recordId = body.RootElement.GetProperty("recordId").GetString()!;
+            Assert.Equal("active", body.RootElement.GetProperty("state").GetString());
+        }
+
+        using (var recordPatch = await SendAsync(client, HttpMethod.Patch,
+                   $"/api/operations/{operationId}/records/{recordId}",
+                   new { data = new { legal_name = "Acme Client Updated" } }))
+        {
+            Assert.Equal(HttpStatusCode.OK, recordPatch.StatusCode);
+            using var body = JsonDocument.Parse(await recordPatch.Content.ReadAsStringAsync());
+            Assert.Equal(
+                "Acme Client Updated",
+                body.RootElement.GetProperty("data").GetProperty("legal_name").GetString());
+        }
+
+        string commitmentId;
+        using (var commitment = await SendAsync(client, HttpMethod.Post,
+                   $"/api/operations/{operationId}/commitments", new
+                   {
+                       kind = "delivery",
+                       title = "Kickoff review",
+                       dueAt = DateTimeOffset.UtcNow.AddDays(2).ToString("O"),
+                       timeZone = "UTC",
+                       responsiblePartyId = partyId,
+                   }, idempotencyKey: "commitment-1"))
+        {
+            Assert.Equal(HttpStatusCode.Created, commitment.StatusCode);
+            using var body = JsonDocument.Parse(await commitment.Content.ReadAsStringAsync());
+            commitmentId = body.RootElement.GetProperty("commitmentId").GetString()!;
+            Assert.Equal("promised", body.RootElement.GetProperty("state").GetString());
+        }
+
+        using (var dueChange = await SendAsync(client, HttpMethod.Patch,
+                   $"/api/operations/{operationId}/commitments/{commitmentId}",
+                   new { dueAt = DateTimeOffset.UtcNow.AddDays(3).ToString("O") }))
+        {
+            Assert.Equal(HttpStatusCode.OK, dueChange.StatusCode);
+        }
+
+        using (var fulfill = await SendAsync(client, HttpMethod.Post,
+                   $"/api/operations/{operationId}/commitments/{commitmentId}/fulfill", new { },
+                   idempotencyKey: "commitment-fulfill-1"))
+        {
+            Assert.Equal(HttpStatusCode.OK, fulfill.StatusCode);
+            using var body = JsonDocument.Parse(await fulfill.Content.ReadAsStringAsync());
+            Assert.Equal("fulfilled", body.RootElement.GetProperty("state").GetString());
+        }
+
+        string projectId;
+        using (var project = await client.PostAsJsonAsync("/api/projects", new { name = "Operations project" }))
+        {
+            Assert.Equal(HttpStatusCode.Created, project.StatusCode);
+            using var body = JsonDocument.Parse(await project.Content.ReadAsStringAsync());
+            projectId = body.RootElement.GetProperty("projectId").GetString()!;
+        }
+
+        string linkId;
+        using (var link = await SendAsync(client, HttpMethod.Post,
+                   $"/api/operations/{operationId}/links", new
+                   {
+                       relation = "project_context",
+                       targetType = "project",
+                       targetId = projectId,
+                   }, idempotencyKey: "link-1"))
+        {
+            Assert.Equal(HttpStatusCode.Created, link.StatusCode);
+            using var body = JsonDocument.Parse(await link.Content.ReadAsStringAsync());
+            linkId = body.RootElement.GetProperty("linkId").GetString()!;
+            Assert.Equal("operation", body.RootElement.GetProperty("sourceType").GetString());
+        }
+
+        using (var badLink = await SendAsync(client, HttpMethod.Post,
+                   $"/api/operations/{operationId}/links", new
+                   {
+                       relation = "evidence",
+                       targetType = "project",
+                       targetId = projectId,
+                   }, idempotencyKey: "link-2"))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, badLink.StatusCode);
+        }
+
+        using (var missingTarget = await SendAsync(client, HttpMethod.Post,
+                   $"/api/operations/{operationId}/links", new
+                   {
+                       relation = "project_context",
+                       targetType = "project",
+                       targetId = "project_missing",
+                   }, idempotencyKey: "link-3"))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, missingTarget.StatusCode);
+        }
+
+        using (var links = await client.GetAsync($"/api/operations/{operationId}/links"))
+        {
+            Assert.Equal(HttpStatusCode.OK, links.StatusCode);
+            using var body = JsonDocument.Parse(await links.Content.ReadAsStringAsync());
+            Assert.Single(body.RootElement.GetProperty("items").EnumerateArray());
+        }
+
+        using (var deleteLink = await client.DeleteAsync($"/api/operations/{operationId}/links/{linkId}"))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, deleteLink.StatusCode);
+        }
+
+        using (var deleteAgain = await client.DeleteAsync($"/api/operations/{operationId}/links/{linkId}"))
+        {
+            Assert.Equal(HttpStatusCode.NoContent, deleteAgain.StatusCode);
+        }
+
+        using (var timeline = await client.GetAsync($"/api/operations/{operationId}/timeline"))
+        {
+            Assert.Equal(HttpStatusCode.OK, timeline.StatusCode);
+            using var body = JsonDocument.Parse(await timeline.Content.ReadAsStringAsync());
+            var eventTypes = body.RootElement.GetProperty("items").EnumerateArray()
+                .Select(item => item.GetProperty("eventType").GetString())
+                .ToList();
+            foreach (var expected in new[]
+                     {
+                         "operation.created",
+                         "operation.updated",
+                         "operation.state_changed",
+                         "operation.closed",
+                         "record.created",
+                         "record.updated",
+                         "commitment.created",
+                         "commitment.due_changed",
+                         "commitment.fulfilled",
+                         "operation.link.created",
+                         "operation.link.removed",
+                     })
+            {
+                Assert.Contains(expected, eventTypes);
+            }
+
+            Assert.DoesNotContain(
+                body.RootElement.GetProperty("items").EnumerateArray().Select(item => item.GetRawText()),
+                text => text.Contains("Acme Client Updated", StringComparison.Ordinal));
+        }
+
+        using (var audit = await client.GetAsync("/api/audit/events?limit=200"))
+        {
+            Assert.Equal(HttpStatusCode.OK, audit.StatusCode);
+            using var body = JsonDocument.Parse(await audit.Content.ReadAsStringAsync());
+            var events = body.RootElement.GetProperty("items").EnumerateArray().ToList();
+            var operationsEvents = events
+                .Where(item => item.GetProperty("category").GetString() == "operations")
+                .ToList();
+            var eventTypes = operationsEvents
+                .Select(item => item.GetProperty("eventType").GetString())
+                .ToList();
+            foreach (var expected in new[]
+                     {
+                         "operations.definition.published",
+                         "operation.created",
+                         "operation.updated",
+                         "operation.closed",
+                         "operation.cancelled",
+                         "operation.link.created",
+                         "operation.link.removed",
+                     })
+            {
+                Assert.Contains(expected, eventTypes);
+            }
+
+            foreach (var forbidden in new[]
+                     {
+                         "record.created",
+                         "record.updated",
+                         "party.created",
+                         "party.updated",
+                         "commitment.created",
+                         "commitment.fulfilled",
+                     })
+            {
+                Assert.DoesNotContain(forbidden, eventTypes);
+            }
+
+            Assert.Equal(
+                5,
+                operationsEvents.Count(item =>
+                    item.GetProperty("eventType").GetString() == "operations.definition.published"));
+            Assert.All(operationsEvents, item =>
+                Assert.DoesNotContain("Acme", item.GetRawText(), StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
+    public async Task Operations_validation_and_cross_org_ids_fail_without_side_effects()
+    {
+        using var data = new TempDirectory();
+        await using var server = await StartLocalAsync(data.Path);
+        using var client = server.CreateClient();
+
+        using (var invalid = await SendAsync(client, HttpMethod.Post, "/api/operations/operation-types", new
+               {
+                   typeKey = "bad",
+                   label = "Bad",
+                   schema = new
+                   {
+                       initialState = "closed",
+                       states = new[] { "closed", "cancelled" },
+                       transitions = new { },
+                       fields = Array.Empty<object>(),
+                   },
+               }, idempotencyKey: "bad-definition"))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        }
+
+        using (var createOperation = await SendAsync(client, HttpMethod.Post, "/api/operations", new
+               {
+                   operationTypeKey = "missing",
+                   title = "Missing type",
+               }, idempotencyKey: "missing-type"))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, createOperation.StatusCode);
+        }
+
+        using (var missing = await client.GetAsync("/api/operations/op_missing"))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task Operations_api_validates_links_before_resolution_preserves_commitment_terms_and_freezes_terminal_operations()
+    {
+        using var data = new TempDirectory();
+        await using var server = await StartLocalAsync(data.Path);
+        using var client = server.CreateClient();
+
+        using (var import = await SendAsync(client, HttpMethod.Post,
+                   "/api/operations/definition-samples/import",
+                   new { sampleKey = "professional-services", version = "v1" },
+                   idempotencyKey: "import"))
+        {
+            Assert.Equal(HttpStatusCode.OK, import.StatusCode);
+        }
+
+        string operationId;
+        string etag;
+        using (var create = await SendAsync(client, HttpMethod.Post, "/api/operations", new
+               {
+                   operationTypeKey = "engagement",
+                   title = "Lifecycle engagement",
+                   fields = new { engagement_summary = "Intake", service_line = "tax" },
+               }, idempotencyKey: "op"))
+        {
+            Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+            etag = create.Headers.ETag?.Tag ?? string.Empty;
+            using var body = JsonDocument.Parse(await create.Content.ReadAsStringAsync());
+            operationId = body.RootElement.GetProperty("operationId").GetString()!;
+        }
+
+        using (var badTargetType = await SendAsync(client, HttpMethod.Post,
+                   $"/api/operations/{operationId}/links",
+                   new { relation = "project_context", targetType = "unknown", targetId = "x" },
+                   idempotencyKey: "link-bad-type"))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, badTargetType.StatusCode);
+        }
+
+        using (var badRelation = await SendAsync(client, HttpMethod.Post,
+                   $"/api/operations/{operationId}/links",
+                   new { relation = "evidence", targetType = "project", targetId = "p_1" },
+                   idempotencyKey: "link-bad-relation"))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, badRelation.StatusCode);
+        }
+
+        var dueAt = new DateTimeOffset(2030, 1, 2, 3, 4, 5, TimeSpan.Zero);
+        string commitmentId;
+        string commitmentEtag;
+        using (var commitment = await SendAsync(client, HttpMethod.Post,
+                   $"/api/operations/{operationId}/commitments", new
+                   {
+                       kind = "delivery",
+                       title = "Deliver report",
+                       dueAt,
+                       timeZone = "UTC",
+                   }, idempotencyKey: "commitment"))
+        {
+            Assert.Equal(HttpStatusCode.Created, commitment.StatusCode);
+            commitmentEtag = commitment.Headers.ETag?.Tag ?? string.Empty;
+            using var body = JsonDocument.Parse(await commitment.Content.ReadAsStringAsync());
+            commitmentId = body.RootElement.GetProperty("commitmentId").GetString()!;
+        }
+
+        using (var timeZoneOnly = await SendAsync(client, HttpMethod.Patch,
+                   $"/api/operations/{operationId}/commitments/{commitmentId}",
+                   new { timeZone = "America/New_York" }, ifMatch: commitmentEtag))
+        {
+            Assert.Equal(HttpStatusCode.OK, timeZoneOnly.StatusCode);
+            using var body = JsonDocument.Parse(await timeZoneOnly.Content.ReadAsStringAsync());
+            Assert.Equal("America/New_York", body.RootElement.GetProperty("timeZone").GetString());
+            Assert.Equal(
+                dueAt,
+                DateTimeOffset.Parse(body.RootElement.GetProperty("dueAt").GetString()!));
+            Assert.Equal(
+                JsonValueKind.String,
+                body.RootElement.GetProperty("dueAt").ValueKind);
+        }
+
+        using (var cancel = await SendAsync(client, HttpMethod.Post,
+                   $"/api/operations/{operationId}/cancel",
+                   new { reasonCode = "client_withdrew" },
+                   idempotencyKey: "cancel", ifMatch: etag))
+        {
+            Assert.Equal(HttpStatusCode.OK, cancel.StatusCode);
+            etag = cancel.Headers.ETag?.Tag ?? string.Empty;
+        }
+
+        using (var patchClosed = await SendAsync(client, HttpMethod.Patch,
+                   $"/api/operations/{operationId}", new { title = "Changed after cancel" },
+                   ifMatch: etag))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, patchClosed.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task Sample_import_conflict_preflight_writes_no_definition()
+    {
+        using var data = new TempDirectory();
+        await using var server = await StartLocalAsync(data.Path);
+        using var client = server.CreateClient();
+
+        using (var conflictingDraft = await SendAsync(client, HttpMethod.Post,
+                   "/api/operations/operation-types", new
+                   {
+                       typeKey = "engagement",
+                       label = "Different engagement",
+                       schema = new
+                       {
+                           initialState = "intake",
+                           states = new[] { "intake", "closed", "cancelled" },
+                           transitions = new
+                           {
+                               intake = new[] { "closed", "cancelled" },
+                               closed = Array.Empty<string>(),
+                               cancelled = Array.Empty<string>(),
+                           },
+                           fields = new[]
+                           {
+                               new { name = "engagement_summary", type = "long_text", required = true },
+                           },
+                       },
+                   }, idempotencyKey: "draft"))
+        {
+            Assert.Equal(HttpStatusCode.Created, conflictingDraft.StatusCode);
+        }
+
+        using (var import = await SendAsync(client, HttpMethod.Post,
+                   "/api/operations/definition-samples/import",
+                   new { sampleKey = "professional-services", version = "v1" },
+                   idempotencyKey: "import"))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, import.StatusCode);
+        }
+
+        using (var operationTypes = await client.GetAsync("/api/operations/operation-types"))
+        using (var recordTypes = await client.GetAsync("/api/operations/record-types"))
+        {
+            using var operationBody = JsonDocument.Parse(
+                await operationTypes.Content.ReadAsStringAsync());
+            using var recordBody = JsonDocument.Parse(
+                await recordTypes.Content.ReadAsStringAsync());
+            var operationItems = operationBody.RootElement.GetProperty("items");
+            Assert.Equal(1, operationItems.GetArrayLength());
+            Assert.Equal("draft", operationItems[0].GetProperty("state").GetString());
+            Assert.Equal(0, recordBody.RootElement.GetProperty("items").GetArrayLength());
+        }
+    }
+
+    [Fact]
+    public async Task Operations_routes_enforce_role_permissions_for_read_write_and_definitions()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+        using var owner = Client(server);
+        var (_, ownerCsrf) = await LoginAsync(owner, "owner", "correct horse battery");
+
+        using (var import = await SendNetworkAsync(owner, HttpMethod.Post,
+                   "/api/operations/definition-samples/import",
+                   new { sampleKey = "professional-services", version = "v1" }, ownerCsrf, "seed"))
+        {
+            Assert.Equal(HttpStatusCode.OK, import.StatusCode);
+        }
+
+        async Task CreateRoleUserAsync(string loginName, string role)
+        {
+            using var response = await SendNetworkAsync(owner, HttpMethod.Post,
+                $"/api/organizations/{OrganizationIds.LocalOrganization}/users",
+                new
+                {
+                    displayName = loginName,
+                    loginName,
+                    password = loginName + "-pass-12345",
+                    roles = new[] { role },
+                }, ownerCsrf);
+            Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        }
+
+        await CreateRoleUserAsync("viewer1", "viewer");
+        await CreateRoleUserAsync("manager1", "manager");
+        await CreateRoleUserAsync("contributor1", "contributor");
+
+        using var viewer = Client(server);
+        var (_, viewerCsrf) = await LoginAsync(viewer, "viewer1", "viewer1-pass-12345");
+        using (var list = await viewer.GetAsync("/api/operations"))
+        {
+            Assert.Equal(HttpStatusCode.OK, list.StatusCode);
+        }
+
+        using (var write = await SendNetworkAsync(viewer, HttpMethod.Post, "/api/operations", new
+               {
+                   operationTypeKey = "engagement",
+                   title = "Viewer write",
+                   fields = new { engagement_summary = "Intake", service_line = "advisory" },
+               }, viewerCsrf, "viewer-op"))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, write.StatusCode);
+        }
+
+        using (var definitions = await viewer.GetAsync("/api/operations/operation-types"))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, definitions.StatusCode);
+        }
+
+        using var manager = Client(server);
+        var (_, managerCsrf) = await LoginAsync(manager, "manager1", "manager1-pass-12345");
+        using (var managerDefinitions = await manager.GetAsync("/api/operations/operation-types"))
+        {
+            Assert.Equal(HttpStatusCode.OK, managerDefinitions.StatusCode);
+        }
+
+        using (var managerImport = await SendNetworkAsync(manager, HttpMethod.Post,
+                   "/api/operations/definition-samples/import",
+                   new { sampleKey = "professional-services", version = "v1" },
+                   managerCsrf, "manager-import"))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, managerImport.StatusCode);
+        }
+
+        using (var managerCreateDefinition = await SendNetworkAsync(manager, HttpMethod.Post,
+                   "/api/operations/operation-types",
+                   new { typeKey = "other", label = "Other", schema = new { } },
+                   managerCsrf, "manager-definition"))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, managerCreateDefinition.StatusCode);
+        }
+
+        using (var managerWrite = await SendNetworkAsync(manager, HttpMethod.Post,
+                   "/api/operations", new
+                   {
+                       operationTypeKey = "engagement",
+                       title = "Manager engagement",
+                       fields = new { engagement_summary = "Intake", service_line = "advisory" },
+                   }, managerCsrf, "manager-op"))
+        {
+            Assert.Equal(HttpStatusCode.Created, managerWrite.StatusCode);
+        }
+
+        using var contributor = Client(server);
+        var (_, contributorCsrf) = await LoginAsync(
+            contributor, "contributor1", "contributor1-pass-12345");
+        using (var contributorDefinitions = await contributor.GetAsync(
+                   "/api/operations/operation-types"))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, contributorDefinitions.StatusCode);
+        }
+
+        using (var contributorWrite = await SendNetworkAsync(contributor, HttpMethod.Post,
+                   "/api/operations", new
+                   {
+                       operationTypeKey = "engagement",
+                       title = "Contributor engagement",
+                       fields = new { engagement_summary = "Intake", service_line = "advisory" },
+                   }, contributorCsrf, "contributor-op"))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, contributorWrite.StatusCode);
+        }
+
+    }
+
+    [Fact]
+    public async Task Operations_routes_isolate_organizations_and_hide_cross_org_ids()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+        using var owner = Client(server);
+        var (_, csrf) = await LoginAsync(owner, "owner", "correct horse battery");
+
+        string orgA;
+        using (var active = await owner.GetAsync("/api/organizations/active"))
+        {
+            Assert.Equal(HttpStatusCode.OK, active.StatusCode);
+            using var body = JsonDocument.Parse(await active.Content.ReadAsStringAsync());
+            orgA = body.RootElement.GetProperty("organizationId").GetString()!;
+        }
+
+        string orgB;
+        using (var created = await SendNetworkAsync(owner, HttpMethod.Post, "/api/organizations",
+                   new { name = "Operations second organization" }, csrf))
+        {
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+            using var body = JsonDocument.Parse(await created.Content.ReadAsStringAsync());
+            orgB = body.RootElement.GetProperty("organizationId").GetString()!;
+        }
+
+        Assert.NotEqual(orgA, orgB);
+        using (var switchOrg = await SendNetworkAsync(owner, HttpMethod.Put, "/api/organizations/active",
+                   new { organizationId = orgB }, csrf))
+        {
+            Assert.Equal(HttpStatusCode.OK, switchOrg.StatusCode);
+        }
+
+        using (var import = await SendNetworkAsync(owner, HttpMethod.Post,
+                   "/api/operations/definition-samples/import",
+                   new { sampleKey = "professional-services", version = "v1" }, csrf, "org-b-import"))
+        {
+            Assert.Equal(HttpStatusCode.OK, import.StatusCode);
+        }
+
+        string operationId;
+        using (var create = await SendNetworkAsync(owner, HttpMethod.Post, "/api/operations", new
+               {
+                   operationTypeKey = "engagement",
+                   title = "Org B engagement",
+                   fields = new { engagement_summary = "Only B", service_line = "audit" },
+               }, csrf, "org-b-op"))
+        {
+            Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+            using var body = JsonDocument.Parse(await create.Content.ReadAsStringAsync());
+            operationId = body.RootElement.GetProperty("operationId").GetString()!;
+        }
+
+        string partyId;
+        using (var party = await SendNetworkAsync(owner, HttpMethod.Post, "/api/operations/parties",
+                   new { displayName = "Org B Party", kind = "organization" }, csrf, "org-b-party"))
+        {
+            Assert.Equal(HttpStatusCode.Created, party.StatusCode);
+            using var body = JsonDocument.Parse(await party.Content.ReadAsStringAsync());
+            partyId = body.RootElement.GetProperty("partyId").GetString()!;
+        }
+
+        using (var switchBack = await SendNetworkAsync(owner, HttpMethod.Put, "/api/organizations/active",
+                   new { organizationId = orgA }, csrf))
+        {
+            Assert.Equal(HttpStatusCode.OK, switchBack.StatusCode);
+        }
+
+        using (var getOperation = await owner.GetAsync($"/api/operations/{operationId}"))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, getOperation.StatusCode);
+        }
+
+        using (var patchOperation = await SendNetworkAsync(owner, HttpMethod.Patch,
+                   $"/api/operations/{operationId}", new { title = "Cross org" }, csrf))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, patchOperation.StatusCode);
+        }
+
+        using (var getTimeline = await owner.GetAsync($"/api/operations/{operationId}/timeline"))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, getTimeline.StatusCode);
+        }
+
+        using (var getParty = await owner.GetAsync($"/api/operations/parties/{partyId}"))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, getParty.StatusCode);
+        }
+
+        using (var list = await owner.GetAsync("/api/operations"))
+        {
+            Assert.Equal(HttpStatusCode.OK, list.StatusCode);
+            using var body = JsonDocument.Parse(await list.Content.ReadAsStringAsync());
+            Assert.Equal(0, body.RootElement.GetProperty("items").GetArrayLength());
+        }
+    }
+
+    private static async Task<HttpResponseMessage> SendNetworkAsync(
+        HttpClient client,
+        HttpMethod method,
+        string path,
+        object? body,
+        string csrf,
+        string? idempotencyKey = null)
+    {
+        using var request = new HttpRequestMessage(method, path);
+        if (body is not null)
+        {
+            request.Content = JsonContent.Create(body);
+        }
+
+        request.Headers.Add("X-CSRF-Token", csrf);
+        if (idempotencyKey is not null)
+        {
+            request.Headers.Add("Idempotency-Key", idempotencyKey);
+        }
+
+        return await client.SendAsync(request);
+    }
+
+    private static async Task SetupOwnerAsync(string data)
+    {
+        await using var local = await new WebCommand().StartAsync(new WebCommandOptions
+        {
+            Host = "127.0.0.1",
+            Port = 0,
+            DataDirectory = data,
+            WorkflowsDirectory = RepositoryPath("workflows"),
+            UiDirectory = Path.Combine(data, "no-ui"),
+        });
+        using var client = local.CreateClient();
+        using var response = await client.PostAsJsonAsync(
+            "/api/auth/setup",
+            new
+            {
+                token = local.SetupToken,
+                name = "owner",
+                password = "correct horse battery",
+            });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    private static Task<WebServerHandle> StartNetworkAsync(string data) =>
+        new WebCommand().StartAsync(new WebCommandOptions
+        {
+            Host = "127.0.0.1",
+            Port = 0,
+            Mode = SecurityMode.Network,
+            CreateCertificate = true,
+            DataDirectory = data,
+            WorkflowsDirectory = RepositoryPath("workflows"),
+            UiDirectory = Path.Combine(data, "no-ui"),
+        });
+
+    private static HttpClient Client(WebServerHandle server)
+    {
+        var handler = new HttpClientHandler
+        {
+            CookieContainer = new System.Net.CookieContainer(),
+            AllowAutoRedirect = true,
+            ServerCertificateCustomValidationCallback = (_, certificate, _, _) =>
+                certificate is not null
+                && string.Equals(
+                    TlsCertificate.Fingerprint(
+                        new System.Security.Cryptography.X509Certificates.X509Certificate2(certificate)),
+                    server.Fingerprint,
+                    StringComparison.Ordinal),
+        };
+        return new HttpClient(handler) { BaseAddress = server.BaseAddress };
+    }
+
+    private static async Task<(HttpResponseMessage Response, string Csrf)> LoginAsync(
+        HttpClient client,
+        string name,
+        string password)
+    {
+        var response = await client.PostAsJsonAsync(
+            "/api/auth/login",
+            new { name, password });
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var cookie = response.Headers
+            .GetValues("Set-Cookie")
+            .SelectMany(value => value.Split(','))
+            .First(value => value.TrimStart().StartsWith(
+                $"{SecurityService.CsrfCookie}=",
+                StringComparison.Ordinal));
+        var pair = cookie.TrimStart().Split(';')[0];
+        return (response, pair[(pair.IndexOf('=') + 1)..]);
+    }
+
+    private static async Task<HttpResponseMessage> SendAsync(
+        HttpClient client,
+        HttpMethod method,
+        string path,
+        object? body,
+        string? idempotencyKey = null,
+        string? ifMatch = null)
+    {
+        using var request = new HttpRequestMessage(method, path);
+        if (body is not null)
+        {
+            request.Content = JsonContent.Create(body);
+        }
+
+        if (idempotencyKey is not null)
+        {
+            request.Headers.Add("Idempotency-Key", idempotencyKey);
+        }
+
+        if (ifMatch is not null)
+        {
+            request.Headers.TryAddWithoutValidation("If-Match", ifMatch);
+        }
+
+        return await client.SendAsync(request);
+    }
+
+    private static Task<WebServerHandle> StartLocalAsync(string data) =>
+        new WebCommand().StartAsync(new WebCommandOptions
+        {
+            Host = "127.0.0.1",
+            Port = 0,
+            DataDirectory = data,
+            WorkflowsDirectory = RepositoryPath("workflows"),
+            UiDirectory = Path.Combine(data, "no-ui"),
+            InferenceBaseAddress = new Uri("http://127.0.0.1:1"),
+        });
+
+    private static string RepositoryPath(string relative)
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null
+            && !File.Exists(Path.Combine(directory.FullName, "AGENTS.md")))
+        {
+            directory = directory.Parent;
+        }
+
+        return Path.Combine(
+            directory?.FullName
+                ?? throw new InvalidOperationException("Repository root was not found."),
+            relative);
+    }
+
+    private sealed class TempDirectory : IDisposable
+    {
+        public TempDirectory()
+        {
+            Path = System.IO.Path.Combine(
+                System.IO.Path.GetTempPath(),
+                "storyforge-operations-api-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(Path);
+        }
+
+        public string Path { get; }
+
+        public void Dispose()
+        {
+            SqliteConnection.ClearAllPools();
+            try
+            {
+                Directory.Delete(Path, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+        }
+    }
+}

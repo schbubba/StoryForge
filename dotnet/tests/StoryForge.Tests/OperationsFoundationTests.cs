@@ -44,6 +44,9 @@ public sealed class OperationsFoundationTests
         Assert.Equal(Path.GetFullPath(emptyDatabase), store.DatabasePath);
         Assert.Equal(store.SchemaVersion, store.AppliedMigrations()[^1].Version);
         Assert.Equal("operations_foundation", store.AppliedMigrations()[0].Name);
+        Assert.Equal(
+            "operations_definitions_and_core",
+            store.AppliedMigrations()[1].Name);
         using (var connection = new SqliteConnection($"Data Source={emptyDatabase}"))
         {
             connection.Open();
@@ -87,15 +90,17 @@ public sealed class OperationsFoundationTests
         reopened.Initialize();
 
         var migrations = reopened.AppliedMigrations();
-        Assert.Single(migrations);
+        Assert.Equal(2, migrations.Count);
         Assert.Equal(1, migrations[0].Version);
         Assert.Equal("operations_foundation", migrations[0].Name);
+        Assert.Equal(2, migrations[1].Version);
+        Assert.Equal("operations_definitions_and_core", migrations[1].Name);
         using (var connection = new SqliteConnection($"Data Source={database}"))
         {
             connection.Open();
             using var command = connection.CreateCommand();
             command.CommandText = "SELECT COUNT(*) FROM schema_migrations;";
-            Assert.Equal(1L, (long)command.ExecuteScalar()!);
+            Assert.Equal(2L, (long)command.ExecuteScalar()!);
         }
 
         Assert.True(reopened.TryGetIdempotency("org_a", "key-1", out var record));
@@ -566,7 +571,7 @@ public sealed class OperationsFoundationTests
             connection.Open();
             using var command = connection.CreateCommand();
             command.CommandText = "SELECT COUNT(*) FROM schema_migrations;";
-            Assert.Equal(1L, (long)command.ExecuteScalar()!);
+            Assert.Equal(2L, (long)command.ExecuteScalar()!);
         }
 
         var existingData = Path.Combine(root.Path, "existing-host");

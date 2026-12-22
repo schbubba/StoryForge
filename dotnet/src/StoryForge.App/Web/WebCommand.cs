@@ -657,7 +657,13 @@ public sealed class WebCommand
             exportId => exportService?.ResolveProjectId(exportId),
             batchId => batchStore.Get(batchId)?.ProjectId);
         RbacAccess.UseAuthorization(app, rbac, auditTrail);
-        _ = OperationsEndpoints.Map(app, operationsStore, rbac, auditTrail);
+        _ = OperationsEndpoints.Map(
+            app,
+            operationsStore,
+            rbac,
+            projects,
+            store,
+            auditTrail);
         var oauth = new OAuthService(security, rbac, options.DataDirectory);
         var mcpBridge = new McpBridgeRuntime();
         if (security.Mode == SecurityMode.Network)

@@ -83,4 +83,29 @@ internal static class OperationsProblems
             code,
             "Conflict",
             detail);
+
+    public static IResult PreconditionFailed(HttpContext context) =>
+        Create(
+            context,
+            StatusCodes.Status412PreconditionFailed,
+            "operations.precondition-failed",
+            "Precondition failed",
+            "The resource changed since it was read. Reload and try again.");
+
+    public static IResult Validation(HttpContext context, string detail) =>
+        BadRequest(context, "operations.validation", detail);
+
+    public static IResult IdempotencyConflict(HttpContext context) =>
+        Conflict(
+            context,
+            "operations.idempotency-conflict",
+            "The Idempotency-Key was already used with a different request.");
+
+    public static IResult ServiceUnavailable(HttpContext context) =>
+        Create(
+            context,
+            StatusCodes.Status503ServiceUnavailable,
+            "operations.audit-unavailable",
+            "Service unavailable",
+            "The audit store is not available; the security-sensitive operation was refused.");
 }
