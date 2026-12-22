@@ -21,6 +21,7 @@ internal sealed class OperationsOutboxDispatcher
     private readonly TimeSpan _leaseDuration;
     private readonly TimeSpan _initialRetryDelay;
     private readonly int _maxAttempts;
+    private readonly IOperationsRunLinkReconciler _runLinkReconciler;
     private readonly string _leaseOwner =
         $"outbox:{Environment.ProcessId}:{Guid.NewGuid():N}";
     private readonly SemaphoreSlim _signal = new(0, 1);
@@ -28,6 +29,7 @@ internal sealed class OperationsOutboxDispatcher
     public OperationsOutboxDispatcher(
         OperationsStore store,
         IHostRunStarter hostRunStarter,
+        IOperationsRunLinkReconciler runLinkReconciler,
         AuditTrail? audit = null,
         TimeSpan? leaseDuration = null,
         TimeSpan? initialRetryDelay = null,
@@ -35,12 +37,14 @@ internal sealed class OperationsOutboxDispatcher
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(hostRunStarter);
+        ArgumentNullException.ThrowIfNull(runLinkReconciler);
         _store = store;
         _hostRunStarter = hostRunStarter;
         _audit = new OperationsAuditRecorder(audit);
         _leaseDuration = leaseDuration ?? TimeSpan.FromSeconds(30);
         _initialRetryDelay = initialRetryDelay ?? TimeSpan.FromSeconds(5);
         _maxAttempts = Math.Max(1, maxAttempts);
+        _runLinkReconciler = runLinkReconciler;
     }
 
     public void Notify()
@@ -64,6 +68,7 @@ internal sealed class OperationsOutboxDispatcher
             try
             {
                 await DispatchOnceAsync(cancellationToken).ConfigureAwait(false);
+                _runLinkReconciler.ReconcileLinkedRuns();
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -71,7 +76,8 @@ internal sealed class OperationsOutboxDispatcher
             }
             catch (Exception)
             {
-                // A transient storage failure must not stop the host loop.
+                // A transient storage failure must not stop the host loop;
+                // the next tick retries dispatch and link reconciliation.
             }
 
             try
@@ -179,6 +185,18 @@ internal sealed class OperationsOutboxDispatcher
             if (completion is null)
             {
                 return;
+            }
+
+            try
+            {
+                _runLinkReconciler.ReconcileLinkedRun(
+                    request.OrganizationId,
+                    outcome.Response.RunId);
+            }
+            catch (Exception)
+            {
+                // The link is committed; the loop reconciliation pass retries
+                // on the next tick.
             }
 
             var metadata = new Dictionary<string, object?>

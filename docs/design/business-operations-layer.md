@@ -842,9 +842,11 @@ Migration 6 adds the three run-start and observation tables above.
    unavailable, the host writes it to a durable owner-only spool file
    (`dataDirectory/operations-run-events.ndjson`) and replays the spool on
    start. Reconciling linked runs from `runs.db` on start fills any remaining
-   gap. Facts are keyed by organization, run id and run event sequence so
-   replay is idempotent. Business state never claims a run succeeded until the
-   successful transition is observed.
+   gap. When dispatch records a link for an existing run, it reconciles that
+   run immediately so events observed before the link or missed while the host
+   was down reach the linked timeline. Facts are keyed by organization, run id
+   and run event sequence so replay is idempotent. Business state never claims a
+   run succeeded until the successful transition is observed.
 5. There is no distributed transaction and no two-phase commit. Every handler is
    written for at-least-once delivery with idempotent effects. UI actions that
    touch both stores are modelled as one operations command with an outbox

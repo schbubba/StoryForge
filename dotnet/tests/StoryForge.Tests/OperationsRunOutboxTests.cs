@@ -9,6 +9,8 @@ using StoryForge.App.Web;
 using StoryForge.App.Web.Operations;
 using StoryForge.Conductor.Workflows;
 using StoryForge.Conductor.Workflows.Runs;
+using StoryForge.Core.Organizations;
+using StoryForge.Core.Users;
 using StoryForge.Core.Workflows;
 using StoryForge.Operations;
 
@@ -537,6 +539,282 @@ public sealed class OperationsRunOutboxTests
     }
 
     [Fact]
+    public async Task Network_restart_recovers_outbox_requests_and_missed_run_events_with_complete_timelines()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        var runtime = new FakeRuntimeHandler();
+        string projectId;
+        await using (var first = await StartNetworkAsync(data.Path, runtime))
+        {
+            using var owner = Client(first);
+            var (_, csrf) = await LoginAsync(owner, "owner", "correct horse battery");
+            projectId = await CreateProjectAsync(owner, csrf, "Restart project");
+        }
+
+        const string organizationId = OrganizationIds.LocalOrganization;
+        const string actorId = UserIds.LocalOwner;
+        var now = DateTimeOffset.UtcNow;
+        var operations = new OperationsStore(Path.Combine(data.Path, "operations.db"));
+        var (operation, workItem) = CreateOperationAndWorkItem(
+            operations,
+            organizationId,
+            now);
+        var loader = new WorkflowPackageLoader(WorkflowStepTypeCatalog.Platform);
+        var package = loader.Load(RepositoryPath("workflows/example-story")).Package!;
+        var runs = new WorkflowRunStore(Path.Combine(data.Path, "runs.db"));
+
+        // An in-flight dispatch: the crashed host claimed the request and created
+        // the run, but stopped before it recorded the dispatch link.
+        var inFlightInput = new OutboxRunRequestInput(
+            projectId,
+            "example-story",
+            "1.0.0",
+            "{\"request\":{\"title\":\"In flight\",\"premise\":\"Recovered existing run.\"}}",
+            null,
+            null,
+            null,
+            "restart-inflight-1",
+            "human",
+            actorId,
+            "owner",
+            actorId,
+            null,
+            null,
+            ["read", "run"]);
+        var inFlight = operations.CreateWorkItemRunRequest(
+            organizationId,
+            workItem.WorkItemId,
+            inFlightInput,
+            Owner,
+            now);
+        Assert.NotNull(inFlight);
+        var claimed = Assert.Single(operations.ClaimDueOutboxRequests(
+            "crashed-host",
+            now.AddSeconds(1),
+            now));
+        Assert.Equal(inFlight!.Request.OutboxId, claimed.OutboxId);
+        runs.CreateRuns(
+        [
+            new WorkflowRunSeed(
+                "run_restart_inflight",
+                package,
+                "{}",
+                null,
+                null,
+                projectId,
+                null,
+                null,
+                null,
+                OrganizationId: organizationId,
+                RequestKey: "restart-inflight-1"),
+        ]);
+        runs.Transition(
+            "run_restart_inflight",
+            WorkflowRunStatuses.Running,
+            null,
+            "run.started",
+            new { status = WorkflowRunStatuses.Running });
+        runs.Transition(
+            "run_restart_inflight",
+            WorkflowRunStatuses.WaitingForApproval,
+            null,
+            "run.waiting_for_approval",
+            new { stepId = "approve" });
+        runs.Transition(
+            "run_restart_inflight",
+            WorkflowRunStatuses.Failed,
+            "runtime failed",
+            "run.failed",
+            new { diagnostics = new[] { "runtime failed" }, invalidInput = false });
+
+        // A pending request that was never dispatched before the restart.
+        var pendingInput = new OutboxRunRequestInput(
+            projectId,
+            "example-story",
+            "1.0.0",
+            "{\"request\":{\"title\":\"Pending\",\"premise\":\"Recovered after restart.\"}}",
+            null,
+            null,
+            null,
+            "restart-pending-1",
+            "human",
+            actorId,
+            "owner",
+            actorId,
+            null,
+            null,
+            ["read", "run"]);
+        var pending = operations.CreateWorkItemRunRequest(
+            organizationId,
+            workItem.WorkItemId,
+            pendingInput,
+            Owner,
+            now);
+        Assert.NotNull(pending);
+
+        // A linked run whose transitions committed while the host was down.
+        runs.CreateRuns(
+        [
+            new WorkflowRunSeed(
+                "run_restart_missed",
+                package,
+                "{}",
+                null,
+                null,
+                projectId,
+                null,
+                null,
+                null,
+                OrganizationId: organizationId,
+                RequestKey: "missed-run-key"),
+        ]);
+        Assert.NotNull(operations.CreateOperationLink(
+            organizationId,
+            operation.OperationId,
+            "assigned_run",
+            "run",
+            "run_restart_missed",
+            actorId,
+            Owner,
+            now));
+        Assert.NotNull(operations.CreateWorkItemLink(
+            organizationId,
+            workItem.WorkItemId,
+            "assigned_run",
+            "run",
+            "run_restart_missed",
+            actorId,
+            Owner,
+            now));
+        runs.Transition(
+            "run_restart_missed",
+            WorkflowRunStatuses.Running,
+            null,
+            "run.started",
+            new { status = WorkflowRunStatuses.Running });
+        runs.Transition(
+            "run_restart_missed",
+            WorkflowRunStatuses.WaitingForApproval,
+            null,
+            "run.waiting_for_approval",
+            new { stepId = "approve" });
+        runs.Transition(
+            "run_restart_missed",
+            WorkflowRunStatuses.Failed,
+            "runtime failed",
+            "run.failed",
+            new { diagnostics = new[] { "runtime failed" }, invalidInput = false });
+
+        // A fresh host instance must recover both outbox requests, keep one run
+        // per request key, and catch up every missed run transition.
+        await using var restarted = await StartNetworkAsync(data.Path, runtime);
+        using var restartedOwner = Client(restarted);
+        await LoginAsync(restartedOwner, "owner", "correct horse battery");
+        var workItemRunsPath = $"/api/operations/work-items/{workItem.WorkItemId}/runs";
+        var pendingResult = await WaitForRunStateAsync(
+            restartedOwner,
+            workItemRunsPath,
+            "restart-pending-1",
+            WorkflowRunStatuses.Succeeded);
+        var inFlightResult = await WaitForRunStateAsync(
+            restartedOwner,
+            workItemRunsPath,
+            "restart-inflight-1",
+            WorkflowRunStatuses.Failed);
+        Assert.Equal("run_restart_inflight", inFlightResult.RunId);
+        Assert.Equal("dispatched", pendingResult.OutboxStatus);
+        Assert.Equal("dispatched", inFlightResult.OutboxStatus);
+
+        using (var linked = await restartedOwner.GetAsync(workItemRunsPath))
+        {
+            Assert.Equal(HttpStatusCode.OK, linked.StatusCode);
+            using var body = JsonDocument.Parse(await linked.Content.ReadAsStringAsync());
+            var items = body.RootElement.GetProperty("items").EnumerateArray().ToArray();
+            Assert.Equal(3, items.Length);
+            foreach (var item in items)
+            {
+                Assert.True(item.GetProperty("observed").GetBoolean());
+            }
+
+            var missed = Assert.Single(
+                items,
+                item => item.GetProperty("runId").GetString() == "run_restart_missed");
+            Assert.Equal(
+                WorkflowRunStatuses.Failed,
+                missed.GetProperty("status").GetString());
+        }
+
+        using (var runsResponse = await restartedOwner.GetAsync(
+                   $"/api/runs?projectId={projectId}"))
+        {
+            Assert.Equal(HttpStatusCode.OK, runsResponse.StatusCode);
+            using var body = JsonDocument.Parse(await runsResponse.Content.ReadAsStringAsync());
+            var all = body.RootElement.EnumerateArray().ToArray();
+            Assert.Equal(3, all.Length);
+            Assert.Single(
+                all,
+                run => run.GetProperty("requestKey").GetString() == "restart-pending-1");
+            var reused = Assert.Single(
+                all,
+                run => run.GetProperty("requestKey").GetString() == "restart-inflight-1");
+            Assert.Equal("run_restart_inflight", reused.GetProperty("runId").GetString());
+            Assert.Single(
+                all,
+                run => run.GetProperty("requestKey").GetString() == "missed-run-key");
+        }
+
+        using (var timeline = await restartedOwner.GetAsync(
+                   $"/api/operations/{operation.OperationId}/timeline?limit=200"))
+        {
+            Assert.Equal(HttpStatusCode.OK, timeline.StatusCode);
+            using var body = JsonDocument.Parse(await timeline.Content.ReadAsStringAsync());
+            var entries = body.RootElement.GetProperty("items")
+                .EnumerateArray()
+                .Select(item => item.Clone())
+                .ToArray();
+            void AssertComplete(string runId, params string[] eventTypes)
+            {
+                var entities = new[]
+                {
+                    ("work_item", workItem.WorkItemId),
+                    ("operation", operation.OperationId),
+                };
+                foreach (var eventType in eventTypes)
+                {
+                    foreach (var (entityType, entityId) in entities)
+                    {
+                        Assert.Single(
+                            entries,
+                            entry => entry.GetProperty("eventType").GetString() == eventType
+                                && entry.GetProperty("entityType").GetString() == entityType
+                                && entry.GetProperty("entityId").GetString() == entityId
+                                && entry.GetProperty("metadata").GetProperty("targetId").GetString() == runId);
+                    }
+                }
+            }
+
+            AssertComplete(
+                pendingResult.RunId!,
+                "run.queued",
+                "run.started",
+                "run.succeeded");
+            AssertComplete(
+                "run_restart_inflight",
+                "run.queued",
+                "run.started",
+                "run.waiting_for_approval",
+                "run.failed");
+            AssertComplete(
+                "run_restart_missed",
+                "run.queued",
+                "run.started",
+                "run.waiting_for_approval",
+                "run.failed");
+        }
+    }
+
+    [Fact]
     public async Task Network_work_item_run_outbox_dispatches_once_and_exposes_run_state()
     {
         using var data = new TempDirectory();
@@ -1019,6 +1297,7 @@ public sealed class OperationsRunOutboxTests
         var dispatcher = new OperationsOutboxDispatcher(
             store,
             starter,
+            new NoopRunLinkReconciler(),
             leaseDuration: TimeSpan.FromSeconds(30),
             initialRetryDelay: TimeSpan.FromMilliseconds(100),
             maxAttempts: 3);
@@ -1051,6 +1330,48 @@ public sealed class OperationsRunOutboxTests
             store.ListWorkItemEvents("org_a", workItem.WorkItemId),
             item => item.EventType == "work_item.run_dispatched");
         Assert.Equal(0, await dispatcher.DispatchOnceAsync());
+    }
+
+    [Fact]
+    public async Task Dispatcher_retries_failed_link_reconciliation_on_the_next_loop_tick()
+    {
+        using var data = new TempDirectory();
+        var store = new OperationsStore(Path.Combine(data.Path, "operations.db"));
+        var now = DateTimeOffset.UtcNow;
+        var (_, workItem) = CreateOperationAndWorkItem(store, "org_a", now);
+        var created = store.CreateWorkItemRunRequest(
+            "org_a",
+            workItem.WorkItemId,
+            Input("project_1", "example-story", "1.0.0", "reconcile-retry"),
+            Owner,
+            now.AddSeconds(-1));
+        Assert.NotNull(created);
+        var starter = new SequenceHostRunStarter(failFirst: false);
+        var reconciler = new FlakyRunLinkReconciler();
+        var dispatcher = new OperationsOutboxDispatcher(
+            store,
+            starter,
+            reconciler,
+            leaseDuration: TimeSpan.FromSeconds(30),
+            initialRetryDelay: TimeSpan.FromMilliseconds(100),
+            maxAttempts: 3);
+
+        using var stop = new CancellationTokenSource();
+        var loop = dispatcher.RunLoopAsync(
+            TimeSpan.FromMilliseconds(10),
+            stop.Token);
+        await reconciler.Recovered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        stop.Cancel();
+        await loop;
+
+        Assert.Equal(1, starter.Calls);
+        Assert.True(reconciler.LinkedRunCalls >= 1);
+        Assert.True(reconciler.FullCalls >= 2);
+        var completed = Assert.Single(store.ListWorkItemRunRequests(
+            "org_a",
+            workItem.WorkItemId));
+        Assert.Equal(OperationsOutboxStatuses.Dispatched, completed.Status);
+        Assert.Equal("run_retry", completed.RunId);
     }
 
     [Fact]
@@ -1364,7 +1685,44 @@ public sealed class OperationsRunOutboxTests
             $"Audit event '{eventType}' was not recorded.");
     }
 
-    private sealed class SequenceHostRunStarter : StoryForge.App.Web.Workflows.IHostRunStarter
+    private sealed class NoopRunLinkReconciler : IOperationsRunLinkReconciler
+    {
+        public RunReconciliationResult ReconcileLinkedRun(string organizationId, string runId) =>
+            new(0, 0, 0);
+
+        public RunReconciliationResult ReconcileLinkedRuns() => new(0, 0, 0);
+    }
+
+    private sealed class FlakyRunLinkReconciler : IOperationsRunLinkReconciler
+    {
+        private int _fullCalls;
+
+        public int LinkedRunCalls { get; private set; }
+
+        public int FullCalls => Volatile.Read(ref _fullCalls);
+
+        public TaskCompletionSource Recovered { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public RunReconciliationResult ReconcileLinkedRun(string organizationId, string runId)
+        {
+            LinkedRunCalls++;
+            throw new InvalidOperationException("transient reconciliation failure");
+        }
+
+        public RunReconciliationResult ReconcileLinkedRuns()
+        {
+            if (Interlocked.Increment(ref _fullCalls) == 1)
+            {
+                throw new InvalidOperationException("transient reconciliation failure");
+            }
+
+            Recovered.TrySetResult();
+            return new RunReconciliationResult(0, 0, 0);
+        }
+    }
+
+    private sealed class SequenceHostRunStarter(bool failFirst = true) : StoryForge.App.Web.Workflows.IHostRunStarter
     {
         public int Calls { get; private set; }
 
@@ -1387,7 +1745,7 @@ public sealed class OperationsRunOutboxTests
             Calls++;
             LastActor = actor;
             LastCommand = command;
-            if (Calls == 1)
+            if (failFirst && Calls == 1)
             {
                 return Task.FromResult(
                     StoryForge.App.Web.Workflows.HostRunStartOutcome.Refused(

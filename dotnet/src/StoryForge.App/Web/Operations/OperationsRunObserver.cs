@@ -146,68 +146,100 @@ internal sealed class OperationsRunObserver : IWorkflowRunLifecycleObserver
     public RunReconciliationResult ReconcileLinkedRuns(WorkflowRunStore runStore)
     {
         ArgumentNullException.ThrowIfNull(runStore);
-        var links = _store.ListRunLinksForReconciliation();
         var scanned = 0;
         var enqueued = 0;
         var synced = 0;
-        foreach (var link in links)
+        foreach (var link in _store.ListRunLinksForReconciliation())
         {
-            var run = runStore.GetRun(link.RunId);
-            if (run is null)
-            {
-                continue;
-            }
-
-            scanned++;
-            var lastSequence = link.LastSequence;
-            foreach (var runEvent in runStore.GetEvents(link.RunId, link.LastSequence))
-            {
-                var (status, waitingStepId) = DeriveState(
-                    runEvent.Type,
-                    runEvent.PayloadJson,
-                    null);
-                var observation = _store.RecordRunObserved(
-                    link.OrganizationId,
-                    link.RunId,
-                    runEvent.Sequence,
-                    run.ProjectId,
-                    runEvent.Type,
-                    status,
-                    waitingStepId,
-                    runEvent.CreatedAt,
-                    DateTimeOffset.UtcNow);
-                if (observation.Created)
-                {
-                    enqueued++;
-                }
-
-                lastSequence = Math.Max(lastSequence, runEvent.Sequence);
-            }
-
-            var state = _store.GetObservedRunState(link.OrganizationId, link.RunId);
-            var waiting = run.Status == WorkflowRunStatuses.WaitingForApproval
-                ? runStore.GetPendingStepId(link.RunId)
-                : null;
-            if (state is null
-                || !string.Equals(state.Status, run.Status, StringComparison.Ordinal)
-                || !string.Equals(state.WaitingStepId, waiting, StringComparison.Ordinal)
-                || state.LastSequence < lastSequence)
-            {
-                if (_store.SyncObservedRunState(
-                        link.OrganizationId,
-                        link.RunId,
-                        run.ProjectId,
-                        run.Status,
-                        waiting,
-                        lastSequence,
-                        DateTimeOffset.UtcNow))
-                {
-                    synced++;
-                }
-            }
+            ReconcileLink(runStore, link, ref scanned, ref enqueued, ref synced);
         }
 
         return new RunReconciliationResult(scanned, enqueued, synced);
+    }
+
+    /// <summary>
+    /// Reconciles one run after a dispatch link is recorded, so events observed
+    /// before the link or missed while the host was down reach the inbox and
+    /// linked timeline.
+    /// </summary>
+    public RunReconciliationResult ReconcileLinkedRun(
+        WorkflowRunStore runStore,
+        string organizationId,
+        string runId)
+    {
+        ArgumentNullException.ThrowIfNull(runStore);
+        if (_store.GetRunLinkForReconciliation(organizationId, runId) is not { } link)
+        {
+            return new RunReconciliationResult(0, 0, 0);
+        }
+
+        var scanned = 0;
+        var enqueued = 0;
+        var synced = 0;
+        ReconcileLink(runStore, link, ref scanned, ref enqueued, ref synced);
+        return new RunReconciliationResult(scanned, enqueued, synced);
+    }
+
+    private void ReconcileLink(
+        WorkflowRunStore runStore,
+        RunLinkReconciliationRecord link,
+        ref int scanned,
+        ref int enqueued,
+        ref int synced)
+    {
+        var run = runStore.GetRun(link.RunId);
+        if (run is null)
+        {
+            return;
+        }
+
+        scanned++;
+        var lastSequence = link.LastSequence;
+        foreach (var runEvent in runStore.GetEvents(link.RunId, link.LastSequence))
+        {
+            var (status, waitingStepId) = DeriveState(
+                runEvent.Type,
+                runEvent.PayloadJson,
+                null);
+            var observation = _store.RecordRunObserved(
+                link.OrganizationId,
+                link.RunId,
+                runEvent.Sequence,
+                run.ProjectId,
+                runEvent.Type,
+                status,
+                waitingStepId,
+                runEvent.CreatedAt,
+                DateTimeOffset.UtcNow);
+            if (observation.Created)
+            {
+                enqueued++;
+            }
+
+            lastSequence = Math.Max(lastSequence, runEvent.Sequence);
+        }
+
+        var state = _store.GetObservedRunState(link.OrganizationId, link.RunId);
+        var waiting = run.Status == WorkflowRunStatuses.WaitingForApproval
+            ? runStore.GetPendingStepId(link.RunId)
+            : null;
+        if (state is null
+            || !string.Equals(state.Status, run.Status, StringComparison.Ordinal)
+            || !string.Equals(state.WaitingStepId, waiting, StringComparison.Ordinal)
+            || state.LastSequence < lastSequence)
+        {
+            if (_store.SyncObservedRunState(
+                    link.OrganizationId,
+                    link.RunId,
+                    run.ProjectId,
+                    run.Status,
+                    waiting,
+                    lastSequence,
+                    DateTimeOffset.UtcNow))
+            {
+                synced++;
+            }
+        }
     }
 
     internal static (string? Status, string? WaitingStepId) DeriveState(
