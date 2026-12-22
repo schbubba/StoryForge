@@ -35,6 +35,8 @@ public static class OperationsIds
 
     public static string NewTrigger() => New("trg");
 
+    public static string NewTriggerFire() => New("tfire");
+
     public static string NewRuleRun() => New("rrun");
 
     public static string NewRuleRunAction() => New("ract");

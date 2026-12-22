@@ -43,7 +43,9 @@ public sealed partial class OperationsStore
                 connection, transaction, organizationId, ruleRunId, includeActions: false);
             if (current is null
                 || current.Status != RuleRunStatuses.Running
-                || !string.Equals(current.LeaseToken, leaseToken, StringComparison.Ordinal))
+                || !string.Equals(current.LeaseToken, leaseToken, StringComparison.Ordinal)
+                || current.LeaseExpiresAt is null
+                || current.LeaseExpiresAt <= now)
             {
                 return null;
             }

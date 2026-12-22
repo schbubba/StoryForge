@@ -73,7 +73,7 @@ public sealed class OperationsDomainTests
         Assert.Throws<SqliteException>(() => tamperDisabled.ExecuteNonQuery());
 
         store.Initialize();
-        Assert.Equal(9, store.AppliedMigrations().Count);
+        Assert.Equal(10, store.AppliedMigrations().Count);
         Assert.Equal(
             "operations_teams_queues_work_items",
             store.AppliedMigrations()[2].Name);
@@ -86,6 +86,9 @@ public sealed class OperationsDomainTests
         Assert.Equal(
             "operations_business_events",
             store.AppliedMigrations()[6].Name);
+        Assert.Equal(
+            "operations_time_triggers",
+            store.AppliedMigrations()[9].Name);
     }
 
     [Fact]
@@ -737,6 +740,7 @@ public sealed class OperationsDomainTests
                      "/api/operations/rules/{ruleId}/test",
                      "/api/operations/triggers",
                      "/api/operations/triggers/{triggerId}",
+                     "/api/operations/triggers/{triggerId}/retry",
                      "/api/operations/today",
                      "/api/operations/overdue",
                      "/api/operations/decisions",
@@ -848,6 +852,7 @@ public sealed class OperationsDomainTests
                      "RuleListResponse",
                      "RuleTrigger",
                      "RuleTriggerListResponse",
+                     "TriggerRuntimeSettingsRequest",
                      "RuleValidationResponse",
                      "RuleSampleEvent",
                      "RuleTestRequest",

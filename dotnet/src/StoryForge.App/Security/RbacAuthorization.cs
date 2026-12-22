@@ -318,6 +318,10 @@ internal static class RbacRoutePolicy
             humanOnly: true);
         Any("GET", "/api/operations/triggers/{triggerId}",
             RbacPermissions.OperationsRulesRead, humanOnly: true);
+        Any("PATCH", "/api/operations/triggers/{triggerId}",
+            RbacPermissions.OperationsRulesManage, humanOnly: true);
+        Any("POST", "/api/operations/triggers/{triggerId}/retry",
+            RbacPermissions.OperationsRulesManage, humanOnly: true);
         Any("GET", "/api/operations/automation-identity",
             RbacPermissions.OperationsRulesRead, humanOnly: true);
         Any("PUT", "/api/operations/automation-identity",

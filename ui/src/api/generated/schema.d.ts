@@ -3712,6 +3712,24 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
+        /** Update time-trigger catch-up and retry settings */
+        patch: operations["updateTriggerRuntimeSettings"];
+        trace?: never;
+    };
+    "/api/operations/triggers/{triggerId}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry a failed time trigger */
+        post: operations["retryTrigger"];
+        delete?: never;
+        options?: never;
+        head?: never;
         patch?: never;
         trace?: never;
     };
@@ -5885,6 +5903,7 @@ export interface components {
             /** @enum {string|null} */
             reference?: "commitment.due_at" | "commitment.service_window_start" | "commitment.service_window_end" | "work_item.due_at" | null;
             offsetSeconds?: number | null;
+            referenceId?: string | null;
         };
         RuleCondition: {
             path: string;
@@ -5941,6 +5960,42 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
+            /** @enum {string} */
+            status?: "scheduled" | "due" | "running" | "succeeded" | "failed" | "disabled" | "cancelled";
+            /** Format: date-time */
+            nextDueAt?: string | null;
+            /** Format: date-time */
+            lastFiredAt?: string | null;
+            /** @enum {string} */
+            catchUpPolicy?: "latest" | "skip" | "all";
+            catchUpLimit?: number;
+            retryMaxAttempts?: number;
+            retryBaseSeconds?: number;
+            attemptCount?: number;
+            failureCode?: string | null;
+            lastOutcome?: string | null;
+            claimedBy?: string | null;
+            /** Format: date-time */
+            claimedAt?: string | null;
+            /** Format: date-time */
+            claimedScheduledFor?: string | null;
+            /** Format: date-time */
+            leaseExpiresAt?: string | null;
+            /** Format: date-time */
+            scheduledReferenceAt?: string | null;
+            lastSkippedCount?: number;
+            /** Format: date-time */
+            lastSkippedFirstFor?: string | null;
+            /** Format: date-time */
+            lastSkippedLastFor?: string | null;
+            catchUpRemaining?: number;
+        };
+        TriggerRuntimeSettingsRequest: {
+            /** @enum {string} */
+            catchUpPolicy?: "latest" | "skip" | "all";
+            catchUpLimit?: number;
+            retryMaxAttempts?: number;
+            retryBaseSeconds?: number;
         };
         Rule: {
             ruleId: string;
@@ -19718,6 +19773,139 @@ export interface operations {
             };
             /** @description Trigger not found. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateTriggerRuntimeSettings: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "If-Match"?: string;
+            };
+            path: {
+                triggerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TriggerRuntimeSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated trigger. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleTrigger"];
+                };
+            };
+            /** @description Problem Details response. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem Details response. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Trigger not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem Details response. */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem Details response. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    retryTrigger: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "If-Match"?: string;
+            };
+            path: {
+                triggerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Retried trigger. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleTrigger"];
+                };
+            };
+            /** @description Problem Details response. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem Details response. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Trigger not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem Details response. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem Details response. */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem Details response. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

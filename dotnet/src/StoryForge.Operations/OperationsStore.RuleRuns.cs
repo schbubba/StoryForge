@@ -411,6 +411,7 @@ public sealed partial class OperationsStore
                     SELECT rule_run_id, lease_token
                     FROM rule_runs
                     WHERE status = 'running'
+                      AND (event_id IS NOT NULL OR trigger_id IS NULL)
                       AND lease_expires_at IS NOT NULL
                       AND lease_expires_at <= $now;
                     """;
@@ -473,6 +474,7 @@ public sealed partial class OperationsStore
                     SELECT rule_run_id, lease_token
                     FROM rule_runs
                     WHERE status = 'pending'
+                      AND (event_id IS NOT NULL OR trigger_id IS NULL)
                     ORDER BY created_at, rule_run_id
                     LIMIT $limit;
                     """;
@@ -501,6 +503,7 @@ public sealed partial class OperationsStore
                         updated_at = $updated
                     WHERE rule_run_id = $run
                       AND status = 'pending'
+                      AND (event_id IS NOT NULL OR trigger_id IS NULL)
                       AND ($oldToken IS NULL OR lease_token = $oldToken);
                     """;
                 Add(update, "$owner", leaseOwner);
@@ -624,7 +627,9 @@ public sealed partial class OperationsStore
                 connection, transaction, organizationId, ruleRunId, includeActions: false);
             if (current is null
                 || current.Status != RuleRunStatuses.Running
-                || !string.Equals(current.LeaseToken, leaseToken, StringComparison.Ordinal))
+                || !string.Equals(current.LeaseToken, leaseToken, StringComparison.Ordinal)
+                || current.LeaseExpiresAt is null
+                || current.LeaseExpiresAt <= now)
             {
                 return null;
             }
@@ -746,7 +751,8 @@ public sealed partial class OperationsStore
                         updated_at = $updated
                     WHERE organization_id = $organization
                       AND rule_run_id = $run
-                      AND status = 'failed';
+                      AND status = 'failed'
+                      AND (event_id IS NOT NULL OR trigger_id IS NULL);
                     """;
                 Add(update, "$token", Guid.NewGuid().ToString("N"));
                 Add(update, "$updated", Timestamp(now));

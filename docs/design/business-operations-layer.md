@@ -22,8 +22,14 @@ runs with `rule_runs` and `rule_run_actions`, claimed leases, idempotent
 exception work items, action permissions checked as the automation identity,
 mandatory `rule.action.executed` / `rule.action.denied` audit and best-effort
 `rule.run.failed` audit, and `/api/operations/automation-identity` plus
-`/api/operations/rule-runs` routes. P3.4-P3.5 remain planned backlog. Checked
-against `origin/main` at `e1e1136` (2026-12-22).
+`/api/operations/rule-runs` routes. P3.4 is implemented: time-trigger runtime
+state and `trigger_fires` in migration 10, the host timer loop (default 15s,
+valid 5-60s, `STORYFORGE_OPERATIONS_TIMER_SECONDS`), claimed leases with fencing,
+fixed/recurring/relative time triggers, bounded catch-up (`latest`/`skip`/`all`)
+with `trigger.slot_skipped`, bounded retry and manual retry, mandatory
+`trigger.changed` audit, and `PATCH /api/operations/triggers/{triggerId}` plus
+`POST /api/operations/triggers/{triggerId}/retry` routes. P3.5 remains planned
+backlog. Checked against `origin/main` at `b876ec6` (2026-12-22).
 
 ## How to read this document
 Labels mark the confidence and status of each statement:
@@ -605,10 +611,12 @@ P3.1 is implemented (event log, producer events, Events API and SSE stream,
 permission `operations.read`); P3.2 is implemented (versioned rule and trigger
 definitions, rule permissions, audit events and read-only dry-run tests); P3.3
 is implemented (automation identity designation, asynchronous event-triggered
-rule runs, action result tracking and retry). P3.4-P3.5 implement timers and the
-minimal UI. Rule evaluation is not part of write transactions; stored rules
-evaluate asynchronously against persisted events when their designated active
-automation identity is valid, and no timer loop exists yet.
+rule runs, action result tracking and retry); P3.4 is implemented (durable time
+trigger runtime, host timer loop with claims/leases/fencing, catch-up policies,
+relative references and retries). P3.5 implements the minimal UI. Rule evaluation
+is not part of write transactions; stored rules evaluate asynchronously against
+persisted events or due time slots when their designated active automation
+identity is valid.
 
 **Event model (Phase 3).** An append-only organization event log stores facts
 with stable dotted types. The initial registry covers existing Phase 1/2
@@ -1366,6 +1374,26 @@ status), indexed `next_due_at`, `last_fired_at`, catch-up policy and limit,
 retry policy, owner, state, claim owner/token/expiry, claimed slot and safe
 failure/skip summary. The Phase 3 decision record §4 owns the exact fields and
 limits.
+
+**P3.4 implemented:** migration 10 extends `triggers` with runtime state and
+adds `trigger_fires` with unique `(trigger_id, scheduled_for)`. Relative triggers
+accept an optional `referenceId` that binds the referenced work item or
+commitment; if it is absent, the target is inferred from literal action targets
+or condition subjects. A relative trigger with a missing reference at enable
+fails with `reference.missing` and a `trigger.failed` event. At evaluation a
+missing or changed reference compares against `scheduled_reference_at`; the
+rule run records `not_matched` with outcome `reference_skipped` and failure code
+`reference.missing` or `reference.changed`, and the trigger is cancelled without
+an exception work item. Stale lease reclaim rotates the fencing token, so an
+expired worker cannot commit rule run completion or actions. Retry backoff is
+`min(retry_base_seconds * 2^(attempts-1), 300)`; `action.denied` is not retried
+automatically, and an exhausted trigger can be retried manually. The timer loop
+runs once at host start and then on `STORYFORGE_OPERATIONS_TIMER_SECONDS`
+(default 15, valid 5-60). `PATCH /api/operations/triggers/{triggerId}` updates
+catch-up and retry settings and `POST /api/operations/triggers/{triggerId}/retry`
+requeues a failed time trigger; both routes require
+`operations.rules.manage`, an `Idempotency-Key`, optional `If-Match`, and write
+mandatory `trigger.changed` audit with rollback.
 
 The time trigger states are `scheduled` (waiting for next due time), `due`
 (claimed for evaluation), `running` (rule evaluation in progress), `succeeded`
@@ -2139,8 +2167,36 @@ Phase 3 gate status is recorded in §11.7.
   effects rolled back, and the workflow outbox request key
   `rule:{ruleRunId}:{actionIndex}` returns the existing outbox request rather
   than creating a second run request.
-- **Implementation pending:** P3.4-P3.5 are planned backlog in M12. No timer,
-  time-trigger evaluation or Phase 3 UI is implemented yet.
+- **P3.4 implemented:** migration 10 `operations_time_triggers` adds runtime
+  columns to `triggers` (`status`, `next_due_at`, `last_fired_at`,
+  `catch_up_policy`, `catch_up_limit`, `retry_max_attempts`,
+  `retry_base_seconds`, `attempt_count`, `failure_code`, `last_outcome`,
+  claim owner/time/slot/token/lease expiry, `scheduled_reference_at`, skipped
+  summary and `catch_up_remaining`) and the `trigger_fires` table with unique
+  `(trigger_id, scheduled_for)` in `operations.db`; fixed, repeat (interval >=60s
+  or weekly local time with an IANA zone, DST conversion policy applied) and
+  relative offset triggers on `commitment.due_at`,
+  `commitment.service_window_start`, `commitment.service_window_end` and
+  `work_item.due_at`; optional `referenceId` on relative trigger definitions
+  with inference from literal action targets or condition subjects; the
+  `OperationsTimerLoop` starts once at host start and polls on
+  `STORYFORGE_OPERATIONS_TIMER_SECONDS` (default 15, valid 5-60); bounded batch
+  claims in one immediate transaction with unique lease tokens, expired-lease
+  reclaim with token rotation (fencing), fire-key dedupe and first-future
+  `next_due_at` computation; catch-up policies `latest`, `skip` and bounded
+  `all` (limit 1-100) computed from the schedule without unbounded slot
+  scanning, with authoritative `trigger.slot_skipped` events; time runs
+  evaluate through the P3.3 engine and request workflow runs only through the
+  existing outbox with request key `rule:{ruleRunId}:{actionIndex}`; failures
+  mark trigger and rule run failed with an exception work item; bounded
+  automatic retry with exponential backoff and manual retry; action and
+  completion commits reject an expired lease even before reclaim;
+  `PATCH /api/operations/triggers/{triggerId}` and
+  `POST /api/operations/triggers/{triggerId}/retry` are human-only,
+  `operations.rules.manage`, idempotent, `ETag`/`If-Match` guarded and write
+  mandatory `trigger.changed` audit with rollback.
+- **Implementation pending:** P3.5 is planned backlog in M12. No Phase 3 UI is
+  implemented yet.
 - **Next gates:** Phase 4 and Phase 5 remain planned backlog with their gate
   reviews before implementation. Phases 6-7 remain uncommitted.
 

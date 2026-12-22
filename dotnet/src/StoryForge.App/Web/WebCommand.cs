@@ -833,6 +833,10 @@ public sealed class WebCommand
             rbac,
             auditTrail,
             store);
+        var timerLoop = new OperationsTimerLoop(
+            ruleRunner,
+            OperationsTimerLoop.ResolveInterval(
+                Environment.GetEnvironmentVariable("STORYFORGE_OPERATIONS_TIMER_SECONDS")));
         _ = OperationsEndpoints.Map(
             app,
             operationsStore,
@@ -953,6 +957,24 @@ public sealed class WebCommand
                     await ruleRunner.RunLoopAsync(
                             TimeSpan.FromMilliseconds(500),
                             app.Lifetime.ApplicationStopping)
+                        .ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    // Normal shutdown.
+                }
+                catch (Exception exception)
+                {
+                    RecordHostLoopFailure(store, exception);
+                }
+            },
+            app.Lifetime.ApplicationStopping);
+        _ = Task.Run(
+            async () =>
+            {
+                try
+                {
+                    await timerLoop.RunLoopAsync(app.Lifetime.ApplicationStopping)
                         .ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)

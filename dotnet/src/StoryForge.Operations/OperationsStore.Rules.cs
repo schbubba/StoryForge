@@ -97,22 +97,43 @@ public sealed partial class OperationsStore
                 description,
                 normalized,
                 now);
+            var newTriggerId = OperationsIds.NewTrigger();
+            var enabledForVersion = string.Equals(
+                current.Value.Status, RuleStates.Enabled, StringComparison.Ordinal);
             InsertTriggerRow(
                 connection,
                 transaction,
-                OperationsIds.NewTrigger(),
+                newTriggerId,
                 organizationId,
                 ruleId,
                 version,
                 normalized.Trigger!.Kind!,
-                string.Equals(current.Value.Status, RuleStates.Enabled, StringComparison.Ordinal),
+                enabledForVersion,
+                now);
+            InitializeTriggerSchedule(
+                connection,
+                transaction,
+                organizationId,
+                newTriggerId,
+                ruleId,
+                version,
+                normalized.Trigger!,
+                normalized.Actions ?? [],
+                normalized.Conditions ?? [],
+                enabledForVersion,
                 now);
             using (var disableOld = connection.CreateCommand())
             {
                 disableOld.Transaction = transaction;
                 disableOld.CommandText = """
                     UPDATE triggers
-                    SET enabled = 0, updated_at = $now
+                    SET enabled = 0,
+                        status = CASE WHEN status IN ('due', 'running')
+                            THEN 'cancelled' ELSE 'disabled' END,
+                        next_due_at = NULL,
+                        lease_token = NULL,
+                        lease_expires_at = NULL,
+                        updated_at = $now
                     WHERE organization_id = $organization AND rule_id = $rule
                       AND rule_version <> $version;
                     """;
@@ -210,6 +231,19 @@ public sealed partial class OperationsStore
                 Add(trigger, "$version", current.CurrentVersion);
                 trigger.ExecuteNonQuery();
             }
+
+            InitializeTriggerSchedule(
+                connection,
+                transaction,
+                organizationId,
+                current.Trigger.TriggerId,
+                ruleId,
+                current.CurrentVersion,
+                current.Trigger.Definition,
+                current.Actions,
+                current.Conditions,
+                enabled,
+                now);
 
             var updated = ReadRule(
                 connection, transaction, organizationId, ruleId, null)
@@ -321,10 +355,8 @@ public sealed partial class OperationsStore
         {
             using var connection = Open();
             using var command = connection.CreateCommand();
-            command.CommandText = """
-                SELECT t.trigger_id, t.organization_id, t.rule_id,
-                       t.rule_version, t.kind, t.enabled, t.created_at,
-                       t.updated_at, v.trigger_json
+            command.CommandText = $"""
+                SELECT {TriggerColumns}, v.trigger_json
                 FROM triggers t
                 JOIN rule_versions v
                   ON v.organization_id = t.organization_id
@@ -357,10 +389,8 @@ public sealed partial class OperationsStore
         {
             using var connection = Open();
             using var command = connection.CreateCommand();
-            command.CommandText = """
-                SELECT t.trigger_id, t.organization_id, t.rule_id,
-                       t.rule_version, t.kind, t.enabled, t.created_at,
-                       t.updated_at, v.trigger_json
+            command.CommandText = $"""
+                SELECT {TriggerColumns}, v.trigger_json
                 FROM triggers t
                 JOIN rule_versions v
                   ON v.organization_id = t.organization_id
@@ -731,6 +761,21 @@ public sealed partial class OperationsStore
             SetBusinessEventMaintenance(connection, transaction, true);
             try
             {
+                using (var fires = connection.CreateCommand())
+                {
+                    fires.Transaction = transaction;
+                    fires.CommandText = """
+                        DELETE FROM trigger_fires
+                        WHERE organization_id = $organization
+                          AND trigger_id IN (
+                              SELECT trigger_id FROM triggers
+                              WHERE organization_id = $organization AND rule_id = $rule);
+                        """;
+                    Add(fires, "$organization", organizationId);
+                    Add(fires, "$rule", ruleId);
+                    fires.ExecuteNonQuery();
+                }
+
                 using var trigger = connection.CreateCommand();
                 trigger.Transaction = transaction;
                 trigger.CommandText =
@@ -780,6 +825,23 @@ public sealed partial class OperationsStore
             SetBusinessEventMaintenance(connection, transaction, true);
             try
             {
+                using (var fires = connection.CreateCommand())
+                {
+                    fires.Transaction = transaction;
+                    fires.CommandText = """
+                        DELETE FROM trigger_fires
+                        WHERE organization_id = $organization
+                          AND trigger_id IN (
+                              SELECT trigger_id FROM triggers
+                              WHERE organization_id = $organization AND rule_id = $rule
+                                AND rule_version = $version);
+                        """;
+                    Add(fires, "$organization", organizationId);
+                    Add(fires, "$rule", ruleId);
+                    Add(fires, "$version", version);
+                    fires.ExecuteNonQuery();
+                }
+
                 using var trigger = connection.CreateCommand();
                 trigger.Transaction = transaction;
                 trigger.CommandText = """
@@ -826,6 +888,10 @@ public sealed partial class OperationsStore
                     SET enabled = (
                         SELECT CASE WHEN status = 'enabled' THEN 1 ELSE 0 END
                         FROM rules WHERE organization_id = $organization AND rule_id = $rule),
+                        status = CASE WHEN (
+                            SELECT status FROM rules
+                            WHERE organization_id = $organization AND rule_id = $rule) = 'enabled'
+                            THEN 'scheduled' ELSE 'disabled' END,
                         updated_at = $updated
                     WHERE organization_id = $organization AND rule_id = $rule
                       AND rule_version = $version;
@@ -995,10 +1061,10 @@ public sealed partial class OperationsStore
         command.CommandText = """
             INSERT INTO triggers (
                 trigger_id, organization_id, rule_id, rule_version, kind,
-                enabled, created_at, updated_at)
+                enabled, status, created_at, updated_at)
             VALUES (
                 $trigger, $organization, $rule, $version, $kind,
-                $enabled, $now, $now);
+                $enabled, $status, $now, $now);
             """;
         Add(command, "$trigger", triggerId);
         Add(command, "$organization", organizationId);
@@ -1006,6 +1072,7 @@ public sealed partial class OperationsStore
         Add(command, "$version", ruleVersion);
         Add(command, "$kind", kind);
         Add(command, "$enabled", enabled ? 1 : 0);
+        Add(command, "$status", enabled ? TriggerStatuses.Scheduled : TriggerStatuses.Disabled);
         Add(command, "$now", Timestamp(now));
         command.ExecuteNonQuery();
     }
@@ -1129,34 +1196,27 @@ public sealed partial class OperationsStore
     {
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = """
-            SELECT trigger_id, kind, enabled, created_at, updated_at
-            FROM triggers
-            WHERE organization_id = $organization AND rule_id = $rule
-              AND rule_version = $version;
+        command.CommandText = $"""
+            SELECT {TriggerColumns}
+            FROM triggers t
+            WHERE t.organization_id = $organization AND t.rule_id = $rule
+              AND t.rule_version = $version;
             """;
         Add(command, "$organization", organizationId);
         Add(command, "$rule", ruleId);
         Add(command, "$version", ruleVersion);
         using var reader = command.ExecuteReader();
-        if (!reader.Read())
-        {
-            return null;
-        }
-
-        return new RuleTriggerRecord(
-            reader.GetString(0),
-            organizationId,
-            ruleId,
-            ruleVersion,
-            reader.GetString(1),
-            reader.GetInt64(2) != 0,
-            ParseTrigger(versionData.TriggerJson),
-            ParseTimestamp(reader.GetString(3)),
-            ParseTimestamp(reader.GetString(4)));
+        return reader.Read()
+            ? ReadTriggerRecord(reader, ParseTrigger(versionData.TriggerJson))
+            : null;
     }
 
     private static RuleTriggerRecord ReadTriggerRecord(SqliteDataReader reader) =>
+        ReadTriggerRecord(reader, ParseTrigger(reader.GetString(28)));
+
+    private static RuleTriggerRecord ReadTriggerRecord(
+        SqliteDataReader reader,
+        RuleTriggerDefinition definition) =>
         new(
             reader.GetString(0),
             reader.GetString(1),
@@ -1164,9 +1224,29 @@ public sealed partial class OperationsStore
             reader.GetInt32(3),
             reader.GetString(4),
             reader.GetInt64(5) != 0,
-            ParseTrigger(reader.GetString(8)),
+            definition,
             ParseTimestamp(reader.GetString(6)),
-            ParseTimestamp(reader.GetString(7)));
+            ParseTimestamp(reader.GetString(7)),
+            reader.GetString(8),
+            reader.IsDBNull(9) ? null : ParseTimestamp(reader.GetString(9)),
+            reader.IsDBNull(10) ? null : ParseTimestamp(reader.GetString(10)),
+            reader.GetString(11),
+            reader.GetInt32(12),
+            reader.GetInt32(13),
+            reader.GetInt32(14),
+            reader.GetInt32(15),
+            reader.IsDBNull(16) ? null : reader.GetString(16),
+            reader.IsDBNull(17) ? null : reader.GetString(17),
+            reader.IsDBNull(18) ? null : reader.GetString(18),
+            reader.IsDBNull(19) ? null : ParseTimestamp(reader.GetString(19)),
+            reader.IsDBNull(20) ? null : ParseTimestamp(reader.GetString(20)),
+            reader.IsDBNull(21) ? null : reader.GetString(21),
+            reader.IsDBNull(22) ? null : ParseTimestamp(reader.GetString(22)),
+            reader.IsDBNull(23) ? null : ParseTimestamp(reader.GetString(23)),
+            reader.GetInt32(24),
+            reader.IsDBNull(25) ? null : ParseTimestamp(reader.GetString(25)),
+            reader.IsDBNull(26) ? null : ParseTimestamp(reader.GetString(26)),
+            reader.GetInt32(27));
 
     private static RuleTriggerDefinition ParseTrigger(string json)
     {
