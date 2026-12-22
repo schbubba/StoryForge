@@ -14,7 +14,19 @@ public sealed partial class OperationsStore
             ["artifact"] = new(
                 ["evidence", "fulfills", "artifact_of", "produced_by"],
                 StringComparer.Ordinal),
+            ["work_item"] = new(
+                ["tracks", "evidence", "depends_on", "follow_up", "related"],
+                StringComparer.Ordinal),
+            ["operation"] = new(
+                ["depends_on", "blocks", "follow_up", "related"],
+                StringComparer.Ordinal),
         };
+
+    private const string LinkColumns = """
+        organization_id, link_id, operation_id, source_type, source_id,
+        target_type, target_id, relation, created_by_user_id, created_at,
+        target_version
+        """;
 
     public OperationLinkMutationResult? CreateOperationLink(
         string organizationId,
@@ -24,22 +36,87 @@ public sealed partial class OperationsStore
         string targetId,
         string? createdByUserId,
         OperationsActor actor,
+        DateTimeOffset now,
+        int? targetVersion = null) =>
+        CreateLink(
+            organizationId,
+            "operation",
+            operationId,
+            operationId,
+            relation,
+            targetType,
+            targetId,
+            targetVersion,
+            createdByUserId,
+            actor,
+            now);
+
+    public OperationLinkMutationResult? CreateWorkItemLink(
+        string organizationId,
+        string workItemId,
+        string relation,
+        string targetType,
+        string targetId,
+        string? createdByUserId,
+        OperationsActor actor,
+        DateTimeOffset now,
+        int? targetVersion = null) =>
+        CreateLink(
+            organizationId,
+            "work_item",
+            workItemId,
+            null,
+            relation,
+            targetType,
+            targetId,
+            targetVersion,
+            createdByUserId,
+            actor,
+            now);
+
+    private OperationLinkMutationResult? CreateLink(
+        string organizationId,
+        string sourceType,
+        string sourceId,
+        string? owningOperationId,
+        string relation,
+        string targetType,
+        string targetId,
+        int? targetVersion,
+        string? createdByUserId,
+        OperationsActor actor,
         DateTimeOffset now)
     {
         RequireOrganization(organizationId);
-        RequireIdentifier(operationId, "operationId");
+        RequireIdentifier(sourceId, sourceType == "operation" ? "operationId" : "workItemId");
         var (cleanTargetType, cleanTargetId, cleanRelation) = NormalizeOperationLinkInput(
             relation,
             targetType,
             targetId);
+        var cleanVersion = NormalizeLinkTargetVersion(cleanTargetType, targetVersion);
         var cleanCreator = OptionalIdentifier(createdByUserId, "createdByUserId");
         lock (_gate)
         {
             using var connection = Open();
             using var transaction = connection.BeginTransaction(deferred: false);
-            if (ReadOperationRow(connection, transaction, organizationId, operationId) is null)
+            if (owningOperationId is not null
+                && ReadOperationRow(connection, transaction, organizationId, owningOperationId) is null)
             {
                 return null;
+            }
+
+            if (owningOperationId is null)
+            {
+                owningOperationId = ReadWorkItemOperationId(
+                    connection,
+                    transaction,
+                    organizationId,
+                    sourceId);
+                if (owningOperationId is null
+                    && !LinkWorkItemExists(connection, transaction, organizationId, sourceId))
+                {
+                    return null;
+                }
             }
 
             using (var duplicate = connection.CreateCommand())
@@ -47,15 +124,19 @@ public sealed partial class OperationsStore
                 duplicate.Transaction = transaction;
                 duplicate.CommandText = """
                     SELECT 1 FROM operation_links
-                    WHERE organization_id = $organization AND operation_id = $operation
+                    WHERE organization_id = $organization
+                      AND source_type = $sourceType AND source_id = $sourceId
                       AND target_type = $targetType AND target_id = $targetId
-                      AND relation = $relation;
+                      AND relation = $relation
+                      AND COALESCE(target_version, 0) = COALESCE($targetVersion, 0);
                     """;
                 Add(duplicate, "$organization", organizationId);
-                Add(duplicate, "$operation", operationId);
+                Add(duplicate, "$sourceType", sourceType);
+                Add(duplicate, "$sourceId", sourceId);
                 Add(duplicate, "$targetType", cleanTargetType);
                 Add(duplicate, "$targetId", cleanTargetId);
                 Add(duplicate, "$relation", cleanRelation);
+                Add(duplicate, "$targetVersion", cleanVersion);
                 if (duplicate.ExecuteScalar() is not null)
                 {
                     throw new OperationsConflictException("This operation link already exists.");
@@ -69,77 +150,107 @@ public sealed partial class OperationsStore
                 command.CommandText = """
                     INSERT INTO operation_links (
                         organization_id, link_id, operation_id, source_type, source_id,
-                        target_type, target_id, relation, created_by_user_id, created_at)
+                        target_type, target_id, target_version, relation,
+                        created_by_user_id, created_at)
                     VALUES (
-                        $organization, $link, $operation, 'operation', $operation,
-                        $targetType, $targetId, $relation, $createdBy, $created);
+                        $organization, $link, $operation, $sourceType, $sourceId,
+                        $targetType, $targetId, $targetVersion, $relation,
+                        $createdBy, $created);
                     """;
                 Add(command, "$organization", organizationId);
                 Add(command, "$link", linkId);
-                Add(command, "$operation", operationId);
+                Add(command, "$operation", owningOperationId);
+                Add(command, "$sourceType", sourceType);
+                Add(command, "$sourceId", sourceId);
                 Add(command, "$targetType", cleanTargetType);
                 Add(command, "$targetId", cleanTargetId);
+                Add(command, "$targetVersion", cleanVersion);
                 Add(command, "$relation", cleanRelation);
                 Add(command, "$createdBy", cleanCreator);
                 Add(command, "$created", Timestamp(now));
                 command.ExecuteNonQuery();
             }
 
-            var timelineId = InsertTimeline(
-                connection,
-                transaction,
-                organizationId,
-                operationId,
-                "link",
-                linkId,
-                "operation.link.created",
-                actor,
-                "operation.link.created",
-                new Dictionary<string, object?>
-                {
-                    ["sourceType"] = "operation",
-                    ["sourceId"] = operationId,
-                    ["targetType"] = cleanTargetType,
-                    ["targetId"] = cleanTargetId,
-                    ["relation"] = cleanRelation,
-                },
-                now);
+            string? timelineId = null;
+            var metadata = new Dictionary<string, object?>
+            {
+                ["sourceType"] = sourceType,
+                ["sourceId"] = sourceId,
+                ["targetType"] = cleanTargetType,
+                ["targetId"] = cleanTargetId,
+                ["relation"] = cleanRelation,
+            };
+            if (cleanVersion is not null)
+            {
+                metadata["targetVersion"] = cleanVersion;
+            }
+
+            if (owningOperationId is not null)
+            {
+                timelineId = InsertTimeline(
+                    connection,
+                    transaction,
+                    organizationId,
+                    owningOperationId,
+                    "link",
+                    linkId,
+                    "operation.link.created",
+                    actor,
+                    "operation.link.created",
+                    metadata,
+                    now);
+            }
+
             transaction.Commit();
             return new OperationLinkMutationResult(
                 new OperationLinkRecord(
                     organizationId,
                     linkId,
-                    operationId,
-                    "operation",
-                    operationId,
+                    owningOperationId,
+                    sourceType,
+                    sourceId,
                     cleanTargetType,
                     cleanTargetId,
                     cleanRelation,
                     cleanCreator,
-                    now),
+                    now,
+                    cleanVersion),
                 timelineId);
         }
     }
 
     public IReadOnlyList<OperationLinkRecord> ListOperationLinks(
         string organizationId,
-        string operationId)
+        string operationId) =>
+        ListLinks(organizationId, "operation", operationId, "operationId");
+
+    public IReadOnlyList<OperationLinkRecord> ListWorkItemLinks(
+        string organizationId,
+        string workItemId) =>
+        ListLinks(organizationId, "work_item", workItemId, "workItemId");
+
+    private IReadOnlyList<OperationLinkRecord> ListLinks(
+        string organizationId,
+        string sourceType,
+        string sourceId,
+        string parameterName)
     {
         RequireOrganization(organizationId);
-        RequireIdentifier(operationId, "operationId");
+        RequireIdentifier(sourceId, parameterName);
         lock (_gate)
         {
             using var connection = Open();
             using var command = connection.CreateCommand();
-            command.CommandText = """
-                SELECT organization_id, link_id, operation_id, source_type, source_id,
-                       target_type, target_id, relation, created_by_user_id, created_at
+            command.CommandText = $"""
+                SELECT {LinkColumns}
                 FROM operation_links
-                WHERE organization_id = $organization AND operation_id = $operation
+                WHERE organization_id = $organization
+                  AND source_type = $sourceType AND source_id = $sourceId
                 ORDER BY created_at, link_id;
                 """;
             Add(command, "$organization", organizationId);
-            Add(command, "$operation", operationId);
+            Add(command, "$sourceType", sourceType);
+            Add(command, "$sourceId", sourceId);
             using var reader = command.ExecuteReader();
             var links = new List<OperationLinkRecord>();
             while (reader.Read())
@@ -157,17 +268,42 @@ public sealed partial class OperationsStore
         string linkId,
         string? reasonCode,
         OperationsActor actor,
+        DateTimeOffset now) =>
+        RemoveLink(organizationId, "operation", operationId, linkId, reasonCode, actor, now);
+
+    public OperationLinkRemovalResult? RemoveWorkItemLink(
+        string organizationId,
+        string workItemId,
+        string linkId,
+        string? reasonCode,
+        OperationsActor actor,
+        DateTimeOffset now) =>
+        RemoveLink(organizationId, "work_item", workItemId, linkId, reasonCode, actor, now);
+
+    private OperationLinkRemovalResult? RemoveLink(
+        string organizationId,
+        string sourceType,
+        string sourceId,
+        string linkId,
+        string? reasonCode,
+        OperationsActor actor,
         DateTimeOffset now)
     {
         RequireOrganization(organizationId);
-        RequireIdentifier(operationId, "operationId");
+        RequireIdentifier(sourceId, sourceType == "operation" ? "operationId" : "workItemId");
         RequireIdentifier(linkId, "linkId");
         var reason = OperationsDefinitionValidator.OptionalSafeToken(reasonCode, "reasonCode");
         lock (_gate)
         {
             using var connection = Open();
             using var transaction = connection.BeginTransaction(deferred: false);
-            var link = ReadLinkRow(connection, transaction, organizationId, operationId, linkId);
+            var link = ReadLinkRow(
+                connection,
+                transaction,
+                organizationId,
+                sourceType,
+                sourceId,
+                linkId);
             if (link is null)
             {
                 return null;
@@ -178,11 +314,13 @@ public sealed partial class OperationsStore
                 command.Transaction = transaction;
                 command.CommandText = """
                     DELETE FROM operation_links
-                    WHERE organization_id = $organization AND operation_id = $operation
+                    WHERE organization_id = $organization
+                      AND source_type = $sourceType AND source_id = $sourceId
                       AND link_id = $link;
                     """;
                 Add(command, "$organization", organizationId);
-                Add(command, "$operation", operationId);
+                Add(command, "$sourceType", sourceType);
+                Add(command, "$sourceId", sourceId);
                 Add(command, "$link", linkId);
                 command.ExecuteNonQuery();
             }
@@ -195,23 +333,33 @@ public sealed partial class OperationsStore
                 ["targetId"] = link.TargetId,
                 ["relation"] = link.Relation,
             };
+            if (link.TargetVersion is not null)
+            {
+                metadata["targetVersion"] = link.TargetVersion;
+            }
+
             if (reason is not null)
             {
                 metadata["reasonCode"] = reason;
             }
 
-            var timelineId = InsertTimeline(
-                connection,
-                transaction,
-                organizationId,
-                operationId,
-                "link",
-                linkId,
-                "operation.link.removed",
-                actor,
-                "operation.link.removed",
-                metadata,
-                now);
+            string? timelineId = null;
+            if (link.OperationId is not null)
+            {
+                timelineId = InsertTimeline(
+                    connection,
+                    transaction,
+                    organizationId,
+                    link.OperationId,
+                    "link",
+                    linkId,
+                    "operation.link.removed",
+                    actor,
+                    "operation.link.removed",
+                    metadata,
+                    now);
+            }
+
             transaction.Commit();
             return new OperationLinkRemovalResult(link, timelineId);
         }
@@ -268,24 +416,61 @@ public sealed partial class OperationsStore
         }
     }
 
-    private static OperationLinkRecord? ReadLinkRow(
+    private static string? ReadWorkItemOperationId(
         SqliteConnection connection,
-        SqliteTransaction? transaction,
+        SqliteTransaction transaction,
         string organizationId,
-        string operationId,
-        string linkId)
+        string workItemId)
     {
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
-            SELECT organization_id, link_id, operation_id, source_type, source_id,
-                   target_type, target_id, relation, created_by_user_id, created_at
+            SELECT operation_id FROM work_items
+            WHERE organization_id = $organization AND work_item_id = $id;
+            """;
+        Add(command, "$organization", organizationId);
+        Add(command, "$id", workItemId);
+        var value = command.ExecuteScalar();
+        return value is null or DBNull ? null : value as string;
+    }
+
+    private static bool LinkWorkItemExists(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string organizationId,
+        string workItemId)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT 1 FROM work_items
+            WHERE organization_id = $organization AND work_item_id = $id;
+            """;
+        Add(command, "$organization", organizationId);
+        Add(command, "$id", workItemId);
+        return command.ExecuteScalar() is not null;
+    }
+
+    private static OperationLinkRecord? ReadLinkRow(
+        SqliteConnection connection,
+        SqliteTransaction? transaction,
+        string organizationId,
+        string sourceType,
+        string sourceId,
+        string linkId)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"""
+            SELECT {LinkColumns}
             FROM operation_links
-            WHERE organization_id = $organization AND operation_id = $operation
+            WHERE organization_id = $organization
+              AND source_type = $sourceType AND source_id = $sourceId
               AND link_id = $link;
             """;
         Add(command, "$organization", organizationId);
-        Add(command, "$operation", operationId);
+        Add(command, "$sourceType", sourceType);
+        Add(command, "$sourceId", sourceId);
         Add(command, "$link", linkId);
         using var reader = command.ExecuteReader();
         return reader.Read() ? ReadLink(reader) : null;
@@ -295,14 +480,15 @@ public sealed partial class OperationsStore
         new(
             reader.GetString(0),
             reader.GetString(1),
-            reader.GetString(2),
+            reader.IsDBNull(2) ? null : reader.GetString(2),
             reader.GetString(3),
             reader.GetString(4),
             reader.GetString(5),
             reader.GetString(6),
             reader.GetString(7),
             reader.IsDBNull(8) ? null : reader.GetString(8),
-            ParseTimestamp(reader.GetString(9)));
+            ParseTimestamp(reader.GetString(9)),
+            reader.IsDBNull(10) ? null : reader.GetInt32(10));
 
     private static void InsertLinkRow(
         SqliteConnection connection,
@@ -314,10 +500,12 @@ public sealed partial class OperationsStore
         command.CommandText = """
             INSERT INTO operation_links (
                 organization_id, link_id, operation_id, source_type, source_id,
-                target_type, target_id, relation, created_by_user_id, created_at)
+                target_type, target_id, target_version, relation,
+                created_by_user_id, created_at)
             VALUES (
                 $organization, $link, $operation, $sourceType, $sourceId,
-                $targetType, $targetId, $relation, $createdBy, $created);
+                $targetType, $targetId, $targetVersion, $relation,
+                $createdBy, $created);
             """;
         Add(command, "$organization", link.OrganizationId);
         Add(command, "$link", link.LinkId);
@@ -326,6 +514,7 @@ public sealed partial class OperationsStore
         Add(command, "$sourceId", link.SourceId);
         Add(command, "$targetType", link.TargetType);
         Add(command, "$targetId", link.TargetId);
+        Add(command, "$targetVersion", link.TargetVersion);
         Add(command, "$relation", link.Relation);
         Add(command, "$createdBy", link.CreatedByUserId);
         Add(command, "$created", Timestamp(link.CreatedAt));
@@ -341,7 +530,7 @@ public sealed partial class OperationsStore
         if (!LinkRelations.ContainsKey(cleanTargetType))
         {
             throw new OperationsValidationException(
-                "targetType must be project, run or artifact for Phase 1.");
+                "targetType must be project, run, artifact, work_item or operation.");
         }
 
         var cleanRelation = RequireLinkRelation(relation, cleanTargetType);
@@ -352,6 +541,30 @@ public sealed partial class OperationsStore
         }
 
         return (cleanTargetType, cleanTargetId, cleanRelation);
+    }
+
+    public static int? NormalizeLinkTargetVersion(string? targetType, int? targetVersion)
+    {
+        var cleanTarget = targetType?.Trim() ?? string.Empty;
+        if (targetVersion is not null && targetVersion <= 0)
+        {
+            throw new OperationsValidationException(
+                "targetVersion must be a positive integer.");
+        }
+
+        if (cleanTarget == "artifact" && targetVersion is null)
+        {
+            throw new OperationsValidationException(
+                "targetVersion is required for artifact links.");
+        }
+
+        if (targetVersion is not null && cleanTarget is not "artifact" and not "work_item")
+        {
+            throw new OperationsValidationException(
+                "targetVersion is only supported for artifact and work_item links.");
+        }
+
+        return targetVersion;
     }
 
     private static string RequireLinkRelation(string? relation, string? targetType)
@@ -366,7 +579,7 @@ public sealed partial class OperationsStore
         if (!LinkRelations.TryGetValue(cleanTarget, out var allowed))
         {
             throw new OperationsValidationException(
-                "targetType must be project, run or artifact for Phase 1.");
+                "targetType must be project, run, artifact, work_item or operation.");
         }
 
         if (!allowed.Contains(cleanRelation))

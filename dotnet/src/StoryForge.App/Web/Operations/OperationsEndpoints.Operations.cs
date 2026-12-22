@@ -347,7 +347,14 @@ internal static partial class OperationsEndpoints
                     relation,
                     targetType,
                     targetId);
-                if (!resolver.TargetExists(scope, normalized.TargetType, normalized.TargetId))
+                var targetVersion = OperationsStore.NormalizeLinkTargetVersion(
+                    normalized.TargetType,
+                    OperationsEndpointSupport.OptionalInt(body, "targetVersion"));
+                if (!resolver.TargetExists(
+                        scope,
+                        normalized.TargetType,
+                        normalized.TargetId,
+                        targetVersion))
                 {
                     return OperationsProblems.NotFound(
                         context,
@@ -364,13 +371,28 @@ internal static partial class OperationsEndpoints
                     normalized.TargetId,
                     actor.Id,
                     actor,
-                    DateTimeOffset.UtcNow);
+                    DateTimeOffset.UtcNow,
+                    targetVersion);
                 if (result is null)
                 {
                     return OperationsProblems.NotFound(context, "operation", operationId);
                 }
 
                 var link = result.Link;
+                var metadata = new Dictionary<string, object?>
+                {
+                    ["linkId"] = link.LinkId,
+                    ["sourceType"] = link.SourceType,
+                    ["sourceId"] = link.SourceId,
+                    ["targetType"] = link.TargetType,
+                    ["targetId"] = link.TargetId,
+                    ["relation"] = link.Relation,
+                };
+                if (link.TargetVersion is not null)
+                {
+                    metadata["targetVersion"] = link.TargetVersion;
+                }
+
                 audit.RecordMandatory(
                     context,
                     new OperationsAuditEvent(
@@ -379,15 +401,7 @@ internal static partial class OperationsEndpoints
                         "link",
                         "operation_link",
                         link.LinkId,
-                        new Dictionary<string, object?>
-                        {
-                            ["linkId"] = link.LinkId,
-                            ["sourceType"] = link.SourceType,
-                            ["sourceId"] = link.SourceId,
-                            ["targetType"] = link.TargetType,
-                            ["targetId"] = link.TargetId,
-                            ["relation"] = link.Relation,
-                        }),
+                        metadata),
                     rollback: () => store.DeleteCreatedOperationLink(
                         scope.OrganizationId,
                         link.LinkId,
@@ -453,6 +467,11 @@ internal static partial class OperationsEndpoints
                     ["targetId"] = previous.TargetId,
                     ["relation"] = previous.Relation,
                 };
+                if (previous.TargetVersion is not null)
+                {
+                    metadata["targetVersion"] = previous.TargetVersion;
+                }
+
                 if (!string.IsNullOrWhiteSpace(reasonCode))
                 {
                     metadata["reasonCode"] = reasonCode.Trim();

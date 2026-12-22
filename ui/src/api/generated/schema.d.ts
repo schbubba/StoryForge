@@ -2859,6 +2859,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/operations/{operationId}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Request a workflow run for an operation and store the run link */
+        post: operations["startOperationRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/operations/{operationId}/links": {
         parameters: {
             query?: never;
@@ -3242,6 +3259,41 @@ export interface paths {
         post?: never;
         /** Remove a depends_on dependency */
         delete: operations["removeWorkItemDependency"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operations/work-items/{workItemId}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List reference-only links for a work item */
+        get: operations["listWorkItemLinks"];
+        put?: never;
+        /** Create a reference-only link for a work item */
+        post: operations["createWorkItemLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operations/work-items/{workItemId}/links/{linkId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a reference-only link for a work item */
+        delete: operations["removeWorkItemLink"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3635,10 +3687,15 @@ export interface components {
             connections?: {
                 [key: string]: string;
             } | null;
+            /** @description Optional durable request key, unique per organization. A repeat returns the existing run. */
+            requestKey?: string | null;
         };
         WorkflowRunStartResponse: {
             runId: string;
             status: string;
+            requestKey?: string | null;
+            /** @description True when an existing run was returned for the request key. */
+            reused?: boolean;
         };
         WorkflowRunSummary: {
             runId: string;
@@ -3657,6 +3714,7 @@ export interface components {
             executingAgentName?: string | null;
             executingAgentInstructionRevision?: number | null;
             executingAgentInstructionSha256?: string | null;
+            requestKey?: string | null;
         };
         WorkflowRunStep: {
             stepId: string;
@@ -3740,6 +3798,7 @@ export interface components {
             executingAgentName?: string | null;
             executingAgentInstructionRevision?: number | null;
             executingAgentInstructionSha256?: string | null;
+            requestKey?: string | null;
         };
         WorkflowRunArtifact: {
             stepId: string;
@@ -4982,11 +5041,13 @@ export interface components {
         OperationLink: {
             organizationId: string;
             linkId: string;
-            operationId: string;
+            operationId: string | null;
             sourceType: string;
             sourceId: string;
             targetType: string;
             targetId: string;
+            /** @description Artifact or work item version for a reference-only link. */
+            targetVersion?: number | null;
             relation: string;
             createdByUserId?: string | null;
             /** Format: date-time */
@@ -4995,8 +5056,33 @@ export interface components {
         OperationLinkCreateRequest: {
             relation: string;
             /** @enum {string} */
-            targetType: "project" | "run" | "artifact";
+            targetType: "project" | "run" | "artifact" | "work_item" | "operation";
             targetId: string;
+            /** @description Required positive version for artifact links; optional positive version for work_item links. */
+            targetVersion?: number | null;
+        };
+        OperationRunStartRequest: {
+            workflowId: string;
+            version: string;
+            /** @description Project for the run; defaults to the operation project context link. */
+            projectId?: string | null;
+            inputs?: {
+                [key: string]: unknown;
+            } | null;
+            provider?: string | null;
+            model?: string | null;
+            connections?: {
+                [key: string]: string;
+            } | null;
+            /** @description Optional durable request key. A repeat returns and links the existing run. */
+            requestKey?: string | null;
+        };
+        OperationRunStart: {
+            runId: string;
+            status: string;
+            requestKey?: string | null;
+            reused: boolean;
+            link: components["schemas"]["OperationLink"];
         };
         OperationTimelineEntry: {
             /** Format: int64 */
@@ -5020,6 +5106,7 @@ export interface components {
             type: string;
             id: string;
             relation?: string | null;
+            version?: number | null;
         };
         Party: {
             partyId: string;
@@ -13922,6 +14009,88 @@ export interface operations {
             };
         };
     };
+    startOperationRun: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                operationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OperationRunStartRequest"];
+            };
+        };
+        responses: {
+            /** @description The run was queued or the existing run was returned and linked. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationRunStart"];
+                };
+            };
+            /** @description Invalid request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Not permitted. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Conflict. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Audit store unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+        };
+    };
     listOperationLinks: {
         parameters: {
             query?: never;
@@ -17001,6 +17170,220 @@ export interface operations {
             };
             /** @description The If-Match value is stale. */
             412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Audit store unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+        };
+    };
+    listWorkItemLinks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workItemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Work item links. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["OperationLink"][];
+                    };
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Not permitted. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Audit store unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+        };
+    };
+    createWorkItemLink: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                workItemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OperationLinkCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Link created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationLink"];
+                };
+            };
+            /** @description Invalid request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Not permitted. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Conflict. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Audit store unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+        };
+    };
+    removeWorkItemLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workItemId: string;
+                linkId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    reasonCode?: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description Link removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Not permitted. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Not found. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

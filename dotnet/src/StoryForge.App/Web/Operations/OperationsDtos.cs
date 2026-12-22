@@ -44,7 +44,8 @@ internal sealed record OperationRecordDto(
 internal sealed record OperationTimelineLinkDto(
     string Type,
     string Id,
-    string? Relation);
+    string? Relation,
+    int? Version = null);
 
 internal sealed record OperationTimelineEntryDto(
     long Sequence,
@@ -152,7 +153,7 @@ internal static class OperationsDtoMapper
         JsonElement metadata)
     {
         var links = new List<OperationTimelineLinkDto>();
-        void Add(string? type, string? id, string? relation = null)
+        void Add(string? type, string? id, string? relation = null, int? version = null)
         {
             if (string.IsNullOrWhiteSpace(type) || string.IsNullOrWhiteSpace(id))
             {
@@ -166,7 +167,7 @@ internal static class OperationsDtoMapper
                 return;
             }
 
-            links.Add(new OperationTimelineLinkDto(type, id, relation));
+            links.Add(new OperationTimelineLinkDto(type, id, relation, version));
         }
 
         string? Text(string name) =>
@@ -174,6 +175,14 @@ internal static class OperationsDtoMapper
             && metadata.TryGetProperty(name, out var value)
             && value.ValueKind == JsonValueKind.String
                 ? value.GetString()
+                : null;
+
+        int? Number(string name) =>
+            metadata.ValueKind == JsonValueKind.Object
+            && metadata.TryGetProperty(name, out var value)
+            && value.ValueKind == JsonValueKind.Number
+            && value.TryGetInt32(out var number)
+                ? number
                 : null;
 
         Add("operation", entry.OperationId);
@@ -190,7 +199,7 @@ internal static class OperationsDtoMapper
         Add("party", Text("partyId"));
         Add("queue", Text("queueId"));
         Add("team", Text("teamId"));
-        Add(Text("targetType"), Text("targetId"), Text("relation"));
+        Add(Text("targetType"), Text("targetId"), Text("relation"), Number("targetVersion"));
         return links;
     }
 

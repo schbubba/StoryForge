@@ -8754,6 +8754,115 @@
         }
       }
     },
+    "/api/operations/{operationId}/runs": {
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "startOperationRun",
+        "summary": "Request a workflow run for an operation and store the run link",
+        "parameters": [
+          {
+            "name": "operationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OperationRunStartRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The run was queued or the existing run was returned and linked.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationRunStart"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Audit store unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/operations/{operationId}/links": {
       "get": {
         "tags": [
@@ -12977,6 +13086,293 @@
         }
       }
     },
+    "/api/operations/work-items/{workItemId}/links": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "listWorkItemLinks",
+        "summary": "List reference-only links for a work item",
+        "parameters": [
+          {
+            "name": "workItemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Work item links.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "items"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/OperationLink"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Audit store unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "createWorkItemLink",
+        "summary": "Create a reference-only link for a work item",
+        "parameters": [
+          {
+            "name": "workItemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OperationLinkCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Link created.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationLink"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Audit store unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/operations/work-items/{workItemId}/links/{linkId}": {
+      "delete": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "removeWorkItemLink",
+        "summary": "Remove a reference-only link for a work item",
+        "parameters": [
+          {
+            "name": "workItemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "linkId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reasonCode": {
+                    "type": "string",
+                    "nullable": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Link removed."
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Audit store unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/operations/work-items/{workItemId}/decisions": {
       "get": {
         "tags": [
@@ -14618,6 +15014,12 @@
             "additionalProperties": { "type": "string" },
             "nullable": true,
             "description": "Optional service kind to connection id selections."
+          },
+          "requestKey": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 128,
+            "description": "Optional durable request key, unique per organization. A repeat returns the existing run."
           }
         }
       },
@@ -14633,6 +15035,14 @@
           },
           "status": {
             "type": "string"
+          },
+          "requestKey": {
+            "type": "string",
+            "nullable": true
+          },
+          "reused": {
+            "type": "boolean",
+            "description": "True when an existing run was returned for the request key."
           }
         }
       },
@@ -14697,6 +15107,10 @@
             "nullable": true
           },
           "executingAgentInstructionSha256": {
+            "type": "string",
+            "nullable": true
+          },
+          "requestKey": {
             "type": "string",
             "nullable": true
           }
@@ -14976,6 +15390,10 @@
             "nullable": true
           },
           "executingAgentInstructionSha256": {
+            "type": "string",
+            "nullable": true
+          },
+          "requestKey": {
             "type": "string",
             "nullable": true
           }
@@ -18164,7 +18582,8 @@
             "type": "string"
           },
           "operationId": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
           },
           "sourceType": {
             "type": "string"
@@ -18177,6 +18596,11 @@
           },
           "targetId": {
             "type": "string"
+          },
+          "targetVersion": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Artifact or work item version for a reference-only link."
           },
           "relation": {
             "type": "string"
@@ -18207,11 +18631,91 @@
             "enum": [
               "project",
               "run",
-              "artifact"
+              "artifact",
+              "work_item",
+              "operation"
             ]
           },
           "targetId": {
             "type": "string"
+          },
+          "targetVersion": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Required positive version for artifact links; optional positive version for work_item links."
+          }
+        }
+      },
+      "OperationRunStartRequest": {
+        "type": "object",
+        "required": [
+          "workflowId",
+          "version"
+        ],
+        "properties": {
+          "workflowId": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string",
+            "nullable": true,
+            "description": "Project for the run; defaults to the operation project context link."
+          },
+          "inputs": {
+            "type": "object",
+            "additionalProperties": true,
+            "nullable": true
+          },
+          "provider": {
+            "type": "string",
+            "nullable": true
+          },
+          "model": {
+            "type": "string",
+            "nullable": true
+          },
+          "connections": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "nullable": true
+          },
+          "requestKey": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 128,
+            "description": "Optional durable request key. A repeat returns and links the existing run."
+          }
+        }
+      },
+      "OperationRunStart": {
+        "type": "object",
+        "required": [
+          "runId",
+          "status",
+          "reused",
+          "link"
+        ],
+        "properties": {
+          "runId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "requestKey": {
+            "type": "string",
+            "nullable": true
+          },
+          "reused": {
+            "type": "boolean"
+          },
+          "link": {
+            "$ref": "#/components/schemas/OperationLink"
           }
         }
       },
@@ -18291,6 +18795,10 @@
           },
           "relation": {
             "type": "string",
+            "nullable": true
+          },
+          "version": {
+            "type": "integer",
             "nullable": true
           }
         }

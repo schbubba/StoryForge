@@ -73,13 +73,16 @@ public sealed class OperationsDomainTests
         Assert.Throws<SqliteException>(() => tamperDisabled.ExecuteNonQuery());
 
         store.Initialize();
-        Assert.Equal(4, store.AppliedMigrations().Count);
+        Assert.Equal(5, store.AppliedMigrations().Count);
         Assert.Equal(
             "operations_teams_queues_work_items",
             store.AppliedMigrations()[2].Name);
         Assert.Equal(
             "operations_views_and_timeline_indexes",
             store.AppliedMigrations()[3].Name);
+        Assert.Equal(
+            "operations_resource_links_and_versions",
+            store.AppliedMigrations()[4].Name);
     }
 
     [Fact]
@@ -716,6 +719,7 @@ public sealed class OperationsDomainTests
                      "/api/operations/{operationId}/transition",
                      "/api/operations/{operationId}/close",
                      "/api/operations/{operationId}/cancel",
+                     "/api/operations/{operationId}/runs",
                      "/api/operations/timeline",
                      "/api/operations/today",
                      "/api/operations/overdue",
@@ -755,6 +759,8 @@ public sealed class OperationsDomainTests
                      "/api/operations/work-items/{workItemId}/events",
                      "/api/operations/work-items/{workItemId}/dependencies",
                      "/api/operations/work-items/{workItemId}/dependencies/{dependsOnWorkItemId}",
+                     "/api/operations/work-items/{workItemId}/links",
+                     "/api/operations/work-items/{workItemId}/links/{linkId}",
                      "/api/operations/work-items/{workItemId}/decisions",
                      "/api/operations/work-items/{workItemId}/decision",
                  })
@@ -777,6 +783,8 @@ public sealed class OperationsDomainTests
                      "Operation",
                      "OperationRecord",
                      "OperationLink",
+                     "OperationRunStart",
+                     "OperationRunStartRequest",
                      "OperationTimelineEntry",
                      "OperationTimelineLink",
                      "TodayView",

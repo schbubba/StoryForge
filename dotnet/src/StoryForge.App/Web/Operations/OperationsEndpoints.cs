@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
 using StoryForge.App.Audit;
 using StoryForge.App.Security;
+using StoryForge.App.Web.Workflows;
 using StoryForge.Conductor.Projects;
 using StoryForge.Conductor.Workflows.Runs;
 using StoryForge.Operations;
@@ -22,7 +23,8 @@ internal static partial class OperationsEndpoints
         RbacService rbac,
         ProjectStore projects,
         WorkflowRunStore runs,
-        AuditTrail? audit)
+        AuditTrail? audit,
+        IHostRunStarter? hostRunStarter = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(store);
@@ -31,7 +33,7 @@ internal static partial class OperationsEndpoints
         ArgumentNullException.ThrowIfNull(runs);
         var group = app.MapGroup(RoutePrefix);
         var auditRecorder = new OperationsAuditRecorder(audit);
-        var resolver = new OperationsReferenceResolver(projects, runs, rbac);
+        var resolver = new OperationsReferenceResolver(projects, runs, rbac, store);
         var catalog = new OperationsSampleCatalog();
         var importer = new OperationsSampleImporter(store, auditRecorder);
         MapDefinitions(group, store, rbac, auditRecorder, catalog, importer);
@@ -41,6 +43,12 @@ internal static partial class OperationsEndpoints
         MapCommitments(group, store, rbac, auditRecorder);
         MapWork(group, store, rbac, auditRecorder);
         MapViews(group, store, rbac);
+        MapLinks(group, store, rbac, auditRecorder, resolver);
+        if (hostRunStarter is not null)
+        {
+            MapRunStart(group, store, rbac, auditRecorder, hostRunStarter);
+        }
+
         return group;
     }
 }

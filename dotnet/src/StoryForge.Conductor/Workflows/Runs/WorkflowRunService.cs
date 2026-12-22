@@ -15,6 +15,9 @@ public sealed record WorkflowBatchStart(
     WorkflowPackage Package,
     IReadOnlyDictionary<string, JsonNode?> Inputs);
 
+/// <summary>The queued run, or the existing run for a repeated request key.</summary>
+public sealed record WorkflowRunStartResult(string RunId, bool Created);
+
 /// <summary>
 /// Runs packages step by step and records every transition. One run executes
 /// at a time; a run that waits for approval releases the gate.
@@ -99,19 +102,59 @@ public sealed class WorkflowRunService
         string? executingAgentId = null,
         string? executingAgentName = null,
         int? executingAgentInstructionRevision = null,
-        string? executingAgentInstructionSha256 = null) =>
-        StartBatch(
+        string? executingAgentInstructionSha256 = null,
+        string? organizationId = null,
+        string? requestKey = null) =>
+        StartWithResult(
+            package,
+            inputs,
+            provider,
+            model,
+            projectId,
+            connections,
+            initiatedByUserId,
+            executingServiceIdentityId,
+            executingAgentId,
+            executingAgentName,
+            executingAgentInstructionRevision,
+            executingAgentInstructionSha256,
+            organizationId,
+            requestKey).RunId;
+
+    /// <summary>
+    /// Creates a queued run, or returns the existing run when the organization
+    /// and request key are already known.
+    /// </summary>
+    public WorkflowRunStartResult StartWithResult(
+        WorkflowPackage package,
+        IReadOnlyDictionary<string, JsonNode?> inputs,
+        string? provider = null,
+        string? model = null,
+        string? projectId = null,
+        IReadOnlyDictionary<string, string>? connections = null,
+        string? initiatedByUserId = null,
+        string? executingServiceIdentityId = null,
+        string? executingAgentId = null,
+        string? executingAgentName = null,
+        int? executingAgentInstructionRevision = null,
+        string? executingAgentInstructionSha256 = null,
+        string? organizationId = null,
+        string? requestKey = null) =>
+        StartBatchCore(
             [new WorkflowBatchStart(package, inputs)],
             provider,
             model,
             projectId,
+            outRoot: null,
             connections: connections,
             initiatedByUserId: initiatedByUserId,
             executingServiceIdentityId: executingServiceIdentityId,
             executingAgentId: executingAgentId,
             executingAgentName: executingAgentName,
             executingAgentInstructionRevision: executingAgentInstructionRevision,
-            executingAgentInstructionSha256: executingAgentInstructionSha256)[0];
+            executingAgentInstructionSha256: executingAgentInstructionSha256,
+            organizationId: organizationId,
+            requestKey: requestKey)[0];
 
     /// <summary>Creates every queued run in one transaction, or none.</summary>
     public IReadOnlyList<string> StartBatch(
@@ -126,7 +169,40 @@ public sealed class WorkflowRunService
         string? executingAgentId = null,
         string? executingAgentName = null,
         int? executingAgentInstructionRevision = null,
-        string? executingAgentInstructionSha256 = null)
+        string? executingAgentInstructionSha256 = null) =>
+        StartBatchCore(
+            runs,
+            provider,
+            model,
+            projectId,
+            outRoot,
+            connections,
+            initiatedByUserId,
+            executingServiceIdentityId,
+            executingAgentId,
+            executingAgentName,
+            executingAgentInstructionRevision,
+            executingAgentInstructionSha256,
+            organizationId: null,
+            requestKey: null)
+        .Select(result => result.RunId)
+        .ToArray();
+
+    private IReadOnlyList<WorkflowRunStartResult> StartBatchCore(
+        IReadOnlyList<WorkflowBatchStart> runs,
+        string? provider,
+        string? model,
+        string? projectId,
+        string? outRoot,
+        IReadOnlyDictionary<string, string>? connections,
+        string? initiatedByUserId,
+        string? executingServiceIdentityId,
+        string? executingAgentId,
+        string? executingAgentName,
+        int? executingAgentInstructionRevision,
+        string? executingAgentInstructionSha256,
+        string? organizationId,
+        string? requestKey)
     {
         ArgumentNullException.ThrowIfNull(runs);
         ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
@@ -135,8 +211,14 @@ public sealed class WorkflowRunService
             return [];
         }
 
+        if (requestKey is not null && runs.Count != 1)
+        {
+            throw new ArgumentException(
+                "A request key applies to one run.",
+                nameof(requestKey));
+        }
+
         var seeds = new List<WorkflowRunSeed>(runs.Count);
-        var runIds = new List<string>(runs.Count);
         var connectionsJson = connections is null || connections.Count == 0
             ? null
             : JsonSerializer.Serialize(connections, Json);
@@ -178,7 +260,6 @@ public sealed class WorkflowRunService
             }
 
             var runId = NewRunId();
-            runIds.Add(runId);
             seeds.Add(new WorkflowRunSeed(
                 runId,
                 run.Package,
@@ -197,11 +278,14 @@ public sealed class WorkflowRunService
                 executingAgentId,
                 executingAgentName,
                 executingAgentInstructionRevision,
-                executingAgentInstructionSha256));
+                executingAgentInstructionSha256,
+                string.IsNullOrWhiteSpace(organizationId) ? null : organizationId.Trim(),
+                requestKey));
         }
 
-        _store.CreateRuns(seeds);
-        return runIds;
+        return _store.CreateRuns(seeds)
+            .Select(result => new WorkflowRunStartResult(result.RunId, result.Created))
+            .ToArray();
     }
 
     private static string NewRunId() =>

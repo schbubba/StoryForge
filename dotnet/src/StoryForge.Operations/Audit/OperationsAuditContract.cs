@@ -33,6 +33,7 @@ public static partial class OperationsAuditContract
     {
         "version",
         "typeVersion",
+        "targetVersion",
     };
 
     private static readonly HashSet<string> DefinitionKinds = new(StringComparer.Ordinal)
@@ -61,6 +62,7 @@ public static partial class OperationsAuditContract
         "run",
         "artifact",
         "work_item",
+        "operation",
     };
 
     [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9_.:-]*$", RegexOptions.CultureInvariant)]
@@ -265,7 +267,7 @@ public static partial class OperationsAuditContract
                 && !LinkTargetTypes.Contains(type))
             {
                 throw new OperationsAuditValidationException(
-                    "A link target must be project, run, artifact or work_item.");
+                    "A link target must be project, run, artifact, work_item or operation.");
             }
         }
     }
