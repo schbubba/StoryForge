@@ -20,6 +20,8 @@ import {
 } from '../lib/sessionPermissions';
 import { useAsyncLoad } from '../lib/useAsyncLoad';
 import {
+  ArtifactEvidenceList,
+  LinkedRunList,
   OperationsNav,
   TimelineList,
   displayValue,
@@ -47,13 +49,18 @@ function OperationDetailContent({ operationId }: { operationId: string }) {
       operationsApi.operationLinks(operationId),
       operationsApi.operationTimeline(operationId),
       operationsApi.recordTypes(),
-    ]).then(([operation, records, links, timeline, recordTypes]) => ({
+      operationsApi.operationRuns(operationId),
+      operationsApi.operationEvidence(operationId),
+    ]).then(([operation, records, links, timeline, recordTypes, runs, evidence]) => ({
       operation,
       records: records.items,
       links: links.items,
       timeline: timeline.items,
       nextCursor: timeline.nextCursor ?? null,
       recordTypes: recordTypes.items,
+      runs: runs.items,
+      runRequests: runs.requests,
+      evidence: evidence.items,
     }));
   const { data, error, busy, reload } = useAsyncLoad(load, canRead);
   const [extraTimeline, setExtraTimeline] = useState<OperationsTimelineEntry[]>([]);
@@ -278,6 +285,19 @@ function OperationDetailContent({ operationId }: { operationId: string }) {
                 ))}
               </ul>
             )}
+          </section>
+
+          <section className="card" aria-labelledby="operation-runs-heading">
+            <h2 id="operation-runs-heading">Linked runs</h2>
+            <LinkedRunList
+              runs={data.runs}
+              requests={data.runRequests}
+            />
+          </section>
+
+          <section className="card" aria-labelledby="operation-evidence-heading">
+            <h2 id="operation-evidence-heading">Artifact evidence</h2>
+            <ArtifactEvidenceList items={data.evidence} />
           </section>
 
           <section className="card" aria-labelledby="operation-records-heading">

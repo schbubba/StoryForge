@@ -12,7 +12,9 @@ The package format, supported step types, validation rules and the C# to Python
 boundary are documented in
 [`docs/design/declarative-workflows.md`](../docs/design/declarative-workflows.md).
 
-`example-story` is the minimal reference package. `short-drama-episode`
+`example-story` is the minimal reference package. `statement-of-work` is the
+provider-neutral professional-services pilot that drafts a statement of work from
+typed intake. `short-drama-episode`
 expresses the text sequence: outline, draft and review. `short-drama-production`
 adds two approval gates, a shot list, stills, voice, music, effects, a timeline
 and one rendered MP4. It needs an image, speech, music and effect engine, and

@@ -80,10 +80,17 @@ public static class WorkItemCompletionCriteriaKinds
 {
     public const string ManualConfirmation = "manual_confirmation";
     public const string DecisionRecorded = "decision_recorded";
+    public const string LinkedRunSucceeded = "linked_run_succeeded";
+    public const string ArtifactEvidence = "artifact_evidence";
 
     public static bool IsValid(string? value) =>
-        value is ManualConfirmation or DecisionRecorded;
+        value is ManualConfirmation or DecisionRecorded
+            or LinkedRunSucceeded or ArtifactEvidence;
 }
+
+public sealed record WorkItemCompletionReadinessRecord(
+    bool Ready,
+    IReadOnlyList<string> Blockers);
 
 public static class DecisionOutcomes
 {

@@ -42,6 +42,8 @@ internal sealed record WorkItemDto(
     IReadOnlyList<string> DependsOnWorkItemIds,
     string? BlockedReasonCode,
     string? CancellationReasonCode,
+    bool ReadyForCompletion,
+    IReadOnlyList<string> CompletionBlockers,
     int Version,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
@@ -120,7 +122,8 @@ internal static class OperationsWorkDtoMapper
 
     public static WorkItemDto WorkItem(
         WorkItemRecord record,
-        IReadOnlyList<WorkItemDependencyRecord> dependencies) =>
+        IReadOnlyList<WorkItemDependencyRecord> dependencies,
+        WorkItemCompletionReadinessRecord? readiness) =>
         new(
             record.WorkItemId,
             record.OrganizationId,
@@ -138,6 +141,8 @@ internal static class OperationsWorkDtoMapper
             dependencies.Select(item => item.DependsOnWorkItemId).ToArray(),
             record.BlockedReasonCode,
             record.CancellationReasonCode,
+            readiness?.Ready ?? true,
+            readiness?.Blockers ?? [],
             record.Version,
             record.CreatedAt,
             record.UpdatedAt,

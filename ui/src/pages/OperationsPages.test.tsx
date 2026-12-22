@@ -176,6 +176,8 @@ describe('Operations pages', () => {
       assigneeType: null,
       assigneeId: null,
       dueAt: null,
+      readyForCompletion: true,
+      completionBlockers: [],
       version: 1,
       createdAt: '2026-12-22T09:00:00Z',
       updatedAt: '2026-12-22T09:00:00Z',
@@ -191,6 +193,15 @@ describe('Operations pages', () => {
           return Promise.resolve(reply(item));
         }
         if (url === '/api/operations/work-items/wi_1/decisions') {
+          return Promise.resolve(reply({ items: [] }));
+        }
+        if (url === '/api/operations/work-items/wi_1/runs') {
+          return Promise.resolve(reply({ items: [], requests: [], asOf: '2026-12-22T09:00:00Z' }));
+        }
+        if (url === '/api/operations/work-items/wi_1/evidence') {
+          return Promise.resolve(reply({ items: [], asOf: '2026-12-22T09:00:00Z' }));
+        }
+        if (url === '/api/operations/work-items/wi_1/timeline') {
           return Promise.resolve(reply({ items: [] }));
         }
         if (url === '/api/operations/queues?limit=100') {
@@ -559,6 +570,12 @@ describe('Operations pages', () => {
               : reply({ error: 'Operation not found.' }, 404),
           );
         }
+        if (/^\/api\/operations\/op_\d+\/runs$/.test(path)) {
+          return Promise.resolve(reply({ items: [], requests: [], asOf: '2026-12-22T09:00:00Z' }));
+        }
+        if (/^\/api\/operations\/op_\d+\/evidence$/.test(path)) {
+          return Promise.resolve(reply({ items: [], asOf: '2026-12-22T09:00:00Z' }));
+        }
         if (/^\/api\/operations\/op_\d+\/records$/.test(path)) {
           const operationId = path.split('/')[3];
           if (method === 'POST') {
@@ -612,6 +629,8 @@ describe('Operations pages', () => {
             assigneeType: null,
             assigneeId: null,
             dueAt: (body.dueAt as string | undefined) ?? null,
+            readyForCompletion: true,
+            completionBlockers: [],
             version: 1,
             createdAt: '2026-12-22T09:10:00Z',
             updatedAt: '2026-12-22T09:10:00Z',
@@ -660,6 +679,40 @@ describe('Operations pages', () => {
                 ),
               }),
             );
+          }
+          if (action === '/runs' && method === 'GET') {
+            return Promise.resolve(
+              reply({ items: [], requests: [], asOf: '2026-12-22T09:00:00Z' }),
+            );
+          }
+          if (action === '/evidence' && method === 'GET') {
+            return Promise.resolve(
+              reply({ items: [], asOf: '2026-12-22T09:00:00Z' }),
+            );
+          }
+          if (action === '/timeline' && method === 'GET') {
+            return Promise.resolve(
+              reply({
+                items: state.timeline.filter((entry) =>
+                  entry.links.some(
+                    (link) =>
+                      link.type === 'work_item' &&
+                      link.id === workItem.workItemId,
+                  ),
+                ),
+              }),
+            );
+          }
+          if (action === '/complete' && method === 'POST') {
+            if (!workItem.readyForCompletion) {
+              return Promise.resolve(
+                reply({ error: 'A linked successful run is required.' }, 409),
+              );
+            }
+            workItem.status = 'done';
+            workItem.completedAt = '2026-12-22T09:15:00Z';
+            workItem.version += 1;
+            return Promise.resolve(reply(workItem));
           }
           if (action === '/transition' && method === 'POST') {
             workItem.status = String(body.status ?? workItem.status);
@@ -927,5 +980,436 @@ describe('Operations pages', () => {
     expect(await screen.findByText('record.created')).toBeInTheDocument();
     expect(await screen.findByText('decision.requested')).toBeInTheDocument();
     expect(await screen.findByText('decision.recorded')).toBeInTheDocument();
+  });
+
+  it('shows linked run waiting and failed states, artifact evidence, blockers, and completion on a work item', async () => {
+    let completed = false;
+    const baseItem: WorkItem = {
+      workItemId: 'wi_evidence',
+      organizationId: 'org_1',
+      operationId: 'op_evidence',
+      queueId: null,
+      kind: 'task',
+      title: 'SOW evidence item',
+      description: null,
+      status: 'in_progress',
+      priority: 'normal',
+      assigneeType: 'person',
+      assigneeId: 'user_owner',
+      dueAt: null,
+      completionCriteria: ['linked_run_succeeded', 'artifact_evidence'],
+      readyForCompletion: false,
+      completionBlockers: [
+        'A linked successful run is required to complete this work item.',
+        'A linked artifact reference is required to complete this work item.',
+      ],
+      version: 1,
+      createdAt: '2026-12-22T09:00:00Z',
+      updatedAt: '2026-12-22T09:00:00Z',
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = (init?.method ?? 'GET').toUpperCase();
+        if (url === '/api/auth/me') {
+          return Promise.resolve(reply(adminIdentity));
+        }
+        if (url === '/api/operations/work-items/wi_evidence' && method === 'GET') {
+          return Promise.resolve(
+            reply(
+              completed
+                ? {
+                    ...baseItem,
+                    status: 'done',
+                    readyForCompletion: true,
+                    completionBlockers: [],
+                    version: 2,
+                    completedAt: '2026-12-22T09:20:00Z',
+                  }
+                : baseItem,
+            ),
+          );
+        }
+        if (url === '/api/operations/work-items/wi_evidence/complete') {
+          completed = true;
+          return Promise.resolve(
+            reply({ ...baseItem, status: 'done', version: 2 }),
+          );
+        }
+        if (url === '/api/operations/work-items/wi_evidence/decisions') {
+          return Promise.resolve(reply({ items: [] }));
+        }
+        if (url === '/api/operations/queues?limit=100') {
+          return Promise.resolve(reply({ items: [] }));
+        }
+        if (url === '/api/operations/teams?limit=100') {
+          return Promise.resolve(reply({ items: [] }));
+        }
+        if (url === '/api/operations/work-items/wi_evidence/runs') {
+          return Promise.resolve(
+            reply({
+              items: [
+                {
+                  linkId: 'lnk_waiting',
+                  operationId: 'op_evidence',
+                  sourceType: 'work_item',
+                  sourceId: 'wi_evidence',
+                  runId: 'run_waiting',
+                  relation: 'assigned_run',
+                  projectId: 'project_1',
+                  status: 'waiting_for_approval',
+                  waitingStepId: 'approval',
+                  lastSequence: 3,
+                  observedAt: '2026-12-22T09:10:00Z',
+                  observed: true,
+                },
+                {
+                  linkId: 'lnk_failed',
+                  operationId: 'op_evidence',
+                  sourceType: 'work_item',
+                  sourceId: 'wi_evidence',
+                  runId: 'run_failed',
+                  relation: 'assigned_run',
+                  projectId: 'project_1',
+                  status: 'failed',
+                  waitingStepId: null,
+                  lastSequence: 4,
+                  observedAt: '2026-12-22T09:11:00Z',
+                  observed: true,
+                },
+              ],
+              requests: [
+                {
+                  outboxId: 'out_1',
+                  organizationId: 'org_1',
+                  sourceType: 'work_item',
+                  sourceId: 'wi_evidence',
+                  operationId: 'op_evidence',
+                  workItemId: 'wi_evidence',
+                  projectId: 'project_1',
+                  workflowId: 'statement-of-work',
+                  workflowVersion: '1.0.0',
+                  requestKey: 'req-sow',
+                  status: 'dispatched',
+                  attempts: 1,
+                  nextAttemptAt: '2026-12-22T09:00:00Z',
+                  lastError: null,
+                  runId: 'run_waiting',
+                  createdAt: '2026-12-22T09:00:00Z',
+                  updatedAt: '2026-12-22T09:01:00Z',
+                  dispatchedAt: '2026-12-22T09:01:00Z',
+                  reused: false,
+                },
+              ],
+              asOf: '2026-12-22T09:15:00Z',
+            }),
+          );
+        }
+        if (url === '/api/operations/work-items/wi_evidence/evidence') {
+          return Promise.resolve(
+            reply({
+              items: [
+                {
+                  linkId: 'lnk_art',
+                  operationId: 'op_evidence',
+                  sourceType: 'work_item',
+                  sourceId: 'wi_evidence',
+                  relation: 'evidence',
+                  artifactId: 'statement-of-work:draft',
+                  version: 1,
+                  status: 'available',
+                  projectId: 'project_1',
+                  artifactType: 'text',
+                  mediaType: 'application/json',
+                  byteLength: 42,
+                  runId: 'run_waiting',
+                  stepId: 'draft',
+                  createdAt: '2026-12-22T09:10:00Z',
+                  contentUrl:
+                    '/api/artifacts/statement-of-work%3Adraft/versions/1/content?projectId=project_1',
+                },
+                {
+                  linkId: 'lnk_missing',
+                  operationId: 'op_evidence',
+                  sourceType: 'work_item',
+                  sourceId: 'wi_evidence',
+                  relation: 'evidence',
+                  artifactId: 'statement-of-work:missing',
+                  version: 2,
+                  status: 'unavailable',
+                  projectId: null,
+                  artifactType: null,
+                  mediaType: null,
+                  byteLength: null,
+                  runId: null,
+                  stepId: null,
+                  createdAt: null,
+                  contentUrl: null,
+                },
+              ],
+              asOf: '2026-12-22T09:15:00Z',
+            }),
+          );
+        }
+        if (url === '/api/operations/work-items/wi_evidence/timeline') {
+          return Promise.resolve(
+            reply({
+              items: [
+                {
+                  sequence: 1,
+                  timelineId: 'tl_run',
+                  operationId: 'op_evidence',
+                  entityType: 'work_item',
+                  entityId: 'wi_evidence',
+                  eventType: 'run.waiting_for_approval',
+                  actorType: 'service',
+                  actorId: 'run-observer',
+                  correlationId: 'req-sow',
+                  summaryCode: 'run.waiting_for_approval',
+                  metadata: {
+                    status: 'waiting_for_approval',
+                    waitingStepId: 'approval',
+                  },
+                  links: [
+                    { type: 'run', id: 'run_waiting', relation: 'assigned_run' },
+                  ],
+                  occurredAt: '2026-12-22T09:10:00Z',
+                },
+              ],
+            }),
+          );
+        }
+        return Promise.resolve(reply({ error: 'not found' }, 404));
+      }),
+    );
+
+    const first = render(
+      <MemoryRouter initialEntries={['/operations/work-items/wi_evidence']}>
+        <Routes>
+          <Route
+            path="/operations/work-items/:workItemId"
+            element={<WorkItemDetailPage />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: 'SOW evidence item' }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText('waiting_for_approval')).toBeInTheDocument();
+    expect(
+      screen.getByText(/Waiting at step approval in the existing run approval inbox/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/The run failed\./)).toBeInTheDocument();
+    expect(screen.getByText('statement-of-work:draft@1')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        (_content, element) =>
+          element?.tagName === 'P' &&
+          (element.textContent?.includes('statement-of-work:missing@2') ?? false),
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/A linked successful run is required/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/correlation req-sow/)).toBeInTheDocument();
+    const completeButton = screen.getByRole('button', {
+      name: 'Complete work item',
+    });
+    expect(completeButton).toBeDisabled();
+    first.unmount();
+
+    // A ready item can complete from the detail page.
+    completed = false;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = (init?.method ?? 'GET').toUpperCase();
+        if (url === '/api/auth/me') {
+          return Promise.resolve(reply(adminIdentity));
+        }
+        if (url === '/api/operations/work-items/wi_evidence' && method === 'GET') {
+          return Promise.resolve(
+            reply({
+              ...baseItem,
+              readyForCompletion: true,
+              completionBlockers: [],
+              status: completed ? 'done' : 'in_progress',
+              version: completed ? 2 : 1,
+            }),
+          );
+        }
+        if (url === '/api/operations/work-items/wi_evidence/complete') {
+          completed = true;
+          return Promise.resolve(reply({ ...baseItem, status: 'done', version: 2 }));
+        }
+        if (url === '/api/operations/work-items/wi_evidence/decisions') {
+          return Promise.resolve(reply({ items: [] }));
+        }
+        if (url === '/api/operations/queues?limit=100' || url === '/api/operations/teams?limit=100') {
+          return Promise.resolve(reply({ items: [] }));
+        }
+        if (url === '/api/operations/work-items/wi_evidence/runs') {
+          return Promise.resolve(reply({ items: [], requests: [], asOf: '2026-12-22T09:00:00Z' }));
+        }
+        if (url === '/api/operations/work-items/wi_evidence/evidence') {
+          return Promise.resolve(reply({ items: [], asOf: '2026-12-22T09:00:00Z' }));
+        }
+        if (url === '/api/operations/work-items/wi_evidence/timeline') {
+          return Promise.resolve(reply({ items: [] }));
+        }
+        return Promise.resolve(reply({ error: 'not found' }, 404));
+      }),
+    );
+    render(
+      <MemoryRouter initialEntries={['/operations/work-items/wi_evidence']}>
+        <Routes>
+          <Route
+            path="/operations/work-items/:workItemId"
+            element={<WorkItemDetailPage />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    const readyButton = await screen.findByRole('button', {
+      name: 'Complete work item',
+    });
+    expect(readyButton).toBeEnabled();
+    await userEvent.click(readyButton);
+    await waitFor(() => expect(completed).toBe(true));
+  });
+
+  it('shows operation linked runs, waiting and failed states, and artifact evidence', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === '/api/auth/me') {
+          return Promise.resolve(reply(adminIdentity));
+        }
+        if (url === '/api/operations/op_evidence') {
+          return Promise.resolve(
+            reply({
+              operationId: 'op_evidence',
+              organizationId: 'org_1',
+              operationTypeKey: 'engagement',
+              operationTypeVersion: 1,
+              title: 'Engagement evidence',
+              description: null,
+              state: 'open',
+              priority: 'normal',
+              coordinatorUserId: null,
+              partyId: null,
+              fields: {},
+              outcomeCode: null,
+              cancellationReasonCode: null,
+              createdAt: '2026-12-22T09:00:00Z',
+              updatedAt: '2026-12-22T09:00:00Z',
+            }),
+          );
+        }
+        if (url === '/api/operations/op_evidence/records?limit=100') {
+          return Promise.resolve(reply({ items: [] }));
+        }
+        if (url === '/api/operations/op_evidence/links') {
+          return Promise.resolve(reply({ items: [] }));
+        }
+        if (url === '/api/operations/op_evidence/timeline?limit=50') {
+          return Promise.resolve(reply({ items: [], nextCursor: null }));
+        }
+        if (url === '/api/operations/record-types?state=published') {
+          return Promise.resolve(reply({ items: [] }));
+        }
+        if (url === '/api/operations/op_evidence/runs') {
+          return Promise.resolve(
+            reply({
+              items: [
+                {
+                  linkId: 'lnk_op_run',
+                  operationId: 'op_evidence',
+                  sourceType: 'operation',
+                  sourceId: 'op_evidence',
+                  runId: 'run_operation_waiting',
+                  relation: 'assigned_run',
+                  projectId: 'project_1',
+                  status: 'waiting_for_approval',
+                  waitingStepId: 'approval',
+                  lastSequence: 2,
+                  observedAt: '2026-12-22T09:10:00Z',
+                  observed: true,
+                },
+                {
+                  linkId: 'lnk_op_failed',
+                  operationId: 'op_evidence',
+                  sourceType: 'operation',
+                  sourceId: 'op_evidence',
+                  runId: 'run_operation_failed',
+                  relation: 'assigned_run',
+                  projectId: 'project_1',
+                  status: 'failed',
+                  waitingStepId: null,
+                  lastSequence: 3,
+                  observedAt: '2026-12-22T09:11:00Z',
+                  observed: true,
+                },
+              ],
+              requests: [],
+              asOf: '2026-12-22T09:15:00Z',
+            }),
+          );
+        }
+        if (url === '/api/operations/op_evidence/evidence') {
+          return Promise.resolve(
+            reply({
+              items: [
+                {
+                  linkId: 'lnk_op_art',
+                  operationId: 'op_evidence',
+                  sourceType: 'operation',
+                  sourceId: 'op_evidence',
+                  relation: 'evidence',
+                  artifactId: 'statement-of-work:draft',
+                  version: 1,
+                  status: 'available',
+                  projectId: 'project_1',
+                  artifactType: 'text',
+                  mediaType: 'application/json',
+                  byteLength: 42,
+                  runId: 'run_operation_waiting',
+                  stepId: 'draft',
+                  createdAt: '2026-12-22T09:10:00Z',
+                  contentUrl:
+                    '/api/artifacts/statement-of-work%3Adraft/versions/1/content?projectId=project_1',
+                },
+              ],
+              asOf: '2026-12-22T09:15:00Z',
+            }),
+          );
+        }
+        return Promise.resolve(reply({ error: 'not found' }, 404));
+      }),
+    );
+
+    render(
+      <MemoryRouter initialEntries={['/operations/op_evidence']}>
+        <Routes>
+          <Route path="/operations/:operationId" element={<OperationDetailPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: 'Engagement evidence' }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText('run_operation_waiting')).toBeInTheDocument();
+    expect(screen.getByText('run_operation_failed')).toBeInTheDocument();
+    expect(screen.getByText(/The run failed\./)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Waiting at step approval in the existing run approval inbox/),
+    ).toBeInTheDocument();
+    expect(screen.getByText('statement-of-work:draft@1')).toBeInTheDocument();
   });
 });

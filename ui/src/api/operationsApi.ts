@@ -4,6 +4,7 @@ export type OperationsTimelineLink = {
   type: string;
   id: string;
   relation?: string | null;
+  version?: number | null;
 };
 
 export type OperationsTimelineEntry = {
@@ -15,6 +16,7 @@ export type OperationsTimelineEntry = {
   eventType: string;
   actorType: string;
   actorId?: string | null;
+  correlationId?: string | null;
   summaryCode: string;
   metadata: Record<string, unknown>;
   links: OperationsTimelineLink[];
@@ -110,11 +112,80 @@ export type WorkItem = {
   dependsOnWorkItemIds?: string[];
   blockedReasonCode?: string | null;
   cancellationReasonCode?: string | null;
+  readyForCompletion: boolean;
+  completionBlockers: string[];
   version: number;
   createdAt: string;
   updatedAt: string;
   completedAt?: string | null;
   cancelledAt?: string | null;
+};
+
+export type LinkedRunState = {
+  linkId: string;
+  operationId?: string | null;
+  sourceType: string;
+  sourceId: string;
+  runId: string;
+  relation: string;
+  projectId?: string | null;
+  status?: string | null;
+  waitingStepId?: string | null;
+  lastSequence: number;
+  observedAt?: string | null;
+  observed: boolean;
+};
+
+export type OutboxRunRequest = {
+  outboxId: string;
+  organizationId: string;
+  sourceType: string;
+  sourceId: string;
+  operationId?: string | null;
+  workItemId?: string | null;
+  projectId: string;
+  workflowId: string;
+  workflowVersion: string;
+  requestKey: string;
+  status: string;
+  attempts: number;
+  nextAttemptAt: string;
+  lastError?: string | null;
+  runId?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  dispatchedAt?: string | null;
+  reused: boolean;
+};
+
+export type LinkedRunsResponse = {
+  items: LinkedRunState[];
+  requests: OutboxRunRequest[];
+  asOf: string;
+};
+
+export type ArtifactEvidence = {
+  linkId: string;
+  operationId?: string | null;
+  sourceType: string;
+  sourceId: string;
+  relation: string;
+  artifactId: string;
+  version?: number | null;
+  status: string;
+  projectId?: string | null;
+  artifactType?: string | null;
+  mediaType?: string | null;
+  byteLength?: number | null;
+  runId?: string | null;
+  stepId?: string | null;
+  createdAt?: string | null;
+  contentUrl?: string | null;
+};
+
+export type ArtifactEvidenceResponse = {
+  items: ArtifactEvidence[];
+  asOf: string;
 };
 
 export type WorkItemDecision = {
@@ -364,6 +435,12 @@ export const operationsApi = {
       })}`,
     ),
 
+  operationRuns: (operationId: string) =>
+    request<LinkedRunsResponse>(`${operationPath(operationId)}/runs`),
+
+  operationEvidence: (operationId: string) =>
+    request<ArtifactEvidenceResponse>(`${operationPath(operationId)}/evidence`),
+
   organizationTimeline: (cursor?: string | null) =>
     request<OperationsTimelinePage>(
       `/api/operations/timeline${queryString({ limit: 50, cursor })}`,
@@ -454,6 +531,24 @@ export const operationsApi = {
   workItemDecisions: (workItemId: string) =>
     request<{ items: WorkItemDecision[] }>(
       `${workItemPath(workItemId)}/decisions`,
+    ),
+
+  workItemRuns: (workItemId: string) =>
+    request<LinkedRunsResponse>(`${workItemPath(workItemId)}/runs`),
+
+  workItemEvidence: (workItemId: string) =>
+    request<ArtifactEvidenceResponse>(`${workItemPath(workItemId)}/evidence`),
+
+  workItemTimeline: (workItemId: string) =>
+    request<{ items: OperationsTimelineEntry[] }>(
+      `${workItemPath(workItemId)}/timeline`,
+    ),
+
+  completeWorkItem: (workItemId: string, expectedVersion?: number) =>
+    post<WorkItem>(
+      `${workItemPath(workItemId)}/complete`,
+      { expectedVersion },
+      'work-item-complete',
     ),
 
   queues: () => request<{ items: Queue[] }>('/api/operations/queues?limit=100'),

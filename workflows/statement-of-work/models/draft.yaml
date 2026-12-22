@@ -1,0 +1,7 @@
+schema: storyforge.data-model/v1
+id: draft
+name: Statement-of-work draft
+version: 1.0.0
+kind: text
+description: Provider-neutral statement-of-work draft text.
+fields: []

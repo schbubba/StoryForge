@@ -1,5 +1,6 @@
 using StoryForge.App.Security;
 using StoryForge.Conductor.Projects;
+using StoryForge.Core.Projects;
 using StoryForge.Conductor.Workflows.Runs;
 using StoryForge.Operations;
 
@@ -85,11 +86,44 @@ internal sealed class OperationsReferenceResolver
             && _rbac.IsProjectVisible(scope.Principal, project);
     }
 
-    private bool ArtifactVisible(OperationsScope scope, string artifactId, int? targetVersion)
+    private bool ArtifactVisible(OperationsScope scope, string artifactId, int? targetVersion) =>
+        ResolveArtifact(scope, artifactId, targetVersion) is not null;
+
+    public ProjectArtifactRecord? ResolveArtifact(
+        OperationsScope scope,
+        string artifactId,
+        int? targetVersion,
+        IReadOnlyList<string>? preferredProjectIds = null)
     {
+        ArgumentNullException.ThrowIfNull(scope);
         if (targetVersion is null or <= 0)
         {
-            return false;
+            return null;
+        }
+
+        var searchedProjects = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var projectId in preferredProjectIds ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(projectId)
+                || !searchedProjects.Add(projectId))
+            {
+                continue;
+            }
+
+            var project = _projects.Get(projectId);
+            if (project is null || !ArtifactProjectVisible(scope, project))
+            {
+                continue;
+            }
+
+            var preferred = FindArtifactInProject(
+                project.ProjectId,
+                artifactId,
+                targetVersion.Value);
+            if (preferred is not null)
+            {
+                return preferred;
+            }
         }
 
         const int pageSize = 200;
@@ -102,55 +136,79 @@ internal sealed class OperationsReferenceResolver
                 offset: projectOffset);
             if (projects.Count == 0)
             {
-                return false;
+                return null;
             }
 
             foreach (var summary in projects)
             {
                 var project = summary.Project;
-                if (!string.Equals(
-                        RbacService.EffectiveOrganizationId(project),
-                        scope.OrganizationId,
-                        StringComparison.Ordinal)
-                    || !_rbac.IsProjectVisible(scope.Principal, project))
+                if (!ArtifactProjectVisible(scope, project)
+                    || !searchedProjects.Add(project.ProjectId))
                 {
                     continue;
                 }
 
-                var artifactOffset = 0;
-                while (true)
+                var found = FindArtifactInProject(
+                    project.ProjectId,
+                    artifactId,
+                    targetVersion.Value);
+                if (found is not null)
                 {
-                    var artifacts = _runs.ListProjectArtifacts(
-                        project.ProjectId,
-                        limit: 500,
-                        offset: artifactOffset);
-                    if (artifacts.Count == 0)
-                    {
-                        break;
-                    }
-
-                    if (artifacts.Any(artifact =>
-                            string.Equals(artifact.ArtifactId, artifactId, StringComparison.Ordinal)
-                            && artifact.Version == targetVersion))
-                    {
-                        return true;
-                    }
-
-                    if (artifacts.Count < 500)
-                    {
-                        break;
-                    }
-
-                    artifactOffset += artifacts.Count;
+                    return found;
                 }
             }
 
             if (projects.Count < pageSize)
             {
-                return false;
+                return null;
             }
 
             projectOffset += projects.Count;
+        }
+    }
+
+    private bool ArtifactProjectVisible(OperationsScope scope, ProjectRecord project) =>
+        string.Equals(
+                RbacService.EffectiveOrganizationId(project),
+                scope.OrganizationId,
+                StringComparison.Ordinal)
+            && _rbac.IsProjectVisible(scope.Principal, project)
+            && _rbac.HasProjectPermission(
+                scope.Principal,
+                project,
+                RbacPermissions.ArtifactRead);
+
+    private ProjectArtifactRecord? FindArtifactInProject(
+        string projectId,
+        string artifactId,
+        int targetVersion)
+    {
+        var artifactOffset = 0;
+        while (true)
+        {
+            var artifacts = _runs.ListProjectArtifacts(
+                projectId,
+                limit: 500,
+                offset: artifactOffset);
+            if (artifacts.Count == 0)
+            {
+                return null;
+            }
+
+            var found = artifacts.FirstOrDefault(artifact =>
+                string.Equals(artifact.ArtifactId, artifactId, StringComparison.Ordinal)
+                && artifact.Version == targetVersion);
+            if (found is not null)
+            {
+                return found;
+            }
+
+            if (artifacts.Count < 500)
+            {
+                return null;
+            }
+
+            artifactOffset += artifacts.Count;
         }
     }
 }

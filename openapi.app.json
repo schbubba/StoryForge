@@ -8754,6 +8754,38 @@
         }
       }
     },
+    "/api/operations/{operationId}/evidence": {
+      "get": {
+        "tags": ["operations"],
+        "operationId": "listOperationEvidence",
+        "summary": "List resolved artifact evidence references for an operation",
+        "parameters": [
+          {"name": "operationId", "in": "path", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "Artifact evidence resolved through project visibility checks.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ArtifactEvidenceResponse"}}}
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OperationsProblem"}}}
+          },
+          "403": {
+            "description": "Not permitted.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OperationsProblem"}}}
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OperationsProblem"}}}
+          },
+          "503": {
+            "description": "Operations store unavailable.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OperationsProblem"}}}
+          }
+        }
+      }
+    },
     "/api/operations/{operationId}/runs": {
       "get": {
         "tags": [
@@ -13438,6 +13470,83 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/operations/work-items/{workItemId}/evidence": {
+      "get": {
+        "tags": ["operations"],
+        "operationId": "listWorkItemEvidence",
+        "summary": "List resolved artifact evidence references for a work item",
+        "parameters": [
+          {"name": "workItemId", "in": "path", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "Artifact evidence resolved through project visibility checks.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ArtifactEvidenceResponse"}}}
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OperationsProblem"}}}
+          },
+          "403": {
+            "description": "Not permitted.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OperationsProblem"}}}
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OperationsProblem"}}}
+          },
+          "503": {
+            "description": "Operations store unavailable.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OperationsProblem"}}}
+          }
+        }
+      }
+    },
+    "/api/operations/work-items/{workItemId}/timeline": {
+      "get": {
+        "tags": ["operations"],
+        "operationId": "listWorkItemTimeline",
+        "summary": "List timeline entries for a work item, including linked run and artifact events",
+        "parameters": [
+          {"name": "workItemId", "in": "path", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "Work item timeline entries.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["items"],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {"$ref": "#/components/schemas/OperationTimelineEntry"}
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OperationsProblem"}}}
+          },
+          "403": {
+            "description": "Not permitted.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OperationsProblem"}}}
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OperationsProblem"}}}
+          },
+          "503": {
+            "description": "Operations store unavailable.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OperationsProblem"}}}
           }
         }
       }
@@ -18975,6 +19084,7 @@
           "entityId",
           "eventType",
           "actorType",
+          "correlationId",
           "summaryCode",
           "metadata",
           "links",
@@ -19005,6 +19115,10 @@
             "type": "string"
           },
           "actorId": {
+            "type": "string",
+            "nullable": true
+          },
+          "correlationId": {
             "type": "string",
             "nullable": true
           },
@@ -19589,6 +19703,8 @@
         "dependsOnWorkItemIds",
         "blockedReasonCode",
         "cancellationReasonCode",
+        "readyForCompletion",
+        "completionBlockers",
         "version",
         "createdAt",
         "updatedAt",
@@ -19679,6 +19795,15 @@
           "type": "string",
           "nullable": true
         },
+        "readyForCompletion": {
+          "type": "boolean"
+        },
+        "completionBlockers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "version": {
           "type": "integer"
         },
@@ -19746,7 +19871,9 @@
             "type": "string",
             "enum": [
               "manual_confirmation",
-              "decision_recorded"
+              "decision_recorded",
+              "linked_run_succeeded",
+              "artifact_evidence"
             ]
           }
         },
@@ -19796,7 +19923,9 @@
             "type": "string",
             "enum": [
               "manual_confirmation",
-              "decision_recorded"
+              "decision_recorded",
+              "linked_run_succeeded",
+              "artifact_evidence"
             ]
           }
         },
@@ -20325,7 +20454,57 @@
     }
   }
 },
-    "LinkedRunState": {
+      "ArtifactEvidence": {
+        "type": "object",
+        "required": [
+          "linkId",
+          "operationId",
+          "sourceType",
+          "sourceId",
+          "relation",
+          "artifactId",
+          "version",
+          "status",
+          "projectId",
+          "artifactType",
+          "mediaType",
+          "byteLength",
+          "runId",
+          "stepId",
+          "createdAt",
+          "contentUrl"
+        ],
+        "properties": {
+          "linkId": {"type": "string"},
+          "operationId": {"type": "string", "nullable": true},
+          "sourceType": {"type": "string"},
+          "sourceId": {"type": "string"},
+          "relation": {"type": "string"},
+          "artifactId": {"type": "string"},
+          "version": {"type": "integer", "nullable": true},
+          "status": {"type": "string", "enum": ["available", "unavailable"]},
+          "projectId": {"type": "string", "nullable": true},
+          "artifactType": {"type": "string", "nullable": true},
+          "mediaType": {"type": "string", "nullable": true},
+          "byteLength": {"type": "integer", "format": "int64", "nullable": true},
+          "runId": {"type": "string", "nullable": true},
+          "stepId": {"type": "string", "nullable": true},
+          "createdAt": {"type": "string", "format": "date-time", "nullable": true},
+          "contentUrl": {"type": "string", "nullable": true}
+        }
+      },
+      "ArtifactEvidenceResponse": {
+        "type": "object",
+        "required": ["items", "asOf"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {"$ref": "#/components/schemas/ArtifactEvidence"}
+          },
+          "asOf": {"type": "string", "format": "date-time"}
+        }
+      },
+      "LinkedRunState": {
   "type": "object",
   "required": [
     "linkId",

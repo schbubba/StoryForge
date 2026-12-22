@@ -1,0 +1,58 @@
+schema: storyforge.workflow/v2
+id: statement-of-work
+name: Statement of work draft
+version: 1.0.0
+description: >-
+  Turns a typed engagement intake into a provider-neutral statement-of-work draft
+  for human review and completion evidence.
+category: business
+subcategory: professional-services
+metadata:
+  domain: professional-services
+  purpose: Draft a statement of work from an engagement intake record.
+  classification: example
+runtime:
+  contract: storyforge.workflow-runtime/v1
+requirements:
+  capabilities:
+    - text-generation@1.0.0
+inputs:
+  - name: intake
+    model: models/intake.yaml
+    required: true
+    description: Typed engagement intake fields mapped from the operation and records.
+outputs:
+  - name: draft
+    model: models/draft.yaml
+    from: draft.text
+models:
+  - path: models/intake.yaml
+  - path: models/draft.yaml
+steps:
+  - id: draft
+    uses: text.generate@1.0.0
+    description: Draft a statement of work from the engagement intake.
+    metadata:
+      role: drafting
+    config:
+      instruction: Draft a clear statement of work from the engagement intake.
+      format: text
+      system: >-
+        You draft professional-services statements of work. Return plain
+        Markdown only. Do not promise legal advice.
+      template: |
+        {{instruction}}
+
+        Engagement intake:
+        {{request}}
+
+        Include a title, client, scope summary, requested services, urgency,
+        assumptions, deliverables, acceptance criteria and a fee placeholder.
+        Keep the draft concise and ready for human review.
+    inputs:
+      - name: request
+        model: models/intake.yaml
+        from: inputs.intake
+    outputs:
+      - name: text
+        model: models/draft.yaml

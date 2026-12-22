@@ -1,5 +1,10 @@
 import { Link, NavLink } from 'react-router-dom';
-import type { OperationsTimelineEntry } from '../../api/operationsApi';
+import { EmptyState } from '../../components/Feedback';
+import type {
+  ArtifactEvidence,
+  LinkedRunsResponse,
+  OperationsTimelineEntry,
+} from '../../api/operationsApi';
 
 const sections = [
   { to: '/operations', label: 'Today', end: true },
@@ -81,7 +86,7 @@ function TimelineLinks({ links }: { links: OperationsTimelineEntry['links'] }) {
       Links:{' '}
       {links.map((link, index) => {
         const href = linkHref(link);
-        const label = `${link.type.replace(/_/g, ' ')} ${link.id}${link.relation ? ` (${link.relation})` : ''}`;
+        const label = `${link.type.replace(/_/g, ' ')} ${link.id}${link.version ? `@${link.version}` : ''}${link.relation ? ` (${link.relation})` : ''}`;
         return (
           <span key={`${link.type}-${link.id}-${index}`}>
             {index > 0 && ', '}
@@ -121,6 +126,13 @@ export function TimelineList({
             <p className="small">
               Actor: {entry.actorType}
               {entry.actorId ? ` (${entry.actorId})` : ''} · {entry.summaryCode}
+              {typeof entry.metadata.status === 'string'
+                ? ` · status ${entry.metadata.status}`
+                : ''}
+              {typeof entry.metadata.waitingStepId === 'string'
+                ? ` · waiting at ${entry.metadata.waitingStepId}`
+                : ''}
+              {entry.correlationId ? ` · correlation ${entry.correlationId}` : ''}
             </p>
             <TimelineLinks links={entry.links} />
           </li>
@@ -134,6 +146,123 @@ export function TimelineList({
         </div>
       )}
     </>
+  );
+}
+
+export function LinkedRunList({
+  runs,
+  requests,
+}: {
+  runs: LinkedRunsResponse['items'];
+  requests: LinkedRunsResponse['requests'];
+}) {
+  if (runs.length === 0 && requests.length === 0) {
+    return <EmptyState>No linked workflow runs yet.</EmptyState>;
+  }
+  return (
+    <div className="operations-stack">
+      {runs.length > 0 && (
+        <ul className="operations-list">
+          {runs.map((run) => (
+            <li key={run.linkId}>
+              <p>
+                <Link to={`/runs/${encodeURIComponent(run.runId)}`}>
+                  {run.runId}
+                </Link>{' '}
+                · <span className="badge">{run.status ?? 'unknown'}</span>
+                {run.relation ? ` · ${run.relation}` : ''}
+                {run.observed ? '' : ' · not observed yet'}
+              </p>
+              {run.waitingStepId && (
+                <p className="small">
+                  Waiting at step {run.waitingStepId} in the existing run
+                  approval inbox. Operations does not duplicate this decision.
+                </p>
+              )}
+              {run.status === 'failed' && (
+                <p className="small">
+                  The run failed. Open the run to inspect diagnostics and retry.
+                </p>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {requests.length > 0 && (
+        <div>
+          <h3>Run requests</h3>
+          <ul className="operations-list">
+            {requests.map((request) => (
+              <li key={request.outboxId}>
+                <p>
+                  {request.workflowId} v{request.workflowVersion} ·{' '}
+                  <span className="badge">{request.status}</span> · key{' '}
+                  {request.requestKey}
+                </p>
+                {request.lastError && (
+                  <p className="small">Last error: {request.lastError}</p>
+                )}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function ArtifactEvidenceList({
+  items,
+}: {
+  items: ArtifactEvidence[];
+}) {
+  if (items.length === 0) {
+    return <EmptyState>No artifact evidence references yet.</EmptyState>;
+  }
+  return (
+    <ul className="operations-list">
+      {items.map((item) => (
+        <li key={item.linkId}>
+          {item.status === 'available' && item.projectId ? (
+            <>
+              <p>
+                <Link
+                  to={`/artifacts?project=${encodeURIComponent(item.projectId)}&artifact=${encodeURIComponent(item.artifactId)}${item.version ? `&version=${item.version}` : ''}`}
+                >
+                  {item.artifactId}
+                  {item.version ? `@${item.version}` : ''}
+                </Link>{' '}
+                · {item.relation}
+                {item.artifactType ? ` · ${item.artifactType}` : ''}
+                {item.mediaType ? ` · ${item.mediaType}` : ''}
+              </p>
+              <p className="small">
+                {item.runId ? `Run ${item.runId}` : 'No run source'}
+                {item.stepId ? ` · step ${item.stepId}` : ''}
+                {item.contentUrl ? (
+                  <>
+                    {' '}
+                    · <a href={item.contentUrl}>Open content</a>
+                  </>
+                ) : null}
+              </p>
+            </>
+          ) : (
+            <p>
+              {item.artifactId}
+              {item.version ? `@${item.version}` : ''} · {item.relation} ·{' '}
+              <span className="badge">unavailable</span>
+            </p>
+          )}
+          {item.status !== 'available' && (
+            <p className="small muted">
+              The artifact is missing, no longer accessible, or not visible to
+              this session.
+            </p>
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }
 
