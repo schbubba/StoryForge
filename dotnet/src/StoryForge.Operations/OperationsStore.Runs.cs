@@ -427,6 +427,38 @@ public sealed partial class OperationsStore
         }
     }
 
+    public IReadOnlyList<OutboxRunRequestRecord> ListFailedOutboxRequests(
+        string organizationId,
+        int limit = 50)
+    {
+        RequireOrganization(organizationId);
+        var bounded = Math.Clamp(limit, 1, 200);
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = $"""
+                SELECT {OutboxColumns}
+                FROM operations_outbox
+                WHERE organization_id = $organization
+                  AND status = 'failed'
+                  AND operation_id IS NOT NULL
+                ORDER BY updated_at DESC, outbox_id DESC
+                LIMIT $limit;
+                """;
+            Add(command, "$organization", organizationId);
+            Add(command, "$limit", bounded);
+            using var reader = command.ExecuteReader();
+            var items = new List<OutboxRunRequestRecord>();
+            while (reader.Read())
+            {
+                items.Add(ReadOutbox(reader));
+            }
+
+            return items;
+        }
+    }
+
     public IReadOnlyList<OutboxRunRequestRecord> ClaimDueOutboxRequests(
         string leaseOwner,
         DateTimeOffset leaseExpiresAt,

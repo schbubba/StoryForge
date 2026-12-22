@@ -11,6 +11,7 @@ const sections = [
   { to: '/operations/work-items', label: 'Work items' },
   { to: '/operations/queues', label: 'Queues' },
   { to: '/operations/decisions', label: 'Decisions' },
+  { to: '/operations/rules', label: 'Rules & failures' },
   { to: '/operations/definitions', label: 'Definitions' },
 ];
 

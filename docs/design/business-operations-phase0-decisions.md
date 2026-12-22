@@ -15,8 +15,8 @@ behavior and later-phase proposals.
 
 - **Existing:** already implemented by StoryForge today.
 - **Approved:** accepted as an architectural direction for implementation.
-  Phase 3 is approved by the Phase 3 gate below but is not implemented until its
-  build slices. Approval is not permission to implement Phases 4–7 in M12.
+  Phase 3 is approved by the Phase 3 gate below and is implemented by P3.1-P3.5.
+  Approval is not permission to implement Phases 4–7 in M12.
 - **Proposed later-phase:** described in the design for a later phase, not built
   and not approved for immediate implementation.
 - **Phase-gate review:** the direction is accepted, but implementation must be
@@ -803,5 +803,6 @@ and no delivery credential storage.
   producers; P3.2 implements versioned definitions, permissions, audit and
   dry-run test; P3.3 implements the automation identity, event rule runs, closed
   actions, outbox run requests and failure visibility; P3.4 implements the host
-  timer loop and time triggers; P3.5 implements the minimal UI and Phase 3 exit
-  proof. P4.2 can then use the timer loop and rules for commitment risk.
+  timer loop and time triggers; P3.5 implements the minimal rules and failures
+  UI and the Phase 3 exit proof. Phase 3 is complete. P4.2 can then use the timer
+  loop and rules for commitment risk.

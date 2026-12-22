@@ -7546,6 +7546,30 @@
         }
       }
     },
+    "/api/operations/failures": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "listRuleFailures",
+        "summary": "List failed rule runs, failed triggers and failed outbox requests linked to operations",
+        "responses": {
+          "200": {
+            "description": "Failures view.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsFailures"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden; failures routes are human-only."
+          }
+        }
+      }
+    },
     "/api/operations/today": {
       "get": {
         "tags": [
@@ -22791,6 +22815,39 @@
           "items": {
             "$ref": "#/components/schemas/RuleRunAction"
           }
+        }
+      }
+    },
+    "OperationsFailures": {
+      "type": "object",
+      "required": [
+        "failedRuleRuns",
+        "failedTriggers",
+        "failedOutboxRequests",
+        "asOf"
+      ],
+      "properties": {
+        "failedRuleRuns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/RuleRun"
+          }
+        },
+        "failedTriggers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/RuleTrigger"
+          }
+        },
+        "failedOutboxRequests": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/OutboxRunRequest"
+          }
+        },
+        "asOf": {
+          "type": "string",
+          "format": "date-time"
         }
       }
     },

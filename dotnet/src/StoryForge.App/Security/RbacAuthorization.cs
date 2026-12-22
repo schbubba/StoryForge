@@ -334,6 +334,8 @@ internal static class RbacRoutePolicy
             RbacPermissions.OperationsRulesRead, humanOnly: true);
         Any("POST", "/api/operations/rule-runs/{ruleRunId}/retry",
             RbacPermissions.OperationsRulesManage, humanOnly: true);
+        Any("GET", "/api/operations/failures",
+            RbacPermissions.OperationsRulesRead, humanOnly: true);
         Any("GET", "/api/operations/timeline", RbacPermissions.OperationsRead);
         Any("GET", "/api/operations/today", RbacPermissions.OperationsRead);
         Any("GET", "/api/operations/overdue", RbacPermissions.OperationsRead);

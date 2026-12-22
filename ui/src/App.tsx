@@ -23,6 +23,7 @@ import { ProjectPage } from './pages/ProjectPage';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { QueueDetailPage } from './pages/QueueDetailPage';
 import { QueuesPage } from './pages/QueuesPage';
+import { RulesFailuresPage } from './pages/RulesFailuresPage';
 import { SetupPage } from './pages/SetupPage';
 import { RunPage } from './pages/RunPage';
 import { RunsPage } from './pages/RunsPage';
@@ -130,6 +131,7 @@ function AppContent() {
             />
             <Route path="operations/decisions" element={<DecisionsPage />} />
             <Route path="operations/definitions" element={<DefinitionsPage />} />
+            <Route path="operations/rules" element={<RulesFailuresPage />} />
             <Route
               path="operations/:operationId"
               element={<OperationDetailPage />}

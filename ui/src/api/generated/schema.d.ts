@@ -2687,6 +2687,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/operations/failures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List failed rule runs, failed triggers and failed outbox requests linked to operations */
+        get: operations["listRuleFailures"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/operations/today": {
         parameters: {
             query?: never;
@@ -6133,6 +6150,13 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
             actions: components["schemas"]["RuleRunAction"][];
+        };
+        OperationsFailures: {
+            failedRuleRuns: components["schemas"]["RuleRun"][];
+            failedTriggers: components["schemas"]["RuleTrigger"][];
+            failedOutboxRequests: components["schemas"]["OutboxRunRequest"][];
+            /** Format: date-time */
+            asOf: string;
         };
         RuleRunList: {
             items: components["schemas"]["RuleRun"][];
@@ -13888,6 +13912,33 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["OperationsProblem"];
                 };
+            };
+        };
+    };
+    listRuleFailures: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Failures view. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsFailures"];
+                };
+            };
+            /** @description Forbidden; failures routes are human-only. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
