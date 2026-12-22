@@ -240,6 +240,10 @@ public sealed record OperationsIndexEntry(
     string FieldName,
     string Value);
 
+public sealed record OperationsIndexFilter(
+    string FieldName,
+    string Value);
+
 public sealed record RecordSnapshot(
     RecordRecord Record,
     IReadOnlyList<RecordRelationRecord> Relations,

@@ -1,3 +1,4 @@
+using System.Text;
 using Microsoft.Data.Sqlite;
 
 namespace StoryForge.Operations;
@@ -8,6 +9,8 @@ public sealed partial class OperationsStore
         record_id, organization_id, record_type_key, record_type_version,
         operation_id, state, fields_json, owner_user_id, created_at, updated_at
         """;
+    private const int MaxRecordIndexFilters = 16;
+    private const int MaxIndexFilterValueLength = 20000;
 
     public RecordCreateResult? CreateRecord(
         string organizationId,
@@ -157,7 +160,8 @@ public sealed partial class OperationsStore
         string? recordTypeKey = null,
         string? state = null,
         int limit = 50,
-        int offset = 0)
+        int offset = 0,
+        IReadOnlyList<OperationsIndexFilter>? indexFilters = null)
     {
         RequireOrganization(organizationId);
         RequireIdentifier(operationId, "operationId");
@@ -171,25 +175,51 @@ public sealed partial class OperationsStore
             RequireState(state, "state");
         }
 
+        var normalizedFilters = NormalizeRecordIndexFilters(indexFilters);
         var boundedLimit = Math.Clamp(limit, 1, 200);
         var boundedOffset = Math.Max(offset, 0);
         lock (_gate)
         {
             using var connection = Open();
             using var command = connection.CreateCommand();
-            command.CommandText = $"""
+            var sql = new StringBuilder();
+            sql.Append($"""
                 SELECT {RecordRowColumns}
                 FROM records
                 WHERE organization_id = $organization AND operation_id = $operation
                   AND ($typeKey IS NULL OR record_type_key = $typeKey)
                   AND ($state IS NULL OR state = $state)
+                """);
+            for (var index = 0; index < normalizedFilters.Count; index++)
+            {
+                sql.Append($"""
+
+                      AND EXISTS (
+                          SELECT 1 FROM record_index AS ri{index}
+                          WHERE ri{index}.organization_id = records.organization_id
+                            AND ri{index}.record_id = records.record_id
+                            AND ri{index}.field_name = $field{index}
+                            AND ri{index}.value_text = $value{index}
+                      )
+                    """);
+            }
+
+            sql.Append("""
+
                 ORDER BY updated_at DESC, record_id
                 LIMIT $limit OFFSET $offset;
-                """;
+                """);
+            command.CommandText = sql.ToString();
             Add(command, "$organization", organizationId);
             Add(command, "$operation", operationId);
             Add(command, "$typeKey", recordTypeKey);
             Add(command, "$state", state);
+            for (var index = 0; index < normalizedFilters.Count; index++)
+            {
+                Add(command, $"$field{index}", normalizedFilters[index].FieldName);
+                Add(command, $"$value{index}", normalizedFilters[index].Value);
+            }
+
             Add(command, "$limit", boundedLimit);
             Add(command, "$offset", boundedOffset);
             var rows = new List<RecordRecord>();
@@ -734,6 +764,60 @@ public sealed partial class OperationsStore
             Add(insert, "$value", entry.Value);
             insert.ExecuteNonQuery();
         }
+    }
+
+    private static IReadOnlyList<OperationsIndexFilter> NormalizeRecordIndexFilters(
+        IReadOnlyList<OperationsIndexFilter>? indexFilters)
+    {
+        if (indexFilters is null || indexFilters.Count == 0)
+        {
+            return [];
+        }
+
+        if (indexFilters.Count > MaxRecordIndexFilters)
+        {
+            throw new OperationsValidationException(
+                $"At most {MaxRecordIndexFilters} indexed field filters are allowed.");
+        }
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var normalized = new List<OperationsIndexFilter>();
+        foreach (var filter in indexFilters)
+        {
+            if (filter is null)
+            {
+                throw new OperationsValidationException("Indexed field filter must not be null.");
+            }
+
+            var fieldName = filter.FieldName?.Trim() ?? string.Empty;
+            if (!OperationsDefinitionValidator.IsSafeToken(fieldName, 64))
+            {
+                throw new OperationsValidationException(
+                    "Indexed field names must be safe identifiers.");
+            }
+
+            if (!seen.Add(fieldName))
+            {
+                throw new OperationsValidationException(
+                    "Each indexed field can only be filtered once.");
+            }
+
+            var value = filter.Value;
+            if (value is null)
+            {
+                throw new OperationsValidationException("Indexed field filter value is required.");
+            }
+
+            if (value.Length > MaxIndexFilterValueLength)
+            {
+                throw new OperationsValidationException(
+                    "Indexed field filter value is too long.");
+            }
+
+            normalized.Add(new OperationsIndexFilter(fieldName, value));
+        }
+
+        return normalized;
     }
 
     private static RecordRecord? ReadRecordRow(

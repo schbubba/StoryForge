@@ -17,7 +17,8 @@ internal static partial class OperationsEndpoints
     {
         _ = audit;
         group.MapGet("/{operationId}/records",
-            (string operationId, string? recordTypeKey, string? state, int? limit, int? offset, HttpContext context) =>
+            (string operationId, string? recordTypeKey, string? state, int? limit, int? offset,
+                string[]? field, string[]? value, HttpContext context) =>
             {
                 if (!OperationsEndpointSupport.TryResolveScope(
                         context, rbac, RbacPermissions.OperationsRead,
@@ -33,13 +34,15 @@ internal static partial class OperationsEndpoints
                         return OperationsProblems.NotFound(context, "operation", operationId);
                     }
 
+                    var indexFilters = ParseRecordIndexFilters(field, value);
                     var records = store.ListRecords(
                         scope.OrganizationId,
                         operationId,
                         recordTypeKey,
                         state,
                         limit ?? 50,
-                        offset ?? 0);
+                        offset ?? 0,
+                        indexFilters);
                     return OperationsEndpointSupport.Json(new
                     {
                         items = records.Select(OperationsDtoMapper.Record).ToArray(),
@@ -227,6 +230,38 @@ internal static partial class OperationsEndpoints
 
     private static bool HasProperty(JsonElement body, string name) =>
         body.TryGetProperty(name, out _);
+
+    private static IReadOnlyList<OperationsIndexFilter>? ParseRecordIndexFilters(
+        string[]? field,
+        string[]? value)
+    {
+        if (field is null && value is null)
+        {
+            return null;
+        }
+
+        if (field is null || value is null)
+        {
+            throw new OperationsValidationException(
+                "Provide matching field and value query parameters for indexed filters.");
+        }
+
+        if (field.Length != value.Length)
+        {
+            throw new OperationsValidationException(
+                "Provide one value query parameter for each field query parameter.");
+        }
+
+        var filters = new List<OperationsIndexFilter>();
+        for (var index = 0; index < field.Length; index++)
+        {
+            filters.Add(new OperationsIndexFilter(
+                field[index] ?? string.Empty,
+                value[index] ?? string.Empty));
+        }
+
+        return filters;
+    }
 
     private static JsonElement? ParseData(JsonElement body)
     {

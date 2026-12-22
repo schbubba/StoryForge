@@ -419,6 +419,137 @@ public sealed class OperationsDomainTests
     }
 
     [Fact]
+    public void Record_listing_filters_by_persisted_index_fields_and_validates_filters()
+    {
+        using var root = new TempDirectory();
+        var store = new OperationsStore(Path.Combine(root.Path, "operations.db"));
+        var now = DateTimeOffset.UtcNow;
+        PublishOperationType(store, "org_a", OperationDraft("engagement"), now);
+        PublishRecordType(store, "org_a", new RecordTypeDefinitionDraft(
+            "searchable",
+            "Searchable",
+            null,
+            new RecordTypeDefinitionSchema(
+                "draft",
+                ["draft", "submitted", "archived"],
+                new Dictionary<string, IReadOnlyList<string>>
+                {
+                    ["draft"] = ["submitted"],
+                    ["submitted"] = ["archived"],
+                    ["archived"] = [],
+                },
+                [
+                    Field("name", "text", required: true, searchable: true),
+                    Field("code", "text", searchable: true),
+                    Field("note", "text"),
+                ],
+                [])), now);
+        var operation = store.CreateOperation(
+            "org_a", "engagement", null, "Search operation", null, null, null, null,
+            Json("""{"summary":"x"}"""), Owner, now.AddMinutes(1));
+        var first = store.CreateRecord(
+            "org_a", operation.OperationId, "searchable", null, null,
+            Json("""{"name":"Acme","code":"a1","note":"first"}"""),
+            [], null, Owner, now.AddMinutes(2))!.Snapshot;
+        var second = store.CreateRecord(
+            "org_a", operation.OperationId, "searchable", null, null,
+            Json("""{"name":"Acme","code":"b2","note":"second"}"""),
+            [], null, Owner, now.AddMinutes(3))!.Snapshot;
+
+        Assert.Equal(
+            2,
+            store.ListRecords("org_a", operation.OperationId).Count);
+        Assert.Equal(
+            2,
+            store.ListRecords(
+                "org_a",
+                operation.OperationId,
+                indexFilters: [new OperationsIndexFilter("name", "Acme")]).Count);
+        var narrowed = store.ListRecords(
+            "org_a",
+            operation.OperationId,
+            indexFilters:
+            [
+                new OperationsIndexFilter("name", "Acme"),
+                new OperationsIndexFilter("code", "b2"),
+            ]);
+        Assert.Single(narrowed);
+        Assert.Equal(second.Record.RecordId, narrowed[0].Record.RecordId);
+        Assert.NotEqual(first.Record.RecordId, narrowed[0].Record.RecordId);
+        var firstPage = store.ListRecords(
+            "org_a",
+            operation.OperationId,
+            limit: 1,
+            offset: 0,
+            indexFilters: [new OperationsIndexFilter("name", "Acme")]);
+        var secondPage = store.ListRecords(
+            "org_a",
+            operation.OperationId,
+            limit: 1,
+            offset: 1,
+            indexFilters: [new OperationsIndexFilter("name", "Acme")]);
+        Assert.Single(firstPage);
+        Assert.Single(secondPage);
+        Assert.NotEqual(firstPage[0].Record.RecordId, secondPage[0].Record.RecordId);
+        store.UpdateRecord(
+            "org_a",
+            operation.OperationId,
+            second.Record.RecordId,
+            Json("""{"name":"Acme","code":"c3","note":"second"}"""),
+            null,
+            null,
+            null,
+            Owner,
+            now.AddMinutes(4));
+        Assert.Empty(store.ListRecords(
+            "org_a",
+            operation.OperationId,
+            indexFilters: [new OperationsIndexFilter("code", "b2")]));
+        Assert.Equal(
+            second.Record.RecordId,
+            store.ListRecords(
+                "org_a",
+                operation.OperationId,
+                indexFilters: [new OperationsIndexFilter("code", "c3")])
+                .Single().Record.RecordId);
+        Assert.Empty(store.ListRecords(
+            "org_a",
+            operation.OperationId,
+            indexFilters: [new OperationsIndexFilter("name", "Beta")]));
+        Assert.Empty(store.ListRecords(
+            "org_a",
+            operation.OperationId,
+            indexFilters: [new OperationsIndexFilter("note", "first")]));
+        Assert.Empty(store.ListRecords(
+            "org_b",
+            operation.OperationId,
+            indexFilters: [new OperationsIndexFilter("name", "Acme")]));
+
+        Assert.Throws<OperationsValidationException>(() => store.ListRecords(
+            "org_a",
+            operation.OperationId,
+            indexFilters: [new OperationsIndexFilter("bad field", "x")]));
+        Assert.Throws<OperationsValidationException>(() => store.ListRecords(
+            "org_a",
+            operation.OperationId,
+            indexFilters:
+            [
+                new OperationsIndexFilter("name", "Acme"),
+                new OperationsIndexFilter("name", "Beta"),
+            ]));
+        Assert.Throws<OperationsValidationException>(() => store.ListRecords(
+            "org_a",
+            operation.OperationId,
+            indexFilters: [new OperationsIndexFilter("name", new string('x', 20001))]));
+        Assert.Throws<OperationsValidationException>(() => store.ListRecords(
+            "org_a",
+            operation.OperationId,
+            indexFilters: Enumerable.Range(0, 17)
+                .Select(index => new OperationsIndexFilter($"f{index}", "x"))
+                .ToArray()));
+    }
+
+    [Fact]
     public void Links_parties_commitments_and_timeline_keep_safe_operational_history()
     {
         using var root = new TempDirectory();
