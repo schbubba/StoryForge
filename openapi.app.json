@@ -8185,6 +8185,290 @@
         }
       }
     },
+    "/api/operations/automation-identity": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "getAutomationIdentity",
+        "summary": "Read the designated organization automation identity",
+        "responses": {
+          "200": {
+            "description": "Designated automation identity.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationIdentityDesignation"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Automation identity not designated."
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "designateAutomationIdentity",
+        "summary": "Designate an organization service identity for rule automation",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AutomationIdentityDesignationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Designated automation identity.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationIdentityDesignation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem Details response."
+          },
+          "403": {
+            "description": "Problem Details response."
+          },
+          "412": {
+            "description": "Problem Details response."
+          },
+          "503": {
+            "description": "Problem Details response."
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "clearAutomationIdentity",
+        "summary": "Clear the designated organization automation identity",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Designation cleared.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AutomationIdentityCleared"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Automation identity not designated."
+          },
+          "412": {
+            "description": "Problem Details response."
+          },
+          "503": {
+            "description": "Problem Details response."
+          }
+        }
+      }
+    },
+    "/api/operations/rule-runs": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "listRuleRuns",
+        "summary": "List rule runs for the organization",
+        "parameters": [
+          {
+            "name": "ruleId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Rule runs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleRunList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem Details response."
+          }
+        }
+      }
+    },
+    "/api/operations/rule-runs/{ruleRunId}": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "getRuleRun",
+        "summary": "Read a rule run with action results",
+        "parameters": [
+          {
+            "name": "ruleRunId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Rule run.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleRun"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Rule run not found."
+          }
+        }
+      }
+    },
+    "/api/operations/rule-runs/{ruleRunId}/retry": {
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "retryRuleRun",
+        "summary": "Retry a failed rule run with the same run id",
+        "parameters": [
+          {
+            "name": "ruleRunId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Retried rule run.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleRun"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem Details response."
+          },
+          "404": {
+            "description": "Rule run not found."
+          },
+          "409": {
+            "description": "Problem Details response."
+          }
+        }
+      }
+    },
     "/api/operations/timeline": {
       "get": {
         "tags": [
@@ -22015,6 +22299,239 @@
           "type": "array",
           "items": {
             "$ref": "#/components/schemas/RuleDryRunPlannedAction"
+          }
+        }
+      }
+    },
+    "AutomationIdentityDesignationRequest": {
+      "type": "object",
+      "required": [
+        "serviceIdentityId"
+      ],
+      "properties": {
+        "serviceIdentityId": {
+          "type": "string"
+        }
+      }
+    },
+    "AutomationIdentityDesignation": {
+      "type": "object",
+      "required": [
+        "organizationId",
+        "serviceIdentityId",
+        "designatedByUserId",
+        "designatedAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "organizationId": {
+          "type": "string"
+        },
+        "serviceIdentityId": {
+          "type": "string"
+        },
+        "designatedByUserId": {
+          "type": "string",
+          "nullable": true
+        },
+        "designatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "AutomationIdentityCleared": {
+      "type": "object",
+      "required": [
+        "cleared"
+      ],
+      "properties": {
+        "cleared": {
+          "type": "boolean"
+        }
+      }
+    },
+    "RuleRunAction": {
+      "type": "object",
+      "required": [
+        "ruleRunActionId",
+        "ruleRunId",
+        "actionIndex",
+        "actionKind",
+        "status",
+        "targetType",
+        "targetId",
+        "resultCode",
+        "resultJson",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "ruleRunActionId": {
+          "type": "string"
+        },
+        "ruleRunId": {
+          "type": "string"
+        },
+        "actionIndex": {
+          "type": "integer"
+        },
+        "actionKind": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "targetType": {
+          "type": "string",
+          "nullable": true
+        },
+        "targetId": {
+          "type": "string",
+          "nullable": true
+        },
+        "resultCode": {
+          "type": "string",
+          "nullable": true
+        },
+        "resultJson": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "RuleRun": {
+      "type": "object",
+      "required": [
+        "ruleRunId",
+        "organizationId",
+        "ruleId",
+        "ruleVersion",
+        "triggerId",
+        "eventId",
+        "eventSequence",
+        "triggerOrEventKey",
+        "stateReadAt",
+        "status",
+        "outcome",
+        "actionResultsJson",
+        "attemptCount",
+        "failureCode",
+        "automationIdentityId",
+        "claimOwner",
+        "leaseToken",
+        "leaseExpiresAt",
+        "exceptionWorkItemId",
+        "createdAt",
+        "updatedAt",
+        "actions"
+      ],
+      "properties": {
+        "ruleRunId": {
+          "type": "string"
+        },
+        "organizationId": {
+          "type": "string"
+        },
+        "ruleId": {
+          "type": "string"
+        },
+        "ruleVersion": {
+          "type": "integer"
+        },
+        "triggerId": {
+          "type": "string",
+          "nullable": true
+        },
+        "eventId": {
+          "type": "string",
+          "nullable": true
+        },
+        "eventSequence": {
+          "type": "integer",
+          "nullable": true
+        },
+        "triggerOrEventKey": {
+          "type": "string"
+        },
+        "stateReadAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "status": {
+          "type": "string"
+        },
+        "outcome": {
+          "type": "string",
+          "nullable": true
+        },
+        "actionResultsJson": {
+          "type": "string"
+        },
+        "attemptCount": {
+          "type": "integer"
+        },
+        "failureCode": {
+          "type": "string",
+          "nullable": true
+        },
+        "automationIdentityId": {
+          "type": "string"
+        },
+        "claimOwner": {
+          "type": "string",
+          "nullable": true
+        },
+        "leaseToken": {
+          "type": "string",
+          "nullable": true
+        },
+        "leaseExpiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "nullable": true
+        },
+        "exceptionWorkItemId": {
+          "type": "string",
+          "nullable": true
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/RuleRunAction"
+          }
+        }
+      }
+    },
+    "RuleRunList": {
+      "type": "object",
+      "required": [
+        "items"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/RuleRun"
           }
         }
       }

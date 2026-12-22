@@ -39,6 +39,10 @@ public static class OperationsAuditEvents
     public const string RuleEnabled = "rule.enabled";
     public const string RuleDisabled = "rule.disabled";
     public const string TriggerChanged = "trigger.changed";
+    public const string AutomationIdentityChanged = "automation.identity.changed";
+    public const string RuleActionExecuted = "rule.action.executed";
+    public const string RuleActionDenied = "rule.action.denied";
+    public const string RuleRunFailed = "rule.run.failed";
 
     public static readonly IReadOnlyList<string> All =
     [
@@ -63,6 +67,10 @@ public static class OperationsAuditEvents
         RuleEnabled,
         RuleDisabled,
         TriggerChanged,
+        AutomationIdentityChanged,
+        RuleActionExecuted,
+        RuleActionDenied,
+        RuleRunFailed,
     ];
 
     public static readonly IReadOnlyDictionary<string, OperationsAuditEventDefinition> Definitions =
@@ -177,6 +185,27 @@ public static class OperationsAuditEvents
                 ["triggerId", "ruleId", "version", "triggerKind", "changedFields"],
                 ["priorState", "newState"],
                 ["changedFields"]),
+            new OperationsAuditEventDefinition(
+                AutomationIdentityChanged,
+                ["state"],
+                ["priorIdentityId", "newIdentityId"],
+                []),
+            new OperationsAuditEventDefinition(
+                RuleActionExecuted,
+                ["ruleId", "version", "ruleRunId", "actionKind", "outcome"],
+                ["operationId", "workItemId", "projectId", "outboxId", "runId",
+                 "targetType", "targetId"],
+                []),
+            new OperationsAuditEventDefinition(
+                RuleActionDenied,
+                ["ruleId", "version", "ruleRunId", "actionKind", "reasonCode"],
+                ["operationId", "workItemId", "projectId", "targetType", "targetId"],
+                []),
+            new OperationsAuditEventDefinition(
+                RuleRunFailed,
+                ["ruleId", "version", "ruleRunId", "reasonCode"],
+                ["triggerId", "eventId", "actionKind", "operationId"],
+                []),
         };
 
         return definitions.ToDictionary(

@@ -230,12 +230,44 @@ public static partial class OperationsAuditContract
                 "definitionKind must be operation_type or record_type.");
         }
 
-        if (metadata.TryGetValue("outcome", out var outcome)
+        if (string.Equals(
+                eventType,
+                OperationsAuditEvents.DecisionRecorded,
+                StringComparison.Ordinal)
+            && metadata.TryGetValue("outcome", out var outcome)
             && outcome is string decisionOutcome
             && !DecisionOutcomes.Contains(decisionOutcome))
         {
             throw new OperationsAuditValidationException(
                 "decision outcome is not approved.");
+        }
+
+        if (string.Equals(
+                eventType,
+                OperationsAuditEvents.AutomationIdentityChanged,
+                StringComparison.Ordinal)
+            && metadata.TryGetValue("state", out var identityState)
+            && identityState is string state)
+        {
+            if (state is not ("designated" or "changed" or "cleared"))
+            {
+                throw new OperationsAuditValidationException(
+                    "automation identity state must be designated, changed or cleared.");
+            }
+
+            if (state is "designated" or "changed"
+                && !metadata.ContainsKey("newIdentityId"))
+            {
+                throw new OperationsAuditValidationException(
+                    "newIdentityId is required for this automation identity change.");
+            }
+
+            if (state is "changed" or "cleared"
+                && !metadata.ContainsKey("priorIdentityId"))
+            {
+                throw new OperationsAuditValidationException(
+                    "priorIdentityId is required for this automation identity change.");
+            }
         }
 
         foreach (var key in new[]

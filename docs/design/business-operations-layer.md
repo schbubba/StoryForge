@@ -16,8 +16,14 @@ P3.1 is implemented: the append-only organization business event log (migration
 organization-scoped SSE stream with `Last-Event-ID` replay. P3.2 is implemented:
 versioned rule definitions and triggers (migration 8), `/api/operations/rules`
 and `/api/operations/triggers`, `operations.rules.read`/`operations.rules.manage`
-RBAC, rule audit events and read-only dry-run tests. P3.3-P3.5 remain planned
-backlog. Checked against `origin/main` at `9901802` (2026-12-22).
+RBAC, rule audit events and read-only dry-run tests. P3.3 is implemented:
+automation identity designation (migration 9), asynchronous event-triggered rule
+runs with `rule_runs` and `rule_run_actions`, claimed leases, idempotent
+exception work items, action permissions checked as the automation identity,
+mandatory `rule.action.executed` / `rule.action.denied` audit and best-effort
+`rule.run.failed` audit, and `/api/operations/automation-identity` plus
+`/api/operations/rule-runs` routes. P3.4-P3.5 remain planned backlog. Checked
+against `origin/main` at `e1e1136` (2026-12-22).
 
 ## How to read this document
 Labels mark the confidence and status of each statement:
@@ -597,10 +603,12 @@ The model below is the design direction; the decision record owns the closed
 event types, operators, paths, actions, limits, identity and validation rules.
 P3.1 is implemented (event log, producer events, Events API and SSE stream,
 permission `operations.read`); P3.2 is implemented (versioned rule and trigger
-definitions, rule permissions, audit events and read-only dry-run tests);
-P3.3-P3.5 implement the automation identity, event rule runs, timers and the
-minimal UI. Rule evaluation is not part of write transactions; stored rules do
-not evaluate yet and no timer loop exists.
+definitions, rule permissions, audit events and read-only dry-run tests); P3.3
+is implemented (automation identity designation, asynchronous event-triggered
+rule runs, action result tracking and retry). P3.4-P3.5 implement timers and the
+minimal UI. Rule evaluation is not part of write transactions; stored rules
+evaluate asynchronously against persisted events when their designated active
+automation identity is valid, and no timer loop exists yet.
 
 **Event model (Phase 3).** An append-only organization event log stores facts
 with stable dotted types. The initial registry covers existing Phase 1/2
@@ -2108,9 +2116,31 @@ Phase 3 gate status is recorded in §11.7.
   `rule.enabled` and `rule.disabled` audit with safe metadata; no
   `trigger.changed` duplicate on publish, enable or disable; dry-run writes no
   event, timeline, outbox or audit record.
-- **Implementation pending:** P3.3-P3.5 are planned backlog in M12. No timer,
-  rule executor, automation identity designation or Phase 3 UI is
-  implemented yet.
+- **P3.3 implemented:** `automation_identity_designations`, `rule_event_cursors`,
+  `rule_runs` and `rule_run_actions` tables in `operations.db` (migration 9);
+  organization automation identity designation (`PUT`/`DELETE`
+  `/api/operations/automation-identity`) requires `operations.rules.manage` and
+  `organization.service_identities.manage`, validates active least-privilege
+  `viewer`/`contributor`/`manager` non-agent identities with `read`/`run` token
+  scopes, and writes mandatory `automation.identity.changed` audit; rule enable
+  and run execution require the designated active automation identity; an
+  asynchronous runner consumes persisted events once per rule version and event
+  key, uses expiring claims and retry leases, checks action permissions as the
+  automation identity, records action results, safe failure codes, diagnostics
+  and an idempotent exception work item for denied or failed actions, writes
+  mandatory `rule.action.executed` / `rule.action.denied` and best-effort
+  `rule.run.failed` audit, and creates deterministic outbox workflow requests;
+  `/api/operations/rule-runs` list/read/retry routes are human-only and expose
+  safe action results. Rule actions commit in one operations transaction with
+  their timeline, business event and outbox rows and with the rule run state;
+  a stale lease token or any failing action rolls back all action effects.
+  Manual retry is safe for failed runs after the identity, permission or target
+  cause is fixed: it reuses the same rule run id and attempt count, action
+  effects rolled back, and the workflow outbox request key
+  `rule:{ruleRunId}:{actionIndex}` returns the existing outbox request rather
+  than creating a second run request.
+- **Implementation pending:** P3.4-P3.5 are planned backlog in M12. No timer,
+  time-trigger evaluation or Phase 3 UI is implemented yet.
 - **Next gates:** Phase 4 and Phase 5 remain planned backlog with their gate
   reviews before implementation. Phases 6-7 remain uncommitted.
 

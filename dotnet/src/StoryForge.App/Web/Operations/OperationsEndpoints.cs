@@ -51,6 +51,7 @@ internal static partial class OperationsEndpoints
         MapWorkItemRuns(group, store, rbac, auditRecorder, outboxDispatcher);
         MapOperationRuns(group, store, rbac);
         MapRules(group, store, rbac, auditRecorder, resolver, workflowCatalog);
+        MapRuleRuns(group, store, rbac, auditRecorder);
         if (hostRunStarter is not null)
         {
             MapRunStart(group, store, rbac, auditRecorder, hostRunStarter);

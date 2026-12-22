@@ -828,6 +828,11 @@ public sealed class WebCommand
             hostRunStarter,
             runLinkReconciler,
             auditTrail);
+        var ruleRunner = new OperationsRuleRunner(
+            operationsStore,
+            rbac,
+            auditTrail,
+            store);
         _ = OperationsEndpoints.Map(
             app,
             operationsStore,
@@ -922,7 +927,6 @@ public sealed class WebCommand
                 }
             },
             app.Lifetime.ApplicationStopping);
-
         AuditServerHandle? auditHandle = null;
         try
         {
@@ -940,6 +944,27 @@ public sealed class WebCommand
 
             throw;
         }
+
+        _ = Task.Run(
+            async () =>
+            {
+                try
+                {
+                    await ruleRunner.RunLoopAsync(
+                            TimeSpan.FromMilliseconds(500),
+                            app.Lifetime.ApplicationStopping)
+                        .ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    // Normal shutdown.
+                }
+                catch (Exception exception)
+                {
+                    RecordHostLoopFailure(store, exception);
+                }
+            },
+            app.Lifetime.ApplicationStopping);
 
         if (port == 0)
         {

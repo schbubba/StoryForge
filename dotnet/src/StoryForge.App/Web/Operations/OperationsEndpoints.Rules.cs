@@ -435,6 +435,12 @@ internal static partial class OperationsEndpoints
                 return precondition;
             }
 
+            if (enabled)
+            {
+                RuleAutomationPolicy.EnsureRuleCanEnable(
+                    store, rbac, scope.OrganizationId, current);
+            }
+
             if (audit.Preflight() is { } unavailable)
             {
                 return unavailable;
