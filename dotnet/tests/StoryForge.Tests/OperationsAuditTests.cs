@@ -66,6 +66,9 @@ public sealed class OperationsAuditTests
                 "rule.action.executed",
                 "rule.action.denied",
                 "rule.run.failed",
+                "calendar.changed",
+                "organization.time_zone.changed",
+                "commitment.risk_policy.changed",
             ],
             OperationsAuditEvents.All);
     }
@@ -733,6 +736,43 @@ public sealed class OperationsAuditTests
                     ["ruleRunId"] = "rrun_1",
                     ["reasonCode"] = "action.denied",
                     ["actionKind"] = "operation.transition",
+                }),
+            OperationsAuditEvents.CalendarChanged => new(
+                eventType,
+                "org_a",
+                "update",
+                "calendar",
+                "cal_1",
+                new Dictionary<string, object?>
+                {
+                    ["calendarId"] = "cal_1",
+                    ["changeType"] = "updated",
+                    ["timeZone"] = "America/New_York",
+                    ["changedFields"] = new[] { "weeklyWindows" },
+                }),
+            OperationsAuditEvents.OrganizationTimeZoneChanged => new(
+                eventType,
+                "org_a",
+                "change",
+                "organization_time_zone",
+                "org_a",
+                new Dictionary<string, object?>
+                {
+                    ["priorTimeZone"] = "UTC",
+                    ["timeZone"] = "America/New_York",
+                }),
+            OperationsAuditEvents.CommitmentRiskPolicyChanged => new(
+                eventType,
+                "org_a",
+                "change",
+                "commitment_risk_policy",
+                "default",
+                new Dictionary<string, object?>
+                {
+                    ["operationTypeKey"] = "default",
+                    ["atRiskLeadSeconds"] = 3600,
+                    ["requireIncompleteWork"] = false,
+                    ["changedFields"] = new[] { "atRiskLeadSeconds" },
                 }),
             _ => throw new InvalidOperationException(
                 $"No sample event for '{eventType}'."),

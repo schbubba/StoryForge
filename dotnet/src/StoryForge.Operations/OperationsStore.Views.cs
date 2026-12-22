@@ -86,21 +86,17 @@ public sealed partial class OperationsStore
         lock (_gate)
         {
             using var connection = Open();
-            using var command = connection.CreateCommand();
-            command.CommandText = $"""
-                SELECT {CommitmentRowColumns}
-                FROM commitments
-                WHERE organization_id = $organization
-                  AND state NOT IN ('fulfilled', 'cancelled')
-                  AND due_at IS NOT NULL
-                  AND due_at >= $from AND due_at < $to
-                ORDER BY due_at, commitment_id
-                LIMIT 500;
-                """;
-            Add(command, "$organization", organizationId);
-            Add(command, "$from", Timestamp(fromInclusive));
-            Add(command, "$to", Timestamp(toExclusive));
-            return ReadCommitments(command);
+            var active = ReadActiveCommitments(connection, organizationId);
+            return active
+                .Select(item => EnrichCommitment(connection, null, item))
+                .Where(item =>
+                    (item.ServiceWindowStart ?? item.EffectiveDueAt) is { } reference
+                    && reference >= fromInclusive
+                    && reference < toExclusive)
+                .OrderBy(item => item.ServiceWindowStart ?? item.EffectiveDueAt)
+                .ThenBy(item => item.CommitmentId, StringComparer.Ordinal)
+                .Take(500)
+                .ToArray();
         }
     }
 
@@ -112,21 +108,40 @@ public sealed partial class OperationsStore
         lock (_gate)
         {
             using var connection = Open();
-            using var command = connection.CreateCommand();
-            command.CommandText = $"""
-                SELECT {CommitmentRowColumns}
-                FROM commitments
-                WHERE organization_id = $organization
-                  AND state NOT IN ('fulfilled', 'cancelled')
-                  AND due_at IS NOT NULL
-                  AND due_at < $asOf
-                ORDER BY due_at, commitment_id
-                LIMIT 500;
-                """;
-            Add(command, "$organization", organizationId);
-            Add(command, "$asOf", Timestamp(asOf));
-            return ReadCommitments(command);
+            var active = ReadActiveCommitments(connection, organizationId);
+            return active
+                .Select(item => EnrichCommitment(connection, null, item))
+                .Where(item =>
+                    (item.ServiceWindowEnd ?? item.EffectiveDueAt) is { } reference
+                    && reference < asOf)
+                .OrderBy(item => item.ServiceWindowEnd ?? item.EffectiveDueAt)
+                .ThenBy(item => item.CommitmentId, StringComparer.Ordinal)
+                .Take(500)
+                .ToArray();
         }
+    }
+
+    private static IReadOnlyList<CommitmentRecord> ReadActiveCommitments(
+        SqliteConnection connection,
+        string organizationId)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            SELECT {CommitmentRowColumns}
+            FROM commitments
+            WHERE organization_id = $organization
+              AND state NOT IN ('fulfilled', 'cancelled')
+            ORDER BY commitment_id;
+            """;
+        Add(command, "$organization", organizationId);
+        using var reader = command.ExecuteReader();
+        var items = new List<CommitmentRecord>();
+        while (reader.Read())
+        {
+            items.Add(ReadCommitment(reader));
+        }
+
+        return items;
     }
 
     public IReadOnlyList<WorkItemDecisionInboxRecord> ListOrganizationDecisions(

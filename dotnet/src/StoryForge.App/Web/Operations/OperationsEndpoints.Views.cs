@@ -50,7 +50,9 @@ internal static partial class OperationsEndpoints
 
             return OperationsEndpointSupport.Execute(context, () =>
             {
-                var window = ResolveDayWindow(context, rbac, context.Request.Query["asOf"].ToString());
+                var window = ResolveDayWindow(
+                    context, rbac, store, scope.OrganizationId,
+                    context.Request.Query["asOf"].ToString());
                 var dueToday = store
                     .ListWorkItemsDueBetween(scope.OrganizationId, window.DayStart, window.DayEnd)
                     .Select(item => ToWorkItemDto(store, scope, item))
@@ -86,7 +88,8 @@ internal static partial class OperationsEndpoints
             return OperationsEndpointSupport.Execute(context, () =>
             {
                 var asOf = ParseAsOf(context.Request.Query["asOf"].ToString());
-                var (timeZone, _) = ResolveUserTimeZone(context, rbac);
+                var (timeZone, _) = ResolveUserTimeZone(
+                    context, rbac, store, scope.OrganizationId);
                 var workItems = store
                     .ListOverdueWorkItems(scope.OrganizationId, asOf)
                     .Select(item => ToWorkItemDto(store, scope, item))
@@ -106,6 +109,40 @@ internal static partial class OperationsEndpoints
                     workItems,
                     commitments,
                     decisions));
+            });
+        });
+
+        group.MapGet("/views/at-risk", (HttpContext context) =>
+        {
+            if (!OperationsEndpointSupport.TryResolveScope(
+                    context, rbac, RbacPermissions.OperationsRead,
+                    out var scope, out var error))
+            {
+                return error!;
+            }
+
+            return OperationsEndpointSupport.Execute(context, () =>
+            {
+                var asOf = ParseAsOf(context.Request.Query["asOf"].ToString());
+                return OperationsEndpointSupport.Json(
+                    store.GetAtRiskView(scope.OrganizationId, asOf));
+            });
+        });
+
+        group.MapGet("/views/bottlenecks", (HttpContext context) =>
+        {
+            if (!OperationsEndpointSupport.TryResolveScope(
+                    context, rbac, RbacPermissions.OperationsRead,
+                    out var scope, out var error))
+            {
+                return error!;
+            }
+
+            return OperationsEndpointSupport.Execute(context, () =>
+            {
+                var asOf = ParseAsOf(context.Request.Query["asOf"].ToString());
+                return OperationsEndpointSupport.Json(
+                    store.GetBottleneckView(scope.OrganizationId, asOf));
             });
         });
 
@@ -157,10 +194,13 @@ internal static partial class OperationsEndpoints
     private static ViewWindow ResolveDayWindow(
         HttpContext context,
         RbacService rbac,
+        OperationsStore store,
+        string organizationId,
         string? asOfRaw)
     {
         var asOf = ParseAsOf(asOfRaw);
-        var (zoneId, zone) = ResolveUserTimeZone(context, rbac);
+        var (zoneId, zone) = ResolveUserTimeZone(
+            context, rbac, store, organizationId);
         var localDate = TimeZoneInfo.ConvertTime(asOf, zone).Date;
         var dayStart = LocalMidnightUtc(localDate, zone);
         var dayEnd = LocalMidnightUtc(localDate.AddDays(1), zone);
@@ -169,7 +209,9 @@ internal static partial class OperationsEndpoints
 
     private static (string Id, TimeZoneInfo Zone) ResolveUserTimeZone(
         HttpContext context,
-        RbacService rbac)
+        RbacService rbac,
+        OperationsStore store,
+        string organizationId)
     {
         var identity = RbacEndpointSupport.Identity(context);
         if (identity is not null && !string.IsNullOrWhiteSpace(identity.UserId))
@@ -186,8 +228,14 @@ internal static partial class OperationsEndpoints
             }
             catch (ArgumentException)
             {
-                // An unreadable preference falls back to UTC.
+                // An unreadable preference falls back to the organization default.
             }
+        }
+
+        var organizationZone = store.GetOrganizationTimeZone(organizationId).TimeZone;
+        if (TimeZoneInfo.TryFindSystemTimeZoneById(organizationZone, out var organization))
+        {
+            return (organizationZone, organization);
         }
 
         return ("UTC", TimeZoneInfo.Utc);

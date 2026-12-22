@@ -1062,6 +1062,191 @@ public sealed class OperationsApiTests
         return await client.SendAsync(request);
     }
 
+    [Fact]
+    public async Task Host_phase4_time_zone_calendar_risk_and_view_routes_support_idempotency_etag_and_validation()
+    {
+        using var data = new TempDirectory();
+        await using var server = await StartLocalAsync(data.Path);
+        using var client = server.CreateClient();
+
+        string timeZoneEtag;
+        using (var readTimeZone = await client.GetAsync("/api/operations/organization-time-zone"))
+        {
+            Assert.Equal(HttpStatusCode.OK, readTimeZone.StatusCode);
+            timeZoneEtag = readTimeZone.Headers.ETag?.Tag ?? string.Empty;
+            Assert.False(string.IsNullOrWhiteSpace(timeZoneEtag));
+            using var body = JsonDocument.Parse(await readTimeZone.Content.ReadAsStringAsync());
+            Assert.Equal("UTC", body.RootElement.GetProperty("timeZone").GetString());
+        }
+
+        using (var missingKey = await SendAsync(client, HttpMethod.Put,
+                   "/api/operations/organization-time-zone",
+                   new { timeZone = "America/New_York" }, idempotencyKey: null))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, missingKey.StatusCode);
+        }
+
+        using (var change = await SendAsync(client, HttpMethod.Put,
+                   "/api/operations/organization-time-zone",
+                   new { timeZone = "America/New_York" },
+                   idempotencyKey: "tz-change-1", ifMatch: timeZoneEtag))
+        {
+            Assert.Equal(HttpStatusCode.OK, change.StatusCode);
+            timeZoneEtag = change.Headers.ETag?.Tag ?? string.Empty;
+            using var body = JsonDocument.Parse(await change.Content.ReadAsStringAsync());
+            Assert.Equal("America/New_York", body.RootElement.GetProperty("timeZone").GetString());
+        }
+
+        using (var replay = await SendAsync(client, HttpMethod.Put,
+                   "/api/operations/organization-time-zone",
+                   new { timeZone = "America/New_York" },
+                   idempotencyKey: "tz-change-1"))
+        {
+            Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
+            Assert.True(replay.Headers.TryGetValues("Idempotency-Replayed", out var values));
+            Assert.Equal("true", values!.Single());
+        }
+
+        using (var stale = await SendAsync(client, HttpMethod.Put,
+                   "/api/operations/organization-time-zone",
+                   new { timeZone = "Europe/Berlin" },
+                   idempotencyKey: "tz-change-2", ifMatch: "\"stale\""))
+        {
+            Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+        }
+
+        using (var invalidZone = await SendAsync(client, HttpMethod.Put,
+                   "/api/operations/organization-time-zone",
+                   new { timeZone = "Eastern Standard Time" },
+                   idempotencyKey: "tz-change-3"))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, invalidZone.StatusCode);
+        }
+
+        string calendarEtag;
+        string calendarId;
+        var calendarBody = new
+        {
+            name = "NY weekdays",
+            timeZone = "America/New_York",
+            weeklyWindows = new[] { new { dayOfWeek = "mon", start = "09:00", end = "17:00" } },
+            closures = new[] { new { startDate = "2026-12-25", endDate = "2026-12-25" } },
+        };
+        using (var missingKey = await SendAsync(client, HttpMethod.Post,
+                   "/api/operations/calendars", calendarBody, idempotencyKey: null))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, missingKey.StatusCode);
+        }
+
+        using (var create = await SendAsync(client, HttpMethod.Post,
+                   "/api/operations/calendars", calendarBody, idempotencyKey: "cal-1"))
+        {
+            Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+            calendarEtag = create.Headers.ETag?.Tag ?? string.Empty;
+            Assert.False(string.IsNullOrWhiteSpace(calendarEtag));
+            using var body = JsonDocument.Parse(await create.Content.ReadAsStringAsync());
+            calendarId = body.RootElement.GetProperty("calendarId").GetString()!;
+            Assert.Equal(1, body.RootElement.GetProperty("version").GetInt32());
+        }
+
+        using (var replay = await SendAsync(client, HttpMethod.Post,
+                   "/api/operations/calendars", calendarBody, idempotencyKey: "cal-1"))
+        {
+            Assert.Equal(HttpStatusCode.Created, replay.StatusCode);
+            Assert.True(replay.Headers.TryGetValues("Idempotency-Replayed", out var values));
+            Assert.Equal("true", values!.Single());
+        }
+
+        using (var list = await client.GetAsync("/api/operations/calendars"))
+        {
+            Assert.Equal(HttpStatusCode.OK, list.StatusCode);
+            using var body = JsonDocument.Parse(await list.Content.ReadAsStringAsync());
+            Assert.Equal(1, body.RootElement.GetProperty("items").GetArrayLength());
+        }
+
+        using (var stale = await SendAsync(client, HttpMethod.Patch,
+                   $"/api/operations/calendars/{calendarId}",
+                   new { description = "Stale update" },
+                   idempotencyKey: "cal-update-stale", ifMatch: "\"stale\""))
+        {
+            Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+        }
+
+        using (var update = await SendAsync(client, HttpMethod.Patch,
+                   $"/api/operations/calendars/{calendarId}",
+                   new
+                   {
+                       closures = new[]
+                       {
+                           new { startDate = "2026-12-24", endDate = "2026-12-26" },
+                       },
+                   },
+                   idempotencyKey: "cal-update-1", ifMatch: calendarEtag))
+        {
+            Assert.Equal(HttpStatusCode.OK, update.StatusCode);
+            calendarEtag = update.Headers.ETag?.Tag ?? string.Empty;
+            using var body = JsonDocument.Parse(await update.Content.ReadAsStringAsync());
+            Assert.Equal(2, body.RootElement.GetProperty("version").GetInt32());
+            Assert.Contains(
+                "2026-12-26",
+                body.RootElement.GetProperty("closures")[0].GetProperty("endDate").GetString());
+        }
+
+        using (var staleDelete = await SendAsync(client, HttpMethod.Delete,
+                   $"/api/operations/calendars/{calendarId}", null,
+                   idempotencyKey: "cal-delete-stale", ifMatch: "\"stale\""))
+        {
+            Assert.Equal(HttpStatusCode.PreconditionFailed, staleDelete.StatusCode);
+        }
+
+        using (var delete = await SendAsync(client, HttpMethod.Delete,
+                   $"/api/operations/calendars/{calendarId}", null,
+                   idempotencyKey: "cal-delete-1", ifMatch: calendarEtag))
+        {
+            Assert.Equal(HttpStatusCode.OK, delete.StatusCode);
+        }
+
+        using (var missing = await client.GetAsync($"/api/operations/calendars/{calendarId}"))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+        }
+
+        using (var policy = await client.GetAsync("/api/operations/risk-policy"))
+        {
+            Assert.Equal(HttpStatusCode.OK, policy.StatusCode);
+            using var body = JsonDocument.Parse(await policy.Content.ReadAsStringAsync());
+            Assert.True(body.RootElement.TryGetProperty("defaultPolicy", out _));
+        }
+
+        using (var policyChange = await SendAsync(client, HttpMethod.Put,
+                   "/api/operations/risk-policy",
+                   new { atRiskLeadSeconds = 3600, requireIncompleteWork = false },
+                   idempotencyKey: "risk-policy-1"))
+        {
+            Assert.Equal(HttpStatusCode.OK, policyChange.StatusCode);
+            using var body = JsonDocument.Parse(await policyChange.Content.ReadAsStringAsync());
+            Assert.Equal(3600, body.RootElement.GetProperty("atRiskLeadSeconds").GetInt32());
+        }
+
+        using (var atRisk = await client.GetAsync(
+                   "/api/operations/views/at-risk?asOf=2026-12-22T10:00:00Z"))
+        {
+            Assert.Equal(HttpStatusCode.OK, atRisk.StatusCode);
+            using var body = JsonDocument.Parse(await atRisk.Content.ReadAsStringAsync());
+            Assert.Equal("America/New_York", body.RootElement.GetProperty("timeZone").GetString());
+            Assert.True(body.RootElement.TryGetProperty("items", out _));
+        }
+
+        using (var bottlenecks = await client.GetAsync(
+                   "/api/operations/views/bottlenecks?asOf=2026-12-22T10:00:00Z"))
+        {
+            Assert.Equal(HttpStatusCode.OK, bottlenecks.StatusCode);
+            using var body = JsonDocument.Parse(await bottlenecks.Content.ReadAsStringAsync());
+            Assert.True(body.RootElement.TryGetProperty("queues", out _));
+            Assert.True(body.RootElement.TryGetProperty("oldestOpenAgeSeconds", out _));
+        }
+    }
+
     private static async Task SetupOwnerAsync(string data)
     {
         await using var local = await new WebCommand().StartAsync(new WebCommandOptions

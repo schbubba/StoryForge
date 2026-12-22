@@ -338,6 +338,7 @@ internal sealed class OperationsRuleRunner
     {
         cancellationToken.ThrowIfCancellationRequested();
         var now = (nowOverride ?? DateTimeOffset.UtcNow).ToUniversalTime();
+        _store.EvaluateCommitmentRisk(now);
         var claimed = _store.ClaimDueTimeTriggers(
             _leaseOwner, now + _leaseDuration, now, 20);
         var processed = 0;

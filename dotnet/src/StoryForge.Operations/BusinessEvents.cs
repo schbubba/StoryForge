@@ -29,6 +29,8 @@ public static class BusinessEventTypes
         "commitment.due_changed",
         "commitment.fulfilled",
         "commitment.cancelled",
+        "commitment.at_risk",
+        "commitment.breached",
         "work_item.created",
         "work_item.updated",
         "work_item.status_changed",

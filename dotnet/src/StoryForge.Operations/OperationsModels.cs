@@ -60,6 +60,16 @@ public static class CommitmentStates
         state is Fulfilled or Cancelled;
 }
 
+public static class CommitmentDeadlineKinds
+{
+    public const string Fixed = "fixed";
+    public const string BusinessDays = "business_days";
+    public const string BusinessHours = "business_hours";
+
+    public static bool IsValid(string? value) =>
+        value is Fixed or BusinessDays or BusinessHours;
+}
+
 public sealed record OperationsFieldItems(
     string Type,
     IReadOnlyList<string>? EnumValues = null,
@@ -294,13 +304,22 @@ public sealed record CommitmentRecord(
     DateTimeOffset UpdatedAt,
     DateTimeOffset? FulfilledAt,
     DateTimeOffset? CancelledAt,
-    string? CancellationReasonCode);
+    string? CancellationReasonCode,
+    string? CalendarId = null,
+    string DeadlineKind = "fixed",
+    int? DeadlineAmount = null,
+    DateTimeOffset? DeadlineAnchorAt = null,
+    DateTimeOffset? EffectiveDueAt = null,
+    DateTimeOffset? BreachedAt = null);
 
 public sealed record CommitmentDueInput(
     DateTimeOffset? DueAt,
     DateTimeOffset? ServiceWindowStart,
     DateTimeOffset? ServiceWindowEnd,
-    string? TimeZone);
+    string? TimeZone,
+    string? CalendarId = null,
+    string? DeadlineKind = null,
+    int? DeadlineAmount = null);
 
 public sealed record CommitmentChangeResult(
     CommitmentRecord Previous,

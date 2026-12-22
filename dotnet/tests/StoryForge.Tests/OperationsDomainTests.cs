@@ -73,7 +73,7 @@ public sealed class OperationsDomainTests
         Assert.Throws<SqliteException>(() => tamperDisabled.ExecuteNonQuery());
 
         store.Initialize();
-        Assert.Equal(10, store.AppliedMigrations().Count);
+        Assert.Equal(11, store.AppliedMigrations().Count);
         Assert.Equal(
             "operations_teams_queues_work_items",
             store.AppliedMigrations()[2].Name);
@@ -744,6 +744,12 @@ public sealed class OperationsDomainTests
                      "/api/operations/triggers/{triggerId}/retry",
                      "/api/operations/today",
                      "/api/operations/overdue",
+                     "/api/operations/views/at-risk",
+                     "/api/operations/views/bottlenecks",
+                     "/api/operations/organization-time-zone",
+                     "/api/operations/calendars",
+                     "/api/operations/calendars/{calendarId}",
+                     "/api/operations/risk-policy",
                      "/api/operations/decisions",
                      "/api/operations/{operationId}/timeline",
                      "/api/operations/{operationId}/records",
