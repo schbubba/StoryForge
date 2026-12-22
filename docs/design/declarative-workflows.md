@@ -61,6 +61,14 @@ workflows/
       draft.yaml
       review.yaml
     README.md
+  statement-of-work/
+    workflow.yaml
+    models/
+      intake.yaml
+      draft.yaml
+    examples/
+      intake.json
+    README.md
   short-drama-episode/
     workflow.yaml
     models/
@@ -626,6 +634,25 @@ the story-context arrays use their own item models.
 `review` receives the same `episode-brief` and `story-context` objects through
 its `brief` and `context` ports. Both are workflow inputs, because the outline
 step does not output its input context.
+
+## Professional-services pilot example
+
+`workflows/statement-of-work` is the provider-neutral Phase 2 pilot package. One
+`text.generate@1.0.0` step reads the typed `intake` object and writes the
+`draft` text output. The package metadata marks domain `professional-services`
+and category `business`; the prompts and policy live in the package step
+configuration, and the package names no provider, model or organization.
+
+The package README maps the explicitly imported sample definitions in
+`samples/business-operations/professional-services/v1/` to the workflow input:
+operation type `engagement`; record types `client`, `engagement`,
+`engagement_intake` and `statement_of_work`. A work item starts the published
+`statement-of-work` workflow through `POST /api/operations/work-items/{workItemId}/runs`
+with a request key and the mapped `intake` input. When the run succeeds, the
+step result is the project artifact family `statement-of-work:draft`; a link to
+that artifact version supplies work-item or operation evidence. The package is
+explicitly imported through the sample definitions and never seeded into new
+organizations.
 
 ## Evaluation and retry routing
 

@@ -1,0 +1,11 @@
+{
+  "intake": {
+    "clientName": "Acme Client",
+    "engagementTitle": "Acme advisory engagement",
+    "serviceLine": "advisory",
+    "requestedServices": ["advisory"],
+    "urgency": "high",
+    "intakeSummary": "Advisory scope confirmed during the intake call.",
+    "budgetAmount": 25000
+  }
+}
