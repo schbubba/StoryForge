@@ -1,24 +1,28 @@
 # Business operations layer
 
-Status: exploratory architecture research and design. This document adds no code,
-schema, route, migration or runtime behavior. It creates no GitHub issues,
-milestones or backlog entries. Checked against `origin/main` at `a28951e`
-(2026-12-21).
+Status: architecture design and approved Phase 0 decisions. This document adds no
+code, schema, route, migration or runtime behavior. Phase 0 decisions are
+recorded in [business-operations-phase0-decisions.md](business-operations-phase0-decisions.md).
+Phase 0 is complete. M12 tracks Phases 1–2 as backlog; no implementation
+starts from this document alone. Checked against `origin/main` at `f12e55e`
+(2026-12-22).
 
 ## How to read this document
-
 Labels mark the confidence and status of each statement:
 
 - **Existing**: present in the repository now, with the source named.
-- **Proposed**: a design option explored in this document. It is not built.
-- **Recommended**: the preferred option, with its reason.
-- **Unresolved**: a decision this research does not make.
+- **Approved**: accepted in the [Phase 0 decision record](business-operations-phase0-decisions.md). Not built; later-phase directions still need a phase-gate review.
+- **Proposed**: a design option explored in this document. It is not approved for immediate implementation.
+- **Recommended**: a design starting point not yet approved by a phase gate.
+- **Phase-gate review**: a direction accepted for a later phase, with review required before implementation.
+- **Resolved**: no longer an open Phase 0 question; see the decision record.
 
 Commands, routes, fields and tables in proposed sections are illustrative shapes,
 not implementation specifications. Section 10 sequences the work; Section 11
-records open decisions.
+links the approved decisions and later-phase review points.
 
-Related documents: [target architecture](architecture.md),
+Related documents: [Phase 0 decisions](business-operations-phase0-decisions.md),
+[target architecture](architecture.md),
 [organization and RBAC](organization-rbac.md),
 [declarative agents](declarative-agents.md),
 [declarative workflow packages](declarative-workflows.md),
@@ -56,8 +60,9 @@ specific time; automation reacts to business events and missed deadlines; people
 must see what needs attention and approve sensitive steps. None of that is
 specific to retail, clinics or construction. It is coordination around work.
 
-**Recommended direction:** add one **business operations layer** as a distinct
-bounded context inside the StoryForge host. It owns a small stable kernel of
+**Approved direction (decision 1):** add one **business operations layer** as a
+distinct `StoryForge.Operations` host module (`App -> Operations -> Core`; the
+conductor does not depend on Operations). It owns a small stable kernel of
 operational concepts (operations, commitments, work items, resources,
 reservations, calendars, rules, triggers and business events) plus
 organization-defined record types for industry data. It references workflow
@@ -65,15 +70,16 @@ runs and artifacts; it does not execute them, store their bytes or own their
 lifecycle. Workflows stay the only way to define how work is performed.
 Organizations, RBAC, agents and the security audit stay authoritative.
 
-The recommendation in one table:
+The design summary in one table (Phase 0 approved decisions are in the
+[decision record](business-operations-phase0-decisions.md)):
 
-| Question | Recommended answer | Where |
+| Question | Design answer | Where |
 | --- | --- | --- |
 | New subsystem or extend existing concepts? | New bounded context in the host: `StoryForge.Operations`, own store, own `/api/operations` surface, own UI views. Extend the host's existing identity, RBAC, audit, run-start and artifact links. | §3 |
 | Are scheduling, triggers, events and rules one concept? | No. Automation triggers, business calendars/service windows, commitment deadlines, business events and rules are separate concepts with different owners. | §4.4, §8 |
 | How do industry entities fit? | Declarative, organization-owned record type definitions with typed fields, states and relations; no per-industry tables or code. | §4.7 |
 | Platform or integration? | Platform stores operational coordination and references. Systems of record for money, stock, clinical data, tax, payroll and logistics stay external unless a workflow or integration explicitly synchronizes them. | §4.8, §6.5 |
-| How do agents take part? | Agents are organization identities with RBAC and scopes like today. Agent work-item writes need an explicit decision; the default remains no direct business-record writes. | §7.3 |
+| How do agents take part? | Agents are organization identities with RBAC and scopes like today. **Approved (decision 6):** agents cannot write business data in the first slice; existing scopes are not widened. Any later work-item write scope needs a separate security review. | §7.3, decision record §6 |
 | What survives a restart? | Every operational obligation, assignment, reservation, trigger, rule action and event is a durable row. Timers are rows, not process memory. | §8.4 |
 | What is explicitly not built? | A vertical ERP suite, hardcoded industry modules, an autonomous agent loop inside the host, or a general-purpose scripting language for rules. | §1.1, §11 |
 
@@ -240,13 +246,13 @@ resource or commitment view.
 | Existing capability | Extension, not a copy |
 | --- | --- |
 | Organizations, membership, roles, invitations, ownership | Reuse as the tenant and authority boundary. Add organization-level operation settings such as time zone later; do not add a second membership or role system. |
-| Service identities and agents | Reuse as principals for work assignment, rule automation and run start. Add operations permissions and, only by explicit decision, agent scopes. Do not add a second agent record or agent loop. |
+| Service identities and agents | Reuse existing identities for authorized run start and later automation. **Approved (decision 6):** agents cannot write business data in Phase 1; do not widen `agent` scopes. Any future work-item scope needs a separate security review. Do not add a second agent record or agent loop. |
 | RBAC route map and credential scopes | Add operations route policies and permissions to the same map and permission catalog. Keep scopes as a narrowing gate. |
 | Projects, uploads, deliverables | Projects remain workflow containers. Operations may reference a project for run/artifact context; do not overload projects as orders, visits or cases. |
 | Workflow packages and builder | Keep packages free of business entities, agents and queues. Operations starts normal published workflow runs with typed inputs. |
-| Runs, events, leases, approvals | Reuse durable execution and recovery. Add a host event observation point so operations can react to run lifecycle without the conductor depending on operations. Reuse run approval gates; add standalone human decisions separately if needed. |
+| Runs, events, leases, approvals | Reuse durable execution and recovery. Add a host event observation point so operations can react to run lifecycle without the conductor depending on operations. Reuse run approval gates. **Approved (decision 7):** simple standalone human-only decisions live on work items; never duplicate a workflow approval decision. |
 | Artifacts, review, QA | Reuse artifact storage, review and lineage. Operations stores artifact references and links, not copies of artifact bytes. |
-| Audit service | Add operations events and, if needed, an `operations` category to the same hash-chained audit store. Keep its actor, delegation, redaction and mandatory/optional model. |
+| Audit service | **Approved (decision 11):** add a new `operations` category through a compatible audit-contract update in the same hash-chained audit store. Implement the approved Phase 1 events and safe metadata; keep actor, delegation, redaction and mandatory/optional behavior. |
 | API conventions and MCP gateway | Keep `/api`, Problem Details, idempotency, ETag, SSE and per-request authorization. Extend MCP with generic tools only after host routes exist. |
 | User preferences | `timezone` exists as a free-text user preference. Business hours, holidays and service windows need organization settings and calendars; a user preference is not a business calendar. |
 | Declarative integration catalog | Add inbound and action integration kinds as separate schema kinds with their own contracts; do not stretch `inference`/`media`. |
@@ -274,9 +280,9 @@ resource or commitment view.
 
 1. Core does not reference the conductor or the host; the host depends on the
    conductor; the conductor depends on core. A new operations module must not
-   create a cycle. Recommended direction: `StoryForge.Operations` (or a host
-   module) depends on `StoryForge.Core`; the host composes it; the conductor
-   stays unaware of operations.
+   create a cycle. **Approved (decision 1):** `StoryForge.Operations` depends on
+   `StoryForge.Core`; the host composes it; the conductor stays unaware of
+   operations.
 2. The supported topology uses one host per data directory; no data-directory
    file lock is present in the host code checked for this design. Any durable
    loop (timers, rule dispatch) must still use leases or conditional writes so a
@@ -298,13 +304,13 @@ resource or commitment view.
    operational actions inherit that pattern; volume events must stay bounded and
    free of content.
 
-## 3. Proposed conceptual architecture
+## 3. Conceptual architecture
 
-### 3.1 Recommendation: a distinct subsystem inside the host
+### 3.1 Approved architecture: a distinct subsystem inside the host
 
-**Recommended:** add the business operations layer as a new bounded context in
-the .NET host, not as a new service, not inside the workflow package model and
-not by extending project rows until they resemble a business system.
+**Approved (decision 1):** add the business operations layer as a new bounded
+context in the .NET host, not as a new service, not inside the workflow package
+model and not by extending project rows until they resemble a business system.
 
 ```text
 ┌─────────────────────────────────────────────────────────────────────────┐
@@ -323,7 +329,7 @@ not by extending project rows until they resemble a business system.
 │   ├── Projects, uploads, exports, diagnostics, security audit           │
 │   └── Host loops: run resume loop, audit outbox replay                  │
 │                                                                         │
-│  Proposed: StoryForge.Operations module (same process, own boundary)     │
+│  Approved: StoryForge.Operations module (same process, not built)        │
 │   ├── Operations API        /api/operations/* (thin handlers)            │
 │   ├── OperationService      operations, record types, timelines          │
 │   ├── WorkService           work items, queues, assignments, decisions   │
@@ -354,6 +360,11 @@ future split stays possible because clients use the API, not the store, and the
 audit and integration contracts are already service-shaped.
 
 ### 3.2 Component responsibilities
+
+Phase 1 implements the approved subset: operations, record types, work items,
+teams, queues, manual commitments, standalone decisions and links. Calendar,
+resource, reservation and automation services are later-phase proposals requiring
+their phase-gate reviews (decision 15).
 
 | Component | Owns | Must not own |
 | --- | --- | --- |
@@ -391,14 +402,14 @@ performed, and operations decides when coordination needs that work performed.
 | --- | --- | --- | --- | --- |
 | A. Extend projects | Add due dates, types, assignees and statuses to projects | Least new code initially | Projects are workflow containers with project-scoped permissions and run/artifact storage. Orders, appointments, tasks and resources have different lifecycles, many-to-many links and queue semantics. The project row becomes a rigid universal schema. | Rejected |
 | B. Extend the workflow engine | Add trigger, task and schedule step types inside packages | One execution model | Orchestration around runs spans multiple runs, humans and external events; work items must exist before, between and after runs. Package validation, snapshots and versioning would have to carry business state and organization data. Violates "workflows define how work is performed". | Rejected |
-| C. Distinct operations subsystem | New host module, own store/API/UI, references runs and artifacts | Clear ownership, no duplicate execution, extensible record types, independent evolution | New bounded context, new store, dual-store consistency, more API and UI surface | **Recommended** |
+| C. Distinct operations subsystem | New host module, own store/API/UI, references runs and artifacts | Clear ownership, no duplicate execution, extensible record types, independent evolution | New bounded context, new store, dual-store consistency, more API and UI surface | **Approved (decision 1)** |
 
 ### 3.5 Answers to the architectural questions
 
 | Question | Answer | Detail |
 | --- | --- | --- |
 | Does this warrant a new top-level subsystem, or extend existing organization and workflow capabilities? | A new subsystem inside the host, using existing organization, RBAC, identity, audit, run and artifact capabilities. | §3.1–§3.4 |
-| Relationship between a business operation, a work item, a workflow run and an artifact? | An operation is the coordination container. Commitments express promises about it. Work items are units of human or agent attention. A work item or rule can request a workflow run. A run executes a package and produces artifacts. Links connect them; ownership stays separate. | §4.3 |
+| Relationship between a business operation, a work item, a workflow run and an artifact? | An operation is the coordination container. Commitments express promises about it. Work items are units of human attention in Phase 1; later-phase automation may create or route work after phase-gate review. A work item (Phase 2) or later rule can request a workflow run. A run executes a package and produces artifacts. Links connect them; ownership stays separate. | §4.3 |
 | Should schedules, triggers, events and business rules be separate concepts? | Yes: business calendars/service windows, automation triggers, business events and rules have separate owners and lifecycles. | §4.4 |
 | How should long-running business processes survive restarts and failures? | Durable state rows, durable timers, transactional outbox, idempotent handlers, leases/conditional claims, restart reconciliation. | §8.4 |
 | How should assignments and resource reservations be made safely under concurrency? | Immediate transactions, conditional updates on expected version, idempotency keys, interval conflict checks and indexes, explicit conflict errors. Assignment and reservation are distinct operations. | §8.6 |
@@ -413,23 +424,25 @@ performed, and operations decides when coordination needs that work performed.
 | --- | --- |
 | 1. Workflows define how work is performed. | Packages keep process, models and prompts. Operations links to runs and starts published workflows; it never embeds steps or package logic. |
 | 2. Organizations define ownership, membership and authority. | Every operational row belongs to one organization; permissions, invitations and roles remain the existing RBAC model. |
-| 3. Agents are organization-level identities, not workflow package components. | Operations assigns work to agent principals and attributes runs through the existing agent path; packages never name agents. |
+| 3. Agents are organization-level identities, not workflow package components. | Phase 1 assigns work to people, teams or queues (decision 12); agents cannot write business data (decision 6). Later agent participation requires an explicit scope decision; packages never name agents. |
 | 4. RBAC and host authorization remain authoritative. | New operations routes join the central default-deny route map. Rules use an explicit service identity, not the editor's permissions. MCP forwards the caller; no second policy layer. |
 | 5. Configuration and declarative definitions over hardcoded business logic. | Record types, states, rules, calendars, queues and workflows are organization-owned declarative data. The kernel carries no industry behavior. |
 | 6. Industry behavior through workflows, integrations and configurable data models. | Industry examples use operation types, record types, rules, calendars and existing or new integrations; no industry code paths. |
-| 7. Support human-operated and agent-assisted businesses. | Work can be assigned to humans, service identities or agents. Human and agent actions use the same API, authorization and audit path. |
-| 8. Human approval and intervention stay first-class. | Existing run approval gates remain; standalone decisions are proposed as a work item kind with human-only policy and audit. |
+| 7. Support human-operated and agent-assisted businesses. | Phase 1 assigns work to a person, team or queue and humans act through the API. Agents cannot write business data in Phase 1 (decision 6); later agent or service-identity assignment and actions require a separate security review and use the same authorization and audit path. |
+| 8. Human approval and intervention stay first-class. | Existing run approval gates remain. **Approved (decision 7):** simple standalone decisions are human-only work-item decisions with audit; never duplicate a run approval decision. |
 | 9. Business operations are auditable. | Security-relevant actions go to `audit.db`; operational history goes to the operations timeline with shared correlation ids. |
-| 10. No unnecessary dependency between operations and workflow execution. | Operations and the conductor do not reference each other. Communication goes through the host run API and run lifecycle observation with durable links and an outbox. |
+| 10. No unnecessary dependency between operations and workflow execution. | The conductor must not depend on Operations. Operations requests runs through existing host services and observes run lifecycle through the host, with durable links and an outbox; no reverse dependency. |
 
 ## 4. Core domain concepts and relationships
 
 ### 4.1 The kernel
 
-The kernel is deliberately small. Every concept below is **proposed** unless it is
-marked existing. Industry terms such as order, appointment, patient, table,
-ticket or work order are not kernel names; they are configured operation and
-record types.
+The kernel is deliberately small. Phase 0 approved the kernel concepts for
+operations, record definitions, commitments, teams/queues and standalone
+decisions; other concepts remain **proposed later-phase** unless marked
+otherwise. Industry terms such as order, appointment, patient, table, ticket or
+work order are not kernel names; they are configured operation and record types.
+Approved details are in the [decision record](business-operations-phase0-decisions.md).
 
 | Concept | Meaning | Key properties | Owns a workflow run? |
 | --- | --- | --- | --- |
@@ -438,11 +451,11 @@ record types.
 | **Business record** | An instance of a record type: configured structured data attached to an operation or shared in the organization. | Record type + version; typed payload; organization; optional operation link; indexed common fields. | No. |
 | **Record type definition** | Organization-owned schema for a business entity, independent of industry code. | Fields and types, constraints, states/transitions, relations, sensitivity flags, searchable fields. Versioned. | No. |
 | **Party** | A person or organization the business deals with: customer, client, supplier, location contact, patient contact as configured. | Display name, identifiers, contact references, optional linked record. Minimized personal data. | No. |
-| **Team** | A proposed organization-owned group of users used only as a routing and assignment target in the first slice. | Organization; name; member user ids; active state. Membership grants no RBAC permissions (§4.1.1). | No. |
-| **Commitment** | A promise or obligation with a due time or service window: deliver by Friday, serve between 09:00 and 11:00, respond within 24 hours. | Subject (operation, party or record); kind; due at or service window; time zone; state (`promised`, `in_progress`, `at_risk`, `fulfilled`, `breached`, `cancelled`); responsible party; evidence links. | No. A run may fulfill it and supply evidence. |
-| **Work item** | A unit of coordinated human, agent or automated attention. It has an owner, a state and completion criteria. | Operation link; queue; kind (`task`, `review`, `decision`, `follow_up`, configured); priority; assignee principal; status; due time; prerequisites; completion criteria; links to runs/artifacts/records. | No. A work item may request one or more runs. |
-| **Queue** | A stable routing target for work items, and a shared view of them. | Organization; name; filter or routing rules; default priority; membership by role or team; allowed actions; visibility. Queues do not grant permissions. | No. |
-| **Standalone decision** | A proposed human-only approval request for a target that is not a run step: a quote, refund, exception, high-value order or risk acceptance. | Target; prompt; required choice; optional note; due time; status; decider; decision record. | No. It may be satisfied by a minimal workflow if the process needs steps; a work item decision keeps the simple case. |
+| **Team** | **Approved (decision 12):** an organization-owned group of human users used for routing and assignment. Membership grants no RBAC permissions (§4.1.1). | Organization; name; member user ids; active state. | No. |
+| **Commitment** | **Approved (decision 5):** a first-class kernel promise or obligation with a due time or service window: deliver by Friday, serve between 09:00 and 11:00, respond within 24 hours. Manual in Phase 1; timers and automatic risk evaluation in Phase 4. | Subject (operation, party or record); kind; due at or service window; time zone; state (`promised`, `in_progress`, `at_risk`, `fulfilled`, `breached`, `cancelled`); responsible party; evidence links. | No. A run may fulfill it and supply evidence. |
+| **Work item** | A unit of coordinated human attention in Phase 1 (later agent or automation attention requires phase-gate review). It has an owner, a state and completion criteria. | Operation link; queue; kind (`task`, `review`, `decision`, `follow_up`, configured); priority; assignee (person, team or queue in Phase 1); status; due time; prerequisites; completion criteria; links to runs/artifacts/records. | No. A work item may request one or more runs. |
+| **Queue** | **Approved (decision 12):** an organization-owned work-routing destination and shared work view. | Organization; name; filter or routing rules; default priority; membership; allowed actions; visibility. Membership may control visibility and claiming but never grants permissions or authority. | No. |
+| **Standalone decision** | **Approved (decision 7):** a human-only approval request for a target that is not a run step: a quote, refund, exception, high-value order or risk acceptance. | Target; prompt; required choice; optional note; due time; status; decider; decision record. | No. It may be satisfied by a minimal workflow if the process needs steps; a work item decision keeps the simple case. Never duplicate a workflow approval decision. |
 | **Resource** | A thing with limited availability or capacity that work can reserve or use. | Kind (`person`, `team`, `agent`, `equipment`, `room`, `vehicle`, `inventory`, `external`, configured); capacity or units; organization; availability calendar; attributes. | No. |
 | **Reservation** | A time-bounded claim on a resource, or a quantity of it, for an operation, commitment or work item. | Resource; start/end or slot; quantity; state (`held`, `confirmed`, `cancelled`, `fulfilled`, `no_show`); holder; idempotency key; version. | No. A reservation may be created or changed by a workflow run through an authorized action, but the run does not own it. |
 | **Calendar** | A named time-zone-aware availability and business-hours definition. | Time zone (IANA id); recurring weekly hours; date overrides; holidays or closures; exceptions; owner (organization, resource or group). | No. |
@@ -454,22 +467,27 @@ record types.
 
 #### 4.1.1 Assignable principals and teams
 
-Work assignment needs explicit targets. The first slice uses these:
+Work assignment needs explicit targets. Phase 1 uses a person, team or queue (decision 12). The other targets remain later-phase proposals requiring the noted review:
 
 | Target | Assignable to a work item? | Authorization behavior |
 | --- | --- | --- |
 | Human user (existing) | Yes | Works under the user's session or token roles and scopes; assignment adds responsibility, not permission |
-| Team (proposed organization-owned group of users) | Yes | A team is a routing and assignment target. Any member with `operations.work.write` can progress a team-assigned item. Team membership does not grant RBAC permissions or a new token principal in the first slice |
-| Organization agent (existing) | Yes | Linked service identity and agent token (`read` + `agent`); work-item writes only if an explicit scope and permission design is approved (§7.3). Assignment alone gives no write access |
-| Plain service identity (existing) | Yes | Works under its service token scopes and role grants; work-item writes need an explicit operations permission and scope design, like agents (§7.3) |
-| Queue (proposed) | Yes, as an unclaimed routing target | Queue membership controls who sees and claims items; claiming needs `operations.work.write` or `operations.work.assign`. A queue never grants authority |
-| Automated process / rule | Not a human assignee; rules act as the organization automation service identity | Rules create, route, claim or escalate work items. A work item assigned to a queue or automation identity means the system acts next; the timeline shows the automation identity, and human-only decisions stay human-only |
+| Team (approved, decision 12: organization-owned group of human users) | Yes | A routing and assignment target. Any member with `operations.work.write` can progress a team-assigned item. Team membership does not grant RBAC permissions or a new token principal |
+| Organization agent (existing) | Not in Phase 1 (later review) | Agent business-data writes are blocked in Phase 1 (decision 6). Any later work-item assignment or write scope needs a separate security review (§7.3) |
+| Plain service identity (existing) | Not in Phase 1 (later review) | Keep existing `read`, `run` and `approve` scopes. Any later work-item automation permission and scope design needs a separate review like agents (§7.3) |
+| Queue (approved, decision 12) | Yes, as an unclaimed routing target | An organization-owned routing destination and shared view. Queue membership may control visibility and claiming; claiming needs `operations.work.write` or `operations.work.assign`. A queue never grants RBAC authority |
+| Automated process / rule | Not a Phase 1 human assignee | Later Phase 3 rules act as the organization automation service identity and may create, route, claim or escalate work items after phase-gate review. Human-only decisions stay human-only |
 
-Teams, queues and user-facing group management are proposed organization configuration,
-not new RBAC principals. If teams later need permission grants, that is a separate
-authorization design. Every assignable target must be active in the organization;
-disabled users, disabled agents and revoked service identities cannot be newly
-assigned, and their open work items go back to the queue or an escalation path.
+Teams, queues and user-facing group management are organization configuration
+approved for Phase 1, not new RBAC principals. Team membership and queue
+membership do not grant RBAC permissions. Queue membership may control visibility
+and claiming behavior, but never creates authority. If teams later need
+permission grants, that is a separate authorization design. Every Phase 1
+assignable target (user, team or queue) must be active in the organization;
+disabled users cannot be newly assigned, and their open work items go back to
+the queue or an escalation path. Agent and service-identity assignment is not a
+Phase 1 target and requires the separate security review in decision 6. Do not
+create a second identity system or team-based roles.
 
 ### 4.2 Relationship diagram
 
@@ -539,8 +557,10 @@ The rules that keep the boundary clean:
 
 ### 4.4 Schedules, triggers, calendars, events and rules are separate
 
-**Recommended:** keep these time and automation concepts separate. Combining
-them is the most likely source of hidden coupling and duplicate schedulers.
+**Approved direction:** keep these time and automation concepts separate.
+Combining them is the most likely source of hidden coupling and duplicate
+schedulers. Rule and trigger implementation details require the Phase 3 review
+under decision 15.
 
 | Concept | Question | Owner | Example | Does it start a run? |
 | --- | --- | --- | --- | --- |
@@ -549,7 +569,7 @@ them is the most likely source of hidden coupling and duplicate schedulers.
 | **Commitment deadline / service window** | By when must an obligation be met? | `CommitmentService` | Deliver within 5 business days; arrive between 13:00 and 15:00; respond within 4 business hours | No. Timers and rules can react when it becomes due or at risk. |
 | **Business event** | What happened that the business should know? | `AutomationService` event log | Order placed, payment failed, appointment cancelled, run failed, deadline missed | No. Event subscriptions may trigger rules. |
 | **Rule** | Given an event and current state, what should change or start? | `AutomationService` | If an order is paid and stock is available, create a fulfillment work item and request a packing workflow | Yes, if it has a run-start action. |
-| **Workflow schedule** (ordinary workflow scheduling) | When does a workflow run start on a timer? | This is a subset of an automation trigger with a direct run-start action and no business condition, or a future package-level trigger if proven useful | Nightly content batch at 02:00 | Yes, directly. It is an automation trigger, not a business calendar. |
+| **Workflow schedule** (ordinary workflow scheduling) | When does a workflow run start on a timer? | A trigger action only; package-level schedule metadata is deferred (decision 15, Phase 3 review) | Nightly content batch at 02:00 | Yes, directly. It is an automation trigger, not a business calendar. |
 
 Ordinary workflow scheduling is therefore not a separate fifth mechanism. It is a
 simple automation trigger whose action is "start this published workflow". A
@@ -557,6 +577,9 @@ trigger never stores workflow logic; it names a visible workflow id and version
 and an input mapping, and the normal run-start checks apply.
 
 ### 4.5 Business events and rules
+
+**Proposed later-phase (requires Phase 3 review under decision 15):** the event
+and rule models below are not implemented in M12.
 
 **Proposed event model.** An append-only organization event log stores facts with
 stable dotted types (`operation.created`, `work_item.assigned`, `order.placed`
@@ -645,9 +668,10 @@ caller asks for them. A hold has an expiry; a confirmed reservation persists
 until cancelled or fulfilled. Every state change writes a business event and an
 audit event where security-relevant.
 
-**Recommended:** start with three resource shapes: calendar time (people, rooms,
-equipment, vehicles), quantity (inventory), and external slot. Do not add a
-separate reservation system per industry.
+**Proposed later-phase (requires Phase 5 review under decision 15):** start with
+three resource shapes: calendar time (people, rooms, equipment, vehicles),
+quantity (inventory), and external slot. Do not add a separate reservation system
+per industry.
 
 ### 4.7 Business-specific entities and attributes
 
@@ -705,7 +729,7 @@ Rules for the model:
 
 Some business concepts are generic because every business promises, owes and
 schedules. Others are domain-specific or must come from a system of record.
-**Recommended split:**
+**Proposed split for later phases:**
 
 | Concept | Platform ownership | Workflow / integration ownership |
 | --- | --- | --- |
@@ -724,7 +748,7 @@ workflow runs. When the platform keeps a copy of external state, the integration
 records its source, external id, last sync time and a clear freshness state so
 users can see stale data.
 
-## 5. Proposed data ownership and persistence boundaries
+## 5. Data ownership and persistence boundaries
 
 ### 5.1 Ownership matrix
 
@@ -736,13 +760,15 @@ users can see stale data.
 | Runs, steps, run events, run leases, approvals, batches, QA, revisions, decisions, ratings, uploads | Existing conductor and host stores | `runs.db` | References run ids; requests run start through the existing service; observes run lifecycle events |
 | Artifacts, versions, lineage, content | Existing artifact store | `runs.db` metadata, files under project directory | Stores artifact/version references; reads content only through artifact API checks; never copies or edits bytes |
 | Security audit | Existing audit service | `audit.db` | Submits operational security events through the audit boundary |
-| Operations, record types/instances, work items, queues, decisions, commitments, resources, calendars, reservations, triggers, rules, business events, outbox, run/artifact links, operational timeline | New operations store | `operations.db` (proposed) | Owns all operational state |
+| Operations, record types/instances, work items, queues, decisions, commitments, resources, calendars, reservations, triggers, rules, business events, outbox, run/artifact links, operational timeline | New operations store | `operations.db` (approved, decision 2; not built) | Owns all operational state |
 | Diagnostics | Existing diagnostics store | `runs.db` | Records operational rule/dispatch failures as diagnostic occurrences with links |
 | Provider and connection secrets | Python runtime vault | Vault | Never stored in operations records; actions use connection ids and host/runtime mediation |
 
 ### 5.2 Storage layout
 
-**Recommended:** a separate `<data>/operations.db` owned by `OperationsStore`.
+**Approved (decision 2):** a separate `<data>/operations.db` owned by
+`OperationsStore`. A measurement against `runs.db` is optional supporting
+evidence, not a prerequisite.
 
 - It keeps operational write transactions off the run store's lock and keeps
   operations tables out of project backup and run queries. A schema change in
@@ -753,15 +779,16 @@ users can see stale data.
   id style. No client parses ids.
 - Cross-store references are plain ids, not cross-database foreign keys. A
   missing run or project is a visible broken or stale link, not a cascade delete.
-- Host backup and restore must include `operations.db`, and restore must keep
-  organization ids consistent with `app.db` and `runs.db`. Project backup keeps
-  its current project-only scope; one project backup cannot faithfully restore
-  cross-project operations. This is a required design follow-up, not an existing
-  feature.
+- **Approved (decision 8):** host backup and reset must include `operations.db`,
+  and restore must keep organization ids consistent with `app.db` and `runs.db`.
+  Project backup keeps its current project-only scope; one project backup cannot
+  faithfully restore cross-project operations. Document this project-backup
+  limitation; the host coverage is a Phase 1 requirement, not an existing feature.
 - Organization removal is soft. Operational rows stay for audit and recovery
-  and become inaccessible like other organization data. The local owner reset
-  policy must define whether operational data is removed and how audit history
-  stays coherent; see unresolved decisions.
+  and become inaccessible like other organization data. The local owner reset,
+  retention and deletion policy must define whether operational data is removed
+  and how audit history stays coherent; Phase 1 defines this with privacy review
+  (decision 8).
 
 Proposed table families (illustrative, not a schema commitment):
 
@@ -798,8 +825,8 @@ operations.db
    `(work_item_id, run_id, relation)` so replay cannot create duplicate links.
    Existing `Idempotency-Key` handling for `POST /api/runs` is in memory and a
    restart forgets it, so it cannot by itself prevent a duplicate run after a
-   crash between run creation and link recording. **Proposed prerequisite
-   (Phase 2):** the host run start records an optional durable request key with
+   crash between run creation and link recording. **Phase 2 prerequisite
+   (decision 14):** the host run start records an optional durable request key with
    the queued run in `runs.db` in the same transaction, unique per organization
    (a dedicated request-key table or a nullable key column with a unique
    index); a repeat with the same key returns the existing run. Operations
@@ -865,9 +892,11 @@ following the existing isolation rule. Cross-organization ids return 404.
 ### 6.2 Proposed route families
 
 Each resource family is illustrative. Names are not finalized; the families are
-the important part for review.
+the important part for review. Phase 1 uses only the approved permissions in
+decision 10; route families for rules, resources, reservations and integrations
+are later-phase proposals requiring phase-gate review.
 
-| Route family | Purpose | Main permissions (proposed) |
+| Route family | Purpose | Main permissions (Phase 1 approved or later proposed) |
 | --- | --- | --- |
 | `/api/operations/record-types`, `.../operation-types` | List, create, read, version, validate and disable organization definitions | `operations.definitions.read`, `operations.definitions.manage` |
 | `/api/operations` | Create, list, filter, read, update, transition and close operations | `operations.read`, `operations.write` |
@@ -883,7 +912,7 @@ the important part for review.
 | `/api/operations/rules`, `.../triggers` | Rule versions, validation, enable/disable, test evaluation; triggers | `operations.rules.read`, `operations.rules.manage` |
 | `/api/operations/events` | Query business events and rule runs; SSE subscription | `operations.read` |
 | `/api/operations/views/today`, `.../overdue`, `.../at-risk` | Operational visibility queries over current state | `operations.read` |
-| `/api/operations/integrations/...` | Connection grants, inbound endpoint registration and event mapping (if host-owned) | `operations.integrations.manage` |
+| `/api/operations/integrations/...` | Connection grants, inbound endpoint registration and event mapping (host-owned direction; Phase 6 review) | `operations.integrations.manage` (deferred) |
 
 Examples of command contracts, shown to expose the design issues rather than to
 fix a final shape:
@@ -961,9 +990,11 @@ alert event, but a stale alert disappears when the underlying condition clears.
 
 Out-of-app delivery (email, SMS or chat message) is a notification event
 written to the outbox and delivered by an `action` integration with an explicit
-connection grant. Signed outbound webhooks are a later open decision (§11.3
-#15). The platform does not build a messaging sender or store delivery
-credentials. Alert and notification events in the event log trigger delivery
+connection grant. **Approved direction (decision 15):** the platform emits
+notification events and integrations deliver them; do not build a messaging
+product. Signed outbound webhooks are deferred until concrete demand and a
+signing, retry, rotation and rate-limit design exist. The platform does not
+store delivery credentials. Alert and notification events in the event log trigger delivery
 and deduplication; they are not a stored alert-state source of truth.
 Notification events are deduplicated per subject and condition key, and delivery
 failure creates a visible exception, not a silent loss. Which alert defaults an
@@ -983,8 +1014,9 @@ organization uses is configuration, not hardcoded SLA behavior.
   run and reports conditions and planned actions without side effects.
 - External webhooks are not an outbound notification product in phase 1. The
   platform can emit notification events; delivery by email/SMS/chat is an
-  integration action (§6.3.1). Signed outbound webhooks are a later open
-  decision (§11.3 #15).
+  integration action (§6.3.1). Signed outbound webhooks are deferred until
+  concrete demand and a signing, retry, rotation and rate-limit design exist
+  (decision 15).
 
 ### 6.5 Integrations: inbound and action kinds
 
@@ -1007,8 +1039,9 @@ Design constraints:
 - **Connections and secrets reuse the existing model.** A user or organization
   owns connection metadata; the secret stays in the runtime vault; project or
   organization grants govern use. Operations records never contain credentials.
-  Whether organization-scoped connections need a new scope beside existing user
-  connections is unresolved.
+  **Approved direction (decision 15):** use organization-scoped connections for
+  automation that must outlive an individual user. Ownership, grant and schema
+  details require review before Phase 6.
 - **Action authorization is explicit.** A rule action names an allowed
   integration operation and a connection grant, and executes under the
   automation service identity. A rule cannot call an arbitrary endpoint or pass
@@ -1019,13 +1052,12 @@ Design constraints:
   id, normalize to a safe business event, and never let an external payload
   choose organization id, actor or permission. Suspected spoofed or invalid
   events are audited and rejected.
-- **Where the code runs** is an open decision. Inbound listeners and action
-  execution could live in the host (alongside RBAC, audit and operations) or in
-  the Python runtime (alongside existing adapters and vault). The recommendation
-  is host-owned inbound endpoints and action orchestration in the operations
-  module, with the runtime owning provider-specific protocol adapters and secret
-  access. This avoids exposing the internal runtime admin surface and keeps
-  authorization and audit in one process. §11 records the decision.
+- **Where the code runs — approved direction (decision 15):** host-owned inbound
+  endpoints and action orchestration in the operations module, with the runtime
+  owning provider-specific protocol adapters and secret access. This avoids
+  exposing the internal runtime admin surface and keeps authorization and audit
+  in one process. The direction requires a security review before Phase 6
+  implementation.
 - **Side effects are not automatic retries.** A non-idempotent action (charge,
   send, refund) retries only when the provider idempotency key makes it safe,
   or pauses as an exception work item for a human. The platform does not guess
@@ -1039,9 +1071,10 @@ no database access, no separate catalog, no approval decisions, per-call host
 RBAC and scope enforcement, and user confirmation for consequential writes.
 Potential generic tools (later, not now): list/get operations and work items,
 create/update work item when the caller has permission, list queues and
-calendars, list availability and request a reservation, list events. The MCP
-tool catalog never means every identity can use every tool. Agent tokens need
-an explicit scope decision before any work-item write tool is offered to them.
+  calendars, list availability and request a reservation, list events. The MCP
+  tool catalog never means every identity can use every tool. Agent tokens need
+  a separate scope decision and security review before any work-item write tool
+  is offered to them (decision 6).
 
 ## 7. Authorization and audit requirements
 
@@ -1052,10 +1085,11 @@ an explicit scope decision before any work-item write tool is offered to them.
   organization. Cross-organization ids return 404; missing permission returns
   403. This matches the existing route policy and isolation rules.
 - Operations are organization-scoped resources. A link to a project does not
-  move an operation into project scope. If project-scoped roles should see an
-  operation, the design must state that explicitly; the default recommendation
-  is that operations permissions are granted by organization roles and optional
-  explicit project grants only for linked project views.
+  move an operation into project scope; links never change ownership,
+  authorization or visibility (decision 3). Operations permissions join the
+  existing central RBAC policy and permission catalog (decision 10); credential
+  scopes remain a separate narrowing gate. Phase 1 `operations.work.write`
+  applies at organization/project scope (decision 9).
 - Assignment, being a coordinator, or being a requestor is responsibility data,
   not permission. It does not let a viewer edit, a contributor approve or an
   agent bypass its scopes.
@@ -1063,18 +1097,21 @@ an explicit scope decision before any work-item write tool is offered to them.
   enter the central default-deny route map before handlers are added; an
   unregistered operations route is denied.
 
-### 7.2 Proposed permission set and role placement
+### 7.2 Permission set and role placement
 
-Exact names are illustrative but the granularity is the recommendation. Keep
-the stable-identifier style and check permissions in handlers and the route map.
+The seven Phase 1 permission names are **approved (decision 10)** and must be
+integrated into the existing central RBAC policy and permission catalog.
+Credential scopes remain a separate narrowing gate. The remaining permissions
+below are **proposed later-phase** and deferred. Check permissions in handlers
+and the route map.
 
-| Proposed permission | Meaning | Natural roles |
+| Permission | Meaning | Natural roles |
 | --- | --- | --- |
 | `operations.read` | Read operations, records, work items, queues, calendars, availability, rules and events in the organization | All built-in roles |
 | `operations.write` | Create and update operations, records and commitments; perform allowed transitions | Manager, Administrator, Owner |
-| `operations.work.write` | Create and update work items, progress them, add notes and complete them | Contributor, Manager, Administrator and Owner in the first slice (organization or project role scope; item-level restriction is unresolved) |
+| `operations.work.write` | Create and update work items, progress them, add notes and complete them | Contributor, Manager, Administrator and Owner in the first slice; organization/project role scope (decision 9; no item-level restriction) |
 | `operations.work.assign` | Assign or reassign work items and manage queue routing | Manager and above |
-| `operations.decision.review` | Decide standalone human approval requests | Manager and above; human-only unless a future policy says otherwise |
+| `operations.decision.review` | Decide standalone human approval requests | Manager and above; human-only (decision 7); a future policy change requires a separate decision |
 | `operations.reservations.write` | Hold, confirm, move and cancel reservations | Contributor and above with explicit grant or configured role |
 | `operations.resources.manage` | Manage resources, capacity, calendars, business hours and closures | Manager and above, or a narrower scheduler role in a later design |
 | `operations.rules.read` | Read rules, versions, runs and failures | Manager and above (Viewer can read business data but not rule internals) |
@@ -1082,43 +1119,43 @@ the stable-identifier style and check permissions in handlers and the route map.
 | `operations.definitions.read` / `operations.definitions.manage` | Read or change operation and record type definitions | Manager+ read; Administrator and Owner manage |
 | `operations.integrations.manage` | Register inbound sources, map events and grant action connections | Administrator and Owner; human-only |
 
-Granularity can be reduced in a first slice (for example `operations.read`,
-`operations.write`, `operations.work.write`, `operations.manage`) if the permission
-count grows too fast, but the separation between work, decisions, scheduling and
-rule management should survive. Adding permissions does not add custom roles;
-custom roles remain out of scope as they are today.
+Phase 1 adds exactly the seven approved permissions in decision 10. Do not
+reduce or expand that set without a new decision. Adding permissions does not
+add custom roles; built-in roles remain the only roles in Phase 1 (decision 15).
+Later-phase permissions are added only with their phase-gate review.
 
-**First-slice authorization limit:** current RBAC checks organization and project
-role grants and has no per-item assignee condition. If Contributor receives
-`operations.work.write`, it applies to every work item in that role's
-organization or project scope, not only items assigned to the contributor. The
-first slice must either accept that scope or withhold the permission from
-Contributor until an item-level mechanism is designed (§11.3 #21). Do not
-describe item-scoped writes as available before that mechanism exists.
+**Phase 1 authorization scope (decision 9):** current RBAC checks organization
+and project role grants and has no per-item assignee, queue or creator
+condition. `operations.work.write` applies to every work item in that role's
+organization or project scope, not only items assigned to the contributor. Do
+not describe assignee-only, queue-only or creator-only writes as available. A
+later item-level policy needs a named authorization mechanism, a migration plan
+and tests.
 
 ### 7.3 Agents, service identities and automation identities
 
 - **Agents (existing):** an agent is a service identity with a profile, linked
   project roles, and tokens carrying `read` and `agent`. The `agent` scope
-  currently excludes project/record writes and approval. **Unresolved:** whether
-  agents may create, update or complete work items. **Recommended:** keep direct
-  business-record writes off by default until an explicit scope and permission
-  design is approved. One option is a dedicated `operations` or `work` scope
-  that can only allow work-item read/progress on assigned items and never
-  decisions, rules, reservations, definitions, exports or approvals. Human
-  configuration can grant it per agent, and the organization agent remains the
-  only agent identity. Do not silently widen `agent`.
-- **Plain service identities:** keep `read`, `run`, `approve` scopes. If they
-  need work-item automation, that also needs an explicit operations permission
-  and scope design.
-- **Rule automation identity:** each organization that enables rules has a
-  designated automation service identity with explicit organization roles. Rule
-  evaluation acts as this identity. The identity cannot approve standalone
-  decisions or run approvals, cannot manage rules or definitions, and receives
-  only the permissions its actions need. The rule version records the identity
-  it runs as; changing the identity requires rule management permission and is
-  audited. This prevents a rule editor from using a rule to acquire authority
-  they lack, and prevents a rule from running as an Owner by default.
+  currently excludes project/record writes and approval. **Approved (decision
+  6):** agents cannot write business data in the first slice, and existing agent
+  scopes are not widened. Any future work-item write scope requires a separate
+  security review. One later option is a dedicated narrow scope that allows only
+  work-item read/progress on assigned items and never decisions, rules,
+  reservations, definitions, exports or approvals. Do not silently widen
+  `agent`.
+- **Plain service identities:** keep `read`, `run` and `approve` scopes. Any
+  later work-item automation needs an explicit operations permission and scope
+  design with the same security review; it is not part of Phase 1.
+- **Rule automation identity — approved direction (decision 15), Phase 3
+  review:** each organization that enables rules has a designated automation
+  service identity with explicit organization roles. Rule evaluation acts as
+  this identity. The identity cannot approve standalone decisions or run
+  approvals, cannot manage rules or definitions, and receives only the
+  permissions its actions need. The rule version records the identity it runs
+  as; changing the identity requires rule management permission and is audited.
+  This prevents a rule editor from using a rule to acquire authority they lack,
+  and prevents a rule from running as an Owner by default. Review before Phase 3
+  implementation.
 - **Human-only operations:** rule and trigger management, definition publishing,
   inbound integration registration, connection grants and decisions remain
   human-only unless a later security design changes them. Agent tokens never
@@ -1134,11 +1171,15 @@ credentials:
    edit rights.
 2. Assignment is a routing and responsibility claim made by a caller with
    `operations.work.assign`. The assignee can only act on the item under its own
-   permissions. An agent assigned an item still cannot approve a decision or
-   write an artifact directly unless its scopes and roles allow it.
-3. Agents use the same host API and MCP as humans. Their run starts record the
-   existing attribution fields; their operations actions record the service
-   identity, linked agent id, delegating user and correlation id.
+   permissions. Phase 1 assigns work to a person, team or queue (decision 12);
+   agents cannot write business data (decision 6). If agent assignment is added
+   later, an assigned agent still cannot approve a decision or write an artifact
+   directly unless its scopes and roles allow it.
+3. Agents use the same host API and MCP as humans for existing platform
+   behavior. Their run starts record the existing attribution fields. Agents do
+   not perform operations writes in Phase 1 (decision 6); any later authorized
+   operations action records the service identity, linked agent id, delegating
+   user and correlation id.
 4. Human approval gates in runs stay human-only for agents. If a run started by
    an agent stops for approval, a person decides in the existing inbox; the
    operation timeline shows the waiting state and the resulting decision
@@ -1162,23 +1203,42 @@ Two different records serve two different purposes:
 | Operational timeline | Show users the business history of an operation | Operations store (append-only timeline and business events) | Business summaries, state changes, assignments, links, decisions, run and artifact references |
 | Diagnostics | Operational failure investigation | Existing diagnostics store | Rule run failures, outbox dispatch failures, integration errors; fingerprinted occurrences |
 
-The existing `storyforge.audit/v1` category list is closed. **Proposed:** add an
-`operations` category in a compatible contract update, or classify operations
-events under existing categories where that is clearer. Category choice is a
-contract decision, not an implementation detail.
+The existing `storyforge.audit/v1` category list is closed. **Approved (decision
+11):** add a new `operations` category in a compatible contract update. Preserve
+the existing hash chain, actor types, delegation, redaction and mandatory/optional
+event behavior. The full event list and safe metadata are in the [Phase 0
+decision record](business-operations-phase0-decisions.md#11-audit-contract).
 
-| Operational action | Proposed audit event | Requirement |
+### Phase 1 mandatory events (approved, decision 11)
+
+| Family | Mandatory event names | Requirement |
 | --- | --- | --- |
-| Create, transition, close or cancel an operation | `operation.created`, `operation.updated`, `operation.closed`, `operation.cancelled` | Mandatory for create/state/cancel |
-| Create or change definitions | `operations.definition.published`, `...disabled` | Mandatory |
-| Create, assign, reassign, complete or cancel a work item | `work_item.created`, `work_item.assigned`, `work_item.completed`, `work_item.cancelled` | Mandatory for create/assign/complete; timeline for notes |
-| Standalone decision | `decision.recorded` | Mandatory; actor must be the human decider |
-| Create, move, confirm or cancel a reservation; change resource or calendar | `reservation.created`, `reservation.changed`, `reservation.cancelled`, `resource.changed`, `calendar.changed` | Mandatory |
-| Create, edit, enable or disable a rule or trigger | `rule.published`, `rule.enabled`, `rule.disabled`, `trigger.changed` | Mandatory |
-| Rule evaluated an action | `rule.action.executed` / `rule.action.denied` | Action side effect mandatory; read-only evaluations optional/best effort |
-| Inbound integration event accepted or rejected | `integration.event.accepted` / `integration.event.rejected` | Mandatory for auth/signature failure and rejected mappings; duplicate suppression optional |
-| Rule run failed; outbox dispatch failed | `rule.run.failed`, `outbox.dispatch.failed` | Optional best effort plus diagnostic occurrence |
-| Query or export operational data at scale | `operations.data.exported` | Mandatory for export |
+| Definitions | `operations.definition.published`, `operations.definition.disabled` | Mandatory on successful publish/disable. |
+| Operations | `operation.created`, `operation.updated`, `operation.closed`, `operation.cancelled` | Mandatory for consequential mutations; routine reads and timeline-only notes are excluded. |
+| Work items | `work_item.created`, `work_item.assigned`, `work_item.reassigned`, `work_item.completed`, `work_item.cancelled` | Mandatory for create, assignment, reassignment, completion and cancellation. |
+| Decisions | `decision.recorded` | Mandatory; the actor must be the human decider. |
+| Links | `operation.link.created`, `operation.link.removed` | Mandatory when a contextual link is created or removed. |
+
+Consequential mutations must not succeed if their mandatory audit event cannot be
+durably recorded, following the existing audit preflight and durable spool/rollback
+behavior. Safe metadata is limited to identifiers, type keys, versions, state
+names, counts, relation names, changed-field names, decision outcomes and reason
+codes. Never include personal fields, free text, prompts, secrets or artifact
+content. The per-event metadata table is in the [decision record](business-operations-phase0-decisions.md#11-audit-contract).
+
+### Later-phase event families (not implemented in Phase 1)
+
+These event families are documented for later phases and require their phase-gate
+reviews before implementation:
+
+| Operational action | Later-phase event names | Requirement |
+| --- | --- | --- |
+| Create, move, confirm or cancel a reservation; change resource or calendar | `reservation.created`, `reservation.changed`, `reservation.cancelled`, `resource.changed`, `calendar.changed` | Phase 5 mandatory review. |
+| Create, edit, enable or disable a rule or trigger | `rule.published`, `rule.enabled`, `rule.disabled`, `trigger.changed` | Phase 3 mandatory review. |
+| Rule evaluated an action | `rule.action.executed` / `rule.action.denied` | Phase 3: action side effect mandatory; read-only evaluations optional/best effort. |
+| Inbound integration event accepted or rejected | `integration.event.accepted` / `integration.event.rejected` | Phase 6: mandatory for auth/signature failure and rejected mappings; duplicate suppression optional. |
+| Rule run failed; outbox dispatch failed | `rule.run.failed`, `outbox.dispatch.failed` | Phase 3/6: optional best effort plus diagnostic occurrence. |
+| Query or export operational data at scale | `operations.data.exported` | Later phase: mandatory for export after phase-gate review. |
 
 Metadata stays identifiers, counts, state names and safe values. A record field
 marked `personal`, free text, prompt content and artifact content never go into
@@ -1186,7 +1246,9 @@ audit metadata. Correlation ids connect audit, business event, rule run, run
 and diagnostics without duplicating content. Audit stays separate from
 operations: a failed audit write follows the existing preflight and durable
 outbox/rollback policy for mandatory actions, while optional timeline or
-notification failures never block a user's work.
+notification failures never block a user's work. Decision 11 does not approve
+mandatory audit names for record, party, team, queue or commitment changes;
+see the open items in the decision record.
 
 ### 7.6 Data sensitivity and privacy
 
@@ -1196,8 +1258,8 @@ notification failures never block a user's work.
   deployment HIPAA, GDPR, PCI or SOC 2 compliant.
 - Clinical, payment-card and identity-document data should stay in the relevant
   system of record or be reduced to references unless the deployment explicitly
-  configures and protects it. Field-level access control is a possible later
-  extension, not assumed in the first slice.
+  configures and protects it. Field-level access control and custom roles remain
+  deferred (decision 15).
 - Secrets never belong in operations records. Sensitive integrations use
   connection ids and the vault.
 
@@ -1208,10 +1270,11 @@ notification failures never block a user's work.
 All stored timestamps are UTC ISO 8601. Local meaning comes from explicit
 definitions, never from the server's operating-system time zone:
 
-- An organization has one default IANA time zone (for example
-  `America/New_York`), proposed as an organization setting. Existing user
-  `timezone` preferences remain display preferences and do not define business
-  hours.
+- **Approved direction (decision 15, Phase 4 review):** an organization has one
+  default IANA time zone (for example `America/New_York`) as an organization
+  setting. Existing user `timezone` preferences remain display preferences and
+  do not define business hours. Decide whether holiday datasets are bundled or
+  imported before Phase 4.
 - A calendar stores its own IANA time zone, recurring weekly windows, date
   overrides and dated exceptions. Business hours, holidays and closures are
   calendar data; holidays are not hardcoded. An operator can enter closures or
@@ -1335,16 +1398,18 @@ Delivery is at least once; effects are idempotent:
   rolled back by SQLite. No half-state business change is committed without its
   event and outbox rows.
 - **Host stop during run start request:** the outbox row keeps the same
-  deterministic request key. With the proposed durable run request key, a retry
-  after restart returns the existing run and reconciliation records the link.
-  Without that key, an unknown outcome stays an operator exception and is
-  reconciled from recorded request fields, not retried blindly.
+  deterministic request key. With the durable run request key (Phase 2
+  prerequisite, decision 14), a retry after restart returns the existing run and
+  reconciliation records the link. If the key is absent, an unknown outcome stays
+  an operator exception and is reconciled from recorded request fields, not
+  retried blindly.
 - **Run finishes while the host or operations store is down:** reconciliation
   scans linked runs and observed-event gaps on start and periodically, so the
   business state catches up without a broker.
 - **Database corruption or restore:** host backup must include `operations.db`
-  and `runs.db` together (a proposed requirement; current backups do not include
-  `operations.db`). After restore, reconciliation verifies links; missing
+  and `runs.db` together (approved requirement, decision 8, implemented and
+  documented in Phase 1; current backups do not include `operations.db`). After
+  restore, reconciliation verifies links; missing
   external artifacts stay visible as stale links rather than disappearing.
 - **Stale lease:** every claim (trigger, rule run, outbox, inbox batch) has an
   owner id and expiry. A live lease blocks duplicate work; an expired lease can
@@ -1378,8 +1443,8 @@ open ──► assigned ──► in_progress ──► done
   observes the outcome. It never stores a duplicate approval decision.
 - **Done:** completion requires the declared completion criteria (for example
   required fields, a linked decision, a linked successful run or an attached
-  artifact reference). Who can mark done follows permissions; a task assigned to
-  an agent cannot be marked done by a caller who lacks `operations.work.write`.
+  artifact reference). Who can mark done follows permissions; a work item cannot
+  be marked done by a caller who lacks `operations.work.write`.
 - **Cancelled:** terminal, with a reason.
 
 Dependencies are primitive `depends_on` links between work items. They form a
@@ -1405,8 +1470,9 @@ SLA numbers.
   caller's version still matches; a concurrent assignee change returns 412 with
   the current item. An explicit claim command can be atomic ("claim if open")
   and returns 409 when already claimed.
-- Queue routing and assignment are separate: a rule or dispatcher can route to a
-  queue, then a person/agent claims. The same transaction that claims records the
+- Queue routing and assignment are separate: in Phase 1 a user with permission
+  routes work to a queue, then a person claims it; later-phase rules may automate
+  routing after phase-gate review. The same transaction that claims records the
   claim event, assigns the principal and enqueues any outbox notification.
 
 **Reservations** need interval conflict safety:
@@ -1452,7 +1518,7 @@ Operations must not introduce a second execution engine or unnecessary coupling.
 | Read run status in an operational view | Read link + current run through host service; never cache authority | UI/API read-through; optional projection with freshness |
 | Link an artifact version as evidence or deliverable fulfillment | Operation link stores `project_id`, `artifact_id`, `version`, relation, actor/time | Artifact content and review stay in existing stores |
 | Request revision or review | Existing artifact routes and QA; operations links and timeline | No duplicate review model |
-| Standalone decision not tied to a run step | Proposed decision work item with its own immutable decision record and audit | If a process needs multi-step approval, use a small workflow with `human.approval` instead |
+| Standalone decision not tied to a run step | **Approved (decision 7):** decision work item with its own immutable decision record and audit; human-only | If a process needs multi-step approval, use a small workflow with `human.approval` instead; never duplicate a workflow approval decision |
 
 If the host run-start path is unavailable when the outbox dispatcher tries, the
 outbox retries with backoff. If the workflow becomes unavailable (unpublished,
@@ -1480,40 +1546,54 @@ Reads never block writes on long aggregation:
 ## 9. End-to-end examples from different industries
 
 Each example uses the same kernel and existing workflow, artifact, RBAC and audit
-foundations. Nothing here needs industry code in the platform.
+foundations. Nothing here needs industry code in the platform. These examples
+describe the full later-phase design; M12 pilot scope is only the approved
+professional-services Phase 1-2 exit proof in §9.1 and the decision record.
+Rules, calendars, resources, reservations, integrations and agent work-item
+writes in these examples require their phase-gate reviews (decision 15).
 
 ### 9.1 Professional services and consulting
 
-**Configuration:** organization time zone; calendar with business hours and
-public holidays; record types `client`, `engagement`, `sow`; operation type
-`engagement`; resources `partner`, `consultant`, `review_room`; published
-workflow `statement-of-work` and `engagement-report`.
+**Pilot configuration (M12, approved decision 14):** operation type `engagement`;
+record types `client`, `engagement`, `engagement_intake`, `statement_of_work`;
+published workflow `statement-of-work`.
+
+**Later-phase example configuration:** organization time zone, calendar with
+business hours and public holidays, resources `partner`, `consultant`,
+`review_room`, and published workflow `engagement-report`.
 
 **Flow:**
 
-1. A manager creates an `engagement` operation for a client party with a target
-   start date. A work item "Run intake call" is assigned to a consultant.
+Steps 1-4 cover the approved Phase 1-2 pilot. Steps 5-6 are later-phase examples
+and are not part of M12.
+
+1. A manager creates an `engagement` operation for a client party. A work item
+   "Run intake call" is routed to a team or queue and assigned to a human
+   consultant.
 2. The consultant completes the call and records requirements in a typed
-   `engagement_intake` record. A rule on `work_item.completed` sees the required
-   fields and requests the `statement-of-work` workflow run with a mapped input.
+   `engagement_intake` record. In Phase 2 a work item action requests the
+   published `statement-of-work` workflow run with mapped fields; a later-phase
+   rule may make the same request automatically after Phase 3 review.
 3. The run produces a draft artifact. A follow-up work item with a dependency on
    the run link becomes ready when the run succeeds; it asks a partner to review.
 4. The partner opens the artifact in the existing review page, requests a change
    on the run approval gate (which re-runs the draft step), then approves. A
-   commitment "SOW delivered by Friday 17:00" is linked to the approved artifact
-   version and marked fulfilled.
-5. A rule reserves the partner's time and the review room for the kickoff
-   appointment, using one multi-resource reservation. A calendar conflict returns
-   alternatives; the coordinator moves the reservation; both the old and new
-   commitment service windows are recorded in the timeline.
-6. Two weeks later a timer trigger checks the commitment "Kickoff preparation
-   due in 2 business days". The linked preparation item is still open, so a rule
-   marks the commitment `at_risk`, raises priority and creates an escalation work
-   item for the engagement manager.
+   manual commitment "SOW delivered by Friday 17:00" is linked to the approved
+   artifact version and marked fulfilled. The operation timeline shows
+   responsibility, due/overdue state, decision and artifact references.
+5. A later-phase rule reserves the partner's time and the review room for the
+   kickoff appointment, using one multi-resource reservation. A calendar conflict
+   returns alternatives; the coordinator moves the reservation; both the old and
+   new commitment service windows are recorded in the timeline.
+6. Two weeks later a later-phase timer trigger checks the commitment "Kickoff
+   preparation due in 2 business days". The linked preparation item is still
+   open, so a rule marks the commitment `at_risk`, raises priority and creates an
+   escalation work item for the engagement manager.
 7. **Visibility and audit:** the manager sees the at-risk commitment and overdue
-   task on Today; the timeline shows the artifact version, approval actor, rule
-   version and automation identity; `audit.db` records the definition publish,
-   decision, reservation change and export. No client data leaves the platform.
+   task on Today. In the pilot, the timeline shows the artifact version and
+   approval actor, and `audit.db` records the definition publish and decision.
+   Later phases add rule version, automation identity, reservation change and
+   export to this view. No client data leaves the platform.
 
 ### 9.2 Retail and e-commerce
 
@@ -1684,9 +1764,12 @@ industry modules.
 
 ## 10. Phased implementation strategy
 
-This is a proposed sequence for future, separately approved work. This document
-creates no issues and starts no implementation. Every phase needs its own issue
-or milestone with acceptance criteria, tests, documentation, independent review
+Phase 0 is complete: the architectural decisions are recorded in the
+[Phase 0 decision record](business-operations-phase0-decisions.md). The remaining
+sequence is proposed work for separately approved phases. M12 tracks Phases 1-2
+(the minimum coherent slice) as backlog; Phases 3-7 are not committed and each
+later direction requires a phase-gate review. Every phase needs its own issue or
+milestone with acceptance criteria, tests, documentation, independent review
 and the repository's normal process.
 
 **Sequencing principle:** start with the smallest kernel that answers real daily
@@ -1698,9 +1781,9 @@ rule pipeline is proven internal. Keep each phase independently valuable.
 
 | Phase | Scope | Existing capabilities reused | Not in this phase | Exit proof / why stop or continue |
 | --- | --- | --- | --- | --- |
-| 0. Decisions and thin proof | Resolve the blocking decisions in §11 (store, agent writes, automation identity, rule limits). Small migration/spike behind no user surface if needed. | Audit/RBAC structure, SQLite patterns | Any feature, UI, schedule or integration | Written decision record; schema and API review; no code left half-built |
-| 1. Operations and work items | `operations.db`, operation/record type definitions with versioning, operations, records, commitments (without automation), team groups, queues and routing, work items, assignment with ETag/conflict, standalone human decisions, basic today/overdue views, timeline. Add operations permissions and route policies; mandatory audit events. | Organizations, RBAC, users, agents as principals, projects as optional context, artifact/review APIs for links | Rules, triggers, calendars, resources, reservations, integrations, MCP | A team can run a non-workflow task list and intake with human decisions; team- and queue-targeted items reach the right people without extra permission; authorization isolation and audit tests pass; agents cannot write unless Phase 0 approved it |
-| 2. Workflow linkage and human approval bridge | Run links, one-way outbox run-start request with a durable request key (additive host change: persist the request key with the queued run in `runs.db`), run lifecycle observation and inbox, reconciliation, work item readiness/completion criteria tied to linked runs/artifacts, operational timeline references, visibility of failed and waiting runs. | Existing run start, batches optional, approval gate, SSE run events, artifacts, project checks | Trigger schedules, rules beyond simple manual actions, calendars, resources | A work item can request a published workflow run; run result updates the item and shows evidence; duplicate clicks and host restarts create one run; human run approvals stay in existing inbox |
+| 0. Decisions and thin proof | **Complete (2026-12-22):** approved decisions recorded in [business-operations-phase0-decisions.md](business-operations-phase0-decisions.md). A measurement against `runs.db` was optional and not a prerequisite. | Audit/RBAC structure, SQLite patterns | Any feature, UI, schedule or integration | Decision record approved and linked from §11.3; no code left half-built |
+| 1. Operations and work items | `operations.db`, operation/record type definitions with versioning, operations, records, manual commitments, teams (human users), queues and basic routing, work items, assignment with ETag/conflict, standalone human decisions, basic today/overdue views, timeline. Add the seven approved operations permissions and route policies; add the `operations` audit category and approved mandatory events. | Organizations, RBAC, human users as principals, projects as optional context, artifact/review APIs for links | Rules, triggers, calendars, resources, reservations, integrations, MCP | A team can run a non-workflow task list and intake with human decisions; team- and queue-targeted items reach the right people without extra permission; authorization isolation and audit tests pass; agents cannot write business data (decision 6). The professional-services Phase 1 exit proof in the decision record passes. |
+| 2. Workflow linkage and human approval bridge | Run links, one-way outbox run-start request with a durable request key (additive host change: persist the request key with the queued run in `runs.db`), run lifecycle observation and inbox, reconciliation, work item readiness/completion criteria tied to linked runs/artifacts, operational timeline references, visibility of failed and waiting runs, and the provider-neutral `statement-of-work` pilot workflow package. | Existing run start, batches optional, approval gate, SSE run events, artifacts, project checks | Trigger schedules, rules beyond simple manual actions, calendars, resources | The professional-services Phase 2 exit proof in the decision record passes: published workflow start, single run under duplicate/restart, draft artifact, linked evidence, completion criteria, existing approval authority preserved. |
 | 3. Events, rules and time triggers | Business event log, event pipeline, rule definitions/versions/test, closed action set, automation service identity, durable trigger rows, host timer loop with claims/leases/catch-up, escalations on deadlines and failures, rule failure exceptions and diagnostics. | Existing audit preflight/spool, run resume patterns, host configuration/settings patterns | Inbound integrations, resource reservations, outbound actions beyond workflow start/notifications | Rules react to internal events and time, start runs idempotently, survive restart, replay safely, fail visibly; missed slots follow configured policy; authorization tests prove a rule cannot exceed its automation identity |
 | 4. Calendars and commitment risk | Organization time zone setting, calendars, business hours, holidays/closures/exceptions, DST rules, service windows, at-risk/breach timers, workload/bottleneck views with `asOf`. | Time-zone user preference for display; timer loop from Phase 3 | Resource booking, external calendar sync | "Deliver within N business days" and service windows are correct across DST and holidays; at-risk work appears in views and triggers escalation; calendar changes are audited |
 | 5. Resources and reservations | Resources and capacity types (time and quantity), availability computation, holds/confirm/move/cancel/fulfill/no-show, multi-resource reservation sets, transactional conflict detection, resource calendar view, conflict and alternative responses. | Audited rules and timers, operation/commitment links, permissions from Phase 1 | External supplier booking, advanced optimization/solver | Concurrent reservation attempts produce exactly one confirmation; multi-resource sets are atomic; moves and holds release and claim correctly; availability respects calendars and exceptions |
@@ -1716,12 +1799,15 @@ background failures, and documentation that separates existing from proposed.
 **Sizing guidance:** Phase 1 and Phase 2 are the minimum coherent product slice
 ("business tasks plus workflow execution"). Phase 3 makes it coordinated
 automation. Phase 5 is the most concurrency-sensitive and should not start
-before the event/audit foundations are stable. Phase 6 is the most
+before the event/audit foundations are stable.
+Phase 6 is the most
 security-sensitive and external-contract-dependent; each connector should be
 separately scoped. Do not commit to all phases before Phase 1 usage data shows
-which views and resource types organizations actually need.
+which views and resource types organizations actually need. The later-phase
+directions accepted in decision 15 require review before implementation in each
+respective phase.
 
-## 11. Risks, tradeoffs and unresolved decisions
+## 11. Risks, tradeoffs and decisions
 
 ### 11.1 Risks
 
@@ -1734,7 +1820,7 @@ which views and resource types organizations actually need.
 | Reservation double-booking under concurrency | Two callers can read "free" and both write; overlapping windows are not prevented by a simple unique key | Immediate transactions and conflict queries, version checks, atomic multi-resource sets, concurrency tests; never rely on UI state |
 | Time zones and DST errors | Wrong deadlines, missed triggers, wrong service windows and duplicate/missed appointments | Store UTC plus IANA zone, explicit DST resolution, tested calendar library, `asOf` in views, trigger fire keys, bounded catch-up |
 | PII and sensitive data exposure | Record types may hold personal, clinical or financial data; audit and timelines must not leak it | Minimize fields, sensitivity tags, safe audit metadata, no content in audit, export controls, retention/reset policy, deployment compliance caveat |
-| Agent write authority or rule escalation | An agent or rule could act beyond its authority or become a privilege-escalation path | Keep agent writes off by default until explicit scope design; dedicated automation identity with least roles; rule cannot grant permissions; human-only management/decisions; audit delegation chain |
+| Agent write authority or rule escalation | An agent or rule could act beyond its authority or become a privilege-escalation path | Block agent business-data writes in Phase 1 (decision 6); any later scope requires separate security review; dedicated automation identity with least roles; rule cannot grant permissions; human-only management/decisions; audit delegation chain |
 | Inbound event spoofing or replay | External callers could create fake orders or duplicate actions | Verify signatures/secrets, TLS, rate limits, provider idempotency keys, replay windows, untrusted-payload normalization, reject and audit |
 | Non-idempotent external actions | Retrying an email, charge or refund can duplicate a real-world effect | Provider idempotency keys or manual exception on unknown outcome; never blind retry; audit action attempts |
 | Automation failures hidden | Rules/triggers can fail silently while users trust the process | Rule run records, diagnostics, exception work items, failed-trigger views, alertable counts; no silent drop |
@@ -1755,7 +1841,8 @@ which views and resource types organizations actually need.
   ownership, migrations and write load but requires cross-store links and an
   outbox. Sharing `runs.db` gives simpler local transactions between runs and
   operations, at the cost of coupling migrations and backups and mixing write
-  workloads. The recommendation is separate; Phase 0 should confirm the cost.
+  workloads. **Approved (decision 2):** separate `operations.db`; a measurement
+  against `runs.db` is optional supporting evidence, not a prerequisite.
 - **Event-driven vs poll-based.** Events give timely automation and a business
   history; polling is simpler and needs no event model. This design uses both:
   durable events for business reactions and a reconciled read of run state, so a
@@ -1773,63 +1860,77 @@ which views and resource types organizations actually need.
   fields coordination needs, mark freshness and external ids, and keep systems
   of record authoritative.
 - **Agent participation vs least privilege.** Agents are more useful when they
-  can progress assigned work, but wider scopes increase risk. Make any expansion
-  explicit, narrow and audited rather than implied by assignment.
+  can progress assigned work, but wider scopes increase risk. Phase 0 blocks
+  agent business-data writes in the first slice (decision 6). Make any later
+  expansion explicit, narrow, separately security-reviewed and audited rather
+  than implied by assignment.
 
-### 11.3 Unresolved architectural decisions
+### 11.3 Resolved Phase 0 decisions and later-phase reviews
 
-These decisions are not made by this document. Phase 0 in §10 exists to settle
-the blocking ones before implementation. "Recommended" is a starting position,
-not an approval.
+The Phase 0 decision gate is closed. The former 21-item unresolved table is
+superseded by the [Phase 0 decision record](business-operations-phase0-decisions.md).
+The approved decision numbering is 1-15; the decision record maps the old design
+question numbers and records all detail.
 
-| # | Decision | Options | Recommendation | Blocks |
-| --- | --- | --- | --- | --- |
-| 1 | Subsystem boundary | A) extend projects; B) extend workflow engine; C) new operations host module | C (§3.4) | Phase 1 |
-| 2 | Persistence | A) separate `operations.db`; B) operations tables in `runs.db`; C) per-organization database files | A; measure against B in Phase 0. C adds operational complexity for little benefit at current scale | Phase 1 |
-| 3 | Operation-to-project relationship | A) each operation has one project; B) operations are organization-owned and optionally link to zero, many projects, runs and artifacts | B. An operation may span projects or have none; links do not change permissions | Phase 1 |
-| 4 | Record type definition format | A) separate operations definition format; B) reuse workflow model definitions and loader; C) shared Core type system with separate namespaces | C in spirit: share validation primitives where clean, but keep separate definitions, versioning, publish rules and no package coupling | Phase 1 |
-| 5 | Kernel commitments vs configured fields | A) kernel Commitment concept; B) each record type declares its own due fields | A for cross-cutting due time, risk, breach, evidence and visibility; type definitions add domain-specific fields | Phase 1 |
-| 6 | Agent write authority | A) agents never write business data; B) new narrow scope allowing work-item create/progress on assigned work; C) allow agents to use ordinary service-identity scopes | A for the first slice; design B as a separate security review. Never C by accident | Phase 1 / Phase 7 |
-| 7 | Rule automation execution identity | A) human editor's authority; B) dedicated organization automation service identity; C) system principal bypass | B with explicit least roles and no decisions/admin; reject A and C | Phase 3 |
-| 8 | Rule condition/action model | A) closed operators and action set; B) expression language; C) embedded scripts | A. Reopen only with concrete cases a closed action cannot express | Phase 3 |
-| 9 | Workflow scheduling | A) trigger action only, package stays trigger-free; B) package-level schedule metadata; C) external scheduler integration | A first. B adds package time semantics and snapshots; revisit only if shifting execution itself becomes a proven need | Phase 3 |
-| 10 | Time zone and holiday source | A) org IANA setting + manual calendars + integration; B) server-local default; C) per-user only | A; reject B. Decide whether a shipped holiday dataset is bundled or always imported | Phase 4 |
-| 11 | Reservation conflict storage | A) immediate transaction + conflict query + indexes; B) discrete slot unique keys only; C) materialized per-day slot rows | A for intervals, optional B for fixed slots. C is an optimization only if measurement needs it | Phase 5 |
-| 12 | Inbound integration hosting | A) host endpoints/actions with runtime protocol adapters and vault; B) all integration execution in Python runtime; C) external middleware | A, with the runtime keeping provider protocol and secret access. Security review before Phase 6 | Phase 6 |
-| 13 | Organization-scoped connections | A) keep user-owned connections and add org grants; B) add organization-owned connection records | B is likely needed for automation identities that outlive one user; decide in Phase 6 with existing connection ownership rules | Phase 6 |
-| 14 | Notification delivery | A) platform emits notification events only, integrations deliver; B) built-in email/SMS sender | A. Avoid building a messaging product and credential store; reuse integrations | Phase 6 |
-| 15 | Outbound webhooks/API for external systems | A) no public outbound subscription API initially; B) signed outbound webhooks on business events | A first; B only with demand, signing keys, retry/backoff, secret rotation and rate limits | Phase 7+ |
-| 16 | Standalone decisions vs workflow approvals | A) separate human decision on a work item; B) always use a minimal workflow with `human.approval` | A for simple target decisions; B when the process needs multiple steps or artifact review. Both must be human-only for agents and audited | Phase 1 |
-| 17 | Operational visibility computation | A) direct queries/projections in operations store; B) separate analytics/reporting store | A with `asOf`, saved queries and rebuildable projections; B only if measured scale requires it | Phase 4 / 7 |
-| 18 | Backup, export and retention coverage | How operations join host/project backup, organization removal, local owner reset and per-record deletion | Include `operations.db` in host backup; document project-backup limits; define retention and reset in Phase 1 with privacy review | Phase 1 |
-| 19 | Custom roles and field-level permissions | A) built-in roles only; B) custom roles; C) field-level access by sensitivity tag | A for now; C only after a real sensitive-field use case. Existing out-of-scope statement for custom roles remains | Later |
-| 20 | Multi-host / server database | Stay single-host SQLite vs support concurrent hosts or a server database | Stay single-host for the proposed phases; leases still guard restart. Revisit only with a deployment requirement | Later |
-| 21 | Item-level work write authorization | A) grant `operations.work.write` at organization/project scope so every item in scope is writable; B) add a per-item condition so only the assignee, queue members or creator can progress an item; C) per-item ACLs | A in the first slice; B only with a named policy mechanism, tests and migration from A. Do not claim assignee-only writes before it exists | Phase 1 |
+| # | Decision | Approved answer | Later-phase review |
+| --- | --- | --- | --- |
+| 1 | Subsystem boundary | Distinct `StoryForge.Operations` host module; `App -> Operations -> Core`; conductor has no dependency. | None; Phase 1. |
+| 2 | Persistence | Separate `operations.db` with its own store and migrations. Measurement against `runs.db` is optional, not a prerequisite. | None; Phase 1. |
+| 3 | Operation-to-project relationship | Operations are organization-owned; optional links to zero or many projects, runs and artifacts; links never change ownership, authorization or visibility. | None; Phase 1. |
+| 4 | Record definitions | Share Core validation primitives where appropriate; separate schemas, versioning, validation and publish/disable lifecycle from workflow packages. | None; Phase 1. |
+| 5 | Commitments | First-class kernel commitment with due time or service window, responsible party, state, risk/breach and evidence links. Manual in Phase 1. | Phase 4 for timers and automatic risk evaluation. |
+| 6 | Agent write authority | Agents cannot write business data in the first slice; existing scopes are not widened. | Separate security review before any future work-item write scope. |
+| 7 | Standalone decisions | Simple decisions are standalone human-only work-item decisions; workflow approvals and artifact reviews stay in existing workflow approvals; never duplicate a decision. | None; Phase 1. |
+| 8 | Backup, export, retention and reset | Include `operations.db` in host backup and reset; define retention, organization removal, local-owner reset, deletion and privacy in Phase 1; document project-backup limits. | None; Phase 1. |
+| 9 | Work-write authorization | Organization/project-scope `operations.work.write`; no assignee-only, queue-only or creator-only claim. | Named mechanism, migration plan and tests before any item-level policy. |
+| 10 | Phase 1 permissions | Add only the seven approved permissions; integrate into central RBAC policy and catalog; credential scopes remain a separate narrowing gate. | Deferred rule, resource, reservation and integration permissions come with their phases. |
+| 11 | Audit contract | New `operations` category in a compatible contract update; approved mandatory Phase 1 events and safe metadata; preserve hash chain, actor, delegation, redaction and mandatory/optional behavior. | Later event families require their phase reviews. |
+| 12 | Teams and queues | Teams are groups of human users; queues are routing destinations and shared views; work items may be assigned to a person, team or queue; membership never grants RBAC authority. | None; Phase 1. |
+| 13 | Definitions and sample data | API writes and lifecycle; read-only UI; versioned repository sample location `samples/business-operations/professional-services/v1/`; explicit import; no automatic seeding of new organizations. | None; Phase 1. |
+| 14 | Pilot | Professional-services intake: operation type `engagement`; record types `client`, `engagement`, `engagement_intake`, `statement_of_work`; Phase 1 and Phase 2 exit proofs in the decision record. | None; Phase 1-2. |
+| 15 | Later-phase directions | Automation identity, closed rules/actions, trigger-only scheduling, organization time zone/manual calendars, reservation transaction model, host-owned inbound, organization-scoped connections, notification events, deferred webhooks, single-host SQLite and built-in roles accepted with phase-gate reviews. | Review before each respective phase (Phases 3-7 and later). |
 
-### 11.4 What is existing, proposed and decided
+**Deferred decisions not settled by Phase 0:** operational visibility computation
+(old design item 17) remains a later-phase decision; review before Phase 4/7.
+Holiday dataset bundling/import, organization-scoped connection details,
+fixed-slot reservation optimization, public outbound webhooks and agent or
+plain-service work-item write scope remain review items listed in the decision
+record. Mandatory audit names for record, party, team, queue and commitment
+changes are not approved; review before P1.2/P1.3.
 
-**Existing and unchanged by this design:** organizations, roles, invitations,
-service identities, agents and instruction revisions, projects and membership,
-workflow packages and builder, durable runs and recovery, batches, artifacts,
-review, revisions, QA, exports, connections and vault, settings, diagnostics,
-security audit, API conventions and MCP gateway.
+### 11.4 What is existing, approved, proposed and still under review
 
-**Proposed (not built):** the operations subsystem, its store and API, the
-kernel concepts, record types, work items and queues, standalone decisions,
-commitments, calendars, resources and reservations, rules, triggers, business
-events, inbound/action integrations, operational views and MCP tools. The
-process around the recommendations is also proposed: new permissions, audit
-category/events and lifecycle loops.
+**Existing and unchanged:** organizations, roles, invitations, service
+identities, agents and instruction revisions, projects and membership, workflow
+packages and builder, durable runs and recovery, batches, artifacts, review,
+revisions, QA, exports, connections and vault, settings, diagnostics, security
+audit, API conventions and MCP gateway.
 
-**Recommended:** a distinct host subsystem with its own store; separate concepts
-for triggers, calendars, commitments, events and rules; a small configurable
-kernel; platform coordination with external systems of record; least-privilege
-automation identity; explicit agent scope decisions; durable outbox and
-reconciliation.
+**Approved architecture, not built:** the distinct `StoryForge.Operations` host
+module and `operations.db`; organization-owned operations with contextual links;
+versioned operation/record definitions with API writes and a read-only UI;
+first-class kernel commitments (manual in Phase 1); standalone human-only
+work-item decisions; seven Phase 1 permissions and the `operations` audit
+category/events; teams/queues semantics; backup/reset/retention requirements;
+the professional-services pilot and its sample definitions; and the later-phase
+directions in decision 15 accepted with phase-gate reviews.
 
-**Unresolved:** every item in §11.3. This document is exploratory research, not
-an implementation specification. No application code, database schema,
-workflow package, setting or backlog issue was changed by it.
+**Proposed later-phase (not approved for immediate implementation):** operations
+subsystem capabilities beyond Phase 1 and Phase 2, including rules, triggers,
+calendars, resources, reservations, inbound/action integrations, operational
+views, MCP tools and automation loops. Their design details require phase-gate
+review.
+
+**Decisions still requiring review:** the items in the decision record's open
+items and §11.3 deferred note: mandatory audit names for record, party, team,
+queue and commitment changes; operational visibility computation; holiday
+dataset source; organization-scoped connection details; fixed-slot reservation
+optimization; public outbound webhooks; agent/service work-item write scope; and
+rule action/inbound adapter details. None is a Phase 0 blocker.
+
+This document and the Phase 0 decision record are architecture and decision
+records, not implementation specifications. No application code, database
+schema, workflow package, setting or runtime behavior was changed by them.
 
 ## 12. Sources reviewed
 
