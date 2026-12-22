@@ -5,6 +5,50 @@ namespace StoryForge.Operations;
 
 public sealed partial class OperationsStore
 {
+    public IReadOnlyList<OperationTimelineEntryRecord> ListOrganizationTimeline(
+        string organizationId,
+        int limit = 100)
+    {
+        RequireOrganization(organizationId);
+        var boundedLimit = Math.Clamp(limit, 1, 200);
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                SELECT sequence, timeline_id, organization_id, operation_id,
+                       entity_type, entity_id, event_type, actor_type, actor_id,
+                       summary_code, metadata_json, occurred_at
+                FROM operation_timeline
+                WHERE organization_id = $organization
+                ORDER BY sequence DESC
+                LIMIT $limit;
+                """;
+            Add(command, "$organization", organizationId);
+            Add(command, "$limit", boundedLimit);
+            using var reader = command.ExecuteReader();
+            var entries = new List<OperationTimelineEntryRecord>();
+            while (reader.Read())
+            {
+                entries.Add(new OperationTimelineEntryRecord(
+                    reader.GetInt64(0),
+                    reader.GetString(1),
+                    reader.GetString(2),
+                    reader.IsDBNull(3) ? null : reader.GetString(3),
+                    reader.GetString(4),
+                    reader.GetString(5),
+                    reader.GetString(6),
+                    reader.GetString(7),
+                    reader.IsDBNull(8) ? null : reader.GetString(8),
+                    reader.GetString(9),
+                    reader.GetString(10),
+                    ParseTimestamp(reader.GetString(11))));
+            }
+
+            return entries;
+        }
+    }
+
     public IReadOnlyList<OperationTimelineEntryRecord> ListTimeline(
         string organizationId,
         string operationId)

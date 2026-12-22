@@ -15,6 +15,16 @@ public static class OperationsIds
 
     public static string NewTimelineEntry() => New("tl");
 
+    public static string NewTeam() => New("team");
+
+    public static string NewQueue() => New("queue");
+
+    public static string NewWorkItem() => New("wi");
+
+    public static string NewWorkItemEvent() => New("wiev");
+
+    public static string NewDecision() => New("dec");
+
     private static string New(string prefix) =>
         $"{prefix}_{Guid.NewGuid():N}";
 }

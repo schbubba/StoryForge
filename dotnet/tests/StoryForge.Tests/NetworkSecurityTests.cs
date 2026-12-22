@@ -923,8 +923,13 @@ public sealed class NetworkSecurityTests
                 && route.Scope == "approve");
         Assert.DoesNotContain(
             routes,
-            route => route.Pattern.Contains("/decision", StringComparison.Ordinal)
+            route => route.Pattern.StartsWith("/api/runs", StringComparison.Ordinal)
+                && route.Pattern.Contains("/decision", StringComparison.Ordinal)
                 && route.Scope != "approve");
+        Assert.Contains(
+            routes,
+            route => route.Pattern == "/api/operations/work-items/{workItemId}/decision"
+                && route.Scope is null);
     }
 
     [Fact]
