@@ -68,6 +68,9 @@ public static partial class OperationsAuditContract
     [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9_.:-]*$", RegexOptions.CultureInvariant)]
     private static partial Regex SafeToken();
 
+    [GeneratedRegex("^[A-Za-z0-9_+.-]+(/[A-Za-z0-9_+.-]+)*$", RegexOptions.CultureInvariant)]
+    private static partial Regex TimeZoneToken();
+
     /// <summary>
     /// Returns normalized metadata JSON with the organization id included. The
     /// event type must be one of the approved Phase 1 mandatory names.
@@ -141,6 +144,25 @@ public static partial class OperationsAuditContract
             if (VersionKeys.Contains(pair.Key))
             {
                 normalized[pair.Key] = ValidateVersion(pair.Key, pair.Value);
+                continue;
+            }
+
+            if (string.Equals(pair.Key, "timeZone", StringComparison.Ordinal)
+                || string.Equals(pair.Key, "priorTimeZone", StringComparison.Ordinal))
+            {
+                normalized[pair.Key] = ValidateTimeZone(pair.Key, pair.Value);
+                continue;
+            }
+
+            if (string.Equals(pair.Key, "atRiskLeadSeconds", StringComparison.Ordinal))
+            {
+                normalized[pair.Key] = ValidateNonNegativeInt(pair.Key, pair.Value);
+                continue;
+            }
+
+            if (string.Equals(pair.Key, "requireIncompleteWork", StringComparison.Ordinal))
+            {
+                normalized[pair.Key] = ValidateBool(pair.Key, pair.Value);
                 continue;
             }
 
@@ -244,6 +266,29 @@ public static partial class OperationsAuditContract
 
         if (string.Equals(
                 eventType,
+                OperationsAuditEvents.CalendarChanged,
+                StringComparison.Ordinal)
+            && metadata.TryGetValue("changeType", out var changeType)
+            && changeType is string change
+            && change is not ("created" or "updated" or "deleted"))
+        {
+            throw new OperationsAuditValidationException(
+                "calendar.changed changeType must be created, updated or deleted.");
+        }
+
+        if (string.Equals(
+                eventType,
+                OperationsAuditEvents.CommitmentRiskPolicyChanged,
+                StringComparison.Ordinal)
+            && metadata.TryGetValue("requireIncompleteWork", out var requireWork)
+            && requireWork is not bool)
+        {
+            throw new OperationsAuditValidationException(
+                "requireIncompleteWork must be a boolean.");
+        }
+
+        if (string.Equals(
+                eventType,
                 OperationsAuditEvents.AutomationIdentityChanged,
                 StringComparison.Ordinal)
             && metadata.TryGetValue("state", out var identityState)
@@ -302,6 +347,47 @@ public static partial class OperationsAuditContract
                     "A link target must be project, run, artifact, work_item or operation.");
             }
         }
+    }
+
+    private static string ValidateTimeZone(string key, object? value)
+    {
+        if (value is not string text
+            || string.IsNullOrWhiteSpace(text)
+            || text.Length > 64
+            || !TimeZoneToken().IsMatch(text))
+        {
+            throw new OperationsAuditValidationException(
+                $"Metadata '{key}' must be a bounded IANA time zone name.");
+        }
+
+        return text;
+    }
+
+    private static long ValidateNonNegativeInt(string key, object? value)
+    {
+        if (value is int number && number >= 0)
+        {
+            return number;
+        }
+
+        if (value is long longNumber && longNumber >= 0)
+        {
+            return longNumber;
+        }
+
+        throw new OperationsAuditValidationException(
+            $"Metadata '{key}' must be a non-negative integer.");
+    }
+
+    private static bool ValidateBool(string key, object? value)
+    {
+        if (value is bool flag)
+        {
+            return flag;
+        }
+
+        throw new OperationsAuditValidationException(
+            $"Metadata '{key}' must be a boolean.");
     }
 
     private static string ValidateTokenValue(string key, object? value, int maxLength)

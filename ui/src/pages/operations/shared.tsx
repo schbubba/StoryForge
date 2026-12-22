@@ -12,6 +12,7 @@ const sections = [
   { to: '/operations/queues', label: 'Queues' },
   { to: '/operations/decisions', label: 'Decisions' },
   { to: '/operations/rules', label: 'Rules & failures' },
+  { to: '/operations/calendars', label: 'Calendars & time zone' },
   { to: '/operations/definitions', label: 'Definitions' },
 ];
 

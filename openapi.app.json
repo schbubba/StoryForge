@@ -7570,6 +7570,210 @@
         }
       }
     },
+    "/api/operations/organization-time-zone": {
+      "get": {
+        "tags": ["operations"],
+        "operationId": "getOrganizationTimeZone",
+        "summary": "Read the organization default IANA time zone",
+        "responses": {
+          "200": {
+            "description": "Organization time zone.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrganizationTimeZone"}}}
+          },
+          "401": {"description": "Authentication required."},
+          "403": {"description": "Not permitted."}
+        }
+      },
+      "put": {
+        "tags": ["operations"],
+        "operationId": "updateOrganizationTimeZone",
+        "summary": "Change the organization default IANA time zone",
+        "parameters": [
+          {"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string"}},
+          {"name": "If-Match", "in": "header", "required": false, "schema": {"type": "string"}}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrganizationTimeZoneRequest"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Organization time zone changed.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrganizationTimeZone"}}}
+          },
+          "400": {"description": "Invalid request."},
+          "403": {"description": "Not permitted; requires operations.resources.manage."},
+          "412": {"description": "The If-Match value is stale."},
+          "503": {"description": "Audit store unavailable."}
+        }
+      }
+    },
+    "/api/operations/calendars": {
+      "get": {
+        "tags": ["operations"],
+        "operationId": "listCalendars",
+        "summary": "List organization calendars",
+        "responses": {
+          "200": {
+            "description": "Calendars.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CalendarListResponse"}}}
+          },
+          "401": {"description": "Authentication required."},
+          "403": {"description": "Not permitted."}
+        }
+      },
+      "post": {
+        "tags": ["operations"],
+        "operationId": "createCalendar",
+        "summary": "Create a calendar",
+        "parameters": [
+          {"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string"}}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CalendarWriteRequest"}}}
+        },
+        "responses": {
+          "201": {
+            "description": "Calendar created.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Calendar"}}}
+          },
+          "400": {"description": "Invalid request."},
+          "403": {"description": "Not permitted; requires operations.resources.manage."},
+          "503": {"description": "Audit store unavailable."}
+        }
+      }
+    },
+    "/api/operations/calendars/{calendarId}": {
+      "get": {
+        "tags": ["operations"],
+        "operationId": "getCalendar",
+        "summary": "Read a calendar",
+        "parameters": [
+          {"name": "calendarId", "in": "path", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "Calendar.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Calendar"}}}
+          },
+          "404": {"description": "Not found."}
+        }
+      },
+      "patch": {
+        "tags": ["operations"],
+        "operationId": "updateCalendar",
+        "summary": "Update a calendar",
+        "parameters": [
+          {"name": "calendarId", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string"}},
+          {"name": "If-Match", "in": "header", "required": false, "schema": {"type": "string"}}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CalendarWriteRequest"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Calendar updated.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Calendar"}}}
+          },
+          "400": {"description": "Invalid request."},
+          "403": {"description": "Not permitted."},
+          "404": {"description": "Not found."},
+          "412": {"description": "The If-Match value is stale."},
+          "503": {"description": "Audit store unavailable."}
+        }
+      },
+      "delete": {
+        "tags": ["operations"],
+        "operationId": "deleteCalendar",
+        "summary": "Delete a calendar",
+        "parameters": [
+          {"name": "calendarId", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string"}},
+          {"name": "If-Match", "in": "header", "required": false, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "Calendar deleted.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CalendarDeleteResponse"}}}
+          },
+          "403": {"description": "Not permitted."},
+          "404": {"description": "Not found."},
+          "412": {"description": "The If-Match value is stale."},
+          "503": {"description": "Audit store unavailable."}
+        }
+      }
+    },
+    "/api/operations/risk-policy": {
+      "get": {
+        "tags": ["operations"],
+        "operationId": "getCommitmentRiskPolicy",
+        "summary": "Read commitment risk policies",
+        "responses": {
+          "200": {
+            "description": "Risk policy view.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CommitmentRiskPolicyView"}}}
+          }
+        }
+      },
+      "put": {
+        "tags": ["operations"],
+        "operationId": "updateCommitmentRiskPolicy",
+        "summary": "Change a commitment risk policy",
+        "parameters": [
+          {"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string"}}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CommitmentRiskPolicyRequest"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Risk policy changed.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CommitmentRiskPolicy"}}}
+          },
+          "400": {"description": "Invalid request."},
+          "403": {"description": "Not permitted; requires operations.rules.manage."},
+          "503": {"description": "Audit store unavailable."}
+        }
+      }
+    },
+    "/api/operations/views/at-risk": {
+      "get": {
+        "tags": ["operations"],
+        "operationId": "getAtRiskView",
+        "summary": "Read at-risk and breached commitments at an instant",
+        "parameters": [
+          {"name": "asOf", "in": "query", "required": false, "schema": {"type": "string", "format": "date-time"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "At-risk view.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AtRiskView"}}}
+          },
+          "400": {"description": "Invalid request."}
+        }
+      }
+    },
+    "/api/operations/views/bottlenecks": {
+      "get": {
+        "tags": ["operations"],
+        "operationId": "getBottleneckView",
+        "summary": "Read workload and bottleneck metrics at an instant",
+        "parameters": [
+          {"name": "asOf", "in": "query", "required": false, "schema": {"type": "string", "format": "date-time"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "Bottleneck view.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BottleneckView"}}}
+          },
+          "400": {"description": "Invalid request."}
+        }
+      }
+    },
     "/api/operations/today": {
       "get": {
         "tags": [
@@ -20594,6 +20798,33 @@
           "cancellationReasonCode": {
             "type": "string",
             "nullable": true
+          },
+          "calendarId": {
+            "type": "string",
+            "nullable": true
+          },
+          "deadlineKind": {
+            "type": "string",
+            "enum": ["fixed", "business_days", "business_hours"]
+          },
+          "deadlineAmount": {
+            "type": "integer",
+            "nullable": true
+          },
+          "deadlineAnchorAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "effectiveDueAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "breachedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
           }
         }
       },
@@ -20632,6 +20863,18 @@
           "responsiblePartyId": {
             "type": "string",
             "nullable": true
+          },
+          "calendarId": {
+            "type": "string",
+            "nullable": true
+          },
+          "deadlineKind": {
+            "type": "string",
+            "enum": ["fixed", "business_days", "business_hours"]
+          },
+          "deadlineAmount": {
+            "type": "integer",
+            "nullable": true
           }
         }
       },
@@ -20656,6 +20899,18 @@
           },
           "timeZone": {
             "type": "string",
+            "nullable": true
+          },
+          "calendarId": {
+            "type": "string",
+            "nullable": true
+          },
+          "deadlineKind": {
+            "type": "string",
+            "enum": ["fixed", "business_days", "business_hours"]
+          },
+          "deadlineAmount": {
+            "type": "integer",
             "nullable": true
           }
         }
@@ -22863,6 +23118,183 @@
             "$ref": "#/components/schemas/RuleRun"
           }
         }
+      }
+    },
+    "OrganizationTimeZone": {
+      "type": "object",
+      "required": ["organizationId", "timeZone"],
+      "properties": {
+        "organizationId": {"type": "string"},
+        "timeZone": {"type": "string"},
+        "updatedAt": {"type": "string", "format": "date-time", "nullable": true},
+        "updatedByUserId": {"type": "string", "nullable": true}
+      }
+    },
+    "OrganizationTimeZoneRequest": {
+      "type": "object",
+      "required": ["timeZone"],
+      "properties": {"timeZone": {"type": "string"}}
+    },
+    "CalendarTimeWindow": {
+      "type": "object",
+      "required": ["start", "end"],
+      "properties": {"start": {"type": "string"}, "end": {"type": "string"}}
+    },
+    "CalendarWeeklyWindow": {
+      "type": "object",
+      "required": ["dayOfWeek", "start", "end"],
+      "properties": {
+        "dayOfWeek": {"type": "string", "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]},
+        "start": {"type": "string"},
+        "end": {"type": "string"}
+      }
+    },
+    "CalendarDateOverride": {
+      "type": "object",
+      "required": ["date", "windows"],
+      "properties": {
+        "date": {"type": "string"},
+        "windows": {"type": "array", "items": {"$ref": "#/components/schemas/CalendarTimeWindow"}},
+        "reasonCode": {"type": "string", "nullable": true}
+      }
+    },
+    "CalendarDatedException": {
+      "type": "object",
+      "required": ["date", "windows"],
+      "properties": {
+        "date": {"type": "string"},
+        "windows": {"type": "array", "items": {"$ref": "#/components/schemas/CalendarTimeWindow"}},
+        "reasonCode": {"type": "string", "nullable": true}
+      }
+    },
+    "CalendarClosure": {
+      "type": "object",
+      "required": ["startDate", "endDate"],
+      "properties": {
+        "startDate": {"type": "string"},
+        "endDate": {"type": "string"},
+        "reasonCode": {"type": "string", "nullable": true}
+      }
+    },
+    "Calendar": {
+      "type": "object",
+      "required": ["calendarId", "organizationId", "name", "timeZone", "weeklyWindows", "dateOverrides", "datedExceptions", "closures", "version", "createdAt", "updatedAt"],
+      "properties": {
+        "calendarId": {"type": "string"},
+        "organizationId": {"type": "string"},
+        "name": {"type": "string"},
+        "description": {"type": "string", "nullable": true},
+        "timeZone": {"type": "string"},
+        "weeklyWindows": {"type": "array", "items": {"$ref": "#/components/schemas/CalendarWeeklyWindow"}},
+        "dateOverrides": {"type": "array", "items": {"$ref": "#/components/schemas/CalendarDateOverride"}},
+        "datedExceptions": {"type": "array", "items": {"$ref": "#/components/schemas/CalendarDatedException"}},
+        "closures": {"type": "array", "items": {"$ref": "#/components/schemas/CalendarClosure"}},
+        "version": {"type": "integer"},
+        "createdAt": {"type": "string", "format": "date-time"},
+        "updatedAt": {"type": "string", "format": "date-time"}
+      }
+    },
+    "CalendarWriteRequest": {
+      "type": "object",
+      "properties": {
+        "name": {"type": "string"},
+        "description": {"type": "string", "nullable": true},
+        "timeZone": {"type": "string"},
+        "weeklyWindows": {"type": "array", "items": {"$ref": "#/components/schemas/CalendarWeeklyWindow"}},
+        "dateOverrides": {"type": "array", "items": {"$ref": "#/components/schemas/CalendarDateOverride"}},
+        "datedExceptions": {"type": "array", "items": {"$ref": "#/components/schemas/CalendarDatedException"}},
+        "closures": {"type": "array", "items": {"$ref": "#/components/schemas/CalendarClosure"}}
+      }
+    },
+    "CalendarListResponse": {
+      "type": "object",
+      "required": ["items"],
+      "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/Calendar"}}}
+    },
+    "CalendarDeleteResponse": {
+      "type": "object",
+      "required": ["deleted", "calendarId"],
+      "properties": {"deleted": {"type": "boolean"}, "calendarId": {"type": "string"}}
+    },
+    "CommitmentRiskPolicy": {
+      "type": "object",
+      "required": ["organizationId", "atRiskLeadSeconds", "requireIncompleteWork", "updatedAt"],
+      "properties": {
+        "organizationId": {"type": "string"},
+        "operationTypeKey": {"type": "string", "nullable": true},
+        "atRiskLeadSeconds": {"type": "integer"},
+        "requireIncompleteWork": {"type": "boolean"},
+        "updatedAt": {"type": "string", "format": "date-time"}
+      }
+    },
+    "CommitmentRiskPolicyView": {
+      "type": "object",
+      "required": ["defaultPolicy", "operationTypePolicies"],
+      "properties": {
+        "defaultPolicy": {"$ref": "#/components/schemas/CommitmentRiskPolicy"},
+        "operationTypePolicies": {"type": "array", "items": {"$ref": "#/components/schemas/CommitmentRiskPolicy"}}
+      }
+    },
+    "CommitmentRiskPolicyRequest": {
+      "type": "object",
+      "required": ["atRiskLeadSeconds", "requireIncompleteWork"],
+      "properties": {
+        "operationTypeKey": {"type": "string", "nullable": true},
+        "atRiskLeadSeconds": {"type": "integer"},
+        "requireIncompleteWork": {"type": "boolean"}
+      }
+    },
+    "CommitmentRiskItem": {
+      "type": "object",
+      "required": ["commitment", "operationTypeKey", "riskStatus", "reasonCode"],
+      "properties": {
+        "commitment": {"$ref": "#/components/schemas/Commitment"},
+        "operationTypeKey": {"type": "string"},
+        "riskStatus": {"type": "string", "enum": ["at_risk", "breached"]},
+        "reasonCode": {"type": "string"},
+        "effectiveDueAt": {"type": "string", "format": "date-time", "nullable": true},
+        "referenceAt": {"type": "string", "format": "date-time", "nullable": true},
+        "breachAt": {"type": "string", "format": "date-time", "nullable": true},
+        "breachedAt": {"type": "string", "format": "date-time", "nullable": true}
+      }
+    },
+    "AtRiskView": {
+      "type": "object",
+      "required": ["asOf", "timeZone", "items"],
+      "properties": {
+        "asOf": {"type": "string", "format": "date-time"},
+        "timeZone": {"type": "string"},
+        "items": {"type": "array", "items": {"$ref": "#/components/schemas/CommitmentRiskItem"}}
+      }
+    },
+    "QueueBottleneck": {
+      "type": "object",
+      "required": ["queueId", "name", "openItems", "overdueItems", "waitingDecisions", "oldestOpenAgeSeconds"],
+      "properties": {
+        "queueId": {"type": "string"},
+        "name": {"type": "string"},
+        "openItems": {"type": "integer"},
+        "overdueItems": {"type": "integer"},
+        "waitingDecisions": {"type": "integer"},
+        "oldestOpenAgeSeconds": {"type": "integer"},
+        "oldestOpenCreatedAt": {"type": "string", "format": "date-time", "nullable": true}
+      }
+    },
+    "BottleneckView": {
+      "type": "object",
+      "required": ["asOf", "timeZone", "upcomingWindowEnd", "oldestOpenAgeSeconds", "openWorkItems", "overdueWorkItems", "upcomingDueWorkItems", "overdueCommitments", "openDecisions", "queues"],
+      "properties": {
+        "asOf": {"type": "string", "format": "date-time"},
+        "timeZone": {"type": "string"},
+        "upcomingWindowEnd": {"type": "string", "format": "date-time"},
+        "oldestOpenAgeSeconds": {"type": "integer"},
+        "oldestOpenCreatedAt": {"type": "string", "format": "date-time", "nullable": true},
+        "openWorkItems": {"type": "integer"},
+        "overdueWorkItems": {"type": "integer"},
+        "upcomingDueWorkItems": {"type": "integer"},
+        "overdueCommitments": {"type": "integer"},
+        "openDecisions": {"type": "integer"},
+        "queues": {"type": "array", "items": {"$ref": "#/components/schemas/QueueBottleneck"}}
       }
     }
     }

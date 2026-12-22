@@ -81,6 +81,9 @@ internal static partial class OperationsEndpoints
                 var windowEnd = OptionalDateTime(body, "serviceWindowEnd");
                 var timeZone = OperationsEndpointSupport.OptionalString(body, "timeZone");
                 var partyId = OperationsEndpointSupport.OptionalString(body, "responsiblePartyId");
+                var calendarId = OperationsEndpointSupport.OptionalString(body, "calendarId");
+                var deadlineKind = OperationsEndpointSupport.OptionalString(body, "deadlineKind");
+                var deadlineAmount = OperationsEndpointSupport.OptionalInt(body, "deadlineAmount");
                 var result = store.CreateCommitment(
                     scope.OrganizationId,
                     operationId,
@@ -92,7 +95,10 @@ internal static partial class OperationsEndpoints
                     timeZone,
                     partyId,
                     OperationsEndpointSupport.Actor(context),
-                    DateTimeOffset.UtcNow);
+                    DateTimeOffset.UtcNow,
+                    calendarId,
+                    deadlineKind,
+                    deadlineAmount);
                 if (result is null)
                 {
                     return OperationsProblems.NotFound(context, "operation", operationId);
@@ -196,7 +202,10 @@ internal static partial class OperationsEndpoints
                             OptionalDateTime(body, "dueAt"),
                             OptionalDateTime(body, "serviceWindowStart"),
                             OptionalDateTime(body, "serviceWindowEnd"),
-                            OperationsEndpointSupport.OptionalString(body, "timeZone")),
+                            OperationsEndpointSupport.OptionalString(body, "timeZone"),
+                            OperationsEndpointSupport.OptionalString(body, "calendarId"),
+                            OperationsEndpointSupport.OptionalString(body, "deadlineKind"),
+                            OperationsEndpointSupport.OptionalInt(body, "deadlineAmount")),
                         expected,
                         OperationsEndpointSupport.Actor(context),
                         DateTimeOffset.UtcNow);

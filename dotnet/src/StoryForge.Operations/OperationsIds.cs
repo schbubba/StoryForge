@@ -11,6 +11,8 @@ public static class OperationsIds
 
     public static string NewCommitment() => New("cmt");
 
+    public static string NewCalendar() => New("cal");
+
     public static string NewLink() => New("lnk");
 
     public static string NewTimelineEntry() => New("tl");

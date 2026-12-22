@@ -1,9 +1,9 @@
 # Business operations layer — Phase 0 decisions
 
-Status: **approved Phase 0 decision record** and **approved Phase 3 gate decisions**. Date: 2026-12-22.
+Status: **approved Phase 0, Phase 3 and Phase 4 gate decisions**. Date: 2026-12-22.
 Design: [business-operations-layer.md](business-operations-layer.md).
-Tracking: M12 milestone, Phase 0 decision gate issue #897 and Phase 3 gate issue #922.
-Repository baseline checked: `origin/main` at `f12e55e` for Phase 0, and `origin/main` at `15f63fa` for the Phase 3 gate.
+Tracking: M12 milestone, Phase 0 decision gate issue #897, Phase 3 gate issue #922 and Phase 4 gate issue #934.
+Repository baseline checked: `origin/main` at `f12e55e` for Phase 0, `origin/main` at `15f63fa` for the Phase 3 gate, and `origin/main` at `22c7557` for the Phase 4 gate.
 
 This record closes the Phase 0 decision gate for the business operations layer.
 It records architectural directions only. It adds no runtime code, database
@@ -42,7 +42,7 @@ behavior and later-phase proposals.
 | 14 | Pilot | Professional-services client intake with operation type `engagement` and record types `client`, `engagement`, `engagement_intake`, `statement_of_work`. Phase 1 and Phase 2 exit proofs are listed below. | Phase 1 and Phase 2 |
 | 15 | Later-phase directions | Accept the listed directions with review before each respective phase. Phase 3 decisions are settled in the Phase 3 gate below; Phases 4–7 still require gate review. | Phase 3 gate complete; phase-gate review before Phases 4–7 and later |
 
-The [Phase 3 gate decisions](#phase-3-gate-decisions-approved-2026-12-22) at the end of this record settle the Phase 3 review points from decision 15 and open item 8. They do not change decisions 1-15 or approve Phases 4-7.
+The [Phase 3 gate decisions](#phase-3-gate-decisions-approved-2026-12-22) and [Phase 4 gate decisions](#phase-4-gate-decisions-approved-2026-12-22) at the end of this record settle the review points for those phases from decision 15 and open item 8. They do not change decisions 1-15 or approve Phases 5-7.
 
 ## 1. Subsystem boundary
 
@@ -806,3 +806,201 @@ and no delivery credential storage.
   timer loop and time triggers; P3.5 implements the minimal rules and failures
   UI and the Phase 3 exit proof. Phase 3 is complete. P4.2 can then use the timer
   loop and rules for commitment risk.
+
+## Phase 4 gate decisions (approved 2026-12-22)
+
+**Status:** approved Phase 4 gate decisions for M12 issue #934. They settle the
+Phase 4 review points from decision 15 and are implemented by P4.1 (#924), P4.2
+(#930) and P4.3 (#928). They do not approve Phase 5 resource booking or
+reservations, external calendar sync, a bundled holiday dataset or Phase 7 full
+UI.
+
+### Phase 4 boundary
+
+Phase 4 adds one organization default IANA time zone, organization-owned
+calendars with weekly windows, date overrides, dated exceptions and closures,
+DST-safe business-day and business-hour evaluation, configurable commitment risk
+and permanent breach facts, and shared at-risk, today, overdue and bottleneck
+views with explicit `asOf`. Calendars constrain commitment deadlines and service
+windows; they do not start automations. Commitment risk uses the Phase 3 timer
+loop, rules, events and milestone history. No resource availability, booking,
+reservations, external calendar synchronization, second analytics store or
+full Phase 7 operations UI is added.
+
+### 1. Organization time zone and calendars
+
+- **One organization default IANA time zone.** It is stored in `operations.db`
+  (`organization_time_zones`, migration 11) with UTC as the default when no row
+  exists. Invalid names and Windows time-zone ids are rejected. The setting is
+  read with `operations.read` from `GET /api/operations/organization-time-zone`
+  and changed with `PUT /api/operations/organization-time-zone` using an
+  `Idempotency-Key`, optional `If-Match`, and `ETag` response. User `timezone`
+  preferences remain display preferences; where a user preference exists it is
+  still used by the existing today/overdue display views, otherwise the
+  organization default is used, then UTC.
+- **Calendar model.** A calendar has its own IANA time zone, bounded recurring
+  weekly windows (`mon`..`sun`, local `HH:mm` start and end where end is later
+  than start on the same local day), dated overrides that replace a date's
+  weekly windows, dated exceptions that add one-off open windows for a date, and
+  closures over inclusive local date ranges. Closure wins over an override or
+  exception; a date override replaces the weekly baseline; dated exceptions are
+  appended; windows are resolved to UTC instants and merged. A calendar update
+  or closure changes later evaluation from current state; it does not rewrite
+  stored commitment due snapshots or past breach facts.
+- **No bundled holiday dataset.** Holidays are ordinary closures, date
+  overrides or dated exceptions entered by an operator. Importing a holiday
+  dataset through an integration remains deferred to Phase 6.
+- **Routes and permissions.** `GET /api/operations/calendars` and
+  `GET /api/operations/calendars/{calendarId}` require `operations.read`;
+  create, update and delete require `operations.resources.manage` (human-only),
+  `Idempotency-Key` and `If-Match` on update/delete, return `ETag`, and hide
+  cross-organization ids as 404. Create, update and delete are audited with
+  `calendar.changed`.
+
+### 2. Time zone and DST resolution
+
+All stored timestamps are UTC. Local evaluation always uses the calendar's
+ explicit IANA zone or the organization default; the host operating-system time
+ zone is never used. The calendar library resolves a nonexistent spring-forward
+local time to the first valid instant at or after the requested wall time (a
+window starts at the first valid instant). A repeated fall-back local time
+resolves to the first occurrence unless a later phase defines otherwise. Window
+boundaries are materialized once per period; a continuous window crossing DST
+keeps its wall-clock end resolved in the governing zone. The policy is tested
+with `America/New_York` for both spring-forward and fall-back transitions.
+
+Business-day and business-hour deadlines are evaluated against the governing
+calendar, not fixed 24-hour or 8-hour blocks:
+
+- An anchor instant counts as the first business day when that local date has
+  an open window that ends after the anchor. The deadline for "within N business
+days" is the last open-window end of the Nth such business day. Dates that are
+  closed (weekly, closure, override with no windows) do not count.
+- "Within N business hours" consumes remaining open time from the anchor across
+  resolved windows until N open hours are used; closed periods do not consume
+  time. Searches are bounded to 10 years and fail with a validation error when
+  the calendar has no suitable open window.
+- A commitment with a governing calendar stores the computed UTC `dueAt`
+  snapshot plus `calendarId`, `deadlineKind` (`fixed`, `business_days` or
+  `business_hours`), `deadlineAmount` and `deadlineAnchorAt`. Later evaluation
+  recomputes the effective deadline from the current calendar without rewriting
+  the stored snapshot. Existing manual due-at, service-window and time-zone
+  commitment commands remain valid.
+- A service window that references a governing calendar must fall inside one
+  open calendar window at write time. If a later calendar change closes that
+  time, risk evaluation reports a calendar conflict rather than editing the
+  stored window.
+
+### 3. Commitment risk model
+
+- **Derived risk only; no separate explicit risk flag.** At-risk is computed
+  from current commitment state, the governing calendar and a configurable risk
+  policy. It is a derived `riskStatus` (`at_risk`) and is not a stored alert
+  source; when the condition clears, it disappears from reads and views. The
+  commitment lifecycle state is unchanged by at-risk.
+- **Risk policy is organization-owned per operation type.** One organization
+  default policy plus optional overrides keyed by operation type are stored in
+  `commitment_risk_policies` (migration 11). A policy has
+  `atRiskLeadSeconds` (0 to 2,592,000; 0 disables lead-time at-risk) and
+  `requireIncompleteWork` (when true, at least one non-terminal work item linked
+  to the commitment's operation must remain). No SLA values are hardcoded; the
+  default is zero lead and no incomplete-work condition. Policies are read with
+  `operations.read` from `GET /api/operations/risk-policy` and changed with
+  `PUT /api/operations/risk-policy` by a human with `operations.rules.manage`,
+  with `Idempotency-Key` and audit `commitment.risk_policy.changed`. The body
+  names an optional `operationTypeKey` (absent means the organization default).
+- **At-risk condition.** A non-terminal, non-breached commitment is at risk when
+  (a) a governing calendar no longer contains its service window, or (b) its
+  risk reference is within `atRiskLeadSeconds` before the deadline or service
+  window start, and the incomplete-work condition is satisfied when configured.
+  Repeated timer ticks record at most one `commitment.at_risk` event and timeline
+  entry for the same condition key
+  `commitment.at_risk:{commitmentId}:{reasonCode}:{unixSeconds}` (Unix seconds
+  of the risk reference instant). Rule
+  escalation uses the Phase 3 event pipeline and is replay safe. If the
+  condition clears and later returns with the same key, no duplicate escalation
+  is created; a changed commitment deadline or reference creates a new key.
+- **Breach is permanent.** Once the effective due instant passes, or a service
+  window end passes, without fulfillment or cancellation, risk evaluation writes
+  one `commitment_breaches` row, sets the commitment state to `breached`, and
+  records one `commitment.breached` event and timeline entry with key
+  `commitment.breached:{commitmentId}`. A later fulfillment or cancellation
+  changes the commitment state but keeps the breach row and event. Breach
+  evaluation does not depend on a policy threshold.
+- **Timer and replay.** The existing host timer loop calls commitment risk
+  evaluation before claiming due time triggers on each tick. All checks are in
+  `operations.db`, so a restart resumes from stored commitments, calendars,
+  policies and unique event keys. Views compute the same risk state at the
+  caller's `asOf` without writing alerts.
+
+### 4. Operational visibility read model
+
+- All visibility routes use the same `operations.db` read model and an explicit
+  `asOf` instant (default current UTC time), organization scope and
+  `operations.read`. There is no second analytics store and no stored alert
+  source.
+- Existing `GET /api/operations/today` and `GET /api/operations/overdue` keep
+  their shapes and use the organization default time zone when no user display
+  preference exists. Effective commitment deadlines from the governing calendar
+  are used for comparisons.
+- `GET /api/operations/views/at-risk?asOf=` lists current non-terminal
+  commitments whose derived risk is `at_risk` plus breach facts from
+  `commitment_breaches` with effective deadlines and safe reason codes.
+- `GET /api/operations/views/bottlenecks?asOf=` reports queue aging, overdue
+  items by queue, waiting time, upcoming due work within 24 hours, open and
+  overdue work items, non-terminal overdue commitments and open decisions. It
+  includes the metric window and definitions in the response.
+
+### 5. Phase 4 permissions and role placement
+
+Add only `operations.resources.manage` in Phase 4 to the central RBAC policy,
+permission catalog and default-deny route map. Credential scopes remain a
+separate narrowing gate.
+
+| Permission | Meaning | Built-in roles | Scope and constraints |
+| --- | --- | --- | --- |
+| `operations.resources.manage` | Create, update and delete calendars and change the organization default time zone. | Manager, Administrator, Owner | Organization scope, human-only. Not granted to Viewer or Contributor, agents or service tokens. |
+
+Risk policy management uses the existing human-only `operations.rules.manage`
+permission. Calendar and time-zone reads and all Phase 4 views use
+`operations.read`. The new route entries are present in the default-deny map.
+
+### 6. Phase 4 audit and event contract
+
+Phase 4 uses the existing `storyforge.audit/v1` `operations` category, hash
+chain, preflight and rollback behavior. Mandatory events fail closed when audit
+is unavailable; safe metadata rejects unknown keys and free text.
+
+| Event | Requirement | Safe metadata |
+| --- | --- | --- |
+| `calendar.changed` | Mandatory when a calendar is created, updated or deleted. | `calendarId`, `changeType` (`created`, `updated` or `deleted`); optional `timeZone`, `changedFields`. |
+| `organization.time_zone.changed` | Mandatory when the organization default time zone changes to a different valid IANA zone. | `priorTimeZone`, `timeZone`. |
+| `commitment.risk_policy.changed` | Mandatory when the organization default or an operation-type risk policy is created or changed. | `operationTypeKey` (`default` for the organization default), `atRiskLeadSeconds`, `requireIncompleteWork`; optional `changedFields`. |
+
+`commitment.at_risk` and `commitment.breached` are approved business event types
+written with safe payload keys (`commitmentId`, `operationId`, `kind`, `state`,
+`riskStatus`, `reasonCode`, `referenceAt`, `conditionKey`) and an immutable
+timeline entry. They are not audit events; they trigger Phase 3 rules through
+the event log. `calendar.changed` is the approved calendar audit name and is not
+added as a business event in Phase 4.
+
+### 7. Open items after this gate and issue alignment
+
+- Resolved here: organization default time zone, calendar model and scope,
+  holiday dataset direction (operator-entered closures; no bundled dataset),
+  DST policy, business-day/hour deadline semantics, commitment risk model,
+  risk configuration ownership, Phase 4 permissions, phase 4 audit names and
+  safe metadata, and the shared visibility read model.
+- Still open for later phases or reviews: holiday dataset import through
+  integrations (Phase 6), resource calendars and availability computation,
+  reservations, holds and booking UI (Phase 5), external calendar sync,
+  notification delivery and outbound webhooks (Phase 6), full resource/calendar
+  UI (Phase 7), and mandatory audit names for record, party, team, queue and
+  manual commitment changes where not already approved.
+- Alignment with build slices: P4.1 (#924) implements the organization time
+  zone, calendars, DST resolution and `operations.resources.manage`; P4.2
+  (#930) implements calendar-aware deadlines and service windows, risk policy,
+  at-risk and breach evaluation, Phase 3 rule escalation and permanent breach
+  facts; P4.3 (#928) implements shared at-risk, today, overdue and bottleneck
+  views, the minimal time-zone/calendar/attention UI and the Phase 4 exit
+  proof. Phase 4 is complete after these slices.

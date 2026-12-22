@@ -2704,6 +2704,113 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/operations/organization-time-zone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the organization default IANA time zone */
+        get: operations["getOrganizationTimeZone"];
+        /** Change the organization default IANA time zone */
+        put: operations["updateOrganizationTimeZone"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operations/calendars": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List organization calendars */
+        get: operations["listCalendars"];
+        put?: never;
+        /** Create a calendar */
+        post: operations["createCalendar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operations/calendars/{calendarId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read a calendar */
+        get: operations["getCalendar"];
+        put?: never;
+        post?: never;
+        /** Delete a calendar */
+        delete: operations["deleteCalendar"];
+        options?: never;
+        head?: never;
+        /** Update a calendar */
+        patch: operations["updateCalendar"];
+        trace?: never;
+    };
+    "/api/operations/risk-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read commitment risk policies */
+        get: operations["getCommitmentRiskPolicy"];
+        /** Change a commitment risk policy */
+        put: operations["updateCommitmentRiskPolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operations/views/at-risk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read at-risk and breached commitments at an instant */
+        get: operations["getAtRiskView"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operations/views/bottlenecks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read workload and bottleneck metrics at an instant */
+        get: operations["getBottleneckView"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/operations/today": {
         parameters: {
             query?: never;
@@ -5557,6 +5664,16 @@ export interface components {
             /** Format: date-time */
             cancelledAt?: string | null;
             cancellationReasonCode?: string | null;
+            calendarId?: string | null;
+            /** @enum {string} */
+            deadlineKind?: "fixed" | "business_days" | "business_hours";
+            deadlineAmount?: number | null;
+            /** Format: date-time */
+            deadlineAnchorAt?: string | null;
+            /** Format: date-time */
+            effectiveDueAt?: string | null;
+            /** Format: date-time */
+            breachedAt?: string | null;
         };
         CommitmentCreateRequest: {
             kind: string;
@@ -5569,6 +5686,10 @@ export interface components {
             serviceWindowEnd?: string | null;
             timeZone?: string | null;
             responsiblePartyId?: string | null;
+            calendarId?: string | null;
+            /** @enum {string} */
+            deadlineKind?: "fixed" | "business_days" | "business_hours";
+            deadlineAmount?: number | null;
         };
         CommitmentDueRequest: {
             /** Format: date-time */
@@ -5578,6 +5699,10 @@ export interface components {
             /** Format: date-time */
             serviceWindowEnd?: string | null;
             timeZone?: string | null;
+            calendarId?: string | null;
+            /** @enum {string} */
+            deadlineKind?: "fixed" | "business_days" | "business_hours";
+            deadlineAmount?: number | null;
         };
         ImportedDefinition: {
             typeKey: string;
@@ -6160,6 +6285,137 @@ export interface components {
         };
         RuleRunList: {
             items: components["schemas"]["RuleRun"][];
+        };
+        OrganizationTimeZone: {
+            organizationId: string;
+            timeZone: string;
+            /** Format: date-time */
+            updatedAt?: string | null;
+            updatedByUserId?: string | null;
+        };
+        OrganizationTimeZoneRequest: {
+            timeZone: string;
+        };
+        CalendarTimeWindow: {
+            start: string;
+            end: string;
+        };
+        CalendarWeeklyWindow: {
+            /** @enum {string} */
+            dayOfWeek: "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
+            start: string;
+            end: string;
+        };
+        CalendarDateOverride: {
+            date: string;
+            windows: components["schemas"]["CalendarTimeWindow"][];
+            reasonCode?: string | null;
+        };
+        CalendarDatedException: {
+            date: string;
+            windows: components["schemas"]["CalendarTimeWindow"][];
+            reasonCode?: string | null;
+        };
+        CalendarClosure: {
+            startDate: string;
+            endDate: string;
+            reasonCode?: string | null;
+        };
+        Calendar: {
+            calendarId: string;
+            organizationId: string;
+            name: string;
+            description?: string | null;
+            timeZone: string;
+            weeklyWindows: components["schemas"]["CalendarWeeklyWindow"][];
+            dateOverrides: components["schemas"]["CalendarDateOverride"][];
+            datedExceptions: components["schemas"]["CalendarDatedException"][];
+            closures: components["schemas"]["CalendarClosure"][];
+            version: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        CalendarWriteRequest: {
+            name?: string;
+            description?: string | null;
+            timeZone?: string;
+            weeklyWindows?: components["schemas"]["CalendarWeeklyWindow"][];
+            dateOverrides?: components["schemas"]["CalendarDateOverride"][];
+            datedExceptions?: components["schemas"]["CalendarDatedException"][];
+            closures?: components["schemas"]["CalendarClosure"][];
+        };
+        CalendarListResponse: {
+            items: components["schemas"]["Calendar"][];
+        };
+        CalendarDeleteResponse: {
+            deleted: boolean;
+            calendarId: string;
+        };
+        CommitmentRiskPolicy: {
+            organizationId: string;
+            operationTypeKey?: string | null;
+            atRiskLeadSeconds: number;
+            requireIncompleteWork: boolean;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        CommitmentRiskPolicyView: {
+            defaultPolicy: components["schemas"]["CommitmentRiskPolicy"];
+            operationTypePolicies: components["schemas"]["CommitmentRiskPolicy"][];
+        };
+        CommitmentRiskPolicyRequest: {
+            operationTypeKey?: string | null;
+            atRiskLeadSeconds: number;
+            requireIncompleteWork: boolean;
+        };
+        CommitmentRiskItem: {
+            commitment: components["schemas"]["Commitment"];
+            operationTypeKey: string;
+            /** @enum {string} */
+            riskStatus: "at_risk" | "breached";
+            reasonCode: string;
+            /** Format: date-time */
+            effectiveDueAt?: string | null;
+            /** Format: date-time */
+            referenceAt?: string | null;
+            /** Format: date-time */
+            breachAt?: string | null;
+            /** Format: date-time */
+            breachedAt?: string | null;
+        };
+        AtRiskView: {
+            /** Format: date-time */
+            asOf: string;
+            timeZone: string;
+            items: components["schemas"]["CommitmentRiskItem"][];
+        };
+        QueueBottleneck: {
+            queueId: string;
+            name: string;
+            openItems: number;
+            overdueItems: number;
+            waitingDecisions: number;
+            oldestOpenAgeSeconds: number;
+            /** Format: date-time */
+            oldestOpenCreatedAt?: string | null;
+        };
+        BottleneckView: {
+            /** Format: date-time */
+            asOf: string;
+            timeZone: string;
+            /** Format: date-time */
+            upcomingWindowEnd: string;
+            oldestOpenAgeSeconds: number;
+            /** Format: date-time */
+            oldestOpenCreatedAt?: string | null;
+            openWorkItems: number;
+            overdueWorkItems: number;
+            upcomingDueWorkItems: number;
+            overdueCommitments: number;
+            openDecisions: number;
+            queues: components["schemas"]["QueueBottleneck"][];
         };
     };
     responses: never;
@@ -13935,6 +14191,447 @@ export interface operations {
             };
             /** @description Forbidden; failures routes are human-only. */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getOrganizationTimeZone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Organization time zone. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationTimeZone"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not permitted. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateOrganizationTimeZone: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "If-Match"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrganizationTimeZoneRequest"];
+            };
+        };
+        responses: {
+            /** @description Organization time zone changed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationTimeZone"];
+                };
+            };
+            /** @description Invalid request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not permitted; requires operations.resources.manage. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The If-Match value is stale. */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Audit store unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listCalendars: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Calendars. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarListResponse"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not permitted. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createCalendar: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CalendarWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description Calendar created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Calendar"];
+                };
+            };
+            /** @description Invalid request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not permitted; requires operations.resources.manage. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Audit store unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getCalendar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                calendarId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Calendar. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Calendar"];
+                };
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    deleteCalendar: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "If-Match"?: string;
+            };
+            path: {
+                calendarId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Calendar deleted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalendarDeleteResponse"];
+                };
+            };
+            /** @description Not permitted. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The If-Match value is stale. */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Audit store unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateCalendar: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "If-Match"?: string;
+            };
+            path: {
+                calendarId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CalendarWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description Calendar updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Calendar"];
+                };
+            };
+            /** @description Invalid request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not permitted. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The If-Match value is stale. */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Audit store unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getCommitmentRiskPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Risk policy view. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommitmentRiskPolicyView"];
+                };
+            };
+        };
+    };
+    updateCommitmentRiskPolicy: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommitmentRiskPolicyRequest"];
+            };
+        };
+        responses: {
+            /** @description Risk policy changed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommitmentRiskPolicy"];
+                };
+            };
+            /** @description Invalid request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not permitted; requires operations.rules.manage. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Audit store unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getAtRiskView: {
+        parameters: {
+            query?: {
+                asOf?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description At-risk view. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AtRiskView"];
+                };
+            };
+            /** @description Invalid request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getBottleneckView: {
+        parameters: {
+            query?: {
+                asOf?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bottleneck view. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BottleneckView"];
+                };
+            };
+            /** @description Invalid request. */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };

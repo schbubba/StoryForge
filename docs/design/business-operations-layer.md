@@ -1,9 +1,9 @@
 # Business operations layer
 
-Status: architecture design with approved Phase 0 decisions, approved Phase 3
-gate decisions and implemented Phase 1, Phase 2 and Phase 3 slices. This document adds
-no code, schema, route, migration or runtime behavior. Decisions are recorded
-in [business-operations-phase0-decisions.md](business-operations-phase0-decisions.md).
+Status: architecture design with approved Phase 0, Phase 3 and Phase 4 gate
+decisions and implemented Phase 1, Phase 2, Phase 3 and Phase 4 slices. This
+document adds no code, schema, route, migration or runtime behavior. Decisions
+are recorded in [business-operations-phase0-decisions.md](business-operations-phase0-decisions.md).
 Phase 0 is complete. Phase 1 and the Phase 2 workflow linkage slices are
 implemented: P2.1 durable run request keys and links; P2.2 outbox run starts and
 run lifecycle observation; P2.3 work-item completion and artifact evidence;
@@ -31,8 +31,16 @@ with `trigger.slot_skipped`, bounded retry and manual retry, mandatory
 `POST /api/operations/triggers/{triggerId}/retry` routes. P3.5 is implemented:
 the minimal rules and failures UI at `/operations/rules`, the human-only
 `GET /api/operations/failures` read route, and the Phase 3 exit proof with the
-existing fake runtime and stores. Phase 3 is complete. Checked against
-`origin/main` at `b6b2908` (2026-12-22).
+existing fake runtime and stores. Phase 3 is complete. Phase 4 is implemented:
+P4.1 organization default IANA time zone, calendar CRUD with weekly windows,
+date overrides, dated exceptions, closures, DST-safe resolution and
+`operations.resources.manage` (migration 11); P4.2 calendar-aware business-day
+and business-hour deadlines, service-window validation, per-organization and
+per-operation-type risk policies, derived at-risk events once per condition
+key, Phase 3 rule escalation and permanent breach rows; P4.3 shared `asOf`
+at-risk and bottleneck views, organization time-zone fallback for today/overdue,
+the minimal calendars/time-zone/attention UI and the Phase 4 exit proof. Phase 4
+is complete. Checked against `origin/main` at `22c7557` (2026-12-22).
 
 ## How to read this document
 Labels mark the confidence and status of each statement:
@@ -1894,9 +1902,10 @@ industry modules.
 
 Phase 0 is complete: the architectural decisions are recorded in the
 [Phase 0 decision record](business-operations-phase0-decisions.md). Phases 1, 2
-and 3 are complete in M12, and the Phase 3 gate decisions are recorded in the
-same decision record. M12 tracks Phases 4-5 as planned backlog; each phase starts
-with a gate issue before implementation. Phases 6-7 remain uncommitted. Every phase
+3 and 4 are complete in M12, and the Phase 3 and Phase 4 gate decisions are
+recorded in the same decision record. Phase 4 is complete and Phase 5 is planned
+backlog in M12; each phase starts with a gate issue before implementation.
+Phases 6-7 remain uncommitted. Every phase
 needs its own issue or milestone with acceptance criteria, tests, documentation,
 independent review and the repository's normal process.
 
@@ -1913,7 +1922,7 @@ rule pipeline is proven internal. Keep each phase independently valuable.
 | 1. Operations and work items | `operations.db`, operation/record type definitions with versioning, operations, records, manual commitments, teams (human users), queues and basic routing, work items, assignment with ETag/conflict, standalone human decisions, basic today/overdue views, timeline. Add the seven approved operations permissions and route policies; add the `operations` audit category and approved mandatory events. | Organizations, RBAC, human users as principals, projects as optional context, artifact/review APIs for links | Rules, triggers, calendars, resources, reservations, integrations, MCP | A team can run a non-workflow task list and intake with human decisions; team- and queue-targeted items reach the right people without extra permission; authorization isolation and audit tests pass; agents cannot write business data (decision 6). The professional-services Phase 1 exit proof in the decision record passes. |
 | 2. Workflow linkage and human approval bridge | **Complete (2026-12-22):** run links, one-way outbox run-start request with a durable request key (additive host change: persist the request key with the queued run in `runs.db`), run lifecycle observation and inbox, reconciliation, work item readiness/completion criteria tied to linked runs/artifacts, operational timeline references, visibility of failed and waiting runs, and the provider-neutral `statement-of-work` pilot workflow package. | Existing run start, batches optional, approval gate, SSE run events, artifacts, project checks | Trigger schedules, rules beyond simple manual actions, calendars, resources | The professional-services Phase 2 exit proof in the decision record passes: published workflow start, single run under duplicate/restart, draft artifact, linked evidence, completion criteria, existing approval authority preserved. |
 | 3. Events, rules and time triggers | **Complete (2026-12-22):** Phase 3 decisions are recorded in the [decision record](business-operations-phase0-decisions.md#phase-3-gate-decisions-approved-2026-12-22). P3.1-P3.5 are implemented: business event log, event pipeline, rule definitions/versions/test, closed action set, automation service identity, durable trigger rows, host timer loop with claims/leases/catch-up, escalations on deadlines and failures, rule failure exceptions and diagnostics, the minimal rules and failures UI, and the Phase 3 exit proof. | Existing audit preflight/spool, run resume patterns, host configuration/settings patterns | Inbound integrations, resource reservations, outbound actions beyond workflow start/notifications | Rules react to internal events and time, start runs idempotently, survive restart, replay safely, fail visibly; missed slots follow configured policy; authorization tests prove a rule cannot exceed its automation identity |
-| 4. Calendars and commitment risk | Organization time zone setting, calendars, business hours, holidays/closures/exceptions, DST rules, service windows, at-risk/breach timers, workload/bottleneck views with `asOf`. | Time-zone user preference for display; timer loop from Phase 3 | Resource booking, external calendar sync | "Deliver within N business days" and service windows are correct across DST and holidays; at-risk work appears in views and triggers escalation; calendar changes are audited |
+| 4. Calendars and commitment risk | **Complete (2026-12-22):** Phase 4 decisions are recorded in the [decision record](business-operations-phase0-decisions.md#phase-4-gate-decisions-approved-2026-12-22). P4.1-P4.3 are implemented: organization default IANA time zone, calendar CRUD with weekly windows/date overrides/dated exceptions/closures, DST-safe business-day and business-hour deadlines, service windows, per-organization/operation-type risk policy, at-risk and breach timers, permanent breach facts, shared `asOf` at-risk/today/overdue/bottleneck views, minimal calendars/time-zone/attention UI and the Phase 4 exit proof. | Time-zone user preference for display; timer loop from Phase 3 | Resource booking, external calendar sync | "Deliver within N business days" and service windows are correct across DST and holidays; at-risk work appears in views and triggers escalation; calendar changes are audited |
 | 5. Resources and reservations | Resources and capacity types (time and quantity), availability computation, holds/confirm/move/cancel/fulfill/no-show, multi-resource reservation sets, transactional conflict detection, resource calendar view, conflict and alternative responses. | Audited rules and timers, operation/commitment links, permissions from Phase 1 | External supplier booking, advanced optimization/solver | Concurrent reservation attempts produce exactly one confirmation; multi-resource sets are atomic; moves and holds release and claim correctly; availability respects calendars and exceptions |
 | 6. Inbound and action integrations | Separate `source` and `action` integration kinds, host inbound verified webhook endpoints or poll adapters, normalization to business events, connection grants for automation, action outbox with idempotency/manual-unknown handling, freshness/external-id tracking, credential vault reuse. | Existing connection metadata, runtime vault, integration catalog ideas, audit and rate-limit patterns | Systems-of-record replacement, money movement, outbound public webhook product | Signed external events create/reconcile operations once; invalid/duplicate events rejected safely; actions use granted connections only; unknown-outcome actions become human exceptions; no secret in records or logs |
 | 7. Operational UI, MCP and hardening | Full UI (Operations home, queues, calendar, resources, rules/failures, expanded inbox), saved views, export, accessible reporting; optional generic MCP tools per §6.6; backup/restore including operations, performance indexes, migration tests, retention and reset policy. | Existing UI shell, OpenAPI generation, MCP gateway patterns, backup CLI patterns | Autonomous agent loop, custom role builder, industry modules, general workflow editor for rules | End-to-end industry examples pass on a real host; MCP catalog never grants more than host RBAC; backup/restore and upgrade tests pass; documentation aligned |
@@ -2045,16 +2054,15 @@ the `operations` audit category/events; teams/queues semantics;
 backup/reset/retention requirements; the professional-services pilot and its
 sample definitions; cursor-paginated timelines with typed links; today and
 overdue views; and the later-phase directions in decision 15; the Phase 3 gate
-is complete and Phases 4-7 still need their gate reviews. See §11.5 for the
-implemented Phase 1 surface.
+is complete and Phases 5-7 remain later work. See §11.5 for the implemented
+Phase 1 surface.
 
-**Planned later work (Phases 4-5) and proposed later-phase (Phases 6-7):**
-operations subsystem capabilities beyond Phase 1, Phase 2 and Phase 3. Phase 3
-is complete; Phases 4-5 are planned backlog in M12 and Phases 6-7 remain
-uncommitted. Implementation follows the phase issues and gate reviews:
-calendars and commitment risk in Phase 4; resources and reservations in
-Phase 5; inbound/action integrations, operational UI, MCP tools and automation
-loops in later phases.
+**Planned later work (Phase 5) and proposed later-phase (Phases 6-7):**
+operations subsystem capabilities beyond Phases 1-4. Phase 4 is complete;
+Phase 5 is planned backlog in M12 and Phases 6-7 remain uncommitted.
+Implementation follows the phase issues and gate reviews: resources and
+reservations in Phase 5; inbound/action integrations, operational UI, MCP tools
+and automation loops in later phases.
 
 **Decisions still requiring review:** the items in the decision record's open
 items and §11.3 deferred note: mandatory audit names for record, party, team,
@@ -2062,11 +2070,14 @@ queue and commitment changes; operational visibility computation; holiday
 dataset source; organization-scoped connection details; fixed-slot reservation
 optimization; public outbound webhooks; agent/service work-item write scope; and
 inbound adapter contracts. The Phase 3 rule action catalogue and audit names are
-settled in the Phase 3 gate decisions; Phase 4 and Phase 5 reviews remain.
+settled in the Phase 3 gate decisions, and the Phase 4 time zone, calendar,
+risk, permission, event and view decisions are settled in the Phase 4 gate
+decisions; the Phase 5 review remains.
 
 This document and the decision record remain architecture and decision records;
-Phase 1 and Phase 2 implementation status is recorded in §§11.5-11.6, and the
-Phase 3 gate status is recorded in §11.7.
+Phase 1 and Phase 2 implementation status is recorded in §§11.5-11.6, the
+Phase 3 gate status is recorded in §11.7, and the Phase 4 gate status is
+recorded in §11.8.
 
 ### 11.5 Phase 1 implementation status (M12)
 
@@ -2225,8 +2236,58 @@ Phase 3 gate status is recorded in §11.7.
   time rules through the outbox, retries, restarts, replay, catch-up policy,
   failed action diagnostics and exception items, automation identity limits,
   cross-organization denial and safe audit metadata. Phase 3 is complete.
-- **Next gates:** Phase 4 and Phase 5 remain planned backlog with their gate
-  reviews before implementation. Phases 6-7 remain uncommitted.
+
+### 11.8 Phase 4 gate status (M12)
+
+- **Gate complete (2026-12-22):** Phase 4 decisions are recorded in
+  [business-operations-phase0-decisions.md](business-operations-phase0-decisions.md#phase-4-gate-decisions-approved-2026-12-22).
+  They settle the organization time zone, calendar model, DST policy, business
+  deadline semantics, risk configuration, permissions, audit and event
+  contracts, and shared read model for at-risk, today, overdue and bottleneck
+  views.
+- **P4.1 implemented:** migration 11 `operations_calendars_and_risk` adds
+  `organization_time_zones`, `calendars` (weekly windows, date overrides, dated
+  exceptions, closures, version) and `commitment_risk_policies` tables and
+  extends commitments with `calendar_id`, `deadline_kind`, `deadline_amount`
+  and `deadline_anchor_at`; organization default time zone defaults to UTC,
+  rejects invalid names and Windows ids, and is read with `operations.read` at
+  `GET /api/operations/organization-time-zone` and changed human-only with
+  `operations.resources.manage` at `PUT /api/operations/organization-time-zone`;
+  calendars support `GET/POST /api/operations/calendars` and
+  `GET/PATCH/DELETE /api/operations/calendars/{calendarId}` with idempotency,
+  `ETag`/`If-Match`, cross-organization 404, mandatory `calendar.changed` and
+  `organization.time_zone.changed` audit with rollback; DST resolution treats
+  nonexistent local times as the first valid instant at or after the wall time
+  and ambiguous times as the first occurrence, using IANA zones only.
+- **P4.2 implemented:** commitments support `fixed`, `business_days` and
+  `business_hours` deadlines computed from the governing calendar with a
+  preserved deadline snapshot, anchor and derived effective due; service
+  windows must fit inside one open calendar window at write time and later
+  closures derive `calendar_conflict`; risk policies have an organization
+  default and operation-type overrides with `atRiskLeadSeconds`
+  (0-2592000) and `requireIncompleteWork`, read at
+  `GET /api/operations/risk-policy` and changed human-only with
+  `operations.rules.manage` at `PUT /api/operations/risk-policy` with mandatory
+  `commitment.risk_policy.changed` audit; `EvaluateCommitmentRisk` writes at
+  most one `commitment.at_risk` event and timeline entry per condition key
+  `commitment.at_risk:{commitmentId}:{reasonCode}:{unixSeconds}`, escalates
+  through the Phase 3 event pipeline once, and records one permanent
+  `commitment_breaches` row and `commitment.breached` event per commitment that
+  stays after later fulfillment or cancellation; the host timer loop evaluates
+  risk before claiming due time triggers and survives restart.
+- **P4.3 implemented:** shared `asOf` views are
+  `GET /api/operations/views/at-risk`, `GET /api/operations/views/bottlenecks`,
+  `GET /api/operations/today` and `GET /api/operations/overdue`, all
+  organization-scoped with `operations.read`; today/overdue use the user display
+  preference, then the organization default time zone, then UTC; the minimal UI
+  adds `/operations/calendars` for time zone, calendars and risk policy with
+  manage controls hidden by permission, and at-risk/bottleneck sections on the
+  Today page; the Phase 4 exit proof covers DST, business deadlines, service
+  window conflicts, risk policy overrides, replay-safe escalation, permanent
+  breach facts, restart survival, `asOf` views, organization isolation and UI
+  permission hiding. Phase 4 is complete.
+- **Next gates:** Phase 5 remains planned backlog with its gate review before
+  implementation. Phases 6-7 remain uncommitted.
 
 ## 12. Sources reviewed
 

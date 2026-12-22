@@ -43,6 +43,9 @@ public static class OperationsAuditEvents
     public const string RuleActionExecuted = "rule.action.executed";
     public const string RuleActionDenied = "rule.action.denied";
     public const string RuleRunFailed = "rule.run.failed";
+    public const string CalendarChanged = "calendar.changed";
+    public const string OrganizationTimeZoneChanged = "organization.time_zone.changed";
+    public const string CommitmentRiskPolicyChanged = "commitment.risk_policy.changed";
 
     public static readonly IReadOnlyList<string> All =
     [
@@ -71,6 +74,9 @@ public static class OperationsAuditEvents
         RuleActionExecuted,
         RuleActionDenied,
         RuleRunFailed,
+        CalendarChanged,
+        OrganizationTimeZoneChanged,
+        CommitmentRiskPolicyChanged,
     ];
 
     public static readonly IReadOnlyDictionary<string, OperationsAuditEventDefinition> Definitions =
@@ -206,6 +212,21 @@ public static class OperationsAuditEvents
                 ["ruleId", "version", "ruleRunId", "reasonCode"],
                 ["triggerId", "eventId", "actionKind", "operationId"],
                 []),
+            new OperationsAuditEventDefinition(
+                CalendarChanged,
+                ["calendarId", "changeType"],
+                ["timeZone", "changedFields"],
+                ["changedFields"]),
+            new OperationsAuditEventDefinition(
+                OrganizationTimeZoneChanged,
+                ["priorTimeZone", "timeZone"],
+                [],
+                []),
+            new OperationsAuditEventDefinition(
+                CommitmentRiskPolicyChanged,
+                ["operationTypeKey", "atRiskLeadSeconds", "requireIncompleteWork"],
+                ["changedFields"],
+                ["changedFields"]),
         };
 
         return definitions.ToDictionary(

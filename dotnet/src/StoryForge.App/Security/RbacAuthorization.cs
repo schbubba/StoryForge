@@ -337,6 +337,22 @@ internal static class RbacRoutePolicy
         Any("GET", "/api/operations/failures",
             RbacPermissions.OperationsRulesRead, humanOnly: true);
         Any("GET", "/api/operations/timeline", RbacPermissions.OperationsRead);
+        Any("GET", "/api/operations/organization-time-zone", RbacPermissions.OperationsRead);
+        Any("PUT", "/api/operations/organization-time-zone",
+            RbacPermissions.OperationsResourcesManage, humanOnly: true);
+        Any("GET", "/api/operations/calendars", RbacPermissions.OperationsRead);
+        Any("POST", "/api/operations/calendars",
+            RbacPermissions.OperationsResourcesManage, humanOnly: true);
+        Any("GET", "/api/operations/calendars/{calendarId}", RbacPermissions.OperationsRead);
+        Any("PATCH", "/api/operations/calendars/{calendarId}",
+            RbacPermissions.OperationsResourcesManage, humanOnly: true);
+        Any("DELETE", "/api/operations/calendars/{calendarId}",
+            RbacPermissions.OperationsResourcesManage, humanOnly: true);
+        Any("GET", "/api/operations/risk-policy", RbacPermissions.OperationsRead);
+        Any("PUT", "/api/operations/risk-policy",
+            RbacPermissions.OperationsRulesManage, humanOnly: true);
+        Any("GET", "/api/operations/views/at-risk", RbacPermissions.OperationsRead);
+        Any("GET", "/api/operations/views/bottlenecks", RbacPermissions.OperationsRead);
         Any("GET", "/api/operations/today", RbacPermissions.OperationsRead);
         Any("GET", "/api/operations/overdue", RbacPermissions.OperationsRead);
         Any("GET", "/api/operations/decisions", RbacPermissions.OperationsRead);

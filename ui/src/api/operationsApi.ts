@@ -89,10 +89,134 @@ export type Commitment = {
   kind: string;
   title?: string | null;
   dueAt?: string | null;
+  serviceWindowStart?: string | null;
+  serviceWindowEnd?: string | null;
   timeZone: string;
+  responsiblePartyId?: string | null;
   state: string;
   createdAt: string;
   updatedAt: string;
+  calendarId?: string | null;
+  deadlineKind?: string;
+  deadlineAmount?: number | null;
+  deadlineAnchorAt?: string | null;
+  effectiveDueAt?: string | null;
+  breachedAt?: string | null;
+};
+
+export type OrganizationTimeZone = {
+  organizationId: string;
+  timeZone: string;
+  updatedAt?: string | null;
+  updatedByUserId?: string | null;
+};
+
+export type CalendarTimeWindow = {
+  start: string;
+  end: string;
+};
+
+export type CalendarWeeklyWindow = {
+  dayOfWeek: string;
+  start: string;
+  end: string;
+};
+
+export type CalendarDateOverride = {
+  date: string;
+  windows: CalendarTimeWindow[];
+  reasonCode?: string | null;
+};
+
+export type CalendarDatedException = {
+  date: string;
+  windows: CalendarTimeWindow[];
+  reasonCode?: string | null;
+};
+
+export type CalendarClosure = {
+  startDate: string;
+  endDate: string;
+  reasonCode?: string | null;
+};
+
+export type Calendar = {
+  calendarId: string;
+  organizationId: string;
+  name: string;
+  description?: string | null;
+  timeZone: string;
+  weeklyWindows: CalendarWeeklyWindow[];
+  dateOverrides: CalendarDateOverride[];
+  datedExceptions: CalendarDatedException[];
+  closures: CalendarClosure[];
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type CalendarWriteRequest = {
+  name?: string;
+  description?: string | null;
+  timeZone?: string;
+  weeklyWindows?: CalendarWeeklyWindow[];
+  dateOverrides?: CalendarDateOverride[];
+  datedExceptions?: CalendarDatedException[];
+  closures?: CalendarClosure[];
+};
+
+export type CommitmentRiskPolicy = {
+  organizationId: string;
+  operationTypeKey?: string | null;
+  atRiskLeadSeconds: number;
+  requireIncompleteWork: boolean;
+  updatedAt: string;
+};
+
+export type CommitmentRiskPolicyView = {
+  defaultPolicy: CommitmentRiskPolicy;
+  operationTypePolicies: CommitmentRiskPolicy[];
+};
+
+export type CommitmentRiskItem = {
+  commitment: Commitment;
+  operationTypeKey: string;
+  riskStatus: string;
+  reasonCode: string;
+  effectiveDueAt?: string | null;
+  referenceAt?: string | null;
+  breachAt?: string | null;
+  breachedAt?: string | null;
+};
+
+export type AtRiskView = {
+  asOf: string;
+  timeZone: string;
+  items: CommitmentRiskItem[];
+};
+
+export type QueueBottleneck = {
+  queueId: string;
+  name: string;
+  openItems: number;
+  overdueItems: number;
+  waitingDecisions: number;
+  oldestOpenAgeSeconds: number;
+  oldestOpenCreatedAt?: string | null;
+};
+
+export type BottleneckView = {
+  asOf: string;
+  timeZone: string;
+  upcomingWindowEnd: string;
+  oldestOpenAgeSeconds: number;
+  oldestOpenCreatedAt?: string | null;
+  openWorkItems: number;
+  overdueWorkItems: number;
+  upcomingDueWorkItems: number;
+  overdueCommitments: number;
+  openDecisions: number;
+  queues: QueueBottleneck[];
 };
 
 export type WorkItem = {
@@ -516,6 +640,14 @@ function post<T>(path: string, body: unknown, prefix: string): Promise<T> {
   });
 }
 
+function put<T>(path: string, body: unknown, prefix: string): Promise<T> {
+  return request<T>(path, {
+    method: 'PUT',
+    headers: { 'Idempotency-Key': newIdempotencyKey(prefix) },
+    body: JSON.stringify(body ?? {}),
+  });
+}
+
 function queryString(params: Record<string, string | number | undefined | null>) {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
@@ -537,6 +669,8 @@ const rulePath = (ruleId: string) =>
   `/api/operations/rules/${encodeURIComponent(ruleId)}`;
 const triggerPath = (triggerId: string) =>
   `/api/operations/triggers/${encodeURIComponent(triggerId)}`;
+const calendarPath = (calendarId: string) =>
+  `/api/operations/calendars/${encodeURIComponent(calendarId)}`;
 
 export const operationsApi = {
   operationsToday: (asOf?: string) =>
@@ -544,6 +678,64 @@ export const operationsApi = {
 
   operationsOverdue: (asOf?: string) =>
     request<OverdueView>(`/api/operations/overdue${queryString({ asOf })}`),
+
+  atRiskView: (asOf?: string) =>
+    request<AtRiskView>(`/api/operations/views/at-risk${queryString({ asOf })}`),
+
+  bottlenecks: (asOf?: string) =>
+    request<BottleneckView>(`/api/operations/views/bottlenecks${queryString({ asOf })}`),
+
+  organizationTimeZone: () =>
+    request<OrganizationTimeZone>('/api/operations/organization-time-zone'),
+
+  updateOrganizationTimeZone: (timeZone: string) =>
+    put<OrganizationTimeZone>(
+      '/api/operations/organization-time-zone',
+      { timeZone },
+      'organization-time-zone',
+    ),
+
+  calendars: () => request<{ items: Calendar[] }>('/api/operations/calendars'),
+
+  calendar: (calendarId: string) => request<Calendar>(calendarPath(calendarId)),
+
+  createCalendar: (body: CalendarWriteRequest) =>
+    post<Calendar>('/api/operations/calendars', body, 'calendar'),
+
+  updateCalendar: async (calendarId: string, body: CalendarWriteRequest) => {
+    const { etag } = await requestDetailed<Calendar>(calendarPath(calendarId));
+    return request<Calendar>(calendarPath(calendarId), {
+      method: 'PATCH',
+      headers: {
+        'Idempotency-Key': newIdempotencyKey('calendar'),
+        ...(etag ? { 'If-Match': etag } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+  },
+
+  deleteCalendar: async (calendarId: string) => {
+    const { etag } = await requestDetailed<Calendar>(calendarPath(calendarId));
+    return request<{ deleted: boolean; calendarId: string }>(
+      calendarPath(calendarId),
+      {
+        method: 'DELETE',
+        headers: {
+          'Idempotency-Key': newIdempotencyKey('calendar-delete'),
+          ...(etag ? { 'If-Match': etag } : {}),
+        },
+      },
+    );
+  },
+
+  riskPolicy: () =>
+    request<CommitmentRiskPolicyView>('/api/operations/risk-policy'),
+
+  updateRiskPolicy: (body: {
+    operationTypeKey?: string;
+    atRiskLeadSeconds: number;
+    requireIncompleteWork: boolean;
+  }) => put<CommitmentRiskPolicy>('/api/operations/risk-policy', body, 'risk-policy'),
 
   operationDecisions: (filters?: {
     status?: string;

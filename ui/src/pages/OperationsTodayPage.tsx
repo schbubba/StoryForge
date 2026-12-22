@@ -39,11 +39,15 @@ function OperationsTodayContent() {
     Promise.all([
       operationsApi.operationsToday(),
       operationsApi.operationsOverdue(),
+      operationsApi.atRiskView(),
+      operationsApi.bottlenecks(),
       operationsApi.operations(),
       operationsApi.parties(),
-    ]).then(([today, overdue, operations, parties]) => ({
+    ]).then(([today, overdue, atRisk, bottlenecks, operations, parties]) => ({
       today,
       overdue,
+      atRisk,
+      bottlenecks,
       operations: operations.items,
       parties: parties.items,
     }));
@@ -270,6 +274,82 @@ function OperationsTodayContent() {
                   </>
                 )}
               </>
+            )}
+          </section>
+
+          <section className="card" aria-labelledby="at-risk-heading">
+            <h2 id="at-risk-heading">At risk</h2>
+            <p className="muted small">
+              {data.atRisk.timeZone} · as of {formatDateTime(data.atRisk.asOf)}
+            </p>
+            {data.atRisk.items.length === 0 ? (
+              <EmptyState>No commitments are at risk.</EmptyState>
+            ) : (
+              <ul>
+                {data.atRisk.items.map((item) => (
+                  <li key={item.commitment.commitmentId}>
+                    {item.commitment.title || item.commitment.kind} ·{' '}
+                    {item.riskStatus} ({item.reasonCode}) · due{' '}
+                    {formatDateTime(
+                      item.effectiveDueAt ?? item.commitment.effectiveDueAt ?? item.commitment.dueAt,
+                    )}{' '}
+                    ·{' '}
+                    <Link
+                      to={`/operations/${encodeURIComponent(item.commitment.operationId)}`}
+                    >
+                      operation
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section className="card" aria-labelledby="bottlenecks-heading">
+            <h2 id="bottlenecks-heading">Bottlenecks</h2>
+            <p className="muted small">
+              {data.bottlenecks.timeZone} · as of{' '}
+              {formatDateTime(data.bottlenecks.asOf)}
+            </p>
+            <p>
+              Open work {data.bottlenecks.openWorkItems} · overdue work{' '}
+              {data.bottlenecks.overdueWorkItems} · upcoming due{' '}
+              {data.bottlenecks.upcomingDueWorkItems} · overdue commitments{' '}
+              {data.bottlenecks.overdueCommitments} · open decisions{' '}
+              {data.bottlenecks.openDecisions} · oldest open{' '}
+              {data.bottlenecks.oldestOpenAgeSeconds}s
+            </p>
+            {data.bottlenecks.queues.length === 0 ? (
+              <EmptyState>No queue bottlenecks.</EmptyState>
+            ) : (
+              <div className="table-wrap">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>Queue</th>
+                      <th>Open</th>
+                      <th>Overdue</th>
+                      <th>Oldest age</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.bottlenecks.queues.map((queue) => (
+                      <tr key={queue.queueId}>
+                        <td>
+                          <Link
+                            to={`/operations/queues/${encodeURIComponent(queue.queueId)}`}
+                          >
+                            {queue.name}
+                          </Link>
+                        </td>
+                        <td>{queue.openItems}</td>
+                        <td>{queue.overdueItems}</td>
+                        <td>{queue.oldestOpenAgeSeconds}s</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </section>
 

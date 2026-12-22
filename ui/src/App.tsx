@@ -17,6 +17,7 @@ import { DefinitionsPage } from './pages/DefinitionsPage';
 import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { OperationDetailPage } from './pages/OperationDetailPage';
+import { OperationsCalendarsPage } from './pages/OperationsCalendarsPage';
 import { OperationsTodayPage } from './pages/OperationsTodayPage';
 import { OrganizationsPage } from './pages/OrganizationsPage';
 import { ProjectPage } from './pages/ProjectPage';
@@ -132,6 +133,10 @@ function AppContent() {
             <Route path="operations/decisions" element={<DecisionsPage />} />
             <Route path="operations/definitions" element={<DefinitionsPage />} />
             <Route path="operations/rules" element={<RulesFailuresPage />} />
+            <Route
+              path="operations/calendars"
+              element={<OperationsCalendarsPage />}
+            />
             <Route
               path="operations/:operationId"
               element={<OperationDetailPage />}

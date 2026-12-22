@@ -19,6 +19,7 @@ import { reply } from '../test/reply';
 import { DecisionsPage } from './DecisionsPage';
 import { DefinitionsPage } from './DefinitionsPage';
 import { OperationDetailPage } from './OperationDetailPage';
+import { OperationsCalendarsPage } from './OperationsCalendarsPage';
 import { OperationsTodayPage } from './OperationsTodayPage';
 import { QueueDetailPage } from './QueueDetailPage';
 import { QueuesPage } from './QueuesPage';
@@ -69,6 +70,26 @@ const emptyOverdue = {
   decisions: [],
 };
 
+const emptyAtRisk = {
+  asOf: '2026-12-22T15:00:00Z',
+  timeZone: 'UTC',
+  items: [],
+};
+
+const emptyBottlenecks = {
+  asOf: '2026-12-22T15:00:00Z',
+  timeZone: 'UTC',
+  upcomingWindowEnd: '2026-12-23T15:00:00Z',
+  oldestOpenAgeSeconds: 0,
+  oldestOpenCreatedAt: null,
+  openWorkItems: 0,
+  overdueWorkItems: 0,
+  upcomingDueWorkItems: 0,
+  overdueCommitments: 0,
+  openDecisions: 0,
+  queues: [],
+};
+
 function jsonBody(init?: RequestInit): Record<string, unknown> {
   if (!init?.body || typeof init.body !== 'string') {
     return {};
@@ -98,6 +119,12 @@ describe('Operations pages', () => {
       }
       if (url === '/api/operations/overdue') {
         return Promise.resolve(reply(emptyOverdue));
+      }
+      if (url === '/api/operations/views/at-risk') {
+        return Promise.resolve(reply(emptyAtRisk));
+      }
+      if (url === '/api/operations/views/bottlenecks') {
+        return Promise.resolve(reply(emptyBottlenecks));
       }
       if (url === '/api/operations/parties') {
         return Promise.resolve(reply({ items: [] }));
@@ -504,6 +531,12 @@ describe('Operations pages', () => {
               ),
             }),
           );
+        }
+        if (path === '/api/operations/views/at-risk') {
+          return Promise.resolve(reply(emptyAtRisk));
+        }
+        if (path === '/api/operations/views/bottlenecks') {
+          return Promise.resolve(reply(emptyBottlenecks));
         }
         if (path === '/api/operations/parties' && method === 'GET') {
           return Promise.resolve(reply({ items: state.parties }));
@@ -1411,5 +1444,204 @@ describe('Operations pages', () => {
       screen.getByText(/Waiting at step approval in the existing run approval inbox/),
     ).toBeInTheDocument();
     expect(screen.getByText('statement-of-work:draft@1')).toBeInTheDocument();
+  });
+
+  it('hides time zone, calendar and risk controls without manage permissions', async () => {
+    const calendar = {
+      calendarId: 'cal_1',
+      organizationId: 'org_1',
+      name: 'NY operations',
+      description: null,
+      timeZone: 'America/New_York',
+      weeklyWindows: [{ dayOfWeek: 'mon', start: '09:00', end: '17:00' }],
+      dateOverrides: [],
+      datedExceptions: [],
+      closures: [],
+      version: 1,
+      createdAt: '2026-12-22T09:00:00Z',
+      updatedAt: '2026-12-22T09:00:00Z',
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === '/api/auth/me') {
+          return Promise.resolve(
+            reply({
+              ...adminIdentity,
+              scopes: ['read'],
+              permissions: ['operations.read'],
+            }),
+          );
+        }
+        if (url === '/api/operations/organization-time-zone') {
+          return Promise.resolve(
+            reply({
+              organizationId: 'org_1',
+              timeZone: 'America/New_York',
+              updatedAt: '2026-12-22T09:00:00Z',
+              updatedByUserId: 'user_owner',
+            }),
+          );
+        }
+        if (url === '/api/operations/calendars') {
+          return Promise.resolve(reply({ items: [calendar] }));
+        }
+        if (url === '/api/operations/risk-policy') {
+          return Promise.resolve(
+            reply({
+              defaultPolicy: {
+                organizationId: 'org_1',
+                operationTypeKey: null,
+                atRiskLeadSeconds: 3600,
+                requireIncompleteWork: false,
+                updatedAt: '2026-12-22T09:00:00Z',
+              },
+              operationTypePolicies: [],
+            }),
+          );
+        }
+        return Promise.resolve(reply({ error: 'not found' }, 404));
+      }),
+    );
+
+    render(
+      <MemoryRouter>
+        <OperationsCalendarsPage />
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByRole('heading', { name: 'Organization time zone' }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText('NY operations')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Save time zone' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Create calendar' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Edit' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Save risk policy' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Changing the time zone needs the operations.resources.manage permission.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('updates the organization time zone and creates a calendar when permitted', async () => {
+    const calendars: Array<Record<string, unknown>> = [];
+    let timeZone = 'UTC';
+    let calendarPosts: Array<Record<string, unknown>> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = (init?.method ?? 'GET').toUpperCase();
+        if (url === '/api/auth/me') {
+          return Promise.resolve(
+            reply({
+              ...adminIdentity,
+              permissions: [
+                ...adminIdentity.permissions,
+                'operations.resources.manage',
+                'operations.rules.manage',
+              ],
+            }),
+          );
+        }
+        if (url === '/api/operations/organization-time-zone') {
+          if (method === 'PUT') {
+            const body = jsonBody(init);
+            timeZone = String(body.timeZone ?? 'UTC');
+            return Promise.resolve(
+              reply(
+                {
+                  organizationId: 'org_1',
+                  timeZone,
+                  updatedAt: '2026-12-22T10:00:00Z',
+                  updatedByUserId: 'user_owner',
+                },
+                200,
+                { ETag: '"tz"' },
+              ),
+            );
+          }
+          return Promise.resolve(
+            reply({
+              organizationId: 'org_1',
+              timeZone,
+              updatedAt: null,
+              updatedByUserId: null,
+            }),
+          );
+        }
+        if (url === '/api/operations/calendars') {
+          if (method === 'POST') {
+            const body = jsonBody(init);
+            calendarPosts = [body];
+            const created = {
+              calendarId: 'cal_created',
+              organizationId: 'org_1',
+              name: body.name,
+              description: body.description,
+              timeZone: body.timeZone,
+              weeklyWindows: body.weeklyWindows,
+              dateOverrides: body.dateOverrides,
+              datedExceptions: body.datedExceptions,
+              closures: body.closures,
+              version: 1,
+              createdAt: '2026-12-22T10:00:00Z',
+              updatedAt: '2026-12-22T10:00:00Z',
+            };
+            calendars.push(created);
+            return Promise.resolve(reply(created, 201, { ETag: '"cal"' }));
+          }
+          return Promise.resolve(reply({ items: calendars }));
+        }
+        if (url === '/api/operations/risk-policy') {
+          return Promise.resolve(
+            reply({
+              defaultPolicy: {
+                organizationId: 'org_1',
+                operationTypeKey: null,
+                atRiskLeadSeconds: 3600,
+                requireIncompleteWork: false,
+                updatedAt: '2026-12-22T09:00:00Z',
+              },
+              operationTypePolicies: [],
+            }),
+          );
+        }
+        return Promise.resolve(reply({ error: 'not found' }, 404));
+      }),
+    );
+
+    render(
+      <MemoryRouter>
+        <OperationsCalendarsPage />
+      </MemoryRouter>,
+    );
+
+    const timeZoneInput = await screen.findByPlaceholderText('UTC');
+    await userEvent.type(timeZoneInput, 'America/New_York');
+    await userEvent.click(screen.getByRole('button', { name: 'Save time zone' }));
+    expect(
+      await screen.findByText('Organization time zone updated.'),
+    ).toBeInTheDocument();
+
+    await userEvent.type(screen.getByLabelText('Name'), 'Support hours');
+    await userEvent.click(screen.getByRole('button', { name: 'Create calendar' }));
+    expect(await screen.findByText(/Support hours/)).toBeInTheDocument();
+    expect(calendarPosts).toHaveLength(1);
+    expect(calendarPosts[0].name).toBe('Support hours');
+    expect(calendarPosts[0].timeZone).toBe('UTC');
+    expect(calendarPosts[0].weeklyWindows).toHaveLength(5);
+    expect(calendarPosts[0].closures).toEqual([]);
   });
 });
