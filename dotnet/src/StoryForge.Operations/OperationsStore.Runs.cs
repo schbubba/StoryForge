@@ -1029,6 +1029,39 @@ public sealed partial class OperationsStore
         }
     }
 
+    public RunLinkReconciliationRecord? GetRunLinkForReconciliation(
+        string organizationId,
+        string runId)
+    {
+        RequireOrganization(organizationId);
+        RequireIdentifier(runId, "runId");
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                SELECT l.organization_id, l.target_id,
+                       MAX(COALESCE(s.last_sequence, 0))
+                FROM operation_links l
+                LEFT JOIN operation_run_states s
+                  ON s.organization_id = l.organization_id AND s.run_id = l.target_id
+                WHERE l.target_type = 'run'
+                  AND l.organization_id = $organization
+                  AND l.target_id = $run
+                GROUP BY l.organization_id, l.target_id;
+                """;
+            Add(command, "$organization", organizationId);
+            Add(command, "$run", runId);
+            using var reader = command.ExecuteReader();
+            return reader.Read()
+                ? new RunLinkReconciliationRecord(
+                    reader.GetString(0),
+                    reader.GetString(1),
+                    reader.GetInt64(2))
+                : null;
+        }
+    }
+
     private static IReadOnlyList<LinkedRunStateRecord> ReadLinkedRuns(
         SqliteCommand command,
         bool distinctByRun)

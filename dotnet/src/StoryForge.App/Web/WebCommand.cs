@@ -822,9 +822,11 @@ public sealed class WebCommand
             options.DataDirectory,
             auditTrail,
             rbac);
+        var runLinkReconciler = new OperationsRunLinkReconciler(store, runObserver);
         var outboxDispatcher = new OperationsOutboxDispatcher(
             operationsStore,
             hostRunStarter,
+            runLinkReconciler,
             auditTrail);
         _ = OperationsEndpoints.Map(
             app,
