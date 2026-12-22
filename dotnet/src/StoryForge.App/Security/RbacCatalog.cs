@@ -37,6 +37,14 @@ public static class RbacPermissions
     public const string ArtifactWrite = "artifact.write";
     public const string ApprovalReview = "approval.review";
 
+    public const string OperationsRead = "operations.read";
+    public const string OperationsWrite = "operations.write";
+    public const string OperationsWorkWrite = "operations.work.write";
+    public const string OperationsWorkAssign = "operations.work.assign";
+    public const string OperationsDecisionReview = "operations.decision.review";
+    public const string OperationsDefinitionsRead = "operations.definitions.read";
+    public const string OperationsDefinitionsManage = "operations.definitions.manage";
+
     public const string InstallationRead = "installation.read";
     public const string InstallationManage = "installation.manage";
     public const string AuthManage = "auth.manage";
@@ -77,6 +85,13 @@ public static class RbacPermissions
         ArtifactRead,
         ArtifactWrite,
         ApprovalReview,
+        OperationsRead,
+        OperationsWrite,
+        OperationsWorkWrite,
+        OperationsWorkAssign,
+        OperationsDecisionReview,
+        OperationsDefinitionsRead,
+        OperationsDefinitionsManage,
         InstallationRead,
         InstallationManage,
         AuthManage,
@@ -105,6 +120,7 @@ public static class RbacPermissions
             ArtifactRead,
             ArtifactWrite,
             ApprovalReview,
+            OperationsWorkWrite,
         ],
         StringComparer.Ordinal);
 
@@ -136,6 +152,12 @@ public static class RbacPermissions
             OrganizationServiceIdentitiesManage,
             OrganizationAgentsRead,
             OrganizationAgentsManage,
+            OperationsRead,
+            OperationsWrite,
+            OperationsWorkAssign,
+            OperationsDecisionReview,
+            OperationsDefinitionsRead,
+            OperationsDefinitionsManage,
             ProjectCreate,
         ],
         StringComparer.Ordinal);
@@ -215,6 +237,12 @@ public static class RbacCatalog
                 RbacPermissions.ApprovalReview,
                 RbacPermissions.ConnectionRead,
                 RbacPermissions.ConnectionManage,
+                RbacPermissions.OperationsRead,
+                RbacPermissions.OperationsWrite,
+                RbacPermissions.OperationsWorkWrite,
+                RbacPermissions.OperationsWorkAssign,
+                RbacPermissions.OperationsDecisionReview,
+                RbacPermissions.OperationsDefinitionsRead,
             ],
             StringComparer.Ordinal);
         var contributor = new HashSet<string>(
@@ -230,6 +258,8 @@ public static class RbacCatalog
                 RbacPermissions.ArtifactWrite,
                 RbacPermissions.ConnectionRead,
                 RbacPermissions.ConnectionManage,
+                RbacPermissions.OperationsRead,
+                RbacPermissions.OperationsWorkWrite,
             ],
             StringComparer.Ordinal);
         var viewer = new HashSet<string>(
@@ -243,6 +273,7 @@ public static class RbacCatalog
                 RbacPermissions.WorkflowRead,
                 RbacPermissions.ArtifactRead,
                 RbacPermissions.ConnectionRead,
+                RbacPermissions.OperationsRead,
             ],
             StringComparer.Ordinal);
         return new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal)
@@ -326,6 +357,8 @@ public static class RbacCatalog
                 RbacPermissions.WorkflowRead,
                 RbacPermissions.ArtifactRead,
                 RbacPermissions.ConnectionRead,
+                RbacPermissions.OperationsRead,
+                RbacPermissions.OperationsDefinitionsRead,
             ],
             StringComparer.Ordinal);
         var run = new HashSet<string>(

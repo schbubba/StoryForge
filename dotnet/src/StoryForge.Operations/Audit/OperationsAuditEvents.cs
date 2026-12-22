@@ -1,0 +1,137 @@
+namespace StoryForge.Operations.Audit;
+
+/// <summary>Safe metadata keys approved for one operations audit event.</summary>
+public sealed record OperationsAuditEventDefinition(
+    string EventType,
+    IReadOnlyList<string> RequiredKeys,
+    IReadOnlyList<string> OptionalKeys,
+    IReadOnlyList<string> ArrayKeys)
+{
+    public bool Allows(string key) =>
+        RequiredKeys.Contains(key, StringComparer.Ordinal)
+        || OptionalKeys.Contains(key, StringComparer.Ordinal);
+}
+
+/// <summary>
+/// The approved Phase 1 mandatory operations audit event names and safe
+/// metadata keys from decision 11. Later-phase event families are not included.
+/// </summary>
+public static class OperationsAuditEvents
+{
+    public const string OperationsDefinitionPublished = "operations.definition.published";
+    public const string OperationsDefinitionDisabled = "operations.definition.disabled";
+    public const string OperationCreated = "operation.created";
+    public const string OperationUpdated = "operation.updated";
+    public const string OperationClosed = "operation.closed";
+    public const string OperationCancelled = "operation.cancelled";
+    public const string WorkItemCreated = "work_item.created";
+    public const string WorkItemAssigned = "work_item.assigned";
+    public const string WorkItemReassigned = "work_item.reassigned";
+    public const string WorkItemCompleted = "work_item.completed";
+    public const string WorkItemCancelled = "work_item.cancelled";
+    public const string DecisionRecorded = "decision.recorded";
+    public const string OperationLinkCreated = "operation.link.created";
+    public const string OperationLinkRemoved = "operation.link.removed";
+
+    public static readonly IReadOnlyList<string> All =
+    [
+        OperationsDefinitionPublished,
+        OperationsDefinitionDisabled,
+        OperationCreated,
+        OperationUpdated,
+        OperationClosed,
+        OperationCancelled,
+        WorkItemCreated,
+        WorkItemAssigned,
+        WorkItemReassigned,
+        WorkItemCompleted,
+        WorkItemCancelled,
+        DecisionRecorded,
+        OperationLinkCreated,
+        OperationLinkRemoved,
+    ];
+
+    public static readonly IReadOnlyDictionary<string, OperationsAuditEventDefinition> Definitions =
+        BuildDefinitions();
+
+    private static IReadOnlyDictionary<string, OperationsAuditEventDefinition> BuildDefinitions()
+    {
+        var definitions = new[]
+        {
+            new OperationsAuditEventDefinition(
+                OperationsDefinitionPublished,
+                ["definitionKind", "typeKey", "version", "state"],
+                [],
+                []),
+            new OperationsAuditEventDefinition(
+                OperationsDefinitionDisabled,
+                ["definitionKind", "typeKey", "version", "priorState", "newState"],
+                [],
+                []),
+            new OperationsAuditEventDefinition(
+                OperationCreated,
+                ["operationId", "operationTypeKey", "typeVersion", "state"],
+                [],
+                []),
+            new OperationsAuditEventDefinition(
+                OperationUpdated,
+                ["operationId", "changedFields"],
+                ["priorState", "newState"],
+                ["changedFields"]),
+            new OperationsAuditEventDefinition(
+                OperationClosed,
+                ["operationId", "priorState"],
+                ["state", "outcomeCode"],
+                []),
+            new OperationsAuditEventDefinition(
+                OperationCancelled,
+                ["operationId", "priorState", "reasonCode"],
+                [],
+                []),
+            new OperationsAuditEventDefinition(
+                WorkItemCreated,
+                ["workItemId", "kind", "state"],
+                ["operationId", "queueId", "assigneeType", "assigneeId"],
+                []),
+            new OperationsAuditEventDefinition(
+                WorkItemAssigned,
+                ["workItemId", "assigneeType", "assigneeId", "priorState", "newState"],
+                ["operationId"],
+                []),
+            new OperationsAuditEventDefinition(
+                WorkItemReassigned,
+                ["workItemId", "assigneeType", "assigneeId", "state"],
+                ["operationId", "priorAssigneeType", "priorAssigneeId"],
+                []),
+            new OperationsAuditEventDefinition(
+                WorkItemCompleted,
+                ["workItemId", "criteriaKinds", "state"],
+                ["operationId"],
+                ["criteriaKinds"]),
+            new OperationsAuditEventDefinition(
+                WorkItemCancelled,
+                ["workItemId", "priorState", "reasonCode"],
+                ["operationId"],
+                []),
+            new OperationsAuditEventDefinition(
+                DecisionRecorded,
+                ["decisionId", "workItemId", "outcome", "deciderUserId"],
+                ["operationId"],
+                []),
+            new OperationsAuditEventDefinition(
+                OperationLinkCreated,
+                ["linkId", "sourceType", "sourceId", "targetType", "targetId", "relation"],
+                [],
+                []),
+            new OperationsAuditEventDefinition(
+                OperationLinkRemoved,
+                ["linkId", "sourceType", "sourceId", "targetType", "targetId", "relation"],
+                ["reasonCode"],
+                []),
+        };
+
+        return definitions.ToDictionary(
+            definition => definition.EventType,
+            StringComparer.Ordinal);
+    }
+}

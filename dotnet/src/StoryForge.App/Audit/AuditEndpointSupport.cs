@@ -250,7 +250,8 @@ internal static class AuditEndpointSupport
         string? reason = null,
         IReadOnlyList<AuditActorRef>? delegation = null,
         bool bestEffort = false,
-        Action? rollback = null)
+        Action? rollback = null,
+        string? actorType = null)
     {
         if (audit is null)
         {
@@ -259,7 +260,7 @@ internal static class AuditEndpointSupport
         }
 
         var identity = context.Items["storivara.identity"] as AuthIdentity;
-        var actor = Actor(identity);
+        var actor = Actor(identity, actorType);
         var source = Source(context, identity);
         var element = metadata is JsonElement json
             ? json
@@ -306,14 +307,14 @@ internal static class AuditEndpointSupport
         return (Actor(identity), Source(context, identity));
     }
 
-    private static AuditActorRef Actor(AuthIdentity? identity)
+    private static AuditActorRef Actor(AuthIdentity? identity, string? actorType = null)
     {
         if (identity is null)
         {
             return new AuditActorRef("anonymous", null, "anonymous");
         }
 
-        var type = identity.Kind switch
+        var type = actorType ?? identity.Kind switch
         {
             "owner" or "device" or "local" or "mcp-delegation" => "human",
             "token" => "service",

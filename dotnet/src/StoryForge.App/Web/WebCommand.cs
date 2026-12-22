@@ -19,6 +19,7 @@ using StoryForge.App.Web.Diagnostics;
 using StoryForge.App.Web.Exports;
 using StoryForge.App.Web.Logging;
 using StoryForge.App.Web.Mcp;
+using StoryForge.App.Web.Operations;
 using StoryForge.App.Web.Projects;
 using StoryForge.App.Web.Settings;
 using StoryForge.App.Web.SystemApi;
@@ -30,6 +31,7 @@ using StoryForge.Conductor.Workflows;
 using StoryForge.Conductor.Workflows.Runs;
 using StoryForge.Core.Diagnostics;
 using StoryForge.Core.Workflows;
+using StoryForge.Operations;
 
 namespace StoryForge.App.Web;
 
@@ -635,6 +637,8 @@ public sealed class WebCommand
         var loader = new WorkflowPackageLoader(WorkflowStepTypeCatalog.Platform);
         var store = new WorkflowRunStore(Path.Combine(options.DataDirectory, "runs.db"));
         HostPermissions.RestrictFile(store.DatabasePath);
+        var operationsStore = new OperationsStore(
+            Path.Combine(options.DataDirectory, "operations.db"));
         DiagnosticApiMiddleware.UseHostDiagnostics(app, store);
         var diagnosticsHealth = new DiagnosticsHealth(options.DataDirectory);
         DiagnosticsHealth.RunCleanup(store, diagnosticsHealth);
@@ -653,6 +657,7 @@ public sealed class WebCommand
             exportId => exportService?.ResolveProjectId(exportId),
             batchId => batchStore.Get(batchId)?.ProjectId);
         RbacAccess.UseAuthorization(app, rbac, auditTrail);
+        _ = OperationsEndpoints.Map(app, operationsStore, rbac, auditTrail);
         var oauth = new OAuthService(security, rbac, options.DataDirectory);
         var mcpBridge = new McpBridgeRuntime();
         if (security.Mode == SecurityMode.Network)

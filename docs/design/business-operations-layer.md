@@ -232,7 +232,7 @@ permission identifiers, never role names
 (`dotnet/src/StoryForge.App/Security/RbacAuthorization.cs`). Audit events use
 `storyforge.audit/v1` with closed categories (`authentication`, `authorization`,
 `data_access`, `projects`, `workflows`, `agents`, `credentials`, `deployment`,
-`administration`, `system`), actor types (`human`, `agent`, `service`, `system`,
+`administration`, `system`, `operations`), actor types (`human`, `agent`, `service`, `system`,
 `anonymous`), a delegation chain and safe metadata with secret and content
 redaction. Mandatory events block sensitive mutations; optional events are best
 effort; a durable outbox covers host write gaps. Existing visibility is
