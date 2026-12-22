@@ -55,6 +55,9 @@ public sealed class OperationsAuditTests
                 "decision.recorded",
                 "operation.link.created",
                 "operation.link.removed",
+                "operation.run.requested",
+                "operation.run.dispatched",
+                "outbox.dispatch.failed",
             ],
             OperationsAuditEvents.All);
     }
@@ -559,6 +562,60 @@ public sealed class OperationsAuditTests
                     ["targetId"] = "proj_1",
                     ["relation"] = "primary_project",
                     ["reasonCode"] = "unlinked_by_user",
+                }),
+            OperationsAuditEvents.OperationRunRequested => new(
+                eventType,
+                "org_a",
+                "request_run",
+                "outbox_run",
+                "outbox_1",
+                new Dictionary<string, object?>
+                {
+                    ["outboxId"] = "outbox_1",
+                    ["sourceType"] = "work_item",
+                    ["sourceId"] = "wi_1",
+                    ["projectId"] = "proj_1",
+                    ["workflowId"] = "example-story",
+                    ["workflowVersion"] = "1.0.0",
+                    ["requestKey"] = "request_1",
+                    ["operationId"] = "op_1",
+                    ["workItemId"] = "wi_1",
+                }),
+            OperationsAuditEvents.OperationRunDispatched => new(
+                eventType,
+                "org_a",
+                "dispatch",
+                "outbox_run",
+                "outbox_1",
+                new Dictionary<string, object?>
+                {
+                    ["outboxId"] = "outbox_1",
+                    ["runId"] = "run_1",
+                    ["requestKey"] = "request_1",
+                    ["workflowId"] = "example-story",
+                    ["workflowVersion"] = "1.0.0",
+                    ["sourceType"] = "work_item",
+                    ["sourceId"] = "wi_1",
+                    ["operationId"] = "op_1",
+                    ["workItemId"] = "wi_1",
+                }),
+            OperationsAuditEvents.OutboxDispatchFailed => new(
+                eventType,
+                "org_a",
+                "dispatch",
+                "outbox_run",
+                "outbox_1",
+                new Dictionary<string, object?>
+                {
+                    ["outboxId"] = "outbox_1",
+                    ["sourceType"] = "work_item",
+                    ["sourceId"] = "wi_1",
+                    ["reasonCode"] = "dispatch.not_found",
+                    ["operationId"] = "op_1",
+                    ["workItemId"] = "wi_1",
+                    ["workflowId"] = "example-story",
+                    ["workflowVersion"] = "1.0.0",
+                    ["requestKey"] = "request_1",
                 }),
             _ => throw new InvalidOperationException(
                 $"No sample event for '{eventType}'."),

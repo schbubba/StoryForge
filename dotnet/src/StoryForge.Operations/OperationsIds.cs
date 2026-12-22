@@ -25,6 +25,10 @@ public static class OperationsIds
 
     public static string NewDecision() => New("dec");
 
+    public static string NewOutboxRequest() => New("outbox");
+
+    public static string NewRunInbox() => New("rinbox");
+
     private static string New(string prefix) =>
         $"{prefix}_{Guid.NewGuid():N}";
 }

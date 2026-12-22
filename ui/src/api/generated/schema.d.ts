@@ -2866,7 +2866,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** List linked run states and queued run requests for an operation */
+        get: operations["listOperationRuns"];
         put?: never;
         /** Request a workflow run for an operation and store the run link */
         post: operations["startOperationRun"];
@@ -3294,6 +3295,24 @@ export interface paths {
         post?: never;
         /** Remove a reference-only link for a work item */
         delete: operations["removeWorkItemLink"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operations/work-items/{workItemId}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List linked run states and queued run requests for a work item */
+        get: operations["listWorkItemRuns"];
+        put?: never;
+        /** Queue a workflow run request for a work item */
+        post: operations["requestWorkItemRun"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -5416,6 +5435,68 @@ export interface components {
         WorkItemDecisionResponse: {
             decision: components["schemas"]["WorkItemDecision"];
             workItem: components["schemas"]["WorkItem"];
+        };
+        OutboxRunRequest: {
+            outboxId: string;
+            organizationId: string;
+            sourceType: string;
+            sourceId: string;
+            operationId: string | null;
+            workItemId: string | null;
+            projectId: string;
+            workflowId: string;
+            workflowVersion: string;
+            requestKey: string;
+            /** @enum {string} */
+            status: "pending" | "dispatching" | "dispatched" | "failed";
+            attempts: number;
+            /** Format: date-time */
+            nextAttemptAt: string;
+            lastError: string | null;
+            runId: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /** Format: date-time */
+            dispatchedAt: string | null;
+            reused: boolean;
+        };
+        LinkedRunState: {
+            linkId: string;
+            operationId: string | null;
+            sourceType: string;
+            sourceId: string;
+            runId: string;
+            relation: string;
+            projectId: string | null;
+            status: string | null;
+            waitingStepId: string | null;
+            /** Format: int64 */
+            lastSequence: number;
+            /** Format: date-time */
+            observedAt: string | null;
+            observed: boolean;
+        };
+        LinkedRunsResponse: {
+            items: components["schemas"]["LinkedRunState"][];
+            requests: components["schemas"]["OutboxRunRequest"][];
+            /** Format: date-time */
+            asOf: string;
+        };
+        WorkItemRunRequest: {
+            workflowId: string;
+            version: string;
+            projectId?: string | null;
+            inputs?: {
+                [key: string]: unknown;
+            };
+            provider?: string | null;
+            model?: string | null;
+            connections?: {
+                [key: string]: string;
+            } | null;
+            requestKey?: string | null;
         };
     };
     responses: never;
@@ -14009,6 +14090,64 @@ export interface operations {
             };
         };
     };
+    listOperationRuns: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                operationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Linked run states and run requests. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkedRunsResponse"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Not permitted. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Operations store unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+        };
+    };
     startOperationRun: {
         parameters: {
             query?: never;
@@ -17384,6 +17523,146 @@ export interface operations {
             };
             /** @description Not found. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Audit store unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+        };
+    };
+    listWorkItemRuns: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workItemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Linked run states and run requests. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LinkedRunsResponse"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Not permitted. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Operations store unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+        };
+    };
+    requestWorkItemRun: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                workItemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkItemRunRequest"];
+            };
+        };
+        responses: {
+            /** @description The run request is queued; a duplicate request key returns the existing request. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutboxRunRequest"];
+                };
+            };
+            /** @description Invalid request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Not permitted. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Conflict. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

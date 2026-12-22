@@ -8755,6 +8755,75 @@
       }
     },
     "/api/operations/{operationId}/runs": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "listOperationRuns",
+        "summary": "List linked run states and queued run requests for an operation",
+        "parameters": [
+          {
+            "name": "operationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Linked run states and run requests.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkedRunsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Operations store unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "tags": [
           "operations"
@@ -13352,6 +13421,184 @@
           },
           "404": {
             "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Audit store unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/operations/work-items/{workItemId}/runs": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "listWorkItemRuns",
+        "summary": "List linked run states and queued run requests for a work item",
+        "parameters": [
+          {
+            "name": "workItemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Linked run states and run requests.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LinkedRunsResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Operations store unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "requestWorkItemRun",
+        "summary": "Queue a workflow run request for a work item",
+        "parameters": [
+          {
+            "name": "workItemId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkItemRunRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The run request is queued; a duplicate request key returns the existing request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutboxRunRequest"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict.",
             "content": {
               "application/json": {
                 "schema": {
@@ -19979,7 +20226,235 @@
           "$ref": "#/components/schemas/WorkItem"
         }
       }
+    },
+    "OutboxRunRequest": {
+  "type": "object",
+  "required": [
+    "outboxId",
+    "organizationId",
+    "sourceType",
+    "sourceId",
+    "operationId",
+    "workItemId",
+    "projectId",
+    "workflowId",
+    "workflowVersion",
+    "requestKey",
+    "status",
+    "attempts",
+    "nextAttemptAt",
+    "lastError",
+    "runId",
+    "createdAt",
+    "updatedAt",
+    "dispatchedAt",
+    "reused"
+  ],
+  "properties": {
+    "outboxId": {
+      "type": "string"
+    },
+    "organizationId": {
+      "type": "string"
+    },
+    "sourceType": {
+      "type": "string"
+    },
+    "sourceId": {
+      "type": "string"
+    },
+    "operationId": {
+      "type": "string",
+      "nullable": true
+    },
+    "workItemId": {
+      "type": "string",
+      "nullable": true
+    },
+    "projectId": {
+      "type": "string"
+    },
+    "workflowId": {
+      "type": "string"
+    },
+    "workflowVersion": {
+      "type": "string"
+    },
+    "requestKey": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "dispatching",
+        "dispatched",
+        "failed"
+      ]
+    },
+    "attempts": {
+      "type": "integer"
+    },
+    "nextAttemptAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "lastError": {
+      "type": "string",
+      "nullable": true
+    },
+    "runId": {
+      "type": "string",
+      "nullable": true
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "dispatchedAt": {
+      "type": "string",
+      "format": "date-time",
+      "nullable": true
+    },
+    "reused": {
+      "type": "boolean"
     }
+  }
+},
+    "LinkedRunState": {
+  "type": "object",
+  "required": [
+    "linkId",
+    "operationId",
+    "sourceType",
+    "sourceId",
+    "runId",
+    "relation",
+    "projectId",
+    "status",
+    "waitingStepId",
+    "lastSequence",
+    "observedAt",
+    "observed"
+  ],
+  "properties": {
+    "linkId": {
+      "type": "string"
+    },
+    "operationId": {
+      "type": "string",
+      "nullable": true
+    },
+    "sourceType": {
+      "type": "string"
+    },
+    "sourceId": {
+      "type": "string"
+    },
+    "runId": {
+      "type": "string"
+    },
+    "relation": {
+      "type": "string"
+    },
+    "projectId": {
+      "type": "string",
+      "nullable": true
+    },
+    "status": {
+      "type": "string",
+      "nullable": true
+    },
+    "waitingStepId": {
+      "type": "string",
+      "nullable": true
+    },
+    "lastSequence": {
+      "type": "integer",
+      "format": "int64"
+    },
+    "observedAt": {
+      "type": "string",
+      "format": "date-time",
+      "nullable": true
+    },
+    "observed": {
+      "type": "boolean"
+    }
+  }
+},
+    "LinkedRunsResponse": {
+  "type": "object",
+  "required": [
+    "items",
+    "requests",
+    "asOf"
+  ],
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/LinkedRunState"
+      }
+    },
+    "requests": {
+      "type": "array",
+      "items": {
+        "$ref": "#/components/schemas/OutboxRunRequest"
+      }
+    },
+    "asOf": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+},
+    "WorkItemRunRequest": {
+  "type": "object",
+  "required": [
+    "workflowId",
+    "version"
+  ],
+  "properties": {
+    "workflowId": {
+      "type": "string"
+    },
+    "version": {
+      "type": "string"
+    },
+    "projectId": {
+      "type": "string",
+      "nullable": true
+    },
+    "inputs": {
+      "type": "object",
+      "additionalProperties": true
+    },
+    "provider": {
+      "type": "string",
+      "nullable": true
+    },
+    "model": {
+      "type": "string",
+      "nullable": true
+    },
+    "connections": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "nullable": true
+    },
+    "requestKey": {
+      "type": "string",
+      "nullable": true
+    }
+  }
+}
     }
   }
 }

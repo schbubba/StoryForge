@@ -290,6 +290,8 @@ internal static class RbacRoutePolicy
             RbacPermissions.OperationsWrite);
         Any("POST", "/api/operations/{operationId}/runs",
             RbacPermissions.OperationsWrite);
+        Any("GET", "/api/operations/{operationId}/runs",
+            RbacPermissions.OperationsRead);
         Any("GET", "/api/operations/timeline", RbacPermissions.OperationsRead);
         Any("GET", "/api/operations/today", RbacPermissions.OperationsRead);
         Any("GET", "/api/operations/overdue", RbacPermissions.OperationsRead);
@@ -379,6 +381,10 @@ internal static class RbacRoutePolicy
         Any("GET", "/api/operations/work-items/{workItemId}/links",
             RbacPermissions.OperationsRead);
         Any("POST", "/api/operations/work-items/{workItemId}/links",
+            RbacPermissions.OperationsWorkWrite);
+        Any("GET", "/api/operations/work-items/{workItemId}/runs",
+            RbacPermissions.OperationsRead);
+        Any("POST", "/api/operations/work-items/{workItemId}/runs",
             RbacPermissions.OperationsWorkWrite);
         Any("DELETE", "/api/operations/work-items/{workItemId}/links/{linkId}",
             RbacPermissions.OperationsWorkWrite);

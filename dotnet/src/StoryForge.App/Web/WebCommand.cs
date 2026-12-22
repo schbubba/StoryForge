@@ -651,6 +651,10 @@ public sealed class WebCommand
         HostPermissions.RestrictFile(store.DatabasePath);
         var operationsStore = new OperationsStore(
             Path.Combine(options.DataDirectory, "operations.db"));
+        var runObserver = new OperationsRunObserver(operationsStore, options.DataDirectory);
+        store.AddLifecycleObserver(runObserver);
+        runObserver.ReplaySpool();
+        runObserver.ReconcileLinkedRuns(store);
         DiagnosticApiMiddleware.UseHostDiagnostics(app, store);
         var diagnosticsHealth = new DiagnosticsHealth(options.DataDirectory);
         DiagnosticsHealth.RunCleanup(store, diagnosticsHealth);
@@ -818,6 +822,10 @@ public sealed class WebCommand
             options.DataDirectory,
             auditTrail,
             rbac);
+        var outboxDispatcher = new OperationsOutboxDispatcher(
+            operationsStore,
+            hostRunStarter,
+            auditTrail);
         _ = OperationsEndpoints.Map(
             app,
             operationsStore,
@@ -825,7 +833,8 @@ public sealed class WebCommand
             projects,
             store,
             auditTrail,
-            hostRunStarter);
+            hostRunStarter,
+            outboxDispatcher);
         WorkflowRunEndpoints.Map(
             app,
             runApi,
@@ -877,6 +886,26 @@ public sealed class WebCommand
                 {
                     await runs.ResumeLoopAsync(
                             TimeSpan.FromMinutes(1),
+                            app.Lifetime.ApplicationStopping)
+                        .ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    // Normal shutdown.
+                }
+                catch (Exception exception)
+                {
+                    RecordHostLoopFailure(store, exception);
+                }
+            },
+            app.Lifetime.ApplicationStopping);
+        _ = Task.Run(
+            async () =>
+            {
+                try
+                {
+                    await outboxDispatcher.RunLoopAsync(
+                            TimeSpan.FromSeconds(1),
                             app.Lifetime.ApplicationStopping)
                         .ConfigureAwait(false);
                 }

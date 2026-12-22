@@ -157,6 +157,18 @@ secrets or artifact content.
 | `operation.link.created` | Mandatory when a contextual link is created. | Link id, source type/id, target type (project, run, artifact or work item) and id, relation name. |
 | `operation.link.removed` | Mandatory when a contextual link is removed. | Link id, source type/id, target type/id, relation name, optional removal reason code. |
 
+### Phase 2 run start and observation events
+
+These events extend the same `operations` audit category for the Phase 2
+workflow-run slices. Run lifecycle facts are also recorded in the operations
+inbox and linked run state; they are not duplicated as workflow approvals.
+
+| Event | Requirement | Safe metadata |
+| --- | --- | --- |
+| `operation.run.requested` | Mandatory when a new outbox run request is recorded; duplicate or replayed requests do not record another event. | Outbox id, source type/id, project id, workflow id and version, request key; optional operation id and work-item id. |
+| `operation.run.dispatched` | Optional best effort after the host starts the run and links it. | Outbox id, run id, request key, workflow id and version; optional operation id, work-item id, source type/id. |
+| `outbox.dispatch.failed` | Optional best effort when dispatch fails visibly; the outbox row keeps the error and retry state. | Outbox id, source type/id, reason code; optional operation id, work-item id, workflow id and version, request key. |
+
 ### Later-phase event families
 
 The following families are documented for later phases and are not implemented
@@ -169,7 +181,9 @@ in Phase 1. Their exact events and metadata are reviewed before their phase:
   `trigger.changed`, `rule.action.executed`, `rule.action.denied`,
   `rule.run.failed`.
 - Integrations and dispatch: `integration.event.accepted`,
-  `integration.event.rejected`, `outbox.dispatch.failed`.
+  `integration.event.rejected`.
+- Phase 2 run dispatch failures use the optional best-effort
+  `outbox.dispatch.failed` event above.
 - Exports: `operations.data.exported`.
 
 ## 12. Teams and queues

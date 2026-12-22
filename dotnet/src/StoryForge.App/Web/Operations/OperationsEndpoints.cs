@@ -24,7 +24,8 @@ internal static partial class OperationsEndpoints
         ProjectStore projects,
         WorkflowRunStore runs,
         AuditTrail? audit,
-        IHostRunStarter? hostRunStarter = null)
+        IHostRunStarter? hostRunStarter = null,
+        OperationsOutboxDispatcher? outboxDispatcher = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(store);
@@ -44,6 +45,8 @@ internal static partial class OperationsEndpoints
         MapWork(group, store, rbac, auditRecorder);
         MapViews(group, store, rbac);
         MapLinks(group, store, rbac, auditRecorder, resolver);
+        MapWorkItemRuns(group, store, rbac, auditRecorder, outboxDispatcher);
+        MapOperationRuns(group, store, rbac);
         if (hostRunStarter is not null)
         {
             MapRunStart(group, store, rbac, auditRecorder, hostRunStarter);

@@ -45,6 +45,8 @@ public partial class WorkflowRunStore
     };
 
     private readonly string _connectionString;
+    private readonly object _observerGate = new();
+    private readonly List<IWorkflowRunLifecycleObserver> _lifecycleObservers = [];
 
     /// <summary>Opens or creates the store at one SQLite file.</summary>
     public WorkflowRunStore(string databasePath)
@@ -62,6 +64,62 @@ public partial class WorkflowRunStore
 
     /// <summary>The absolute database file.</summary>
     public string DatabasePath { get; }
+
+    /// <summary>Adds an observer invoked after each committed run transition.</summary>
+    public void AddLifecycleObserver(IWorkflowRunLifecycleObserver observer)
+    {
+        ArgumentNullException.ThrowIfNull(observer);
+        lock (_observerGate)
+        {
+            if (!_lifecycleObservers.Contains(observer))
+            {
+                _lifecycleObservers.Add(observer);
+            }
+        }
+    }
+
+    private void NotifyCommitted(WorkflowRunLifecycleNotification notification)
+    {
+        IWorkflowRunLifecycleObserver[] observers;
+        lock (_observerGate)
+        {
+            observers = _lifecycleObservers.ToArray();
+        }
+
+        foreach (var observer in observers)
+        {
+            try
+            {
+                observer.RunTransitionCommitted(notification);
+            }
+            catch (Exception)
+            {
+                // Observation never rolls back or breaks a committed run.
+            }
+        }
+    }
+
+    private static (string? OrganizationId, string? ProjectId) ReadRunScope(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string runId)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT organization_id, project_id FROM runs WHERE run_id = $id;
+            """;
+        command.Parameters.AddWithValue("$id", runId);
+        using var reader = command.ExecuteReader();
+        if (!reader.Read())
+        {
+            return (null, null);
+        }
+
+        return (
+            reader.IsDBNull(0) ? null : reader.GetString(0),
+            reader.IsDBNull(1) ? null : reader.GetString(1));
+    }
 
     /// <summary>The directory that holds step-result artifacts beside the database.</summary>
     public string ArtifactsDirectory =>
@@ -473,6 +531,7 @@ public partial class WorkflowRunStore
         using var connection = Open();
         using var transaction = connection.BeginTransaction(deferred: false);
         var results = new List<WorkflowRunCreateResult>(runs.Count);
+        var notifications = new List<WorkflowRunLifecycleNotification>(runs.Count);
         var projects = new HashSet<string>(StringComparer.Ordinal);
         foreach (var run in runs)
         {
@@ -550,11 +609,31 @@ public partial class WorkflowRunStore
                 command.ExecuteNonQuery();
             }
 
-            InsertEvent(connection, transaction, run.RunId, "run.queued", new { });
+            var eventSequence = InsertEvent(
+                connection,
+                transaction,
+                run.RunId,
+                "run.queued",
+                new { });
+            notifications.Add(new WorkflowRunLifecycleNotification(
+                run.RunId,
+                run.OrganizationId,
+                run.ProjectId,
+                WorkflowRunStatuses.Queued,
+                null,
+                eventSequence,
+                "run.queued",
+                "{}",
+                DateTimeOffset.UtcNow));
             results.Add(new WorkflowRunCreateResult(run.RunId, true));
         }
 
         transaction.Commit();
+        foreach (var notification in notifications)
+        {
+            NotifyCommitted(notification);
+        }
+
         return results;
     }
 
@@ -801,7 +880,13 @@ public partial class WorkflowRunStore
             command.ExecuteNonQuery();
         }
 
-        InsertEvent(connection, transaction, runId, eventType, payload ?? new { status });
+        var transitionPayload = payload ?? new { status };
+        var transitionSequence = InsertEvent(
+            connection,
+            transaction,
+            runId,
+            eventType,
+            transitionPayload);
         TryInsertOccurrencesInSavepoint(
             connection,
             transaction,
@@ -809,7 +894,18 @@ public partial class WorkflowRunStore
             runId,
             stepId: null,
             attempt: null);
+        var scope = ReadRunScope(connection, transaction, runId);
         transaction.Commit();
+        NotifyCommitted(new WorkflowRunLifecycleNotification(
+            runId,
+            scope.OrganizationId,
+            scope.ProjectId,
+            status,
+            error,
+            transitionSequence,
+            eventType,
+            JsonSerializer.Serialize(transitionPayload, Json),
+            DateTimeOffset.UtcNow));
     }
 
     /// <summary>
@@ -849,13 +945,24 @@ public partial class WorkflowRunStore
             return false;
         }
 
-        InsertEvent(
+        var startSequence = InsertEvent(
             connection,
             transaction,
             runId,
             "run.started",
             new { status = WorkflowRunStatuses.Running });
+        var startScope = ReadRunScope(connection, transaction, runId);
         transaction.Commit();
+        NotifyCommitted(new WorkflowRunLifecycleNotification(
+            runId,
+            startScope.OrganizationId,
+            startScope.ProjectId,
+            WorkflowRunStatuses.Running,
+            null,
+            startSequence,
+            "run.started",
+            JsonSerializer.Serialize(new { status = WorkflowRunStatuses.Running }, Json),
+            DateTimeOffset.UtcNow));
         return true;
     }
 
@@ -890,8 +997,24 @@ public partial class WorkflowRunStore
             return false;
         }
 
-        InsertEvent(connection, transaction, runId, "run.cancelled", new { });
+        var cancelSequence = InsertEvent(
+            connection,
+            transaction,
+            runId,
+            "run.cancelled",
+            new { });
+        var cancelScope = ReadRunScope(connection, transaction, runId);
         transaction.Commit();
+        NotifyCommitted(new WorkflowRunLifecycleNotification(
+            runId,
+            cancelScope.OrganizationId,
+            cancelScope.ProjectId,
+            WorkflowRunStatuses.Cancelled,
+            "cancelled",
+            cancelSequence,
+            "run.cancelled",
+            "{}",
+            DateTimeOffset.UtcNow));
         return true;
     }
 
@@ -1274,6 +1397,8 @@ public partial class WorkflowRunStore
                 retrying,
                 resetSteps = retrying ? resetSteps : Array.Empty<string>(),
             });
+        long failedSequence = 0;
+        string? failedError = null;
         if (retrying && retryStep is not null && feedback is not null)
         {
             StoreEvaluationRetry(
@@ -1304,7 +1429,8 @@ public partial class WorkflowRunStore
                 update.ExecuteNonQuery();
             }
 
-            InsertEvent(
+            failedError = runError ?? evaluation.Summary;
+            failedSequence = InsertEvent(
                 connection,
                 transaction,
                 runId,
@@ -1312,7 +1438,23 @@ public partial class WorkflowRunStore
                 new { diagnostics, invalidInput = false });
         }
 
+        var failedScope = failedSequence > 0
+            ? ReadRunScope(connection, transaction, runId)
+            : (null, null);
         transaction.Commit();
+        if (failedSequence > 0)
+        {
+            NotifyCommitted(new WorkflowRunLifecycleNotification(
+                runId,
+                failedScope.Item1,
+                failedScope.Item2,
+                WorkflowRunStatuses.Failed,
+                failedError,
+                failedSequence,
+                "run.failed",
+                JsonSerializer.Serialize(new { diagnostics, invalidInput = false }, Json),
+                DateTimeOffset.UtcNow));
+        }
     }
 
     /// <summary>The number of automatic evaluation retries already performed for one step.</summary>
@@ -2435,7 +2577,7 @@ public partial class WorkflowRunStore
         return connection;
     }
 
-    private static void InsertEvent(
+    private static long InsertEvent(
         SqliteConnection connection,
         SqliteTransaction transaction,
         string runId,
@@ -2447,13 +2589,15 @@ public partial class WorkflowRunStore
         command.CommandText = """
             INSERT INTO run_events (run_id, sequence, type, payload_json, created_at)
             VALUES ($id, (SELECT COALESCE(MAX(sequence), 0) + 1 FROM run_events WHERE run_id = $id),
-                $type, $payload, $now);
+                $type, $payload, $now)
+            RETURNING sequence;
             """;
         command.Parameters.AddWithValue("$id", runId);
         command.Parameters.AddWithValue("$type", type);
         command.Parameters.AddWithValue("$payload", JsonSerializer.Serialize(payload, Json));
         command.Parameters.AddWithValue("$now", Timestamp(DateTimeOffset.UtcNow));
-        command.ExecuteNonQuery();
+        var value = command.ExecuteScalar();
+        return Convert.ToInt64(value, CultureInfo.InvariantCulture);
     }
 
     /// <summary>Artifact versions that match an id and version, optionally in one project.</summary>
