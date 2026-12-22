@@ -99,8 +99,8 @@ internal sealed class HostBackupService
                 // operational timeline, is part of the host backup. Project
                 // backups stay project-only and never include it.
                 CopyDatabase(
-                    Path.Combine(_dataDirectory, "operations.db"),
-                    Path.Combine(staging, "operations.db"));
+                    Path.Combine(_dataDirectory, WebCommand.OperationsDatabaseFileName),
+                    Path.Combine(staging, WebCommand.OperationsDatabaseFileName));
 
                 var settings = Path.Combine(_dataDirectory, "host-settings.json");
                 if (File.Exists(settings))

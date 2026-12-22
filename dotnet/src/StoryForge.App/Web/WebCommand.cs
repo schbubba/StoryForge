@@ -334,6 +334,9 @@ public sealed class WebServerHandle : IAsyncDisposable
 /// </summary>
 public sealed class WebCommand
 {
+    /// <summary>File name of the separate business operations store.</summary>
+    internal const string OperationsDatabaseFileName = "operations.db";
+
     /// <summary>Starts the server and blocks until cancellation or shutdown.</summary>
     public async Task<int> RunAsync(
         WebCommandOptions options,
