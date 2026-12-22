@@ -120,7 +120,7 @@ public sealed partial class OperationsStore
             {
                 null => WorkItemStates.WaitingForDecision,
                 DecisionOutcomes.Rejected => WorkItemStates.Cancelled,
-                DecisionOutcomes.Approved or DecisionOutcomes.ChangeRequested => WorkItemStates.InProgress,
+                DecisionOutcomes.Approved or DecisionOutcomes.ChangeRequested => ApprovedDecisionTarget(currentWorkItem),
                 _ => WorkItemStates.WaitingForDecision,
             };
             if (cleanOutcome is null && currentWorkItem.Status == WorkItemStates.WaitingForDecision)
@@ -134,6 +134,13 @@ public sealed partial class OperationsStore
             {
                 throw new OperationsConflictException(
                     $"Work item status '{currentWorkItem.Status}' cannot move to a decision state.");
+            }
+
+            if (cleanOutcome is not null
+                && !WorkItemStates.CanTransition(WorkItemStates.WaitingForDecision, targetStatus))
+            {
+                throw new OperationsConflictException(
+                    $"A waiting work item cannot transition to '{targetStatus}'.");
             }
 
             if (targetStatus != WorkItemStates.Cancelled)
@@ -343,7 +350,7 @@ public sealed partial class OperationsStore
             var targetStatus = currentWorkItem.Status == WorkItemStates.WaitingForDecision
                 ? cleanOutcome == DecisionOutcomes.Rejected
                     ? WorkItemStates.Cancelled
-                    : WorkItemStates.InProgress
+                    : ApprovedDecisionTarget(currentWorkItem)
                 : currentWorkItem.Status;
             if (currentWorkItem.Status == WorkItemStates.WaitingForDecision
                 && !WorkItemStates.CanTransition(currentWorkItem.Status, targetStatus))
@@ -540,6 +547,12 @@ public sealed partial class OperationsStore
         Add(updateWorkItem, "$id", previousWorkItem.WorkItemId);
         updateWorkItem.ExecuteNonQuery();
     }
+
+    private static string ApprovedDecisionTarget(WorkItemRecord workItem) =>
+        string.IsNullOrWhiteSpace(workItem.AssigneeType)
+        || string.IsNullOrWhiteSpace(workItem.AssigneeId)
+            ? WorkItemStates.Open
+            : WorkItemStates.InProgress;
 
     private static WorkItemRecord UpdateWorkItemForDecision(
         SqliteConnection connection,
