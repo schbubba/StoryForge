@@ -261,6 +261,14 @@ public sealed class OperationsRulesTests
             serviceId = serviceBody.RootElement.GetProperty("serviceIdentityId").GetString()!;
         }
 
+        using (var designate = await SendAsync(
+                   client, HttpMethod.Put, "/api/operations/automation-identity",
+                   new { serviceIdentityId = serviceId },
+                   idempotencyKey: "designate-automation-p32"))
+        {
+            Assert.Equal(HttpStatusCode.OK, designate.StatusCode);
+        }
+
         var draft = ApiDraft(serviceId);
         var invalidDraft = ApiDraft(serviceId);
         var invalidConditions = (List<object>)invalidDraft["conditions"]!;

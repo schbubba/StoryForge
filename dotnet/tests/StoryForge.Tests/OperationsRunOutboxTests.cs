@@ -26,7 +26,7 @@ public sealed class OperationsRunOutboxTests
     {
         using var data = new TempDirectory();
         var store = new OperationsStore(Path.Combine(data.Path, "operations.db"));
-        Assert.Equal(8, store.SchemaVersion);
+        Assert.Equal(9, store.SchemaVersion);
         var now = DateTimeOffset.UtcNow;
         var (operation, workItem) = CreateOperationAndWorkItem(store, "org_a", now);
         var request = Input("project_1", "example-story", "1.0.0", "req-1");
@@ -198,7 +198,7 @@ public sealed class OperationsRunOutboxTests
         // Reopening the store keeps links, observed state and request-key
         // idempotency across a host restart.
         var reopened = new OperationsStore(store.DatabasePath);
-        Assert.Equal(8, reopened.SchemaVersion);
+        Assert.Equal(9, reopened.SchemaVersion);
         var idempotentAfterRestart = reopened.CreateWorkItemRunRequest(
             "org_a",
             workItem.WorkItemId,

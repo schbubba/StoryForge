@@ -2790,6 +2790,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/operations/automation-identity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the designated organization automation identity */
+        get: operations["getAutomationIdentity"];
+        /** Designate an organization service identity for rule automation */
+        put: operations["designateAutomationIdentity"];
+        post?: never;
+        /** Clear the designated organization automation identity */
+        delete: operations["clearAutomationIdentity"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operations/rule-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List rule runs for the organization */
+        get: operations["listRuleRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operations/rule-runs/{ruleRunId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read a rule run with action results */
+        get: operations["getRuleRun"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operations/rule-runs/{ruleRunId}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry a failed rule run with the same run id */
+        post: operations["retryRuleRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/operations/timeline": {
         parameters: {
             query?: never;
@@ -5950,6 +6020,67 @@ export interface components {
             matched: boolean;
             conditions: components["schemas"]["RuleDryRunConditionResult"][];
             plannedActions: components["schemas"]["RuleDryRunPlannedAction"][];
+        };
+        AutomationIdentityDesignationRequest: {
+            serviceIdentityId: string;
+        };
+        AutomationIdentityDesignation: {
+            organizationId: string;
+            serviceIdentityId: string;
+            designatedByUserId: string | null;
+            /** Format: date-time */
+            designatedAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        AutomationIdentityCleared: {
+            cleared: boolean;
+        };
+        RuleRunAction: {
+            ruleRunActionId: string;
+            ruleRunId: string;
+            actionIndex: number;
+            actionKind: string;
+            status: string;
+            targetType: string | null;
+            targetId: string | null;
+            resultCode: string | null;
+            resultJson: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        RuleRun: {
+            ruleRunId: string;
+            organizationId: string;
+            ruleId: string;
+            ruleVersion: number;
+            triggerId: string | null;
+            eventId: string | null;
+            eventSequence: number | null;
+            triggerOrEventKey: string;
+            /** Format: date-time */
+            stateReadAt: string;
+            status: string;
+            outcome: string | null;
+            actionResultsJson: string;
+            attemptCount: number;
+            failureCode: string | null;
+            automationIdentityId: string;
+            claimOwner: string | null;
+            leaseToken: string | null;
+            /** Format: date-time */
+            leaseExpiresAt: string | null;
+            exceptionWorkItemId: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            actions: components["schemas"]["RuleRunAction"][];
+        };
+        RuleRunList: {
+            items: components["schemas"]["RuleRun"][];
         };
     };
     responses: never;
@@ -14112,6 +14243,240 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["OperationsProblem"];
                 };
+            };
+        };
+    };
+    getAutomationIdentity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Designated automation identity. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationIdentityDesignation"];
+                };
+            };
+            /** @description Automation identity not designated. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    designateAutomationIdentity: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "If-Match"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AutomationIdentityDesignationRequest"];
+            };
+        };
+        responses: {
+            /** @description Designated automation identity. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationIdentityDesignation"];
+                };
+            };
+            /** @description Problem Details response. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem Details response. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem Details response. */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem Details response. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    clearAutomationIdentity: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "If-Match"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Designation cleared. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationIdentityCleared"];
+                };
+            };
+            /** @description Automation identity not designated. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem Details response. */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem Details response. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listRuleRuns: {
+        parameters: {
+            query?: {
+                ruleId?: string;
+                status?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rule runs. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleRunList"];
+                };
+            };
+            /** @description Problem Details response. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getRuleRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ruleRunId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rule run. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleRun"];
+                };
+            };
+            /** @description Rule run not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    retryRuleRun: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                ruleRunId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Retried rule run. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleRun"];
+                };
+            };
+            /** @description Problem Details response. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Rule run not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem Details response. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

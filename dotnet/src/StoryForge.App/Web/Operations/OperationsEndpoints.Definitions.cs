@@ -21,7 +21,7 @@ internal static partial class OperationsEndpoints
         {
             if (!OperationsEndpointSupport.TryResolveScope(
                     context, rbac, RbacPermissions.OperationsDefinitionsRead,
-                    out var scope, out var error))
+                    out var scope, out var error, humanOnly: true))
             {
                 return error!;
             }
@@ -86,7 +86,7 @@ internal static partial class OperationsEndpoints
         {
             if (!OperationsEndpointSupport.TryResolveScope(
                     context, rbac, RbacPermissions.OperationsDefinitionsRead,
-                    out var scope, out var error))
+                    out var scope, out var error, humanOnly: true))
             {
                 return error!;
             }
@@ -116,7 +116,7 @@ internal static partial class OperationsEndpoints
         {
             if (!OperationsEndpointSupport.TryResolveScope(
                     context, rbac, RbacPermissions.OperationsDefinitionsRead,
-                    out var scope, out var error))
+                    out var scope, out var error, humanOnly: true))
             {
                 return error!;
             }
@@ -181,7 +181,7 @@ internal static partial class OperationsEndpoints
         {
             if (!OperationsEndpointSupport.TryResolveScope(
                     context, rbac, RbacPermissions.OperationsDefinitionsRead,
-                    out var scope, out var error))
+                    out var scope, out var error, humanOnly: true))
             {
                 return error!;
             }
@@ -211,7 +211,7 @@ internal static partial class OperationsEndpoints
         {
             if (!OperationsEndpointSupport.TryResolveScope(
                     context, rbac, RbacPermissions.OperationsDefinitionsRead,
-                    out _, out var error))
+                    out _, out var error, humanOnly: true))
             {
                 return error!;
             }

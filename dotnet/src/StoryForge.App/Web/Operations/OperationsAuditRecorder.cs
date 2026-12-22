@@ -18,6 +18,16 @@ internal sealed class OperationsAuditRecorder
 
     public IResult? Preflight() => AuditEndpointSupport.EnsureAvailable(_audit);
 
+    public void EnsureAvailable()
+    {
+        if (_audit is null)
+        {
+            throw new AuditUnavailableException("Audit is not configured.");
+        }
+
+        _audit.RequireAvailable();
+    }
+
     /// <summary>Records a background operations event when audit is configured.</summary>
     public void RecordBestEffort(
         OperationsAuditEvent auditEvent,
@@ -64,6 +74,50 @@ internal sealed class OperationsAuditRecorder
                 RequestId: string.IsNullOrWhiteSpace(requestId) ? null : requestId,
                 CorrelationId: string.IsNullOrWhiteSpace(requestId) ? null : requestId));
         _audit.RecordBestEffort(submission);
+    }
+
+    public void RecordMandatoryBackground(
+        OperationsAuditEvent auditEvent,
+        string? actorServiceIdentityId,
+        string requestId,
+        IReadOnlyList<AuditActorRef>? delegation = null)
+    {
+        ArgumentNullException.ThrowIfNull(auditEvent);
+        var metadata = OperationsAuditContract.Validate(auditEvent);
+        OperationsAuditContract.ValidateActor(auditEvent, "service", null, metadata);
+        if (_audit is null)
+        {
+            throw new AuditUnavailableException("Audit is not configured.");
+        }
+
+        _audit.RequireAvailable();
+        var name = string.IsNullOrWhiteSpace(actorServiceIdentityId)
+            ? "automation"
+            : actorServiceIdentityId.Trim();
+        if (name.Length > 128)
+        {
+            name = name[..128];
+        }
+
+        var submission = new AuditEventSubmission(
+            AuditContract.SchemaVersion,
+            null,
+            auditEvent.EventType,
+            OperationsAuditContract.Category,
+            DateTimeOffset.UtcNow,
+            "success",
+            "info",
+            new AuditActorRef("service", actorServiceIdentityId, name),
+            delegation,
+            new AuditTargetRef(auditEvent.TargetType, auditEvent.TargetId),
+            auditEvent.Action,
+            null,
+            metadata,
+            new AuditSourceRef(
+                AuditService.HostProducer,
+                RequestId: string.IsNullOrWhiteSpace(requestId) ? null : requestId,
+                CorrelationId: string.IsNullOrWhiteSpace(requestId) ? null : requestId));
+        _audit.Record(submission);
     }
 
     public void RecordMandatory(

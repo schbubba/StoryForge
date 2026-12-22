@@ -318,6 +318,18 @@ internal static class RbacRoutePolicy
             humanOnly: true);
         Any("GET", "/api/operations/triggers/{triggerId}",
             RbacPermissions.OperationsRulesRead, humanOnly: true);
+        Any("GET", "/api/operations/automation-identity",
+            RbacPermissions.OperationsRulesRead, humanOnly: true);
+        Any("PUT", "/api/operations/automation-identity",
+            RbacPermissions.OperationsRulesManage, humanOnly: true);
+        Any("DELETE", "/api/operations/automation-identity",
+            RbacPermissions.OperationsRulesManage, humanOnly: true);
+        Any("GET", "/api/operations/rule-runs", RbacPermissions.OperationsRulesRead,
+            humanOnly: true);
+        Any("GET", "/api/operations/rule-runs/{ruleRunId}",
+            RbacPermissions.OperationsRulesRead, humanOnly: true);
+        Any("POST", "/api/operations/rule-runs/{ruleRunId}/retry",
+            RbacPermissions.OperationsRulesManage, humanOnly: true);
         Any("GET", "/api/operations/timeline", RbacPermissions.OperationsRead);
         Any("GET", "/api/operations/today", RbacPermissions.OperationsRead);
         Any("GET", "/api/operations/overdue", RbacPermissions.OperationsRead);
@@ -355,25 +367,25 @@ internal static class RbacRoutePolicy
         Any("GET", "/api/operations/parties/{partyId}", RbacPermissions.OperationsRead);
         Any("PATCH", "/api/operations/parties/{partyId}", RbacPermissions.OperationsWrite);
         Any("GET", "/api/operations/definition-samples",
-            RbacPermissions.OperationsDefinitionsRead);
+            RbacPermissions.OperationsDefinitionsRead, humanOnly: true);
         Any("POST", "/api/operations/definition-samples/import",
             RbacPermissions.OperationsDefinitionsManage, humanOnly: true);
         Any("GET", "/api/operations/operation-types",
-            RbacPermissions.OperationsDefinitionsRead);
+            RbacPermissions.OperationsDefinitionsRead, humanOnly: true);
         Any("POST", "/api/operations/operation-types",
             RbacPermissions.OperationsDefinitionsManage, humanOnly: true);
         Any("GET", "/api/operations/operation-types/{typeKey}",
-            RbacPermissions.OperationsDefinitionsRead);
+            RbacPermissions.OperationsDefinitionsRead, humanOnly: true);
         Any("POST", "/api/operations/operation-types/{typeKey}/publish",
             RbacPermissions.OperationsDefinitionsManage, humanOnly: true);
         Any("POST", "/api/operations/operation-types/{typeKey}/disable",
             RbacPermissions.OperationsDefinitionsManage, humanOnly: true);
         Any("GET", "/api/operations/record-types",
-            RbacPermissions.OperationsDefinitionsRead);
+            RbacPermissions.OperationsDefinitionsRead, humanOnly: true);
         Any("POST", "/api/operations/record-types",
             RbacPermissions.OperationsDefinitionsManage, humanOnly: true);
         Any("GET", "/api/operations/record-types/{typeKey}",
-            RbacPermissions.OperationsDefinitionsRead);
+            RbacPermissions.OperationsDefinitionsRead, humanOnly: true);
         Any("POST", "/api/operations/record-types/{typeKey}/publish",
             RbacPermissions.OperationsDefinitionsManage, humanOnly: true);
         Any("POST", "/api/operations/record-types/{typeKey}/disable",

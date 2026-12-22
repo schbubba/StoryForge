@@ -180,7 +180,8 @@ public sealed partial class OperationsStore
         string organizationId,
         WorkItemCreateInput input,
         OperationsActor actor,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        bool writeBusinessEvent = true)
     {
         ArgumentNullException.ThrowIfNull(input);
         RequireOrganization(organizationId);
@@ -304,7 +305,8 @@ public sealed partial class OperationsStore
                     ["kind"] = kind,
                     ["state"] = current.Status,
                 },
-                now);
+                now,
+                writeBusinessEvent: writeBusinessEvent);
             transaction.Commit();
             return new WorkItemChangeResult(
                 current,
@@ -1303,7 +1305,8 @@ public sealed partial class OperationsStore
         OperationsActor actor,
         object metadata,
         DateTimeOffset now,
-        object? businessPayload = null) =>
+        object? businessPayload = null,
+        bool writeBusinessEvent = true) =>
         InsertTimeline(
             connection,
             transaction,
@@ -1316,7 +1319,8 @@ public sealed partial class OperationsStore
             eventType,
             metadata,
             now,
-            businessPayload: businessPayload);
+            businessPayload: businessPayload,
+            writeBusinessEvent: writeBusinessEvent);
 
     internal static void DeleteWorkItemEvent(
         SqliteConnection connection,

@@ -62,6 +62,10 @@ public sealed class OperationsAuditTests
                 "rule.enabled",
                 "rule.disabled",
                 "trigger.changed",
+                "automation.identity.changed",
+                "rule.action.executed",
+                "rule.action.denied",
+                "rule.run.failed",
             ],
             OperationsAuditEvents.All);
     }
@@ -674,6 +678,61 @@ public sealed class OperationsAuditTests
                     ["version"] = 1,
                     ["triggerKind"] = "event",
                     ["changedFields"] = new[] { "retry" },
+                }),
+            OperationsAuditEvents.AutomationIdentityChanged => new(
+                eventType,
+                "org_a",
+                "designate",
+                "automation_identity",
+                "svc_1",
+                new Dictionary<string, object?>
+                {
+                    ["state"] = "changed",
+                    ["priorIdentityId"] = "svc_old",
+                    ["newIdentityId"] = "svc_1",
+                }),
+            OperationsAuditEvents.RuleActionExecuted => new(
+                eventType,
+                "org_a",
+                "execute",
+                "rule_run",
+                "rrun_1",
+                new Dictionary<string, object?>
+                {
+                    ["ruleId"] = "rule_1",
+                    ["version"] = 1,
+                    ["ruleRunId"] = "rrun_1",
+                    ["actionKind"] = "work_item.create",
+                    ["outcome"] = "succeeded",
+                    ["workItemId"] = "wi_1",
+                }),
+            OperationsAuditEvents.RuleActionDenied => new(
+                eventType,
+                "org_a",
+                "execute",
+                "rule_run",
+                "rrun_1",
+                new Dictionary<string, object?>
+                {
+                    ["ruleId"] = "rule_1",
+                    ["version"] = 1,
+                    ["ruleRunId"] = "rrun_1",
+                    ["actionKind"] = "operation.transition",
+                    ["reasonCode"] = "permission.denied",
+                }),
+            OperationsAuditEvents.RuleRunFailed => new(
+                eventType,
+                "org_a",
+                "execute",
+                "rule_run",
+                "rrun_1",
+                new Dictionary<string, object?>
+                {
+                    ["ruleId"] = "rule_1",
+                    ["version"] = 1,
+                    ["ruleRunId"] = "rrun_1",
+                    ["reasonCode"] = "action.denied",
+                    ["actionKind"] = "operation.transition",
                 }),
             _ => throw new InvalidOperationException(
                 $"No sample event for '{eventType}'."),
