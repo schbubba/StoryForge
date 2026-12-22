@@ -48,6 +48,7 @@ public static class WorkItemStates
             (Blocked, InProgress) => true,
             (Blocked, WaitingForDecision) => true,
             (Blocked, Cancelled) => true,
+            (WaitingForDecision, Open) => true,
             (WaitingForDecision, InProgress) => true,
             (WaitingForDecision, Cancelled) => true,
             _ => false,

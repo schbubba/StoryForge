@@ -107,6 +107,10 @@ public sealed class OperationsWorkTests
     [Fact]
     public void Work_item_lifecycle_enforces_valid_transitions_and_completion()
     {
+        Assert.False(WorkItemStates.CanTransition(WorkItemStates.Open, WorkItemStates.InProgress));
+        Assert.True(WorkItemStates.CanTransition(WorkItemStates.Assigned, WorkItemStates.InProgress));
+        Assert.True(WorkItemStates.CanTransition(WorkItemStates.WaitingForDecision, WorkItemStates.Open));
+
         using var root = new TempDirectory();
         var store = new OperationsStore(Path.Combine(root.Path, "operations.db"));
         var queue = store.CreateQueue("org_a", "Queue", null, null, Owner, BaseTime).Current;
@@ -496,8 +500,84 @@ public sealed class OperationsWorkTests
         Assert.Equal(DecisionStatuses.Recorded, recorded.Decision.Status);
         Assert.Equal(DecisionOutcomes.Approved, recorded.Decision.Outcome);
         Assert.Equal("user_manager", recorded.Decision.DeciderUserId);
-        Assert.Equal(WorkItemStates.InProgress, recorded.CurrentWorkItem.Status);
+        Assert.Equal(WorkItemStates.Open, recorded.CurrentWorkItem.Status);
+        Assert.Null(recorded.CurrentWorkItem.AssigneeType);
         Assert.Equal(requested.Decision.DecisionId, recorded.PreviousDecision!.DecisionId);
+        Assert.Throws<OperationsConflictException>(() => store.TransitionWorkItem(
+            "org_a", item.WorkItemId, WorkItemStates.InProgress, null, null, null, Owner, BaseTime.AddSeconds(5)));
+
+        // Approval still returns an assigned item to in_progress.
+        var assignedForDecision = CreateWorkItem(store, "org_a", "Assigned approval", BaseTime.AddSeconds(5));
+        var assigned = store.AssignWorkItem(
+            "org_a",
+            assignedForDecision.WorkItemId,
+            WorkItemAssigneeTypes.Person,
+            "user_a",
+            null,
+            null,
+            Manager,
+            BaseTime.AddSeconds(5))!.Current;
+        var assignedRequest = store.CreateWorkItemDecision(
+            "org_a",
+            assignedForDecision.WorkItemId,
+            "Approve assigned?",
+            null,
+            null,
+            null,
+            assigned.UpdatedAt,
+            assigned.Version,
+            Owner,
+            BaseTime.AddSeconds(6))!;
+        var assignedApproved = store.RecordWorkItemDecision(
+            "org_a",
+            assignedForDecision.WorkItemId,
+            assignedRequest.Decision.DecisionId,
+            DecisionOutcomes.Approved,
+            null,
+            assignedRequest.CurrentWorkItem.UpdatedAt,
+            assignedRequest.CurrentWorkItem.Version,
+            Manager,
+            BaseTime.AddSeconds(7))!.CurrentWorkItem;
+        Assert.Equal(WorkItemStates.InProgress, assignedApproved.Status);
+
+        // Combined create+record also respects assignment: unassigned stays open, assigned starts progress.
+        var unassignedCombined = CreateWorkItem(store, "org_a", "Combined unassigned", BaseTime.AddSeconds(8));
+        var combinedOpen = store.CreateWorkItemDecision(
+            "org_a",
+            unassignedCombined.WorkItemId,
+            "Approve combined?",
+            null,
+            DecisionOutcomes.ChangeRequested,
+            "Add detail",
+            null,
+            null,
+            Owner,
+            BaseTime.AddSeconds(9))!;
+        Assert.Equal(DecisionStatuses.Recorded, combinedOpen.Decision.Status);
+        Assert.Equal(WorkItemStates.Open, combinedOpen.CurrentWorkItem.Status);
+
+        var assignedCombined = CreateWorkItem(store, "org_a", "Combined assigned", BaseTime.AddSeconds(10));
+        store.AssignWorkItem(
+            "org_a",
+            assignedCombined.WorkItemId,
+            WorkItemAssigneeTypes.Person,
+            "user_a",
+            null,
+            null,
+            Manager,
+            BaseTime.AddSeconds(11));
+        var combinedAssigned = store.CreateWorkItemDecision(
+            "org_a",
+            assignedCombined.WorkItemId,
+            "Approve combined assigned?",
+            null,
+            DecisionOutcomes.Approved,
+            null,
+            null,
+            null,
+            Owner,
+            BaseTime.AddSeconds(12))!;
+        Assert.Equal(WorkItemStates.InProgress, combinedAssigned.CurrentWorkItem.Status);
 
         // Recorded decision is immutable and cannot be recorded twice.
         Assert.Throws<OperationsConflictException>(() => store.RecordWorkItemDecision(
@@ -1053,6 +1133,52 @@ public sealed class OperationsWorkTests
             Assert.Equal(HttpStatusCode.OK, cancel.StatusCode);
             using var body = JsonDocument.Parse(await cancel.Content.ReadAsStringAsync());
             Assert.Equal("cancelled", body.RootElement.GetProperty("status").GetString());
+        }
+
+        // Decision approval on an unassigned item returns to open, not in_progress.
+        string unassignedItemId;
+        string unassignedEtag;
+        using (var unassigned = await SendAsync(client, HttpMethod.Post, "/api/operations/work-items",
+                   new { title = "Decision before assignment", operationId },
+                   idempotencyKey: "work-unassigned"))
+        {
+            Assert.Equal(HttpStatusCode.Created, unassigned.StatusCode);
+            unassignedEtag = unassigned.Headers.ETag?.Tag ?? string.Empty;
+            using var body = JsonDocument.Parse(await unassigned.Content.ReadAsStringAsync());
+            unassignedItemId = body.RootElement.GetProperty("workItemId").GetString()!;
+        }
+
+        string unassignedDecisionId;
+        using (var requestDecision = await SendAsync(client, HttpMethod.Post,
+                   $"/api/operations/work-items/{unassignedItemId}/decision",
+                   new { prompt = "Approve before assignment?" },
+                   idempotencyKey: "unassigned-decision-request", ifMatch: unassignedEtag))
+        {
+            Assert.Equal(HttpStatusCode.Created, requestDecision.StatusCode);
+            unassignedEtag = requestDecision.Headers.ETag?.Tag ?? string.Empty;
+            using var body = JsonDocument.Parse(await requestDecision.Content.ReadAsStringAsync());
+            unassignedDecisionId = body.RootElement.GetProperty("decision").GetProperty("decisionId").GetString()!;
+            Assert.Equal("waiting_for_decision", body.RootElement.GetProperty("workItem").GetProperty("status").GetString());
+        }
+
+        using (var approve = await SendAsync(client, HttpMethod.Post,
+                   $"/api/operations/work-items/{unassignedItemId}/decision",
+                   new { decisionId = unassignedDecisionId, outcome = "approved" },
+                   idempotencyKey: "unassigned-decision-record", ifMatch: unassignedEtag))
+        {
+            Assert.Equal(HttpStatusCode.OK, approve.StatusCode);
+            unassignedEtag = approve.Headers.ETag?.Tag ?? string.Empty;
+            using var body = JsonDocument.Parse(await approve.Content.ReadAsStringAsync());
+            Assert.Equal("open", body.RootElement.GetProperty("workItem").GetProperty("status").GetString());
+            Assert.Equal(JsonValueKind.Null, body.RootElement.GetProperty("workItem").GetProperty("assigneeType").ValueKind);
+        }
+
+        using (var invalidProgress = await SendAsync(client, HttpMethod.Post,
+                   $"/api/operations/work-items/{unassignedItemId}/transition",
+                   new { status = "in_progress" },
+                   idempotencyKey: "unassigned-progress", ifMatch: unassignedEtag))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, invalidProgress.StatusCode);
         }
 
         using var auditResponse = await client.GetAsync("/api/audit/events?limit=200");
