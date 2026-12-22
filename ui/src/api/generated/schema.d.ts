@@ -2756,6 +2756,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/operations/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the organization business event log, oldest first */
+        get: operations["listBusinessEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operations/events/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stream organization business events with Last-Event-ID replay */
+        get: operations["streamBusinessEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/operations/timeline": {
         parameters: {
             query?: never;
@@ -5153,6 +5187,23 @@ export interface components {
             requestKey?: string | null;
             reused: boolean;
             link: components["schemas"]["OperationLink"];
+        };
+        BusinessEvent: {
+            /** Format: int64 */
+            sequence: number;
+            eventId: string;
+            eventType: string;
+            subjectType: string;
+            subjectId: string;
+            source: string;
+            correlationId: string | null;
+            payload: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            occurredAt: string;
+            /** Format: date-time */
+            createdAt: string;
         };
         OperationTimelineEntry: {
             /** Format: int64 */
@@ -13620,6 +13671,119 @@ export interface operations {
             };
             /** @description Audit store unavailable. */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+        };
+    };
+    listBusinessEvents: {
+        parameters: {
+            query?: {
+                type?: string;
+                subjectType?: string;
+                subjectId?: string;
+                source?: string;
+                occurredAfter?: string;
+                occurredBefore?: string;
+                limit?: number;
+                /** @description Opaque cursor returned as nextCursor. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Business events. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["BusinessEvent"][];
+                        nextCursor?: string | null;
+                    };
+                };
+            };
+            /** @description Invalid query. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Not permitted. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+        };
+    };
+    streamBusinessEvents: {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor returned as nextCursor. */
+                cursor?: string;
+            };
+            header?: {
+                /** @description Last sequence received by the client. */
+                "Last-Event-ID"?: number;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Server-sent events with event ids equal to the event sequence. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            /** @description Invalid header or query. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Not permitted. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

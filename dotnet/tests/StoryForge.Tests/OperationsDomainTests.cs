@@ -73,7 +73,7 @@ public sealed class OperationsDomainTests
         Assert.Throws<SqliteException>(() => tamperDisabled.ExecuteNonQuery());
 
         store.Initialize();
-        Assert.Equal(6, store.AppliedMigrations().Count);
+        Assert.Equal(7, store.AppliedMigrations().Count);
         Assert.Equal(
             "operations_teams_queues_work_items",
             store.AppliedMigrations()[2].Name);
@@ -83,6 +83,9 @@ public sealed class OperationsDomainTests
         Assert.Equal(
             "operations_resource_links_and_versions",
             store.AppliedMigrations()[4].Name);
+        Assert.Equal(
+            "operations_business_events",
+            store.AppliedMigrations()[6].Name);
     }
 
     [Fact]
@@ -722,6 +725,8 @@ public sealed class OperationsDomainTests
                      "/api/operations/{operationId}/runs",
                      "/api/operations/{operationId}/evidence",
                      "/api/operations/timeline",
+                     "/api/operations/events",
+                     "/api/operations/events/stream",
                      "/api/operations/today",
                      "/api/operations/overdue",
                      "/api/operations/decisions",
@@ -796,6 +801,7 @@ public sealed class OperationsDomainTests
                      "ArtifactEvidenceResponse",
                      "WorkItemRunRequest",
                      "OperationTimelineEntry",
+                     "BusinessEvent",
                      "OperationTimelineLink",
                      "TodayView",
                      "OverdueView",

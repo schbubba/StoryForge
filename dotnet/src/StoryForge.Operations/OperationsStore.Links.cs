@@ -204,7 +204,9 @@ public sealed partial class OperationsStore
                     actor,
                     "operation.link.created",
                     metadata,
-                    now);
+                    now,
+                    businessSubjectType: sourceType,
+                    businessSubjectId: sourceId);
             }
 
             transaction.Commit();
@@ -440,7 +442,9 @@ public sealed partial class OperationsStore
                     actor,
                     "operation.link.removed",
                     metadata,
-                    now);
+                    now,
+                    businessSubjectType: link.SourceType,
+                    businessSubjectId: link.SourceId);
             }
 
             transaction.Commit();

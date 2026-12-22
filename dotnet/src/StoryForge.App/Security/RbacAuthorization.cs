@@ -294,6 +294,8 @@ internal static class RbacRoutePolicy
             RbacPermissions.OperationsRead);
         Any("GET", "/api/operations/{operationId}/evidence",
             RbacPermissions.OperationsRead);
+        Any("GET", "/api/operations/events", RbacPermissions.OperationsRead);
+        Any("GET", "/api/operations/events/stream", RbacPermissions.OperationsRead);
         Any("GET", "/api/operations/timeline", RbacPermissions.OperationsRead);
         Any("GET", "/api/operations/today", RbacPermissions.OperationsRead);
         Any("GET", "/api/operations/overdue", RbacPermissions.OperationsRead);

@@ -637,7 +637,9 @@ public sealed partial class OperationsStore
                         actor,
                         "operation.run.dispatched",
                         metadata,
-                        now);
+                        now,
+                        businessSubjectType: "operation",
+                        businessSubjectId: operationId);
                 }
             }
 
@@ -710,6 +712,42 @@ public sealed partial class OperationsStore
                 update.ExecuteNonQuery();
             }
 
+            var failurePayload = new Dictionary<string, object?>
+            {
+                ["outboxId"] = current.OutboxId,
+                ["sourceType"] = current.SourceType,
+                ["sourceId"] = current.SourceId,
+                ["requestKey"] = current.RequestKey,
+                ["projectId"] = current.ProjectId,
+                ["workflowId"] = current.WorkflowId,
+                ["workflowVersion"] = current.WorkflowVersion,
+                ["attempts"] = current.Attempts,
+                ["final"] = final,
+                ["reasonCode"] = retryable ? "retryable_failure" : "dispatch_failed",
+            };
+            if (current.OperationId is not null)
+            {
+                failurePayload["operationId"] = current.OperationId;
+            }
+
+            if (current.WorkItemId is not null)
+            {
+                failurePayload["workItemId"] = current.WorkItemId;
+            }
+
+            InsertBusinessEvent(
+                connection,
+                transaction,
+                organizationId,
+                "outbox.dispatch.failed",
+                current.SourceType,
+                current.SourceId,
+                BusinessEventSources.System,
+                current.RequestKey,
+                $"outbox:{outboxId}:failed:{current.Attempts}",
+                JsonSerializer.Serialize(failurePayload, OperationsJson.Options),
+                now);
+
             var updated = current with
             {
                 Status = final ? OperationsOutboxStatuses.Failed : OperationsOutboxStatuses.Pending,
@@ -781,6 +819,17 @@ public sealed partial class OperationsStore
 
             if (inserted == 0)
             {
+                if (BusinessEventTypes.IsValid(eventType))
+                {
+                    CountBusinessEventDuplicateIfExists(
+                        connection,
+                        transaction,
+                        organizationId,
+                        $"run:{runId}:{runSequence}",
+                        eventType,
+                        now);
+                }
+
                 var existing = ReadRunState(connection, transaction, organizationId, runId);
                 transaction.Commit();
                 return new RunObservationResult(false, existing);
@@ -799,6 +848,8 @@ public sealed partial class OperationsStore
             var links = ReadRunLinks(connection, transaction, organizationId, runId);
             var correlation = ReadRunCorrelation(connection, transaction, organizationId, runId);
             var actor = new OperationsActor("service", "run-observer");
+            var businessPayload = BuildRunEventPayload(
+                eventType, runSequence, cleanStatus, cleanWaiting, correlation);
             foreach (var link in links)
             {
                 var metadata = new Dictionary<string, object?>
@@ -834,6 +885,23 @@ public sealed partial class OperationsStore
                     actor,
                     eventType,
                     metadata,
+                    now,
+                    writeBusinessEvent: false);
+            }
+
+            if (links.Count > 0 && BusinessEventTypes.IsValid(eventType))
+            {
+                InsertBusinessEvent(
+                    connection,
+                    transaction,
+                    organizationId,
+                    eventType,
+                    "run",
+                    runId,
+                    BusinessEventSources.Run,
+                    correlation.RequestKey,
+                    $"run:{runId}:{runSequence}",
+                    JsonSerializer.Serialize(businessPayload, OperationsJson.Options),
                     now);
             }
 
@@ -891,6 +959,8 @@ public sealed partial class OperationsStore
             var links = ReadRunLinks(connection, transaction, organizationId, runId);
             var correlation = ReadRunCorrelation(connection, transaction, organizationId, runId);
             var actor = new OperationsActor("service", "run-observer");
+            var businessPayload = BuildRunEventPayload(
+                "run.reconciled", lastSequence, cleanStatus, cleanWaiting, correlation);
             foreach (var link in links)
             {
                 var metadata = new Dictionary<string, object?>
@@ -926,6 +996,23 @@ public sealed partial class OperationsStore
                     actor,
                     "run.reconciled",
                     metadata,
+                    observedAt,
+                    writeBusinessEvent: false);
+            }
+
+            if (links.Count > 0)
+            {
+                InsertBusinessEvent(
+                    connection,
+                    transaction,
+                    organizationId,
+                    "run.reconciled",
+                    "run",
+                    runId,
+                    BusinessEventSources.Run,
+                    correlation.RequestKey,
+                    $"run:{runId}:reconcile:{lastSequence}",
+                    JsonSerializer.Serialize(businessPayload, OperationsJson.Options),
                     observedAt);
             }
 
@@ -1256,7 +1343,31 @@ public sealed partial class OperationsStore
                 actor,
                 observation.EventType,
                 metadata,
-                observation.ObservedAt > now ? now : observation.ObservedAt);
+                observation.ObservedAt > now ? now : observation.ObservedAt,
+                writeBusinessEvent: false);
+            if (BusinessEventTypes.IsValid(observation.EventType))
+            {
+                InsertBusinessEvent(
+                    connection,
+                    transaction,
+                    organizationId,
+                    observation.EventType,
+                    "run",
+                    link.TargetId,
+                    BusinessEventSources.Run,
+                    correlation.RequestKey,
+                    $"run:{link.TargetId}:{observation.Sequence}",
+                    JsonSerializer.Serialize(
+                        BuildRunEventPayload(
+                            observation.EventType,
+                            observation.Sequence,
+                            observation.Status,
+                            observation.WaitingStepId,
+                            correlation),
+                        OperationsJson.Options),
+                    observation.ObservedAt > now ? now : observation.ObservedAt,
+                    countDuplicates: false);
+            }
         }
     }
 
@@ -1281,6 +1392,32 @@ public sealed partial class OperationsStore
         return reader.Read()
             ? (reader.GetString(0), reader.GetString(1))
             : (null, null);
+    }
+
+    private static Dictionary<string, object?> BuildRunEventPayload(
+        string eventType,
+        long runSequence,
+        string? status,
+        string? waitingStepId,
+        (string? RequestKey, string? OutboxId) correlation)
+    {
+        var payload = new Dictionary<string, object?>
+        {
+            ["eventType"] = eventType,
+            ["runSequence"] = runSequence,
+        };
+        if (status is not null)
+        {
+            payload["status"] = status;
+        }
+
+        if (waitingStepId is not null)
+        {
+            payload["waitingStepId"] = waitingStepId;
+        }
+
+        AddRunCorrelation(payload, correlation);
+        return payload;
     }
 
     private static void AddRunCorrelation(

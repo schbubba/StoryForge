@@ -29,6 +29,8 @@ public static class OperationsIds
 
     public static string NewRunInbox() => New("rinbox");
 
+    public static string NewBusinessEvent() => New("evt");
+
     private static string New(string prefix) =>
         $"{prefix}_{Guid.NewGuid():N}";
 }

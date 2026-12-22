@@ -44,6 +44,7 @@ internal static partial class OperationsEndpoints
         MapCommitments(group, store, rbac, auditRecorder);
         MapWork(group, store, rbac, auditRecorder);
         MapViews(group, store, rbac);
+        MapEvents(group, store, rbac);
         MapLinks(group, store, rbac, auditRecorder, resolver);
         MapEvidence(group, store, rbac, resolver);
         MapWorkItemRuns(group, store, rbac, auditRecorder, outboxDispatcher);
