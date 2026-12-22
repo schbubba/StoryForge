@@ -1,9 +1,9 @@
 # Business operations layer — Phase 0 decisions
 
-Status: **approved Phase 0 decision record**. Date: 2026-12-22.
+Status: **approved Phase 0 decision record** and **approved Phase 3 gate decisions**. Date: 2026-12-22.
 Design: [business-operations-layer.md](business-operations-layer.md).
-Tracking: M12 milestone, decision gate issue #897.
-Repository baseline checked: `origin/main` at `f12e55e`.
+Tracking: M12 milestone, Phase 0 decision gate issue #897 and Phase 3 gate issue #922.
+Repository baseline checked: `origin/main` at `f12e55e` for Phase 0, and `origin/main` at `15f63fa` for the Phase 3 gate.
 
 This record closes the Phase 0 decision gate for the business operations layer.
 It records architectural directions only. It adds no runtime code, database
@@ -15,7 +15,8 @@ behavior and later-phase proposals.
 
 - **Existing:** already implemented by StoryForge today.
 - **Approved:** accepted as an architectural direction for implementation.
-  Approval is not permission to implement Phases 3–7 in M12.
+  Phase 3 is approved by the Phase 3 gate below but is not implemented until its
+  build slices. Approval is not permission to implement Phases 4–7 in M12.
 - **Proposed later-phase:** described in the design for a later phase, not built
   and not approved for immediate implementation.
 - **Phase-gate review:** the direction is accepted, but implementation must be
@@ -39,7 +40,9 @@ behavior and later-phase proposals.
 | 12 | Teams and queues | Teams are organization-owned groups of human users for routing and assignment. Queues are organization-owned routing destinations and shared work views. Work items may be assigned to a person, team or queue. Membership never grants RBAC authority. | Phase 1 |
 | 13 | Definitions and sample data | API writes and lifecycle; read-only UI. Keep professional-services samples in a versioned repository sample location, explicitly importable, with no automatic seeding of new organizations. | Phase 1 |
 | 14 | Pilot | Professional-services client intake with operation type `engagement` and record types `client`, `engagement`, `engagement_intake`, `statement_of_work`. Phase 1 and Phase 2 exit proofs are listed below. | Phase 1 and Phase 2 |
-| 15 | Later-phase directions | Accept the listed directions with review before each respective phase. These are directions, not authorization to implement Phases 3–7 in M12. | Phase-gate review before Phases 3–7 and later |
+| 15 | Later-phase directions | Accept the listed directions with review before each respective phase. Phase 3 decisions are settled in the Phase 3 gate below; Phases 4–7 still require gate review. | Phase 3 gate complete; phase-gate review before Phases 4–7 and later |
+
+The [Phase 3 gate decisions](#phase-3-gate-decisions-approved-2026-12-22) at the end of this record settle the Phase 3 review points from decision 15 and open item 8. They do not change decisions 1-15 or approve Phases 4-7.
 
 ## 1. Subsystem boundary
 
@@ -262,8 +265,10 @@ integrations or resource scheduling. Those belong to later phases.
 ## 15. Later-phase architectural directions
 
 **Approved with phase-gate reviews.** Record these directions now and require
-review before implementation in each respective phase. They are architectural
-directions, not authorization to implement Phases 3–7 in M12.
+review before implementation in each respective phase. The Phase 3 decisions
+are settled in the phase-gate section below; Phases 4–7 still require their
+gate reviews. These are architectural directions, not authorization to
+implement Phases 4–7 in M12.
 
 | Direction | Approved direction | Review before implementation |
 | --- | --- | --- |
@@ -291,14 +296,14 @@ The former 21 unresolved questions map to the approved decisions as follows:
 | 4 Record type definition format | 4 |
 | 5 Commitments | 5 |
 | 6 Agent write authority | 6 |
-| 7 Rule automation execution identity | 15 |
-| 8 Rule condition/action model | 15 |
-| 9 Workflow scheduling | 15 |
-| 10 Time zone and holiday source | 15; holiday dataset remains an open item |
+| 7 Rule automation execution identity | 15; settled in the Phase 3 gate |
+| 8 Rule condition/action model | 15; settled in the Phase 3 gate |
+| 9 Workflow scheduling | 15; settled in the Phase 3 gate |
+| 10 Time zone and holiday source | 15; Phase 3 trigger zones settled; holiday dataset remains an open item |
 | 11 Reservation conflict storage | 15; fixed-slot optimization remains an open item |
 | 12 Inbound integration hosting | 15 |
 | 13 Organization-scoped connections | 15; details remain an open item |
-| 14 Notification delivery | 15 |
+| 14 Notification delivery | 15; Phase 3 emission boundary settled; delivery remains Phase 6 |
 | 15 Outbound webhooks/API | 15; deferred |
 | 16 Standalone decisions vs workflow approvals | 7 |
 | 17 Operational visibility computation | Open item 2 (deferred) |
@@ -337,16 +342,466 @@ not treat them as already decided.
    decision 6. Any future scope needs a separate security review; existing
    `agent` and service-identity scopes must not be widened implicitly.
 8. **Exact rule action catalogue and inbound adapter contracts.** Direction is
-   approved under decision 15; details require review before Phase 3 and
-   Phase 6 implementation.
+   approved under decision 15. The Phase 3 rule action catalogue, operator set,
+   event model and audit contract are settled in the Phase 3 gate decisions
+   below. Exact inbound adapter contracts still require review before Phase 6
+   implementation.
 
-## Impact on existing design sections and M12 issues
+## Impact of the Phase 0 decisions on existing design sections and M12 issues
 
-The approved decisions settle the former Phase 0 questions in the design
-document and M12 issue descriptions. The design document's section 11.3 now
-records resolved decisions and later-phase reviews. The design's labels keep
-existing behavior, approved directions, later-phase proposals and phase-gate
-reviews separate.
+The approved Phase 0 decisions settle the former Phase 0 questions in the
+design document and M12 issue descriptions. The design document's section 11.3
+now records resolved decisions and later-phase reviews. The Phase 3 gate
+decisions below update the Phase 3 design status, permissions, audit contract
+and build-issue scope. The design's labels keep existing behavior, approved
+directions, later-phase proposals and phase-gate reviews separate.
 
 No runtime, database schema, migration, API, UI, permission, audit, workflow
 package or later-phase implementation is changed by this decision record.
+
+## Phase 3 gate decisions (approved 2026-12-22)
+
+**Status:** approved Phase 3 gate decisions for M12 issue #922. They record
+architecture and contracts only. They do not add runtime code, schema
+migrations, routes, UI, permissions, audit code or workflow packages. Baseline
+checked: `origin/main` at `15f63fa`.
+
+These decisions settle the Phase 3 review points in decision 15 and open item 8
+for the scope of Phase 3. Design references: §§4.4-4.5, 5.3, 6.2, 6.4, 7.2-7.3,
+7.5, 8.2-8.4 and 10 Phase 3.
+
+### Phase 3 boundary
+
+- Phase 3 builds on `operations.db`, the Phase 2 outbox and durable request key,
+  the existing run observer/reconciler, the audit boundary and the diagnostics
+  boundary. It adds no second execution engine. The conductor has no dependency
+  on `StoryForge.Operations`.
+- Included: append-only business event log, Events API and SSE, rule and trigger
+  definitions with versions and dry-run test, organization automation service
+  identity, event-triggered rule runs and closed actions, durable time triggers,
+  host timer loop with claims/leases/catch-up, failure exceptions, diagnostics
+  and a minimal rules/failures UI.
+- Not included: inbound integrations, notification delivery, outbound
+  integrations, external URLs/webhooks, arbitrary tools or scripts, package-level
+  workflow schedules, resource reservations (including the reservation-request
+  rule action, which belongs to the Phase 5 gate), calendars, holidays,
+  business-hour calculations and full Phase 7 UI.
+
+### 1. Automation service identity
+
+- **Designation.** Each organization has at most one designated automation
+  service identity in `operations.db`. It references an existing organization
+  service identity from `app.db`; the operations store never creates or edits
+  identity rows. A human Owner or Administrator with both
+  `operations.rules.manage` and `organization.service_identities.manage`
+  designates or clears the identity. P3.2 reserves and validates the rule
+  version's identity reference field; P3.3 adds designation management and
+  enforces that a rule cannot be enabled or evaluated without a designated
+  active identity and a matching pinned reference. Enabling also requires the
+  identity's roles to stay sufficient. The identity is used only by rule
+  evaluation and keeps its existing organization roles. Changing the
+  designation is mandatory-audited as `automation.identity.changed`.
+- **Least privilege.** The identity may hold built-in organization roles needed
+  by its actions (`viewer`, `contributor`, `manager`) and optional project roles
+  for a project-run action. `owner` and `administrator` roles are rejected for
+  the automation identity. It cannot receive `operations.rules.manage`,
+  `operations.definitions.manage`, `operations.decision.review`,
+  `approval.review`, organization lifecycle or membership permissions, service
+  identity or agent management, connection management, `audit.*`,
+  `installation.*` or `auth.manage`. A built-in role can carry a human-only
+  permission; the human-only guard still blocks that permission for the
+  automation identity. Token scopes, if a token is issued, stay limited to
+  `read` and `run`; no `approve`, `admin` or audit scope is allowed. Internal
+  rule evaluation uses the identity record and its role snapshot; it needs no
+  bearer token.
+- **Human-only guard.** Rule and trigger create, edit, validate, enable, disable,
+  test, retry and identity changes are human-only. The route policy and service
+  checks reject non-human actors even if a role assignment or token scope would
+  otherwise allow a permission. Standalone decisions and run approvals stay
+  human-only; a rule has no action that approves or creates those decisions.
+- **Pinning.** A published rule version records the automation identity id it
+  runs as. Changing the organization designation does not rewrite published
+  versions; a human publishes a new rule version to use the new identity. If the
+  recorded identity is disabled, removed or lacks a required permission, the
+  rule run fails visibly and never falls back to the editor or another identity.
+  The audit actor for execution events is the automation identity type
+  `service`; delegation records the rule id and version, rule run id and source
+  trigger or event. The human editor is not the execution actor.
+
+### 2. Business event model
+
+- **Storage.** Add an append-only, organization-scoped `business_events` table
+  family in `operations.db` with additive idempotent migration. Each row has an
+  opaque `evt_` id, store-assigned `sequence` (a monotonically increasing
+  integer that is never reused; it defines append order and keyset pagination
+  within an organization), stable dotted `event_type`, `subject_type`,
+  `subject_id`, `source`, optional `correlation_id`, `event_key` unique per
+  organization, a small safe `payload_json`, `occurred_at` and `created_at`.
+  Rows are immutable. The table has a unique constraint on
+  `(organization_id, event_key)` and indexes `(organization_id, sequence)`,
+  `(organization_id, event_type, sequence)` and
+  `(organization_id, subject_type, subject_id, sequence)`. The Events API
+  cursor is an opaque encoding of the last returned `sequence`.
+- **Event keys.** The unique key is chosen by the producer:
+  - internal command event: `cmd:<commandId>:<eventIndex>:<eventType>`, where
+    `commandId` is the stored idempotency key or a generated command id written
+    in the same transaction and `eventIndex` starts at 0 for commands that
+    write more than one event;
+  - run observation event: `run:<runId>:<runSequence>` from the existing run
+    inbox/link sequence;
+  - rule-produced event (except `notification.requested`):
+    `rule:<ruleRunId>:<actionIndex>:<eventType>`;
+  - `notification.requested`: `notification:<subjectType>:<subjectId>:<conditionKey>`;
+  - time trigger event: `trigger:<triggerId>:<scheduledFor>:<eventType>`, with
+    `scheduledFor` in canonical UTC;
+  - integration event (Phase 6): the verified provider event id.
+  A duplicate key in the same organization is discarded and increments a
+  duplicate counter for diagnostics; it never inserts a second row. The rule
+  run input key is `trigger_or_event_key`: a business event's `event_key` for
+  event triggers, or `trigger:<triggerId>:<scheduledFor>` for time triggers.
+- **Safe payload.** `payload_json` is a JSON object of at most 4096 serialized
+  bytes, depth 2, 24 keys, 16 array items and 256 characters per string. Values
+  are opaque ids, type keys, state names, version numbers, timestamps, counts,
+  relation names and safe reason or outcome codes. Personal fields, free text,
+  prompts, secrets, tokens and artifact content are rejected or never written.
+  Oversized or invalid payloads fail validation before the transaction commits.
+- **Approved Phase 3 event types.** These stable dotted types form the initial
+  registry and cover the existing Phase 1/2 timeline vocabulary. Adding a type
+  requires a contract update; rule action targets and payload mappings use only
+  registered types.
+  - Operations and records: `operation.created`, `operation.updated`,
+    `operation.state_changed`, `operation.closed`, `operation.cancelled`,
+    `operation.link.created`, `operation.link.removed`, `record.created`,
+    `record.updated`.
+  - Parties, teams and queues: `party.created`, `party.updated`,
+    `team.created`, `team.updated`, `team.disabled`, `queue.created`,
+    `queue.updated`, `queue.disabled`.
+  - Commitments: `commitment.created`, `commitment.due_changed`,
+    `commitment.fulfilled`, `commitment.cancelled`.
+  - Work items and decisions: `work_item.created`, `work_item.updated`,
+    `work_item.status_changed`, `work_item.assigned`, `work_item.reassigned`,
+    `work_item.completed`, `work_item.cancelled`,
+    `work_item.dependency_added`, `work_item.dependency_removed`,
+    `work_item.decision_requested`, `decision.recorded`.
+  - Run bridge: `work_item.run_requested`, `work_item.run_dispatched`,
+    `operation.run.requested`, `operation.run.dispatched`,
+    `outbox.dispatch.failed`, `run.queued`, `run.started`,
+    `run.waiting_for_approval`, `run.succeeded`, `run.failed`, `run.cancelled`,
+    `run.resumed`, `run.changes_requested`, `run.retry_requested`,
+    `run.resume_requested`, `run.reconciled`.
+  - Automation: `trigger.fired`, `trigger.slot_skipped`, `trigger.failed`,
+    `rule.run.failed`, `notification.requested`.
+- **Producers and mappings.** Existing Phase 1 commands write the same
+  `event_type` as their timeline entry in the same transaction as the business
+  change, timeline entry and outbox rows (for example `work_item.updated`,
+  `work_item.status_changed`, `work_item.dependency_added`,
+  `commitment.due_changed`, `team.created`, `queue.created`,
+  `operation.state_changed`, `operation.link.created`). `record.transition`
+  maps to `record.updated`; there is no separate `record.transitioned` event.
+  Run request writes `work_item.run_requested` for a work-item target or
+  `operation.run.requested` for an operation target; dispatch writes
+  `work_item.run_dispatched` and/or `operation.run.dispatched`; outbox failure
+  writes `outbox.dispatch.failed`; observed run transitions write the matching
+  `run.*` event and reconciliation writes `run.reconciled`, all in the same
+  transaction as the inbox/link state update. `operation.run.requested`,
+  `operation.run.dispatched` and `outbox.dispatch.failed` are business events
+  and also keep their existing audit event names. Rule actions write
+  their event in the rule action transaction. The Events API reads only; rule
+  evaluation runs asynchronously after events commit. `trigger.slot_skipped`
+  records skipped slots with a safe count and first/last skipped instants (§4);
+  `trigger.fired` records a fired slot; `trigger.failed` records a trigger
+  failure visible in the rule and trigger views.
+
+### 3. Closed rule model
+
+- **Rule versions.** A rule has an opaque `rule_` id, organization, owner,
+  status (`enabled` or `disabled`) and immutable versions numbered from 1. A
+  version stores one immutable trigger definition, at most 16 conditions, at
+  most 8 actions, the automation identity id and a closed schema/catalogue
+  version. The trigger definition owns kind, event filter, schedule or time
+  condition and IANA zone. The durable trigger row in §4 owns only runtime
+  state and operational settings. Edits create a new immutable version.
+  Published versions never change. Disabled rules stop evaluating; enabling,
+  disabling, validating and dry-run testing require `operations.rules.manage`;
+  reading rule internals requires `operations.rules.read`.
+- **Triggers.** One trigger exists per rule version.
+  - Event trigger: exact `eventType` filter, optional exact `source` and optional
+    exact `subjectType`. No wildcard, regex or payload condition in the trigger
+    filter.
+  - Time trigger: one of (a) a fixed instant in UTC, (b) a repeat rule of either
+    a fixed interval (minimum 60 seconds) or a weekly local-time schedule
+    (weekday set and local `HH:mm` with an explicit IANA time zone), or (c) an
+    offset before or after a referenced time. Allowed references are
+    `commitment.due_at`, `commitment.service_window_start`,
+    `commitment.service_window_end` and `work_item.due_at`; Phase 5 may add
+    reservation start and end. An offset is a signed duration from 1 second to
+    365 days. The referenced instant is resolved from current state at
+    evaluation; if it is missing, changed or no longer valid, the pending slot
+    is cancelled or superseded and the result stays visible.
+  - Recurring local schedules use the explicit IANA zone and the DST policy in
+    §8.1: a nonexistent local time resolves to the next valid instant within
+    the same window, or the window starts at its first valid instant; a repeated
+    local time resolves to the first occurrence unless the definition says the
+    second. The server operating-system time zone is never used.
+  - Workflow scheduling is only a rule action that requests a workflow run.
+    Package-level schedule metadata remains deferred.
+- **Conditions.** Conditions are a flat AND list, evaluated in order against
+  current state. Comparison operands are a literal scalar/list or a declared
+  field path. Supported operators are the closed set `==`, `!=`, `<`, `<=`,
+  `>`, `>=`, `contains`, `in`, `is empty` and `within business hours`.
+  `within business hours` is reserved for Phase 4 and is rejected at validation
+  until a governing calendar exists. Literal lists are bounded to 64 scalars.
+  Comparisons are type-checked: numbers compare numerically, UTC timestamps
+  compare by instant, strings compare ordinally, `contains` works on a string
+  substring or list membership, `in` tests field membership in a literal list,
+  and `is empty` is true for missing, null, empty string or empty list. All
+  comparisons on missing values are false except `is empty`. No arithmetic,
+  functions, nesting, loops, regex, scripts or dynamic field access are allowed.
+- **Declared paths.** Paths come from a fixed allowlist: event fields
+  (`event.type`, `event.source`, `event.subject.type`, `event.subject.id`,
+  `event.correlationId`, and approved payload keys), kernel fields of the linked
+  subject or operation, work item, commitment, decision, or record; and
+  `evaluation.now` in UTC. Record paths are limited to declared fields that are
+  not sensitivity-tagged `personal` or `financial`. Reservation and calendar
+  paths are rejected until Phase 5 and Phase 4. Every path records the state
+  time read in the rule run.
+- **Closed action catalogue (Phase 3, version 1).** Each action has a stable
+  kind, a declared target, bounded field mappings from declared paths or
+  literals, and target validation using the existing operations services.
+  - `work_item.create`: create a work item, linked to the event subject operation
+    when present; fields are validated against the existing create-work-item
+    rules and completion criteria.
+  - `work_item.update`: update declared mutable work-item fields; no direct
+    state or approval field.
+  - `work_item.transition`: move a work item through an allowed non-terminal
+    transition under the automation identity using `TransitionWorkItem`;
+    completion and cancellation stay explicit methods and are not transition
+    action targets in v1. It cannot enter `waiting_for_decision`, record a
+    decision, or bypass a dependency.
+  - `work_item.assign`: assign to an active organization person, team or queue
+    permitted by Phase 1; agents and service identities are not assignable.
+  - `work_item.set_priority` and `work_item.set_due`: set validated priority or
+    UTC due time.
+  - `operation.transition`: move an operation through an allowed transition in
+    its type definition, with the same state validation as the API.
+  - `record.update` and `record.transition`: update declared safe fields or move
+    a record through an allowed transition in its published type definition;
+    both map to the existing `record.updated` event.
+  - `commitment.create`, `commitment.change_due`, `commitment.fulfill` and
+    `commitment.cancel`: use the existing commitment validation and state rules;
+    they map to `commitment.created`, `commitment.due_changed`,
+    `commitment.fulfilled` and `commitment.cancelled`.
+  - `event.emit`: emit an event from the closed rule-emittable registry. In
+    Phase 3 the only allowed type is `notification.requested`, with a bounded
+    safe payload; no delivery occurs.
+  - `workflow.run.request`: request a visible published workflow package and
+    exact version with typed input mappings from declared paths or literals.
+    Project id is a fixed/mapped visible project. The request goes through the
+    existing outbox and durable request key, and the target project must grant
+    `workflow.execute` to the automation identity.
+  - Side-effect mappings: each action writes the matching existing business
+    event type for its target (`work_item.created`, `work_item.updated`,
+    `work_item.status_changed`, `work_item.assigned`/`reassigned`,
+    `operation.state_changed`, `record.updated`, commitment events, or
+    `work_item.run_requested`/`operation.run.requested` for a run request);
+    `event.emit` writes `notification.requested`.
+  - Escalation is composed from these primitives in one rule version: for
+    example set priority, create an exception work item, request a workflow run
+    and emit a notification event. There is no privileged escalation primitive
+    and no partial success: all actions commit in one transaction or none do.
+  - Deferred actions: `reservation.request` belongs to Phase 5 gate/implementation
+    (`P5.0`/`P5.3`); creating standalone decision or approval requests is not
+    allowed in Phase 3 because decisions remain human-only; outbound integration
+    calls belong to Phase 6; arbitrary `emit` types are rejected.
+- **Validation and dry-run.** Validation checks schema, trigger shape, operator
+  and path allowlists, action catalogue membership, target shape, field mapping
+  types, limits, workflow visibility and exact version, and identity
+  eligibility. Invalid rules fail with Problem Details and stable codes. The
+  dry-run test endpoint evaluates a version against a sample event in read-only
+  mode and reports matched conditions and planned actions with no side effects,
+  no event, no timeline entry and no outbox row. Rule actions never run inside
+  an API write transaction; event evaluation is asynchronous after commit.
+
+### 4. Time trigger runtime
+
+- **Ownership.** The pinned rule version owns the immutable trigger definition:
+  kind (`event` or `time`), event filter, time condition (fixed instant,
+  interval or weekly local schedule with explicit IANA zone, or relative offset)
+  and allowed reference. The durable trigger row owns runtime fields and
+  operational settings only: opaque `trg_` id, organization, rule id and version
+  pin, enabled flag (mirrors rule status), `next_due_at` in UTC, `last_fired_at`,
+  catch-up policy (`latest` default, `skip`, bounded `all`), `catch_up_limit`
+  (1-100), retry policy (max attempts 1-10, default 3; base backoff 5 seconds
+  with exponential growth capped at 300 seconds), owner, state, `claimed_by`,
+  `claimed_at`, `claimed_scheduled_for`, `lease_token`, `lease_expires_at`,
+  attempt count, last safe failure code and last skipped summary. Event triggers
+  have no `next_due_at`. A trigger definition change requires a new rule version
+  and emits `rule.published`; runtime setting changes emit `trigger.changed`;
+  rule enable/disable emits `rule.enabled`/`rule.disabled` and updates the
+  trigger enabled flag in the same transaction.
+- **States and fencing.** Time states are `scheduled` (enabled, waiting for
+  `next_due_at`), `due` (claimed for evaluation), `running` (rule evaluation in
+  progress), `succeeded` (one-shot trigger finished; a recurring trigger returns
+  to `scheduled` with its last outcome succeeded), `failed` (retry exhausted or
+  manual retry needed), `disabled` and `cancelled`. The claim transaction writes
+  a new unique `lease_token`, `claimed_by`, `claimed_at`,
+  `claimed_scheduled_for`, `status=due` and `lease_expires_at` (default 30
+  seconds). The worker moves `due` to `running` only while its token matches and
+  the lease is unexpired. The action transaction that commits rule effects
+  compares the token and lease in the same transaction; a missing, expired or
+  replaced token aborts with `stale_claim` and commits no side effect. Lease
+  renewal extends expiry only for the same token before it expires. Reclaim
+  after expiry rotates the token, so an old worker can never commit after
+  reclaim.
+- **Timer loop.** The host starts the loop once at startup and then on a
+  configurable interval, default 15 seconds and valid range 5-60 seconds. It
+  reads enabled rows with `next_due_at <= now` in `(next_due_at, organization_id)`
+  order and claims a bounded batch (default 20) in one immediate transaction
+  using the claim state above. A second tick or stale process cannot claim a
+  live lease. No process-memory timer or `Task.Delay` is the source of truth.
+  The claim stores `claimed_scheduled_for` and computes the next due instant
+  before evaluation, so a crash cannot loop forever on the same slot. The unique
+  fire key `(trigger_id, scheduled_for)` prevents duplicate firing. An expired
+  lease reclaims the same claimed slot to finish it once. Evaluating a late slot
+  uses its original due time and current state.
+- **Catch-up and missed slots.** While the host is down, the stored policy
+  controls missed slots. `latest` evaluates only the most recent missed slot
+  once and then schedules the next future slot; older missed slots are recorded
+  as skipped. `skip` evaluates no missed slot; bounded `all` evaluates up to
+  `catch_up_limit` missed slots oldest first and records any excess as skipped.
+  The platform never runs unbounded catch-up. `trigger.slot_skipped` is the
+  authoritative skipped-slot record: one bounded event per missed-slot
+  resolution, not one per missed slot, with
+  `trigger:<triggerId>:<scheduledFor>:trigger.slot_skipped` where
+  `scheduledFor` is the last skipped slot, and safe payload keys `policy`,
+  `skippedCount`, `firstSkippedFor` and `lastSkippedFor`. Trigger history,
+  diagnostics and the failures view link to this event; no competing per-slot
+  audit/diagnostic line is written.
+- **Evaluation and retry.** A time trigger evaluates its rule through the same
+  rule engine as event triggers. A workflow run is never executed inline; a
+  rule action requests it through the outbox. A failed trigger or rule run marks
+  the trigger and rule run failed, records a diagnostic occurrence and creates
+  one exception work item per failed run key. Retry is bounded per trigger with
+  backoff or manual retry when the failure is safe. Since all rule action
+  effects commit atomically or roll back, a failed run has no partial effects;
+  retries reuse the deterministic rule run and fire keys and cannot create
+  duplicate work items, events or runs. Outbox retry remains the existing
+  outbox dispatcher's responsibility.
+- **Rule run records.** Add `rule_runs` and `rule_run_actions` with opaque
+  `rrun_` and `ract_` ids, claim owner, `lease_token` and expiry, input event or
+  trigger id, rule id and version, `trigger_or_event_key`, state read time,
+  status (`pending`, `running`, `succeeded`, `not_matched`, `failed`), outcome,
+  safe action results, attempt count and safe failure code.
+  `trigger_or_event_key` is the event `event_key` for event triggers or
+  `trigger:<triggerId>:<scheduledFor>` (canonical UTC) for time triggers. A rule
+  run is unique by `(rule_version, trigger_or_event_key)`. An expired running
+  claim is reclaimed by the recovery pass only after rotating the lease token;
+  replay returns the existing run and never repeats a committed effect. A
+  retried failed run reuses the same rule run identity and attempt counter. The
+  rule run records the state time it read and the automation identity id.
+
+### 5. Phase 3 permissions and role placement
+
+Add only these two permissions in Phase 3 to the central RBAC policy, permission
+catalog and default-deny route map. Credential scopes remain a separate
+narrowing gate.
+
+| Permission | Meaning | Built-in roles | Scope and constraints |
+| --- | --- | --- | --- |
+| `operations.rules.read` | Read rules, versions, triggers, rule runs, action results and failures. | Manager, Administrator, Owner | Organization scope, human-only. Not granted to Viewer or Contributor, agents or service tokens. The route and service reject non-human actors even if a role or scope would allow it. |
+| `operations.rules.manage` | Create, version, validate, test, enable, disable, retry and change trigger or automation identity settings. | Administrator, Owner | Organization scope, human-only. Never granted to a service identity or agent. The route and service reject non-human actors even if a role or scope would allow it. |
+
+The existing `operations.read` permission continues to cover business events and
+ordinary operations reads. Rule reads and management are both human-only; an
+agent or service token cannot read rule internals unless a future decision
+changes this. Rule management never grants the automation identity extra
+permissions, and an identity's roles never let it manage rules or definitions.
+
+### 6. Phase 3 audit contract
+
+All Phase 3 events use the existing `storyforge.audit/v1` `operations`
+category and hash chain. Mandatory events follow audit preflight and durable
+spool/rollback behavior: a consequential mutation or action side effect must
+not commit if its mandatory audit event cannot be durably recorded. Optional
+events never block a response. Safe metadata is limited to identifiers, type
+keys, versions, state names, counts, relation names, changed-field names,
+outcomes and reason codes. Never include personal fields, free text, prompts,
+secrets or artifact content. The metadata allowlist must reject unknown keys.
+
+| Event | Requirement | Safe metadata |
+| --- | --- | --- |
+| `rule.published` | Mandatory when a new immutable rule version is published. | `ruleId`, `version`, `triggerKind`, `actionKinds`, `automationIdentityId`. |
+| `rule.enabled` | Mandatory when a rule changes to enabled. | `ruleId`, `version`, `automationIdentityId`, `state`. |
+| `rule.disabled` | Mandatory when a rule changes to disabled. | `ruleId`, `priorState`, `newState`; optional `version`. |
+| `trigger.changed` | Mandatory when a trigger row is created outside rule publishing, or its runtime catch-up policy/limit, retry policy, cancellation, manual retry or other runtime state changes. A rule publish, trigger definition change (schedule, filter, relative reference, zone or kind) or rule enable/disable does not duplicate this event: definition changes require a new rule version and emit `rule.published`, and rule enable/disable emits `rule.enabled`/`rule.disabled` while updating the trigger enabled flag in the same transaction. | `triggerId`, `ruleId`, `version`, `triggerKind`, `changedFields`; optional `priorState`, `newState`. |
+| `automation.identity.changed` | Mandatory when the organization designates, changes or clears its automation identity. | `state` (`designated`, `changed` or `cleared`); optional `priorIdentityId`, `newIdentityId`. |
+| `rule.action.executed` | Mandatory for every rule action side effect. No event is emitted for dry-run tests or condition-only evaluation. | `ruleId`, `version`, `ruleRunId`, `actionKind`, `outcome`; optional `operationId`, `workItemId`, `projectId`, `outboxId`, `runId`, `targetType`, `targetId`. |
+| `rule.action.denied` | Mandatory when an action is denied by permission, scope or human-only check. | `ruleId`, `version`, `ruleRunId`, `actionKind`, `reasonCode`; optional `operationId`, `workItemId`, `projectId`, `targetType`, `targetId`. |
+| `rule.run.failed` | Optional best effort; visible rule run state, diagnostic occurrence and exception work item are required. | `ruleId`, `version`, `ruleRunId`, `reasonCode`; optional `triggerId`, `eventId`, `actionKind`, `operationId`. |
+
+Actor and delegation rules: management events use the human manager as actor;
+execution events use the automation service identity as actor type `service`,
+with delegation carrying rule id/version, rule run id and source event or
+trigger. The editor is not the execution actor. A rule action denial or failure
+records the automation identity and safe reason code, never free text from the
+record or event payload. Rule execution events do not duplicate workflow
+approval decisions; existing workflow approvals stay in their own audit and
+inbox path.
+
+### 7. Failure visibility, diagnostics and exception work items
+
+- **Visibility.** A failed rule run is visible through the rule run record,
+  action results, the trigger row when time-triggered, the rules and failures
+  page and the Events API. The failed run shows which action failed, the safe
+  failure code and whether manual retry is safe. A rule failure or denied action
+  never silently drops work.
+- **Diagnostics.** The host writes a diagnostic occurrence through the existing
+  diagnostics boundary with links or correlation ids to the rule run, trigger
+  or event, operation when present and exception work item. The operations
+  store never writes the diagnostics store directly.
+- **Exception work item.** One open work item of kind `exception` is created per
+  failed rule run key, linked to the affected operation when one exists, with a
+  safe summary from the failure code and a correlation reference to the rule
+  run. It uses no personal fields or free text from the source. Creation is
+  idempotent by the rule run key, so replay and retry do not create duplicates.
+- **Retry safety.** A failed rule run has rolled back all action effects. A
+  time trigger may retry automatically within its bounded per-trigger policy and
+  backoff. Manual retry of a failed trigger or rule run requires
+  `operations.rules.manage`, reuses the deterministic rule run and fire keys,
+  and records a `trigger.changed` audit with `retry` in `changedFields` when it
+  changes a trigger. Outbox dispatch failures stay in the existing outbox retry, lease
+  and visibility rules and are not treated as rule evaluation failures.
+
+### 8. Notification event boundary
+
+`notification.requested` is the only rule-emittable event type in Phase 3. It is
+written by the `event.emit` action with safe subject references, a condition key,
+an attention type code and a severity code. It never contains recipient
+addresses, message bodies, phone numbers, chat ids, credentials or delivery
+state. It uses the notification event key in §2 per organization, so repeated
+triggers of the same active condition are discarded as duplicates. The
+event is a delivery handoff for Phase 6 integrations, not a stored alert-state
+source of truth; in-app alerts remain derived from current state and disappear
+when the condition clears. Phase 3 adds no email, SMS, chat or webhook delivery
+and no delivery credential storage.
+
+### 9. Open items after this gate and issue alignment
+
+- Resolved here: automation identity, closed rule operators/actions,
+  workflow-scheduling rule, Phase 3 event and audit contracts, Phase 3
+  permissions, time-trigger claims/leases/catch-up/retry, failure visibility and
+  notification boundary (decision 15 and open item 8 Phase 3 portion).
+- Still open for later gates or reviews: operational visibility computation
+  (Phase 4/7), holiday datasets (Phase 4), fixed-slot reservation optimization
+  (Phase 5), reservation-request rule action (Phase 5), organization-scoped
+  connection details, inbound adapter contracts and notification delivery
+  (Phase 6), public outbound webhooks (after Phase 6), agent or plain
+  service-identity work-item writes (separate security review), and mandatory
+  audit names for record, party, team, queue and commitment changes where not
+  approved.
+- Alignment with build slices: P3.1 implements the event log/API/SSE and
+  producers; P3.2 implements versioned definitions, permissions, audit and
+  dry-run test; P3.3 implements the automation identity, event rule runs, closed
+  actions, outbox run requests and failure visibility; P3.4 implements the host
+  timer loop and time triggers; P3.5 implements the minimal UI and Phase 3 exit
+  proof. P4.2 can then use the timer loop and rules for commitment risk.
