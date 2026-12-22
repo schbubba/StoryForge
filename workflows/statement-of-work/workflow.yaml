@@ -39,7 +39,7 @@ steps:
       format: text
       system: >-
         You draft professional-services statements of work. Return plain
-        Markdown only. Do not promise legal advice.
+        Markdown only. Do not present the draft as legal advice.
       template: |
         {{instruction}}
 

@@ -61,10 +61,57 @@ public sealed class WorkflowPackageLoaderTests
         Assert.Equal("text.generate", draft.TypeId);
         Assert.Equal("inputs.intake", draft.Inputs.Single().From);
         Assert.Contains("{{request}}", draft.Configuration["template"], StringComparison.Ordinal);
+        Assert.Equal("business", package.Category);
+        Assert.Equal("professional-services", package.Subcategory);
+        Assert.Equal(
+            ["text-generation@1.0.0"],
+            package.RequiredCapabilities);
+        Assert.False(string.IsNullOrWhiteSpace(draft.Configuration["instruction"]));
+        Assert.False(string.IsNullOrWhiteSpace(draft.Configuration["system"]));
         Assert.DoesNotContain(
             "short-drama",
             package.Description,
             StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Statement_of_work_example_intake_matches_its_model_and_package_has_no_provider_values()
+    {
+        var root = Path.Combine(RepositoryRoot(), "workflows", "statement-of-work");
+        var result = Loader.Load(root);
+
+        Assert.True(result.IsValid, Describe(result.Diagnostics));
+        var package = result.Package!;
+        var models = package.Models.ToDictionary(
+            model => model.SourcePath,
+            StringComparer.Ordinal);
+        var intake = package.Models.Single(model => model.Id == "intake");
+        var examplePath = Path.Combine(root, "examples", "intake.json");
+        var example = JsonNode.Parse(File.ReadAllText(examplePath))!;
+        var intakeValue = example["intake"]!;
+        Assert.Empty(WorkflowValueValidator.Validate(intake, intakeValue, models));
+
+        var missingRequired = JsonNode.Parse(intakeValue.ToJsonString())!.AsObject();
+        missingRequired.Remove("engagementTitle");
+        Assert.Contains(
+            WorkflowValueValidator.Validate(intake, missingRequired, models),
+            error => error.Contains("engagementTitle", StringComparison.Ordinal));
+
+        var packageText = string.Join(
+            '\n',
+            Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
+                .Select(File.ReadAllText));
+        foreach (var forbidden in new[]
+                 {
+                     "openai", "anthropic", "azure", "lmstudio", "ollama",
+                     "http://", "https://", "organizationId", "org_",
+                 })
+        {
+            Assert.DoesNotContain(
+                forbidden,
+                packageText,
+                StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     [Fact]

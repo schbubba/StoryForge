@@ -17,6 +17,7 @@ public sealed class WorkflowCommandTests
 
         Assert.Equal(0, exitCode);
         Assert.Contains("example-story 1.0.0", output.ToString());
+        Assert.Contains("statement-of-work 1.0.0", output.ToString());
         Assert.Contains("short-drama-episode 1.0.0", output.ToString());
         Assert.Equal(string.Empty, error.ToString());
     }

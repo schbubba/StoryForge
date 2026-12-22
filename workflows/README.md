@@ -14,7 +14,9 @@ boundary are documented in
 
 `example-story` is the minimal reference package. `statement-of-work` is the
 provider-neutral professional-services pilot that drafts a statement of work from
-typed intake. `short-drama-episode`
+typed intake; its [README](statement-of-work/README.md) maps the pilot sample
+records and operation fields to the workflow input and shows the work-item run
+path. `short-drama-episode`
 expresses the text sequence: outline, draft and review. `short-drama-production`
 adds two approval gates, a shot list, stills, voice, music, effects, a timeline
 and one rendered MP4. It needs an image, speech, music and effect engine, and

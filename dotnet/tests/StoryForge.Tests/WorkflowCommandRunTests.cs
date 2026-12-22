@@ -127,6 +127,89 @@ public sealed class WorkflowCommandRunTests
     }
 
     [Fact]
+    public async Task Run_statement_of_work_package_maps_intake_and_writes_draft_artifact()
+    {
+        var directory = TemporaryDirectory();
+        var inputs = Path.Combine(
+            RepositoryRoot(),
+            "workflows",
+            "statement-of-work",
+            "examples",
+            "intake.json");
+        var output = Path.Combine(directory, "out");
+        var runtime = new FakeStepRuntime();
+        try
+        {
+            var service = Service(directory, runtime);
+            var (command, projectId) = Command(directory, runtime);
+            using var standardOutput = new StringWriter();
+            var exit = await command.ExecuteAsync(
+                new WorkflowCommandArguments(
+                    WorkflowAction.Run,
+                    Path.Combine(RepositoryRoot(), "workflows"),
+                    PackageId: "statement-of-work",
+                    PackageVersion: "1.0.0",
+                    InputsPath: inputs,
+                    OutPath: output,
+                    DataDirectory: Path.Combine(directory, "data"),
+                    ProjectId: projectId),
+                standardOutput,
+                new StringWriter());
+
+            Assert.Equal(0, exit);
+            var request = Assert.Single(runtime.Requests);
+            Assert.Equal("text.generate", request.TypeId);
+            Assert.Contains("{{request}}", request.Configuration["template"], StringComparison.Ordinal);
+            var intake = request.Inputs["request"]!;
+            Assert.Equal("Acme Client", intake["clientName"]!.GetValue<string>());
+            Assert.Equal("Acme advisory engagement", intake["engagementTitle"]!.GetValue<string>());
+            Assert.Equal("advisory", intake["serviceLine"]!.GetValue<string>());
+            Assert.Equal(
+                ["advisory"],
+                intake["requestedServices"]!.AsArray()
+                    .Select(value => value!.GetValue<string>())
+                    .ToArray());
+            Assert.Equal("high", intake["urgency"]!.GetValue<string>());
+            Assert.Equal(
+                "Advisory scope confirmed during the intake call.",
+                intake["intakeSummary"]!.GetValue<string>());
+            Assert.Equal(25000, intake["budgetAmount"]!.GetValue<int>());
+
+            var draftOutput = Path.Combine(output, "draft.text.txt");
+            Assert.True(File.Exists(draftOutput));
+            Assert.Contains(
+                "The switchboard hummed.",
+                await File.ReadAllTextAsync(draftOutput),
+                StringComparison.Ordinal);
+            var record = await File.ReadAllTextAsync(Path.Combine(output, "run.json"));
+            Assert.Contains("\"status\": \"succeeded\"", record, StringComparison.Ordinal);
+
+            var runId = standardOutput.ToString()
+                .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                .First(line => line.StartsWith("run=", StringComparison.Ordinal))[4..]
+                .Trim();
+            var artifact = Assert.Single(service.Store.ListProjectArtifacts(projectId));
+            Assert.Equal("statement-of-work:draft", artifact.ArtifactId);
+            Assert.Equal(1, artifact.Version);
+            Assert.Equal(runId, artifact.RunId);
+            Assert.Equal("draft", artifact.StepId);
+            var artifactPath = Path.Combine(
+                directory,
+                "data",
+                artifact.RelativePath.Replace('/', Path.DirectorySeparatorChar));
+            Assert.True(File.Exists(artifactPath));
+            Assert.Contains(
+                "The switchboard hummed.",
+                await File.ReadAllTextAsync(artifactPath),
+                StringComparison.Ordinal);
+        }
+        finally
+        {
+            Delete(directory);
+        }
+    }
+
+    [Fact]
     public async Task Approve_rewrites_the_run_snapshot_with_the_final_status()
     {
         var directory = TemporaryDirectory();
