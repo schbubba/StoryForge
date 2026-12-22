@@ -121,12 +121,12 @@ public static class OperationsAuditEvents
             new OperationsAuditEventDefinition(
                 OperationLinkCreated,
                 ["linkId", "sourceType", "sourceId", "targetType", "targetId", "relation"],
-                [],
+                ["targetVersion"],
                 []),
             new OperationsAuditEventDefinition(
                 OperationLinkRemoved,
                 ["linkId", "sourceType", "sourceId", "targetType", "targetId", "relation"],
-                ["reasonCode"],
+                ["reasonCode", "targetVersion"],
                 []),
         };
 

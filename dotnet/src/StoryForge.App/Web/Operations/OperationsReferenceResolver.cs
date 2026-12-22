@@ -1,6 +1,7 @@
 using StoryForge.App.Security;
 using StoryForge.Conductor.Projects;
 using StoryForge.Conductor.Workflows.Runs;
+using StoryForge.Operations;
 
 namespace StoryForge.App.Web.Operations;
 
@@ -14,28 +15,47 @@ internal sealed class OperationsReferenceResolver
     private readonly ProjectStore _projects;
     private readonly WorkflowRunStore _runs;
     private readonly RbacService _rbac;
+    private readonly OperationsStore _operations;
 
     public OperationsReferenceResolver(
         ProjectStore projects,
         WorkflowRunStore runs,
-        RbacService rbac)
+        RbacService rbac,
+        OperationsStore operations)
     {
         _projects = projects;
         _runs = runs;
         _rbac = rbac;
+        _operations = operations;
     }
 
-    public bool TargetExists(OperationsScope scope, string targetType, string targetId)
+    public bool TargetExists(
+        OperationsScope scope,
+        string targetType,
+        string targetId,
+        int? targetVersion = null)
     {
         ArgumentNullException.ThrowIfNull(scope);
         return targetType switch
         {
             "project" => ProjectVisible(scope, targetId),
             "run" => RunVisible(scope, targetId),
-            "artifact" => ArtifactVisible(scope, targetId),
+            "artifact" => ArtifactVisible(scope, targetId, targetVersion),
+            "work_item" => WorkItemVisible(scope, targetId, targetVersion),
+            "operation" => OperationVisible(scope, targetId),
             _ => false,
         };
     }
+
+    private bool WorkItemVisible(OperationsScope scope, string workItemId, int? targetVersion)
+    {
+        var workItem = _operations.GetWorkItem(scope.OrganizationId, workItemId);
+        return workItem is not null
+            && (targetVersion is null || workItem.Version == targetVersion);
+    }
+
+    private bool OperationVisible(OperationsScope scope, string operationId) =>
+        _operations.GetOperation(scope.OrganizationId, operationId) is not null;
 
     private bool RunVisible(OperationsScope scope, string runId)
     {
@@ -65,8 +85,13 @@ internal sealed class OperationsReferenceResolver
             && _rbac.IsProjectVisible(scope.Principal, project);
     }
 
-    private bool ArtifactVisible(OperationsScope scope, string artifactId)
+    private bool ArtifactVisible(OperationsScope scope, string artifactId, int? targetVersion)
     {
+        if (targetVersion is null or <= 0)
+        {
+            return false;
+        }
+
         const int pageSize = 200;
         var projectOffset = 0;
         while (true)
@@ -105,7 +130,8 @@ internal sealed class OperationsReferenceResolver
                     }
 
                     if (artifacts.Any(artifact =>
-                            string.Equals(artifact.ArtifactId, artifactId, StringComparison.Ordinal)))
+                            string.Equals(artifact.ArtifactId, artifactId, StringComparison.Ordinal)
+                            && artifact.Version == targetVersion))
                     {
                         return true;
                     }

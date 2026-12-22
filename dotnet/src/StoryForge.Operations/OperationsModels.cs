@@ -195,22 +195,23 @@ public sealed record OperationChangeResult(
 public sealed record OperationLinkRecord(
     string OrganizationId,
     string LinkId,
-    string OperationId,
+    string? OperationId,
     string SourceType,
     string SourceId,
     string TargetType,
     string TargetId,
     string Relation,
     string? CreatedByUserId,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    int? TargetVersion = null);
 
 public sealed record OperationLinkMutationResult(
     OperationLinkRecord Link,
-    string TimelineId);
+    string? TimelineId);
 
 public sealed record OperationLinkRemovalResult(
     OperationLinkRecord Previous,
-    string TimelineId);
+    string? TimelineId);
 
 public sealed record RecordRelationInput(
     string? Relation,

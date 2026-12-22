@@ -26,7 +26,12 @@ public sealed record WorkflowRunSeed(
     string? ExecutingAgentId = null,
     string? ExecutingAgentName = null,
     int? ExecutingAgentInstructionRevision = null,
-    string? ExecutingAgentInstructionSha256 = null);
+    string? ExecutingAgentInstructionSha256 = null,
+    string? OrganizationId = null,
+    string? RequestKey = null);
+
+/// <summary>The run that was queued or the existing run for a repeated request key.</summary>
+public sealed record WorkflowRunCreateResult(string RunId, bool Created);
 
 /// <summary>
 /// The durable run store. It is the only writer of runs, steps, events and
@@ -90,7 +95,9 @@ public partial class WorkflowRunStore
                 executing_agent_id TEXT NULL,
                 executing_agent_name TEXT NULL,
                 executing_agent_instruction_revision INTEGER NULL,
-                executing_agent_instruction_sha256 TEXT NULL
+                executing_agent_instruction_sha256 TEXT NULL,
+                organization_id TEXT NULL,
+                request_key TEXT NULL
             );
             CREATE TABLE IF NOT EXISTS run_steps (
                 run_id TEXT NOT NULL,
@@ -229,6 +236,18 @@ public partial class WorkflowRunStore
         AddColumn(connection, "runs", "executing_agent_name", "TEXT NULL");
         AddColumn(connection, "runs", "executing_agent_instruction_revision", "INTEGER NULL");
         AddColumn(connection, "runs", "executing_agent_instruction_sha256", "TEXT NULL");
+        AddColumn(connection, "runs", "organization_id", "TEXT NULL");
+        AddColumn(connection, "runs", "request_key", "TEXT NULL");
+        using (var requestKeyIndex = connection.CreateCommand())
+        {
+            requestKeyIndex.CommandText = """
+                CREATE UNIQUE INDEX IF NOT EXISTS runs_org_request_key
+                    ON runs (organization_id, request_key)
+                    WHERE request_key IS NOT NULL;
+                """;
+            requestKeyIndex.ExecuteNonQuery();
+        }
+
         AddColumn(connection, "run_steps", "service_kind", "TEXT NULL");
         AddColumn(connection, "run_steps", "connection_id", "TEXT NULL");
         AddColumn(connection, "run_steps", "operation", "TEXT NULL");
@@ -395,7 +414,7 @@ public partial class WorkflowRunStore
         int? executingAgentInstructionRevision = null,
         string? executingAgentInstructionSha256 = null)
     {
-        CreateRuns(
+        _ = CreateRuns(
             [
                 new WorkflowRunSeed(
                     runId,
@@ -417,28 +436,56 @@ public partial class WorkflowRunStore
             ]);
     }
 
-    /// <summary>Inserts queued runs and their first events in one transaction.</summary>
-    public void CreateRuns(IReadOnlyList<WorkflowRunSeed> runs)
+    /// <summary>
+    /// Inserts queued runs and their first events in one transaction. A seed
+    /// with a request key returns the existing run for that organization and
+    /// key instead of inserting a second one. The key and the queued run share
+    /// one immediate transaction, so a retry or restart cannot see a partial
+    /// result and a concurrent starter waits for the first commit.
+    /// </summary>
+    public IReadOnlyList<WorkflowRunCreateResult> CreateRuns(IReadOnlyList<WorkflowRunSeed> runs)
     {
         ArgumentNullException.ThrowIfNull(runs);
         if (runs.Count == 0)
         {
-            return;
+            return [];
         }
 
-        var now = Timestamp(DateTimeOffset.UtcNow);
-        using var connection = Open();
-        using var transaction = connection.BeginTransaction();
-        var projects = new HashSet<string>(StringComparer.Ordinal);
         foreach (var run in runs)
         {
             ArgumentNullException.ThrowIfNull(run);
             ArgumentException.ThrowIfNullOrWhiteSpace(run.RunId);
             ArgumentNullException.ThrowIfNull(run.Package);
             ArgumentNullException.ThrowIfNull(run.InputsJson);
+            if (run.RequestKey is not null)
+            {
+                RequireRequestKey(run.RequestKey);
+                if (string.IsNullOrWhiteSpace(run.OrganizationId))
+                {
+                    throw new ArgumentException(
+                        "organizationId is required when requestKey is set.",
+                        nameof(runs));
+                }
+            }
+        }
+
+        var now = Timestamp(DateTimeOffset.UtcNow);
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        var results = new List<WorkflowRunCreateResult>(runs.Count);
+        var projects = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var run in runs)
+        {
+            if (run.RequestKey is not null
+                && FindRunByRequestKey(connection, transaction, run.OrganizationId!, run.RequestKey) is { } existing)
+            {
+                results.Add(new WorkflowRunCreateResult(existing, false));
+                continue;
+            }
+
             if (run.ProjectId is not null && projects.Add(run.ProjectId))
             {
-                EnsureProjectActive(connection, transaction, run.ProjectId);
+                EnsureProjectActive(connection, transaction, run.ProjectId, run.OrganizationId);
             }
 
             using (var command = connection.CreateCommand())
@@ -452,11 +499,11 @@ public partial class WorkflowRunStore
                         connections_json, initiated_by_user_id,
                         executing_service_identity_id, executing_agent_id,
                         executing_agent_name, executing_agent_instruction_revision,
-                        executing_agent_instruction_sha256)
+                        executing_agent_instruction_sha256, organization_id, request_key)
                     VALUES ($id, $workflow, $version, $path, $status, $provider,
                         $model, $inputs, NULL, $now, $now, $project, $hash, $snapshot,
                         $out, $connections, $initiator, $service, $agent, $agentName,
-                        $agentRevision, $agentSha);
+                        $agentRevision, $agentSha, $organization, $requestKey);
                     """;
                 command.Parameters.AddWithValue("$id", run.RunId);
                 command.Parameters.AddWithValue("$workflow", run.Package.Id);
@@ -493,14 +540,64 @@ public partial class WorkflowRunStore
                 command.Parameters.AddWithValue(
                     "$agentSha",
                     (object?)run.ExecutingAgentInstructionSha256 ?? DBNull.Value);
+                command.Parameters.AddWithValue(
+                    "$organization",
+                    (object?)run.OrganizationId?.Trim() ?? DBNull.Value);
+                command.Parameters.AddWithValue(
+                    "$requestKey",
+                    (object?)run.RequestKey ?? DBNull.Value);
                 command.Parameters.AddWithValue("$now", now);
                 command.ExecuteNonQuery();
             }
 
             InsertEvent(connection, transaction, run.RunId, "run.queued", new { });
+            results.Add(new WorkflowRunCreateResult(run.RunId, true));
         }
 
         transaction.Commit();
+        return results;
+    }
+
+    /// <summary>Finds the run already queued for one organization request key.</summary>
+    public WorkflowRunRecord? FindRunByRequestKey(string organizationId, string requestKey)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(organizationId);
+        RequireRequestKey(requestKey);
+        using var connection = Open();
+        var runId = FindRunByRequestKey(connection, null, organizationId, requestKey);
+        return runId is null ? null : GetRun(runId);
+    }
+
+    private static string? FindRunByRequestKey(
+        SqliteConnection connection,
+        SqliteTransaction? transaction,
+        string organizationId,
+        string requestKey)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT run_id FROM runs
+            WHERE organization_id = $organization AND request_key = $key;
+            """;
+        command.Parameters.AddWithValue("$organization", organizationId.Trim());
+        command.Parameters.AddWithValue("$key", requestKey);
+        return command.ExecuteScalar() as string;
+    }
+
+    private static void RequireRequestKey(string requestKey)
+    {
+        if (string.IsNullOrEmpty(requestKey)
+            || requestKey.Length > 128
+            || !string.Equals(requestKey, requestKey.Trim(), StringComparison.Ordinal)
+            || requestKey.Any(character =>
+                !(char.IsAsciiLetterOrDigit(character)
+                    || character is '.' or '_' or '-' or ':')))
+        {
+            throw new ArgumentException(
+                "requestKey must be a bounded safe identifier.",
+                nameof(requestKey));
+        }
     }
 
     /// <summary>
@@ -577,7 +674,8 @@ public partial class WorkflowRunStore
     private static void EnsureProjectActive(
         SqliteConnection connection,
         SqliteTransaction transaction,
-        string projectId)
+        string projectId,
+        string? organizationId = null)
     {
         using (var table = connection.CreateCommand())
         {
@@ -592,13 +690,49 @@ public partial class WorkflowRunStore
 
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "SELECT status FROM projects WHERE project_id = $id;";
+        var hasOrganization = false;
+        using (var info = connection.CreateCommand())
+        {
+            info.Transaction = transaction;
+            info.CommandText = "PRAGMA table_info(projects);";
+            using var reader = info.ExecuteReader();
+            while (reader.Read())
+            {
+                if (string.Equals(reader.GetString(1), "organization_id", StringComparison.Ordinal))
+                {
+                    hasOrganization = true;
+                    break;
+                }
+            }
+        }
+
+        command.CommandText = hasOrganization
+            ? "SELECT status, organization_id FROM projects WHERE project_id = $id;"
+            : "SELECT status, NULL FROM projects WHERE project_id = $id;";
         command.Parameters.AddWithValue("$id", projectId);
-        var status = command.ExecuteScalar() as string;
+        using var reader2 = command.ExecuteReader();
+        if (!reader2.Read())
+        {
+            return;
+        }
+
+        var status = reader2.IsDBNull(0) ? null : reader2.GetString(0);
         if (status is not null && status != ProjectStatuses.Active)
         {
             throw new InvalidOperationException(
                 $"Project '{projectId}' is archived, so it cannot start a run.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(organizationId)
+            && !reader2.IsDBNull(1)
+            && !string.IsNullOrWhiteSpace(reader2.GetString(1))
+            && !string.Equals(
+                reader2.GetString(1).Trim(),
+                organizationId.Trim(),
+                StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                $"Project '{projectId}' does not belong to organization '{organizationId}'.");
         }
     }
 
@@ -2287,12 +2421,17 @@ public partial class WorkflowRunStore
         reader.FieldCount > 18 && !reader.IsDBNull(18) ? reader.GetString(18) : null,
         reader.FieldCount > 19 && !reader.IsDBNull(19) ? reader.GetString(19) : null,
         reader.FieldCount > 20 && !reader.IsDBNull(20) ? reader.GetInt32(20) : null,
-        reader.FieldCount > 21 && !reader.IsDBNull(21) ? reader.GetString(21) : null);
+        reader.FieldCount > 21 && !reader.IsDBNull(21) ? reader.GetString(21) : null,
+        reader.FieldCount > 22 && !reader.IsDBNull(22) ? reader.GetString(22) : null,
+        reader.FieldCount > 23 && !reader.IsDBNull(23) ? reader.GetString(23) : null);
 
     protected virtual SqliteConnection Open()
     {
         var connection = new SqliteConnection(_connectionString);
         connection.Open();
+        using var pragma = connection.CreateCommand();
+        pragma.CommandText = "PRAGMA busy_timeout = 5000;";
+        pragma.ExecuteNonQuery();
         return connection;
     }
 

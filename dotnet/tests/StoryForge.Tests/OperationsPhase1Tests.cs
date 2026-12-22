@@ -230,7 +230,7 @@ public sealed class OperationsPhase1Tests
         using var root = new TempDirectory();
         var path = Path.Combine(root.Path, "operations.db");
         var store = new OperationsStore(path);
-        Assert.Equal(4, store.SchemaVersion);
+        Assert.Equal(5, store.SchemaVersion);
         ImportSample(store, "org_a");
         var operation = store.CreateOperation(
             "org_a", "engagement", null, "Upgrade engagement", null, null, null, null,
@@ -241,6 +241,9 @@ public sealed class OperationsPhase1Tests
             new WorkItemCreateInput("task", "Upgrade item", null, null, operation.OperationId,
                 null, BaseTime.AddHours(1), null, null),
             Owner, BaseTime);
+        var link = store.CreateOperationLink(
+            "org_a", operation.OperationId, "project_context", "project", "project_1",
+            "user_owner", Owner, BaseTime.AddSeconds(1))!;
 
         // Simulate a database written by the previous schema version.
         using (var connection = new SqliteConnection($"Data Source={path}"))
@@ -253,19 +256,48 @@ public sealed class OperationsPhase1Tests
                 DROP INDEX work_items_org_due;
                 DROP INDEX work_item_decisions_org_status_due;
                 DROP INDEX commitments_org_due;
-                DELETE FROM schema_migrations WHERE version = 4;
+                DROP INDEX operation_links_org_source;
+                DROP INDEX operation_links_unique_target;
+                CREATE TABLE operation_links_old (
+                    organization_id TEXT NOT NULL,
+                    link_id TEXT NOT NULL,
+                    operation_id TEXT NOT NULL,
+                    source_type TEXT NOT NULL,
+                    source_id TEXT NOT NULL,
+                    target_type TEXT NOT NULL,
+                    target_id TEXT NOT NULL,
+                    relation TEXT NOT NULL,
+                    created_by_user_id TEXT NULL,
+                    created_at TEXT NOT NULL,
+                    PRIMARY KEY (organization_id, link_id),
+                    UNIQUE (organization_id, operation_id, target_type, target_id, relation)
+                );
+                INSERT INTO operation_links_old (
+                    organization_id, link_id, operation_id, source_type, source_id,
+                    target_type, target_id, relation, created_by_user_id, created_at)
+                SELECT organization_id, link_id, operation_id, source_type, source_id,
+                       target_type, target_id, relation, created_by_user_id, created_at
+                FROM operation_links;
+                DROP TABLE operation_links;
+                ALTER TABLE operation_links_old RENAME TO operation_links;
+                CREATE INDEX operation_links_org_operation
+                    ON operation_links (organization_id, operation_id, created_at, link_id);
+                DELETE FROM schema_migrations WHERE version = 4 OR version = 5;
                 """;
             downgrade.ExecuteNonQuery();
         }
 
         var upgraded = new OperationsStore(path);
-        Assert.Equal(4, upgraded.SchemaVersion);
-        Assert.Equal([1, 2, 3, 4], upgraded.AppliedMigrations().Select(item => item.Version));
+        Assert.Equal(5, upgraded.SchemaVersion);
+        Assert.Equal([1, 2, 3, 4, 5], upgraded.AppliedMigrations().Select(item => item.Version));
         Assert.NotNull(upgraded.GetOperation("org_a", operation.OperationId));
         Assert.Single(upgraded.ListWorkItems("org_a"));
         Assert.Single(upgraded.ListOperationTypes("org_a", "published"));
         Assert.Single(upgraded.ListTimeline("org_a", operation.OperationId),
             entry => entry.EventType == "operation.created");
+        var preserved = Assert.Single(upgraded.ListOperationLinks("org_a", operation.OperationId));
+        Assert.Equal(link.Link.LinkId, preserved.LinkId);
+        Assert.Null(preserved.TargetVersion);
 
         using var verify = new SqliteConnection($"Data Source={path}");
         verify.Open();
@@ -277,9 +309,11 @@ public sealed class OperationsPhase1Tests
                 'operation_timeline_org_operation_sequence',
                 'work_items_org_due',
                 'work_item_decisions_org_status_due',
-                'commitments_org_due');
+                'commitments_org_due',
+                'operation_links_org_source',
+                'operation_links_unique_target');
             """;
-        Assert.Equal(5L, Convert.ToInt64(indexes.ExecuteScalar()));
+        Assert.Equal(7L, Convert.ToInt64(indexes.ExecuteScalar()));
     }
 
     [Fact]

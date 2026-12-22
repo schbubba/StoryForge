@@ -11,10 +11,15 @@ public sealed record WorkflowRunStartRequestDto(
     string? Provider,
     string? Model,
     string? ProjectId = null,
-    IReadOnlyDictionary<string, string>? Connections = null);
+    IReadOnlyDictionary<string, string>? Connections = null,
+    string? RequestKey = null);
 
-/// <summary>The run that was queued.</summary>
-public sealed record WorkflowRunStartResponseDto(string RunId, string Status);
+/// <summary>The run that was queued, or the existing run for a repeated request key.</summary>
+public sealed record WorkflowRunStartResponseDto(
+    string RunId,
+    string Status,
+    string? RequestKey = null,
+    bool Reused = false);
 
 /// <summary>One run in a list.</summary>
 public sealed record WorkflowRunSummaryDto(
@@ -31,7 +36,8 @@ public sealed record WorkflowRunSummaryDto(
     string? ExecutingAgentId = null,
     string? ExecutingAgentName = null,
     int? ExecutingAgentInstructionRevision = null,
-    string? ExecutingAgentInstructionSha256 = null);
+    string? ExecutingAgentInstructionSha256 = null,
+    string? RequestKey = null);
 
 /// <summary>One step attempt in a run.</summary>
 public sealed record WorkflowRunStepDto(
@@ -106,7 +112,8 @@ public sealed record WorkflowRunDetailDto(
     string? ExecutingAgentId = null,
     string? ExecutingAgentName = null,
     int? ExecutingAgentInstructionRevision = null,
-    string? ExecutingAgentInstructionSha256 = null);
+    string? ExecutingAgentInstructionSha256 = null,
+    string? RequestKey = null);
 
 /// <summary>
 /// One content-addressed step result. Outputs names the declared workflow

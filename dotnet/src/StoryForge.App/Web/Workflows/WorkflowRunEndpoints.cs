@@ -24,13 +24,16 @@ internal static class WorkflowRunEndpoints
         string workflowsDirectory,
         AuditTrail? audit = null,
         RbacService? rbac = null,
-        string? dataDirectory = null)
+        string? dataDirectory = null,
+        IHostRunStarter? hostRunStarter = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(runs);
         var dataRoot = string.IsNullOrWhiteSpace(dataDirectory)
             ? throw new ArgumentException("A data directory is required.", nameof(dataDirectory))
             : dataDirectory;
+        var runStarter = hostRunStarter
+            ?? new HostRunStarter(runs, workflowsDirectory, dataRoot, audit, rbac);
 
         app.MapGet(
             "/api/runs",
@@ -87,106 +90,27 @@ internal static class WorkflowRunEndpoints
                 HttpContext context,
                 CancellationToken cancellationToken) =>
             {
-                if (AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
-                {
-                    return unavailable;
-                }
-
-                if (rbac is not null
-                    && !string.IsNullOrWhiteSpace(request.ProjectId)
-                    && RbacEndpointSupport.RequireProject(
+                var outcome = await runStarter
+                    .StartAsync(
                         context,
-                        rbac,
-                        request.ProjectId,
-                        RbacPermissions.WorkflowExecute) is { } problem)
+                        new HostRunStartCommand(
+                            request.ProjectId,
+                            request.WorkflowId,
+                            request.Version,
+                            request.Inputs,
+                            request.Provider,
+                            request.Model,
+                            request.Connections,
+                            request.RequestKey),
+                        cancellationToken)
+                    .ConfigureAwait(false);
+                if (outcome.Problem is not null)
                 {
-                    return problem;
+                    return outcome.Problem;
                 }
 
-                if (request.Inputs is { ValueKind: not JsonValueKind.Object and not JsonValueKind.Null })
-                {
-                    return Results.BadRequest(new WorkflowErrorResponseDto(
-                        "Workflow inputs must be a JSON object.",
-                        []));
-                }
-
-                try
-                {
-                    var identity = RbacEndpointSupport.Identity(context);
-                    var attribution = RunAgentAttribution.Empty;
-                    var initiatedByUserId = RbacEndpointSupport.OwnerIdOf(identity);
-                    var executingServiceIdentityId = RbacEndpointSupport.ExecutingServiceIdOf(identity);
-                    var (response, error) = await runs
-                        .StartAsync(
-                            workflowsDirectory,
-                            dataRoot,
-                            request,
-                            cancellationToken,
-                            rbac is null ? ProjectAccess.UserId(context) : null,
-                            initiatedByUserId,
-                            executingServiceIdentityId,
-                            agentAttribution: () => attribution =
-                                RbacEndpointSupport.RunAgentAttributionOf(rbac, identity))
-                        .ConfigureAwait(false);
-                    if (response is null)
-                    {
-                        return Results.NotFound(new WorkflowErrorResponseDto(error!, []));
-                    }
-
-                    context.Items[SystemEndpoints.RunCreatedItem] = true;
-                    AuditEndpointSupport.Record(
-                        context,
-                        audit,
-                        "run.started",
-                        "workflows",
-                        "start",
-                        "success",
-                        "info",
-                        "run",
-                        response.RunId,
-                        new
-                        {
-                            projectId = request.ProjectId,
-                            workflowId = request.WorkflowId,
-                            workflowVersion = request.Version,
-                            initiatedByUserId,
-                            executingServiceIdentityId,
-                            executingAgentId = attribution.AgentId,
-                            executingAgentName = attribution.AgentName,
-                            executingAgentInstructionRevision = attribution.InstructionRevision,
-                            executingAgentInstructionSha256 = attribution.InstructionsSha256,
-                        });
-                    return Results.Accepted($"/api/runs/{response.RunId}", response);
-                }
-                catch (KeyNotFoundException exception)
-                {
-                    return Results.NotFound(new WorkflowErrorResponseDto(
-                        exception.Message,
-                        []));
-                }
-                catch (WorkflowArtifactStagingException exception)
-                {
-                    return Results.Json(
-                        new WorkflowErrorResponseDto(exception.Message, []),
-                        statusCode: exception.StatusCode);
-                }
-                catch (ConnectionException exception)
-                {
-                    return ConnectionEndpoints.Failure(exception);
-                }
-                catch (Exception exception) when (
-                    exception is ArgumentException or IOException)
-                {
-                    return Results.BadRequest(new WorkflowErrorResponseDto(
-                        exception.Message,
-                        []));
-                }
-                catch (InvalidOperationException exception)
-                {
-                    return Results.Conflict(new WorkflowErrorResponseDto(
-                        exception.Message,
-                        []));
-                }
+                var response = outcome.Response!;
+                return Results.Accepted($"/api/runs/{response.RunId}", response);
             })
             .WithMetadata(new RequiredScope("run", AgentExecution: true));
 

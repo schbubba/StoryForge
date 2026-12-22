@@ -125,10 +125,14 @@ public sealed class WorkflowRunApi
         ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
         ArgumentNullException.ThrowIfNull(request);
 
-        var project = RequireActiveProject(
-            request.ProjectId,
-            ownerUserId,
-            "start a run");
+        var project = RequireProject(request.ProjectId, ownerUserId);
+        var requestKey = NormalizeRequestKey(request.RequestKey);
+        if (requestKey is not null && FindReusableRun(project, requestKey) is { } existing)
+        {
+            return (ReusedResponse(existing, requestKey), null);
+        }
+
+        RequireActiveProject(project, "start a run");
         var catalog = new WorkflowCatalog(workflowsDirectory, dataDirectory, _loader);
         var package = catalog.FindPackage(
             RbacService.EffectiveOrganizationId(project),
@@ -143,6 +147,7 @@ public sealed class WorkflowRunApi
                 package,
                 project,
                 request,
+                requestKey,
                 cancellationToken,
                 initiatedByUserId,
                 executingServiceIdentityId,
@@ -171,14 +176,19 @@ public sealed class WorkflowRunApi
         ArgumentNullException.ThrowIfNull(package);
         ArgumentNullException.ThrowIfNull(request);
 
-        var project = RequireActiveProject(
-            request.ProjectId,
-            ownerUserId,
-            "start a run");
+        var project = RequireProject(request.ProjectId, ownerUserId);
+        var requestKey = NormalizeRequestKey(request.RequestKey);
+        if (requestKey is not null && FindReusableRun(project, requestKey) is { } existing)
+        {
+            return (ReusedResponse(existing, requestKey), null);
+        }
+
+        RequireActiveProject(project, "start a run");
         return await StartProjectPackageAsync(
                 package,
                 project,
                 request,
+                requestKey,
                 cancellationToken,
                 initiatedByUserId,
                 executingServiceIdentityId,
@@ -190,34 +200,58 @@ public sealed class WorkflowRunApi
             .ConfigureAwait(false);
     }
 
-    private ProjectRecord RequireActiveProject(
-        string? projectId,
-        string? ownerUserId,
-        string action)
+    private ProjectRecord RequireProject(string? projectId, string? ownerUserId)
     {
         if (string.IsNullOrWhiteSpace(projectId))
         {
             throw new ArgumentException(
-                $"A projectId is required to {action}.",
+                "A projectId is required to start a run.",
                 nameof(projectId));
         }
 
         var trimmed = projectId.Trim();
-        var project = OwnedProject(trimmed, ownerUserId)
+        return OwnedProject(trimmed, ownerUserId)
             ?? throw new KeyNotFoundException($"Project '{trimmed}' was not found.");
+    }
+
+    private static void RequireActiveProject(ProjectRecord project, string action)
+    {
         if (project.Status != ProjectStatuses.Active)
         {
             throw new InvalidOperationException(
-                $"Project '{trimmed}' is archived, so it cannot {action}.");
+                $"Project '{project.ProjectId}' is archived, so it cannot {action}.");
+        }
+    }
+
+    private WorkflowRunRecord? FindReusableRun(ProjectRecord project, string requestKey)
+    {
+        var existing = _runs.Store.FindRunByRequestKey(
+            RbacService.EffectiveOrganizationId(project),
+            requestKey);
+        if (existing is null)
+        {
+            return null;
         }
 
-        return project;
+        if (!string.Equals(existing.ProjectId, project.ProjectId, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException(
+                $"requestKey '{requestKey}' is already used by a run for another project.");
+        }
+
+        return existing;
     }
+
+    private static WorkflowRunStartResponseDto ReusedResponse(
+        WorkflowRunRecord existing,
+        string requestKey) =>
+        new(existing.RunId, existing.Status, requestKey, Reused: true);
 
     private async Task<(WorkflowRunStartResponseDto? Response, string? Error)> StartProjectPackageAsync(
         WorkflowPackage package,
         ProjectRecord project,
         WorkflowRunStartRequestDto request,
+        string? requestKey,
         CancellationToken cancellationToken,
         string? initiatedByUserId,
         string? executingServiceIdentityId,
@@ -245,6 +279,8 @@ public sealed class WorkflowRunApi
         }
 
         var projectId = project.ProjectId;
+        var organizationId = RbacService.EffectiveOrganizationId(project);
+
         // A run value wins over a project hint. The run keeps what it used;
         // the project settings do not change.
         var settings = ProjectSettings.Parse(project.SettingsJson);
@@ -275,7 +311,7 @@ public sealed class WorkflowRunApi
             executingAgentInstructionSha256 = resolvedAttribution.InstructionsSha256;
         }
 
-        var runId = _runs.Start(
+        var started = _runs.StartWithResult(
             package,
             resolvedInputs,
             provider,
@@ -287,13 +323,49 @@ public sealed class WorkflowRunApi
             executingAgentId,
             executingAgentName,
             executingAgentInstructionRevision,
-            executingAgentInstructionSha256);
-        if (_autoRun)
+            executingAgentInstructionSha256,
+            organizationId,
+            requestKey);
+        if (_autoRun && started.Created)
         {
-            RunInBackground(runId);
+            RunInBackground(started.RunId);
         }
 
-        return (new(runId, WorkflowRunStatuses.Queued), null);
+        var status = started.Created
+            ? WorkflowRunStatuses.Queued
+            : _runs.Store.GetRun(started.RunId)?.Status ?? WorkflowRunStatuses.Queued;
+        if (!started.Created && requestKey is not null)
+        {
+            // Re-check project ownership when a concurrent start won the key.
+            _ = FindReusableRun(project, requestKey);
+        }
+
+        return (new WorkflowRunStartResponseDto(
+            started.RunId,
+            status,
+            requestKey,
+            Reused: !started.Created), null);
+    }
+
+    private static string? NormalizeRequestKey(string? requestKey)
+    {
+        if (string.IsNullOrWhiteSpace(requestKey))
+        {
+            return null;
+        }
+
+        var trimmed = requestKey.Trim();
+        if (trimmed.Length > 128
+            || trimmed.Any(character =>
+                !(char.IsAsciiLetterOrDigit(character)
+                    || character is '.' or '_' or '-' or ':')))
+        {
+            throw new ArgumentException(
+                "requestKey must be a bounded safe identifier.",
+                nameof(requestKey));
+        }
+
+        return trimmed;
     }
 
     /// <summary>Runs newest first, optionally filtered by project, status or workflow.</summary>
@@ -679,7 +751,8 @@ public sealed class WorkflowRunApi
         run.ExecutingAgentId,
         run.ExecutingAgentName,
         run.ExecutingAgentInstructionRevision,
-        run.ExecutingAgentInstructionSha256);
+        run.ExecutingAgentInstructionSha256,
+        run.RequestKey);
 
     private WorkflowRunDetailDto Detail(WorkflowRunRecord run)
     {
@@ -748,7 +821,8 @@ public sealed class WorkflowRunApi
             run.ExecutingAgentId,
             run.ExecutingAgentName,
             run.ExecutingAgentInstructionRevision,
-            run.ExecutingAgentInstructionSha256);
+            run.ExecutingAgentInstructionSha256,
+            run.RequestKey);
     }
 
     private static IReadOnlyDictionary<string, string>? Connections(string? connectionsJson)

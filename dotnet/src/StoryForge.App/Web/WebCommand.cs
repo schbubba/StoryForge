@@ -670,13 +670,6 @@ public sealed class WebCommand
             exportId => exportService?.ResolveProjectId(exportId),
             batchId => batchStore.Get(batchId)?.ProjectId);
         RbacAccess.UseAuthorization(app, rbac, auditTrail);
-        _ = OperationsEndpoints.Map(
-            app,
-            operationsStore,
-            rbac,
-            projects,
-            store,
-            auditTrail);
         var oauth = new OAuthService(security, rbac, options.DataDirectory);
         var mcpBridge = new McpBridgeRuntime();
         if (security.Mode == SecurityMode.Network)
@@ -819,13 +812,28 @@ public sealed class WebCommand
             connections: connectionService,
             logger: app.Services.GetService<ILoggerFactory>()?
                 .CreateLogger<WorkflowRunApi>());
+        var hostRunStarter = new HostRunStarter(
+            runApi,
+            options.WorkflowsDirectory,
+            options.DataDirectory,
+            auditTrail,
+            rbac);
+        _ = OperationsEndpoints.Map(
+            app,
+            operationsStore,
+            rbac,
+            projects,
+            store,
+            auditTrail,
+            hostRunStarter);
         WorkflowRunEndpoints.Map(
             app,
             runApi,
             options.WorkflowsDirectory,
             auditTrail,
             rbac,
-            options.DataDirectory);
+            options.DataDirectory,
+            hostRunStarter);
         WorkflowBuilderEndpoints.Map(
             app,
             new WorkflowBuilderService(

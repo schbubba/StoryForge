@@ -44,7 +44,9 @@ public sealed record WorkflowRunRecord(
     string? ExecutingAgentId = null,
     string? ExecutingAgentName = null,
     int? ExecutingAgentInstructionRevision = null,
-    string? ExecutingAgentInstructionSha256 = null)
+    string? ExecutingAgentInstructionSha256 = null,
+    string? OrganizationId = null,
+    string? RequestKey = null)
 {
     /// <summary>
     /// The package directory to load for this run: the stored snapshot when it
