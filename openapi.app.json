@@ -8744,6 +8744,36 @@
             }
           },
           {
+            "name": "field",
+            "in": "query",
+            "required": false,
+            "description": "Indexed field name to filter on. Repeat with value in the same order; each pair must match a record_index row.",
+            "style": "form",
+            "explode": true,
+            "schema": {
+              "type": "array",
+              "maxItems": 16,
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "value",
+            "in": "query",
+            "required": false,
+            "description": "Indexed field value to match, in normalized index text form. Repeat with field in the same order.",
+            "style": "form",
+            "explode": true,
+            "schema": {
+              "type": "array",
+              "maxItems": 16,
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,

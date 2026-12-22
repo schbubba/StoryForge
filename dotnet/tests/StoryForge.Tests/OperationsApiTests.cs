@@ -452,6 +452,170 @@ public sealed class OperationsApiTests
     }
 
     [Fact]
+    public async Task Records_listing_filters_by_indexed_fields_and_rejects_invalid_pairs()
+    {
+        using var data = new TempDirectory();
+        await using var server = await StartLocalAsync(data.Path);
+        using var client = server.CreateClient();
+
+        using (var import = await SendAsync(client, HttpMethod.Post,
+                   "/api/operations/definition-samples/import",
+                   new { sampleKey = "professional-services", version = "v1" },
+                   idempotencyKey: "import"))
+        {
+            Assert.Equal(HttpStatusCode.OK, import.StatusCode);
+        }
+
+        string operationId;
+        using (var operation = await SendAsync(client, HttpMethod.Post, "/api/operations", new
+               {
+                   operationTypeKey = "engagement",
+                   title = "Record search engagement",
+                   fields = new { engagement_summary = "Intake", service_line = "advisory" },
+               }, idempotencyKey: "operation"))
+        {
+            Assert.Equal(HttpStatusCode.Created, operation.StatusCode);
+            using var body = JsonDocument.Parse(await operation.Content.ReadAsStringAsync());
+            operationId = body.RootElement.GetProperty("operationId").GetString()!;
+        }
+
+        string acmeRecordId;
+        using (var acme = await SendAsync(client, HttpMethod.Post,
+                   $"/api/operations/{operationId}/records", new
+                   {
+                       recordTypeKey = "client",
+                       data = new { legal_name = "Acme Client" },
+                   }, idempotencyKey: "record-acme"))
+        {
+            Assert.Equal(HttpStatusCode.Created, acme.StatusCode);
+            using var body = JsonDocument.Parse(await acme.Content.ReadAsStringAsync());
+            acmeRecordId = body.RootElement.GetProperty("recordId").GetString()!;
+        }
+
+        string betaRecordId;
+        using (var beta = await SendAsync(client, HttpMethod.Post,
+                   $"/api/operations/{operationId}/records", new
+                   {
+                       recordTypeKey = "client",
+                       data = new { legal_name = "Beta Client" },
+                   }, idempotencyKey: "record-beta"))
+        {
+            Assert.Equal(HttpStatusCode.Created, beta.StatusCode);
+            using var body = JsonDocument.Parse(await beta.Content.ReadAsStringAsync());
+            betaRecordId = body.RootElement.GetProperty("recordId").GetString()!;
+        }
+
+        using (var duplicateAcme = await SendAsync(client, HttpMethod.Post,
+                   $"/api/operations/{operationId}/records", new
+                   {
+                       recordTypeKey = "client",
+                       data = new { legal_name = "Acme Client" },
+                   }, idempotencyKey: "record-acme-2"))
+        {
+            Assert.Equal(HttpStatusCode.Created, duplicateAcme.StatusCode);
+        }
+
+        var encodedValue = Uri.EscapeDataString("Acme Client");
+        using (var filtered = await client.GetAsync(
+                   $"/api/operations/{operationId}/records?field=legal_name&value={encodedValue}"))
+        {
+            Assert.Equal(HttpStatusCode.OK, filtered.StatusCode);
+            using var body = JsonDocument.Parse(await filtered.Content.ReadAsStringAsync());
+            var items = body.RootElement.GetProperty("items");
+            Assert.Equal(2, items.GetArrayLength());
+            var matches = items.EnumerateArray()
+                .Select(item => item.GetProperty("recordId").GetString())
+                .ToArray();
+            Assert.Contains(acmeRecordId, matches);
+            Assert.All(items.EnumerateArray(), item => Assert.Equal(
+                "Acme Client",
+                item.GetProperty("data").GetProperty("legal_name").GetString()));
+        }
+
+        using (var firstPage = await client.GetAsync(
+                   $"/api/operations/{operationId}/records?field=legal_name&value={encodedValue}&limit=1&offset=0"))
+        using (var secondPage = await client.GetAsync(
+                   $"/api/operations/{operationId}/records?field=legal_name&value={encodedValue}&limit=1&offset=1"))
+        {
+            Assert.Equal(HttpStatusCode.OK, firstPage.StatusCode);
+            Assert.Equal(HttpStatusCode.OK, secondPage.StatusCode);
+            using var firstBody = JsonDocument.Parse(await firstPage.Content.ReadAsStringAsync());
+            using var secondBody = JsonDocument.Parse(await secondPage.Content.ReadAsStringAsync());
+            var firstItems = firstBody.RootElement.GetProperty("items");
+            var secondItems = secondBody.RootElement.GetProperty("items");
+            Assert.Equal(1, firstItems.GetArrayLength());
+            Assert.Equal(1, secondItems.GetArrayLength());
+            Assert.NotEqual(
+                firstItems[0].GetProperty("recordId").GetString(),
+                secondItems[0].GetProperty("recordId").GetString());
+        }
+
+        using (var betaPatch = await SendAsync(client, HttpMethod.Patch,
+                   $"/api/operations/{operationId}/records/{betaRecordId}",
+                   new { data = new { legal_name = "Beta Updated" } }))
+        {
+            Assert.Equal(HttpStatusCode.OK, betaPatch.StatusCode);
+        }
+
+        using (var oldValue = await client.GetAsync(
+                   $"/api/operations/{operationId}/records?field=legal_name&value=Beta%20Client"))
+        using (var newValue = await client.GetAsync(
+                   $"/api/operations/{operationId}/records?field=legal_name&value=Beta%20Updated"))
+        {
+            Assert.Equal(HttpStatusCode.OK, oldValue.StatusCode);
+            Assert.Equal(HttpStatusCode.OK, newValue.StatusCode);
+            using var oldBody = JsonDocument.Parse(await oldValue.Content.ReadAsStringAsync());
+            using var newBody = JsonDocument.Parse(await newValue.Content.ReadAsStringAsync());
+            Assert.Equal(0, oldBody.RootElement.GetProperty("items").GetArrayLength());
+            var updatedItems = newBody.RootElement.GetProperty("items");
+            Assert.Equal(1, updatedItems.GetArrayLength());
+            Assert.Equal(
+                betaRecordId,
+                updatedItems[0].GetProperty("recordId").GetString());
+        }
+
+        using (var combined = await client.GetAsync(
+                   $"/api/operations/{operationId}/records?recordTypeKey=client&state=active&field=legal_name&value={encodedValue}"))
+        {
+            Assert.Equal(HttpStatusCode.OK, combined.StatusCode);
+            using var body = JsonDocument.Parse(await combined.Content.ReadAsStringAsync());
+            Assert.Equal(2, body.RootElement.GetProperty("items").GetArrayLength());
+        }
+
+        using (var empty = await client.GetAsync(
+                   $"/api/operations/{operationId}/records?field=legal_name&value=Missing"))
+        {
+            Assert.Equal(HttpStatusCode.OK, empty.StatusCode);
+            using var body = JsonDocument.Parse(await empty.Content.ReadAsStringAsync());
+            Assert.Equal(0, body.RootElement.GetProperty("items").GetArrayLength());
+        }
+
+        using (var missingValue = await client.GetAsync(
+                   $"/api/operations/{operationId}/records?field=legal_name"))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, missingValue.StatusCode);
+        }
+
+        using (var extraValue = await client.GetAsync(
+                   $"/api/operations/{operationId}/records?field=legal_name&value=Acme&value=Beta"))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, extraValue.StatusCode);
+        }
+
+        using (var badField = await client.GetAsync(
+                   $"/api/operations/{operationId}/records?field=bad%20name&value=x"))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, badField.StatusCode);
+        }
+
+        using (var duplicateField = await client.GetAsync(
+                   $"/api/operations/{operationId}/records?field=legal_name&value=Acme&field=legal_name&value=Beta"))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, duplicateField.StatusCode);
+        }
+    }
+
+    [Fact]
     public async Task Operations_validation_and_cross_org_ids_fail_without_side_effects()
     {
         using var data = new TempDirectory();

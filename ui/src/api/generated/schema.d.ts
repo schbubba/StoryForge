@@ -13364,6 +13364,10 @@ export interface operations {
             query?: {
                 recordTypeKey?: string;
                 state?: string;
+                /** @description Indexed field name to filter on. Repeat with value in the same order; each pair must match a record_index row. */
+                field?: string[];
+                /** @description Indexed field value to match, in normalized index text form. Repeat with field in the same order. */
+                value?: string[];
                 limit?: number;
                 offset?: number;
             };
