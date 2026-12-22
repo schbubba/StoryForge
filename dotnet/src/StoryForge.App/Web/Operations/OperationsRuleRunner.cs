@@ -332,8 +332,141 @@ internal sealed class OperationsRuleRunner
         return Task.FromResult(processed);
     }
 
+    public Task<int> ProcessTimeTriggersOnceAsync(
+        DateTimeOffset? nowOverride = null,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var now = (nowOverride ?? DateTimeOffset.UtcNow).ToUniversalTime();
+        var claimed = _store.ClaimDueTimeTriggers(
+            _leaseOwner, now + _leaseDuration, now, 20);
+        var processed = 0;
+        foreach (var item in claimed)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!_store.StartClaimedTimeTrigger(
+                    item.Run.OrganizationId,
+                    item.Trigger.TriggerId,
+                    item.Run.LeaseToken!,
+                    now))
+            {
+                continue;
+            }
+
+            try
+            {
+                ProcessTimeRun(item.Run, now);
+                processed++;
+            }
+            catch (Exception)
+            {
+                FailRun(item.Run, "run.error", null, null, [], now);
+                processed++;
+            }
+        }
+
+        return Task.FromResult(processed);
+    }
+
+    private static bool IsTimeRun(RuleRunRecord run) =>
+        run.EventId is null && run.TriggerId is not null;
+
+    private void ProcessTimeRun(RuleRunRecord run, DateTimeOffset now)
+    {
+        var rule = _store.GetRule(run.OrganizationId, run.RuleId, run.RuleVersion);
+        if (rule is null)
+        {
+            FailRun(run, "rule.missing", null, null, [], now);
+            return;
+        }
+
+        var trigger = run.TriggerId is null
+            ? null
+            : _store.GetTrigger(run.OrganizationId, run.TriggerId);
+        if (trigger is null
+            || !string.Equals(trigger.Kind, RuleTriggerKinds.Time, StringComparison.Ordinal))
+        {
+            FailRun(run, "trigger.missing", null, null, [], now);
+            return;
+        }
+
+        string? subjectType = null;
+        string? subjectId = null;
+        JsonElement? payload = null;
+        if (RuleTimeSchedules.IsRelative(trigger.Definition))
+        {
+            var resolved = _store.ResolveRelativeReference(run.OrganizationId, rule);
+            if (resolved is null || resolved.Instant is null)
+            {
+                SkipTimeReference(run, "reference.missing", now);
+                return;
+            }
+
+            if (trigger.ScheduledReferenceAt is null
+                || resolved.Instant.Value != trigger.ScheduledReferenceAt.Value)
+            {
+                SkipTimeReference(run, "reference.changed", now);
+                return;
+            }
+
+            subjectType = resolved.SubjectType;
+            subjectId = resolved.SubjectId;
+            if (string.Equals(resolved.SubjectType, "commitment", StringComparison.Ordinal)
+                && resolved.OperationId is not null)
+            {
+                payload = JsonSerializer.SerializeToElement(
+                    new Dictionary<string, object?>
+                    {
+                        ["operationId"] = resolved.OperationId,
+                    },
+                    OperationsJson.Options);
+            }
+        }
+
+        var sample = new RuleSampleEvent(
+            "trigger.fired",
+            BusinessEventSources.Internal,
+            subjectType,
+            subjectId,
+            run.TriggerId,
+            payload);
+        EvaluateRuleRun(run, rule, sample, now);
+    }
+
+    private void SkipTimeReference(
+        RuleRunRecord run,
+        string failureCode,
+        DateTimeOffset now)
+    {
+        var completed = _store.CompleteRuleRun(
+            run.OrganizationId,
+            run.RuleRunId,
+            run.LeaseToken!,
+            RuleRunStatuses.NotMatched,
+            "reference_skipped",
+            failureCode,
+            null,
+            [],
+            now);
+        if (completed is not null && run.TriggerId is not null)
+        {
+            _store.CompleteTimeTriggerReferenceSkipped(
+                run.OrganizationId,
+                run.TriggerId,
+                run.LeaseToken!,
+                failureCode,
+                now);
+        }
+    }
+
     private void ProcessRun(RuleRunRecord run, DateTimeOffset now)
     {
+        if (IsTimeRun(run))
+        {
+            ProcessTimeRun(run, now);
+            return;
+        }
+
         var rule = _store.GetRule(run.OrganizationId, run.RuleId, run.RuleVersion);
         if (rule is null)
         {
@@ -347,25 +480,6 @@ internal sealed class OperationsRuleRunner
         if (businessEvent is null)
         {
             FailRun(run, "event.missing", null, null, [], now);
-            return;
-        }
-
-        var designation = _store.GetAutomationIdentityDesignation(run.OrganizationId);
-        if (designation is null
-            || !string.Equals(
-                designation.ServiceIdentityId,
-                rule.AutomationIdentityId,
-                StringComparison.Ordinal))
-        {
-            FailRun(run, "identity.not-designated", null, null, [], now);
-            return;
-        }
-
-        var identityProblem = RuleAutomationPolicy.ValidateIdentityForDesignation(
-            _rbac, run.OrganizationId, rule.AutomationIdentityId);
-        if (identityProblem is not null)
-        {
-            FailRun(run, identityProblem, null, null, [], now);
             return;
         }
 
@@ -386,6 +500,34 @@ internal sealed class OperationsRuleRunner
             businessEvent.SubjectId,
             businessEvent.CorrelationId,
             payload);
+        EvaluateRuleRun(run, rule, sample, now);
+    }
+
+    private void EvaluateRuleRun(
+        RuleRunRecord run,
+        RuleRecord rule,
+        RuleSampleEvent sample,
+        DateTimeOffset now)
+    {
+        var designation = _store.GetAutomationIdentityDesignation(run.OrganizationId);
+        if (designation is null
+            || !string.Equals(
+                designation.ServiceIdentityId,
+                rule.AutomationIdentityId,
+                StringComparison.Ordinal))
+        {
+            FailRun(run, "identity.not-designated", null, null, [], now);
+            return;
+        }
+
+        var identityProblem = RuleAutomationPolicy.ValidateIdentityForDesignation(
+            _rbac, run.OrganizationId, rule.AutomationIdentityId);
+        if (identityProblem is not null)
+        {
+            FailRun(run, identityProblem, null, null, [], now);
+            return;
+        }
+
         var evaluation = _store.DryRunRule(
             run.OrganizationId, run.RuleId, run.RuleVersion, sample, now, now);
         if (evaluation is null)
@@ -396,7 +538,7 @@ internal sealed class OperationsRuleRunner
 
         if (!evaluation.Matched)
         {
-            _store.CompleteRuleRun(
+            var completed = _store.CompleteRuleRun(
                 run.OrganizationId,
                 run.RuleRunId,
                 run.LeaseToken!,
@@ -406,6 +548,15 @@ internal sealed class OperationsRuleRunner
                 null,
                 [],
                 now);
+            if (completed is not null && IsTimeRun(run))
+            {
+                _store.CompleteTimeTriggerSuccess(
+                    run.OrganizationId,
+                    run.TriggerId!,
+                    run.LeaseToken!,
+                    now);
+            }
+
             return;
         }
 
@@ -475,6 +626,15 @@ internal sealed class OperationsRuleRunner
                 batch.Outcomes,
                 now);
             return;
+        }
+
+        if (IsTimeRun(run))
+        {
+            _store.CompleteTimeTriggerSuccess(
+                run.OrganizationId,
+                run.TriggerId!,
+                run.LeaseToken!,
+                now);
         }
 
         foreach (var outcome in batch.Outcomes)
@@ -621,6 +781,18 @@ internal sealed class OperationsRuleRunner
         DateTimeOffset now,
         IReadOnlyDictionary<string, object?>? deniedMetadata = null)
     {
+        if (IsTimeRun(run))
+        {
+            var trigger = _store.GetTrigger(run.OrganizationId, run.TriggerId!);
+            if (trigger is null
+                || trigger.LeaseExpiresAt is null
+                || trigger.LeaseExpiresAt <= now
+                || !string.Equals(trigger.LeaseToken, run.LeaseToken, StringComparison.Ordinal))
+            {
+                return;
+            }
+        }
+
         var exceptionWorkItemId = run.ExceptionWorkItemId;
         try
         {
@@ -655,7 +827,7 @@ internal sealed class OperationsRuleRunner
             // The failed run record remains the durable failure state.
         }
 
-        _store.CompleteRuleRun(
+        var completed = _store.CompleteRuleRun(
             run.OrganizationId,
             run.RuleRunId,
             run.LeaseToken!,
@@ -665,6 +837,17 @@ internal sealed class OperationsRuleRunner
             exceptionWorkItemId,
             outcomes,
             now);
+        if (completed is not null && IsTimeRun(run))
+        {
+            _store.CompleteTimeTriggerFailure(
+                run.OrganizationId,
+                run.TriggerId!,
+                run.LeaseToken!,
+                failureCode,
+                retryable: !string.Equals(
+                    failureCode, "action.denied", StringComparison.Ordinal),
+                now);
+        }
 
         var failedMetadata = new Dictionary<string, object?>
         {

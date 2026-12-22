@@ -15487,6 +15487,155 @@
             "description": "Trigger not found."
           }
         }
+      },
+      "patch": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "updateTriggerRuntimeSettings",
+        "summary": "Update time-trigger catch-up and retry settings",
+        "parameters": [
+          {
+            "name": "triggerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TriggerRuntimeSettingsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated trigger.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleTrigger"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem Details response."
+          },
+          "403": {
+            "description": "Problem Details response."
+          },
+          "404": {
+            "description": "Trigger not found."
+          },
+          "412": {
+            "description": "Problem Details response."
+          },
+          "503": {
+            "description": "Problem Details response."
+          }
+        }
+      }
+    },
+    "/api/operations/triggers/{triggerId}/retry": {
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "retryTrigger",
+        "summary": "Retry a failed time trigger",
+        "parameters": [
+          {
+            "name": "triggerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Retried trigger.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleTrigger"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem Details response."
+          },
+          "403": {
+            "description": "Problem Details response."
+          },
+          "404": {
+            "description": "Trigger not found."
+          },
+          "409": {
+            "description": "Problem Details response."
+          },
+          "412": {
+            "description": "Problem Details response."
+          },
+          "503": {
+            "description": "Problem Details response."
+          }
+        }
       }
     }
   },
@@ -21787,6 +21936,10 @@
         "offsetSeconds": {
           "type": "integer",
           "nullable": true
+        },
+        "referenceId": {
+          "type": "string",
+          "nullable": true
         }
       }
     },
@@ -21992,6 +22145,125 @@
         "updatedAt": {
           "type": "string",
           "format": "date-time"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "scheduled",
+            "due",
+            "running",
+            "succeeded",
+            "failed",
+            "disabled",
+            "cancelled"
+          ]
+        },
+        "nextDueAt": {
+          "type": "string",
+          "format": "date-time",
+          "nullable": true
+        },
+        "lastFiredAt": {
+          "type": "string",
+          "format": "date-time",
+          "nullable": true
+        },
+        "catchUpPolicy": {
+          "type": "string",
+          "enum": [
+            "latest",
+            "skip",
+            "all"
+          ]
+        },
+        "catchUpLimit": {
+          "type": "integer"
+        },
+        "retryMaxAttempts": {
+          "type": "integer"
+        },
+        "retryBaseSeconds": {
+          "type": "integer"
+        },
+        "attemptCount": {
+          "type": "integer"
+        },
+        "failureCode": {
+          "type": "string",
+          "nullable": true
+        },
+        "lastOutcome": {
+          "type": "string",
+          "nullable": true
+        },
+        "claimedBy": {
+          "type": "string",
+          "nullable": true
+        },
+        "claimedAt": {
+          "type": "string",
+          "format": "date-time",
+          "nullable": true
+        },
+        "claimedScheduledFor": {
+          "type": "string",
+          "format": "date-time",
+          "nullable": true
+        },
+        "leaseExpiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "nullable": true
+        },
+        "scheduledReferenceAt": {
+          "type": "string",
+          "format": "date-time",
+          "nullable": true
+        },
+        "lastSkippedCount": {
+          "type": "integer"
+        },
+        "lastSkippedFirstFor": {
+          "type": "string",
+          "format": "date-time",
+          "nullable": true
+        },
+        "lastSkippedLastFor": {
+          "type": "string",
+          "format": "date-time",
+          "nullable": true
+        },
+        "catchUpRemaining": {
+          "type": "integer"
+        }
+      }
+    },
+    "TriggerRuntimeSettingsRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "catchUpPolicy": {
+          "type": "string",
+          "enum": [
+            "latest",
+            "skip",
+            "all"
+          ]
+        },
+        "catchUpLimit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "retryMaxAttempts": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10
+        },
+        "retryBaseSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 300
         }
       }
     },

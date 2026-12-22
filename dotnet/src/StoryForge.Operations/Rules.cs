@@ -117,7 +117,8 @@ public sealed record RuleTriggerDefinition(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LocalTime = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TimeZone = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Reference = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? OffsetSeconds = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? OffsetSeconds = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ReferenceId = null);
 
 public sealed record RuleConditionDefinition(
     string Path,
@@ -189,7 +190,51 @@ public sealed record RuleTriggerRecord(
     bool Enabled,
     RuleTriggerDefinition Definition,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    string Status = "scheduled",
+    DateTimeOffset? NextDueAt = null,
+    DateTimeOffset? LastFiredAt = null,
+    string CatchUpPolicy = "latest",
+    int CatchUpLimit = 5,
+    int RetryMaxAttempts = 3,
+    int RetryBaseSeconds = 5,
+    int AttemptCount = 0,
+    string? FailureCode = null,
+    string? LastOutcome = null,
+    string? ClaimedBy = null,
+    DateTimeOffset? ClaimedAt = null,
+    DateTimeOffset? ClaimedScheduledFor = null,
+    [property: JsonIgnore] string? LeaseToken = null,
+    DateTimeOffset? LeaseExpiresAt = null,
+    DateTimeOffset? ScheduledReferenceAt = null,
+    int LastSkippedCount = 0,
+    DateTimeOffset? LastSkippedFirstFor = null,
+    DateTimeOffset? LastSkippedLastFor = null,
+    int CatchUpRemaining = 0);
+
+public static class TriggerStatuses
+{
+    public const string Scheduled = "scheduled";
+    public const string Due = "due";
+    public const string Running = "running";
+    public const string Succeeded = "succeeded";
+    public const string Failed = "failed";
+    public const string Disabled = "disabled";
+    public const string Cancelled = "cancelled";
+
+    public static bool IsValid(string? value) =>
+        value is Scheduled or Due or Running or Succeeded or Failed or Disabled
+            or Cancelled;
+}
+
+public static class TriggerCatchUpPolicies
+{
+    public const string Latest = "latest";
+    public const string Skip = "skip";
+    public const string All = "all";
+
+    public static bool IsValid(string? value) => value is Latest or Skip or All;
+}
 
 public sealed record RuleDryRunConditionResult(
     int Index,
@@ -658,6 +703,11 @@ public static class RuleDefinitionValidator
                 throw Invalid("trigger.timeZone is only allowed for weekly schedules.");
             }
 
+            if (trigger.ReferenceId is not null)
+            {
+                throw Invalid("trigger.referenceId is only allowed for relative time triggers.");
+            }
+
             return new RuleTriggerDefinition(
                 RuleTriggerKinds.Time,
                 FixedAt: trigger.FixedAt.Value.ToUniversalTime());
@@ -677,6 +727,11 @@ public static class RuleDefinitionValidator
             if (trigger.TimeZone is not null)
             {
                 throw Invalid("trigger.timeZone is only allowed for weekly schedules.");
+            }
+
+            if (trigger.ReferenceId is not null)
+            {
+                throw Invalid("trigger.referenceId is only allowed for relative time triggers.");
             }
 
             return new RuleTriggerDefinition(
@@ -729,6 +784,11 @@ public static class RuleDefinitionValidator
                     $"trigger.timeZone '{zone}' is not a valid IANA time zone.");
             }
 
+            if (trigger.ReferenceId is not null)
+            {
+                throw Invalid("trigger.referenceId is only allowed for relative time triggers.");
+            }
+
             return new RuleTriggerDefinition(
                 RuleTriggerKinds.Time,
                 DaysOfWeek: days,
@@ -765,10 +825,18 @@ public static class RuleDefinitionValidator
             throw Invalid("trigger.timeZone is only allowed for weekly schedules.");
         }
 
+        string? referenceId = null;
+        if (!string.IsNullOrWhiteSpace(trigger.ReferenceId))
+        {
+            referenceId = RequireIdentifier(
+                trigger.ReferenceId, "trigger.referenceId", 128);
+        }
+
         return new RuleTriggerDefinition(
             RuleTriggerKinds.Time,
             Reference: trigger.Reference.Trim(),
-            OffsetSeconds: offset);
+            OffsetSeconds: offset,
+            ReferenceId: referenceId);
     }
 
     public static RuleConditionDefinition NormalizeCondition(
@@ -1474,13 +1542,14 @@ public static class RuleDefinitionValidator
 
     private static void RejectTimeFields(RuleTriggerDefinition trigger)
     {
-        if (trigger.FixedAt is not null
-            || trigger.IntervalSeconds is not null
-            || trigger.DaysOfWeek is not null
-            || trigger.LocalTime is not null
-            || trigger.TimeZone is not null
-            || trigger.Reference is not null
-            || trigger.OffsetSeconds is not null)
+                    if (trigger.FixedAt is not null
+                || trigger.IntervalSeconds is not null
+                || trigger.DaysOfWeek is not null
+                || trigger.LocalTime is not null
+                || trigger.TimeZone is not null
+                || trigger.Reference is not null
+                || trigger.OffsetSeconds is not null
+                || trigger.ReferenceId is not null)
         {
             throw Invalid("An event trigger cannot include time condition fields.");
         }
@@ -1992,4 +2061,146 @@ public static class RuleDryRunEvaluator
             DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
             out instant);
     }
+}
+
+/// <summary>
+/// UTC schedule math for Phase 3 time triggers. A weekly schedule converts its
+/// local time with the trigger's explicit IANA zone: a nonexistent local time
+/// moves forward to the next valid instant and a repeated local time resolves
+/// to its first occurrence. The server operating-system zone is never used.
+/// </summary>
+public static class RuleTimeSchedules
+{
+    public const int DefaultCatchUpLimit = 5;
+    public const int DefaultRetryMaxAttempts = 3;
+    public const int DefaultRetryBaseSeconds = 5;
+    public const int MaxRetryBackoffSeconds = 300;
+
+    public static string Canonical(DateTimeOffset instant) =>
+        instant.ToUniversalTime().ToString(
+            "yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'", CultureInfo.InvariantCulture);
+
+    public static bool IsRecurring(RuleTriggerDefinition definition) =>
+        definition.IntervalSeconds is not null || definition.DaysOfWeek is not null;
+
+    public static bool IsRelative(RuleTriggerDefinition definition) =>
+        definition.Reference is not null;
+
+    public static DateTimeOffset? InitialDue(
+        RuleTriggerDefinition definition,
+        DateTimeOffset now)
+    {
+        if (definition.FixedAt is not null)
+        {
+            return definition.FixedAt.Value.ToUniversalTime();
+        }
+
+        if (definition.IntervalSeconds is not null)
+        {
+            return now.ToUniversalTime().AddSeconds(definition.IntervalSeconds.Value);
+        }
+
+        if (definition.DaysOfWeek is not null)
+        {
+            return NextWeekly(now, definition, inclusive: true);
+        }
+
+        return null;
+    }
+
+    public static DateTimeOffset? NextRecurringSlot(
+        RuleTriggerDefinition definition,
+        DateTimeOffset slot)
+    {
+        if (definition.IntervalSeconds is not null)
+        {
+            return slot.ToUniversalTime().AddSeconds(definition.IntervalSeconds.Value);
+        }
+
+        if (definition.DaysOfWeek is not null)
+        {
+            return NextWeekly(slot, definition, inclusive: false);
+        }
+
+        return null;
+    }
+
+    public static DateTimeOffset NextWeekly(
+        DateTimeOffset after,
+        RuleTriggerDefinition definition,
+        bool inclusive)
+    {
+        if (definition.DaysOfWeek is null
+            || definition.DaysOfWeek.Count == 0
+            || string.IsNullOrWhiteSpace(definition.LocalTime)
+            || string.IsNullOrWhiteSpace(definition.TimeZone))
+        {
+            throw new OperationsValidationException("The weekly schedule is incomplete.");
+        }
+
+        var parts = definition.LocalTime.Split(':');
+        var hour = int.Parse(parts[0], CultureInfo.InvariantCulture);
+        var minute = int.Parse(parts[1], CultureInfo.InvariantCulture);
+        var zone = TimeZoneInfo.FindSystemTimeZoneById(definition.TimeZone);
+        var afterUtc = after.ToUniversalTime();
+        var localDate = DateOnly.FromDateTime(
+            TimeZoneInfo.ConvertTimeFromUtc(afterUtc.UtcDateTime, zone));
+        for (var offset = 0; offset <= 14; offset++)
+        {
+            var date = localDate.AddDays(offset);
+            if (!definition.DaysOfWeek.Contains(
+                    WeekdayToken(date.DayOfWeek), StringComparer.Ordinal))
+            {
+                continue;
+            }
+
+            var candidate = ConvertLocalToUtc(
+                zone, date.ToDateTime(new TimeOnly(hour, minute)));
+            if (inclusive ? candidate >= afterUtc : candidate > afterUtc)
+            {
+                return candidate;
+            }
+        }
+
+        throw new OperationsValidationException(
+            "The weekly schedule could not resolve a next occurrence.");
+    }
+
+    public static DateTimeOffset ConvertLocalToUtc(TimeZoneInfo zone, DateTime local)
+    {
+        var adjusted = DateTime.SpecifyKind(local, DateTimeKind.Unspecified);
+        var guard = 0;
+        while (zone.IsInvalidTime(adjusted) && guard < 180)
+        {
+            adjusted = adjusted.AddMinutes(1);
+            guard++;
+        }
+
+        var unspecified = DateTime.SpecifyKind(adjusted, DateTimeKind.Unspecified);
+        if (zone.IsAmbiguousTime(unspecified))
+        {
+            var offsets = zone.GetAmbiguousTimeOffsets(unspecified);
+            var first = offsets.Max();
+            return new DateTimeOffset(
+                DateTime.SpecifyKind(unspecified - first, DateTimeKind.Utc),
+                TimeSpan.Zero);
+        }
+
+        var utc = zone.IsInvalidTime(unspecified)
+            ? adjusted
+            : TimeZoneInfo.ConvertTimeToUtc(unspecified, zone);
+        return new DateTimeOffset(
+            DateTime.SpecifyKind(utc, DateTimeKind.Utc), TimeSpan.Zero);
+    }
+
+    private static string WeekdayToken(DayOfWeek day) => day switch
+    {
+        DayOfWeek.Monday => "mon",
+        DayOfWeek.Tuesday => "tue",
+        DayOfWeek.Wednesday => "wed",
+        DayOfWeek.Thursday => "thu",
+        DayOfWeek.Friday => "fri",
+        DayOfWeek.Saturday => "sat",
+        _ => "sun",
+    };
 }
