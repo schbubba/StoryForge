@@ -824,6 +824,11 @@ public sealed partial class OperationsStore
                 organizationId,
                 workItemId,
                 current.CompletionCriteria);
+            var metadata = CompleteTimelineMetadata(
+                connection,
+                transaction,
+                organizationId,
+                current);
             var updated = UpdateWorkItemState(
                 connection,
                 transaction,
@@ -833,12 +838,9 @@ public sealed partial class OperationsStore
                 null,
                 actor,
                 "work_item.completed",
-                CompleteTimelineMetadata(
-                    connection,
-                    transaction,
-                    organizationId,
-                    current),
-                now);
+                metadata,
+                now,
+                businessPayload: BuildCompletionEventPayload(metadata));
             transaction.Commit();
             return new WorkItemChangeResult(
                 current,
@@ -1300,7 +1302,8 @@ public sealed partial class OperationsStore
         string eventType,
         OperationsActor actor,
         object metadata,
-        DateTimeOffset now) =>
+        DateTimeOffset now,
+        object? businessPayload = null) =>
         InsertTimeline(
             connection,
             transaction,
@@ -1312,7 +1315,8 @@ public sealed partial class OperationsStore
             actor,
             eventType,
             metadata,
-            now);
+            now,
+            businessPayload: businessPayload);
 
     internal static void DeleteWorkItemEvent(
         SqliteConnection connection,
@@ -1380,7 +1384,8 @@ public sealed partial class OperationsStore
         OperationsActor actor,
         string eventType,
         Dictionary<string, object?> metadata,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        object? businessPayload = null)
     {
         var nextVersion = current.Version + 1;
         using (var update = connection.CreateCommand())
@@ -1440,7 +1445,8 @@ public sealed partial class OperationsStore
             eventType,
             actor,
             metadata,
-            now);
+            now,
+            businessPayload);
         return (updated, timelineId, eventId);
     }
 
@@ -2092,6 +2098,47 @@ public sealed partial class OperationsStore
         }
 
         return metadata;
+    }
+
+    /// <summary>
+    /// Flattens completion metadata for the business event payload so the event
+    /// stays within the safe payload limits: scalar values or scalar arrays of
+    /// at most 16 items. Timeline and work item event metadata keep their full
+    /// reference shape.
+    /// </summary>
+    private static Dictionary<string, object?> BuildCompletionEventPayload(
+        Dictionary<string, object?> metadata)
+    {
+        var payload = new Dictionary<string, object?>(StringComparer.Ordinal);
+        foreach (var (key, value) in metadata)
+        {
+            switch (value)
+            {
+                case List<string> list:
+                    payload[key] = list.Take(16).ToArray();
+                    break;
+                case List<Dictionary<string, object?>> references:
+                    var artifactIds = new List<string>();
+                    foreach (var reference in references.Take(16))
+                    {
+                        if (reference.GetValueOrDefault("artifactId") is string artifactId
+                            && artifactId.Length <= BusinessEventPayloadValidator.MaxStringLength)
+                        {
+                            artifactIds.Add(artifactId);
+                        }
+                    }
+
+                    payload[key] = artifactIds.ToArray();
+                    break;
+                default:
+                    payload[key] = value is string[] array
+                        ? array.Take(16).ToArray()
+                        : value;
+                    break;
+            }
+        }
+
+        return payload;
     }
 
     private static IReadOnlyList<string> currentDependencies(

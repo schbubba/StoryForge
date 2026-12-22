@@ -502,6 +502,64 @@ public sealed partial class OperationsStore
             CREATE INDEX IF NOT EXISTS operation_run_states_org_status
                 ON operation_run_states (organization_id, status, observed_at);
             """),
+        new(
+            7,
+            "operations_business_events",
+            """
+            CREATE TABLE IF NOT EXISTS business_events (
+                sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                event_id TEXT NOT NULL UNIQUE,
+                organization_id TEXT NOT NULL,
+                event_type TEXT NOT NULL,
+                subject_type TEXT NOT NULL,
+                subject_id TEXT NOT NULL,
+                source TEXT NOT NULL CHECK (
+                    source IN ('internal', 'run', 'integration', 'user', 'system')),
+                correlation_id TEXT NULL,
+                event_key TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                occurred_at TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                UNIQUE (organization_id, event_key)
+            );
+            CREATE INDEX IF NOT EXISTS business_events_org_sequence
+                ON business_events (organization_id, sequence);
+            CREATE INDEX IF NOT EXISTS business_events_org_type_sequence
+                ON business_events (organization_id, event_type, sequence);
+            CREATE INDEX IF NOT EXISTS business_events_org_subject_sequence
+                ON business_events (
+                    organization_id, subject_type, subject_id, sequence);
+            CREATE INDEX IF NOT EXISTS business_events_org_source_sequence
+                ON business_events (organization_id, source, sequence);
+            CREATE INDEX IF NOT EXISTS business_events_org_occurred
+                ON business_events (organization_id, occurred_at, sequence);
+            CREATE TRIGGER IF NOT EXISTS business_events_immutable
+            BEFORE UPDATE ON business_events
+            BEGIN
+                SELECT RAISE(ABORT, 'business event is immutable');
+            END;
+
+            CREATE TABLE IF NOT EXISTS business_event_maintenance (
+                singleton INTEGER PRIMARY KEY CHECK (singleton = 1)
+            );
+            CREATE TRIGGER IF NOT EXISTS business_events_append_only
+            BEFORE DELETE ON business_events
+            WHEN NOT EXISTS (
+                SELECT 1 FROM business_event_maintenance WHERE singleton = 1)
+            BEGIN
+                SELECT RAISE(ABORT, 'business event log is append-only');
+            END;
+
+            CREATE TABLE IF NOT EXISTS business_event_duplicates (
+                organization_id TEXT NOT NULL,
+                event_key TEXT NOT NULL,
+                event_type TEXT NOT NULL,
+                duplicate_count INTEGER NOT NULL DEFAULT 0,
+                first_duplicate_at TEXT NOT NULL,
+                last_duplicate_at TEXT NOT NULL,
+                PRIMARY KEY (organization_id, event_key)
+            );
+            """),
     ];
 
     private readonly string _connectionString;
@@ -745,6 +803,7 @@ public sealed partial class OperationsStore
             using var connection = Open();
             using var transaction = connection.BeginTransaction(deferred: false);
             var removed = 0;
+            SetBusinessEventMaintenance(connection, transaction, true);
             foreach (var table in OrganizationTables)
             {
                 using var command = connection.CreateCommand();
@@ -755,6 +814,7 @@ public sealed partial class OperationsStore
                 removed += command.ExecuteNonQuery();
             }
 
+            SetBusinessEventMaintenance(connection, transaction, false);
             transaction.Commit();
             return removed;
         }
@@ -768,6 +828,7 @@ public sealed partial class OperationsStore
             using var connection = Open();
             using var transaction = connection.BeginTransaction(deferred: false);
             var removed = 0;
+            SetBusinessEventMaintenance(connection, transaction, true);
             foreach (var table in OrganizationTables)
             {
                 using var command = connection.CreateCommand();
@@ -776,6 +837,7 @@ public sealed partial class OperationsStore
                 removed += command.ExecuteNonQuery();
             }
 
+            SetBusinessEventMaintenance(connection, transaction, false);
             transaction.Commit();
             return removed;
         }
@@ -783,6 +845,8 @@ public sealed partial class OperationsStore
 
     private static readonly string[] OrganizationTables =
     [
+        "business_event_duplicates",
+        "business_events",
         "operations_idempotency_keys",
         "operations_outbox",
         "operation_run_inbox",

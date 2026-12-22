@@ -9,9 +9,12 @@ implemented: P2.1 durable run request keys and links; P2.2 outbox run starts and
 run lifecycle observation; P2.3 work-item completion and artifact evidence;
 P2.4 the provider-neutral `statement-of-work` pilot workflow package. The Phase 3
 gate is complete (2026-12-22): its decisions are in the
-[Phase 3 gate section](business-operations-phase0-decisions.md#phase-3-gate-decisions-approved-2026-12-22)
-and P3.1-P3.5 are planned backlog. Checked against `origin/main` at `15f63fa`
-(2026-12-22).
+[Phase 3 gate section](business-operations-phase0-decisions.md#phase-3-gate-decisions-approved-2026-12-22).
+P3.1 is implemented: the append-only organization business event log (migration
+7), producer events in the existing mutation transactions, duplicate counting,
+`GET /api/operations/events` with filters and cursor pagination, and the
+organization-scoped SSE stream with `Last-Event-ID` replay. P3.2-P3.5 remain
+planned backlog. Checked against `origin/main` at `416d489` (2026-12-22).
 
 ## How to read this document
 Labels mark the confidence and status of each statement:
@@ -585,11 +588,14 @@ and an input mapping, and the normal run-start checks apply.
 
 ### 4.5 Business events and rules
 
-**Approved for Phase 3 (gate complete 2026-12-22); not implemented yet:** the
-closed contract is in the [Phase 3 gate decisions](business-operations-phase0-decisions.md#phase-3-gate-decisions-approved-2026-12-22).
+**Approved for Phase 3 (gate complete 2026-12-22):** the closed contract is in
+the [Phase 3 gate decisions](business-operations-phase0-decisions.md#phase-3-gate-decisions-approved-2026-12-22).
 The model below is the design direction; the decision record owns the closed
 event types, operators, paths, actions, limits, identity and validation rules.
-P3.1-P3.5 implement it.
+P3.1 is implemented (event log, producer events, Events API and SSE stream,
+permission `operations.read`); P3.2-P3.5 implement rules, triggers, automation
+identity and the minimal UI. Rule evaluation is not part of write transactions
+and no rules, triggers or timers exist yet.
 
 **Event model (Phase 3).** An append-only organization event log stores facts
 with stable dotted types. The initial registry covers existing Phase 1/2
@@ -2076,8 +2082,18 @@ Phase 3 gate status is recorded in §11.7.
   [business-operations-phase0-decisions.md](business-operations-phase0-decisions.md#phase-3-gate-decisions-approved-2026-12-22).
   They settle the automation identity, event model, closed rule operators and
   actions, time-trigger runtime, Phase 3 permissions and audit contract.
-- **Implementation pending:** P3.1-P3.5 are planned backlog in M12. No Phase 3
-  runtime code, migration, permission, audit event or UI is implemented yet.
+- **P3.1 implemented:** append-only org-scoped `business_events` and
+  `business_event_duplicates` tables in `operations.db` (migration 7,
+  idempotent, immutable via trigger); producers write events in the same
+  transaction as the Phase 1/2 mutations with per-organization unique event
+  keys and duplicate counting; safe payload validation (4096 bytes, depth 2,
+  24 keys, 16 array items, 256 chars, forbidden keys); `GET /api/operations/events`
+  with type, subject, source and time filters plus opaque cursor pagination;
+  `GET /api/operations/events/stream` SSE with `Last-Event-ID` replay; both
+  routes require `operations.read`.
+- **Implementation pending:** P3.2-P3.5 are planned backlog in M12. No rule,
+  trigger, timer, automation identity, Phase 3 permission or Phase 3 UI is
+  implemented yet.
 - **Next gates:** Phase 4 and Phase 5 remain planned backlog with their gate
   reviews before implementation. Phases 6-7 remain uncommitted.
 

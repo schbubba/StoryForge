@@ -844,6 +844,23 @@ public sealed class OperationsApiTests
             Assert.Equal(HttpStatusCode.OK, list.StatusCode);
         }
 
+        using (var viewerEvents = await viewer.GetAsync("/api/operations/events"))
+        {
+            Assert.Equal(HttpStatusCode.OK, viewerEvents.StatusCode);
+        }
+
+        using var anonymous = server.CreateClient();
+        using (var anonymousEvents = await anonymous.GetAsync("/api/operations/events"))
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, anonymousEvents.StatusCode);
+        }
+
+        using (var anonymousStream = await anonymous.GetAsync(
+                   "/api/operations/events/stream"))
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, anonymousStream.StatusCode);
+        }
+
         using (var write = await SendNetworkAsync(viewer, HttpMethod.Post, "/api/operations", new
                {
                    operationTypeKey = "engagement",
@@ -1009,6 +1026,16 @@ public sealed class OperationsApiTests
             Assert.Equal(HttpStatusCode.OK, list.StatusCode);
             using var body = JsonDocument.Parse(await list.Content.ReadAsStringAsync());
             Assert.Equal(0, body.RootElement.GetProperty("items").GetArrayLength());
+        }
+
+        using (var events = await owner.GetAsync(
+                   "/api/operations/events?type=operation.created"))
+        {
+            Assert.Equal(HttpStatusCode.OK, events.StatusCode);
+            var text = await events.Content.ReadAsStringAsync();
+            using var body = JsonDocument.Parse(text);
+            Assert.Equal(0, body.RootElement.GetProperty("items").GetArrayLength());
+            Assert.DoesNotContain(operationId, text, StringComparison.Ordinal);
         }
     }
 
