@@ -276,6 +276,77 @@ internal static class RbacRoutePolicy
         Any("POST", "/api/connections/{connectionId}/verify",
             RbacPermissions.ConnectionManage, humanOnly: true);
 
+        // Operations Phase 1 route families. Handlers arrive with their slices;
+        // an unregistered operations route stays denied by default.
+        Any("GET", "/api/operations", RbacPermissions.OperationsRead);
+        Any("POST", "/api/operations", RbacPermissions.OperationsWrite);
+        Any("GET", "/api/operations/{operationId}", RbacPermissions.OperationsRead);
+        Any("PATCH", "/api/operations/{operationId}", RbacPermissions.OperationsWrite);
+        Any("POST", "/api/operations/{operationId}/close",
+            RbacPermissions.OperationsWrite);
+        Any("POST", "/api/operations/{operationId}/cancel",
+            RbacPermissions.OperationsWrite);
+        Any("GET", "/api/operations/{operationId}/timeline",
+            RbacPermissions.OperationsRead);
+        Any("GET", "/api/operations/{operationId}/records",
+            RbacPermissions.OperationsRead);
+        Any("POST", "/api/operations/{operationId}/records",
+            RbacPermissions.OperationsWrite);
+        Any("GET", "/api/operations/{operationId}/commitments",
+            RbacPermissions.OperationsRead);
+        Any("POST", "/api/operations/{operationId}/commitments",
+            RbacPermissions.OperationsWrite);
+        Any("POST", "/api/operations/{operationId}/links",
+            RbacPermissions.OperationsWrite);
+        Any("DELETE", "/api/operations/{operationId}/links/{linkId}",
+            RbacPermissions.OperationsWrite);
+        Any("GET", "/api/operations/operation-types",
+            RbacPermissions.OperationsDefinitionsRead);
+        Any("POST", "/api/operations/operation-types",
+            RbacPermissions.OperationsDefinitionsManage, humanOnly: true);
+        Any("GET", "/api/operations/operation-types/{typeKey}",
+            RbacPermissions.OperationsDefinitionsRead);
+        Any("POST", "/api/operations/operation-types/{typeKey}/publish",
+            RbacPermissions.OperationsDefinitionsManage, humanOnly: true);
+        Any("POST", "/api/operations/operation-types/{typeKey}/disable",
+            RbacPermissions.OperationsDefinitionsManage, humanOnly: true);
+        Any("GET", "/api/operations/record-types",
+            RbacPermissions.OperationsDefinitionsRead);
+        Any("POST", "/api/operations/record-types",
+            RbacPermissions.OperationsDefinitionsManage, humanOnly: true);
+        Any("GET", "/api/operations/record-types/{typeKey}",
+            RbacPermissions.OperationsDefinitionsRead);
+        Any("POST", "/api/operations/record-types/{typeKey}/publish",
+            RbacPermissions.OperationsDefinitionsManage, humanOnly: true);
+        Any("POST", "/api/operations/record-types/{typeKey}/disable",
+            RbacPermissions.OperationsDefinitionsManage, humanOnly: true);
+        Any("GET", "/api/operations/work-items", RbacPermissions.OperationsRead);
+        Any("POST", "/api/operations/work-items",
+            RbacPermissions.OperationsWorkWrite);
+        Any("GET", "/api/operations/work-items/{workItemId}",
+            RbacPermissions.OperationsRead);
+        Any("PATCH", "/api/operations/work-items/{workItemId}",
+            RbacPermissions.OperationsWorkWrite);
+        Any("POST", "/api/operations/work-items/{workItemId}/assign",
+            RbacPermissions.OperationsWorkAssign);
+        Any("POST", "/api/operations/work-items/{workItemId}/reassign",
+            RbacPermissions.OperationsWorkAssign);
+        Any("POST", "/api/operations/work-items/{workItemId}/complete",
+            RbacPermissions.OperationsWorkWrite);
+        Any("POST", "/api/operations/work-items/{workItemId}/cancel",
+            RbacPermissions.OperationsWorkWrite);
+        Any("POST", "/api/operations/work-items/{workItemId}/decision",
+            RbacPermissions.OperationsDecisionReview, humanOnly: true);
+        Any("GET", "/api/operations/queues", RbacPermissions.OperationsRead);
+        Any("POST", "/api/operations/queues",
+            RbacPermissions.OperationsWorkAssign);
+        Any("GET", "/api/operations/queues/{queueId}",
+            RbacPermissions.OperationsRead);
+        Any("PATCH", "/api/operations/queues/{queueId}",
+            RbacPermissions.OperationsWorkAssign);
+        Any("DELETE", "/api/operations/queues/{queueId}",
+            RbacPermissions.OperationsWorkAssign);
+
         // Host and installation administration.
         Any("GET", "/api/health/ready", RbacPermissions.InstallationRead);
         Any("GET", "/api/settings", RbacPermissions.InstallationRead);

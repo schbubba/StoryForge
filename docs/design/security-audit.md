@@ -140,7 +140,7 @@ CamelCase JSON. Unknown fields are rejected by the C# service. Required fields:
 | `schemaVersion` | integer, must be `1` | Contract version. A different version is refused (`unsupported_schema_version`). |
 | `eventId` | optional string, max 64, `[A-Za-z0-9_.:-]+` | Producer idempotency key. When omitted the service generates `aud_<32 hex>`. |
 | `eventType` | dotted lowercase code, max 100 | Stable event name, e.g. `project.created`, `auth.login`. |
-| `category` | closed list | `authentication`, `authorization`, `data_access`, `projects`, `workflows`, `agents`, `credentials`, `deployment`, `administration`, `system`. |
+| `category` | closed list | `authentication`, `authorization`, `data_access`, `projects`, `workflows`, `agents`, `credentials`, `deployment`, `administration`, `system`, `operations`. |
 | `occurredAt` | ISO 8601 timestamp | Producer time. Required; more than five minutes in the future is refused. |
 | `outcome` | closed list | `success`, `failure`, `denied`, `error`. |
 | `severity` | closed list | `info`, `warning`, `critical`. |

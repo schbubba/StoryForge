@@ -14,6 +14,7 @@
   <ItemGroup>
     <ProjectReference Include="..\StoryForge.Conductor\StoryForge.Conductor.csproj" />
     <ProjectReference Include="..\StoryForge.Core\StoryForge.Core.csproj" />
+    <ProjectReference Include="..\StoryForge.Operations\StoryForge.Operations.csproj" />
     <ProjectReference Include="..\InferencePlatform.Client\InferencePlatform.Client.csproj" />
     <ProjectReference Include="..\InferencePlatform.Client.Generated\InferencePlatform.Client.Generated.csproj" />
     <ProjectReference Include="..\InferencePlatform.Contracts\InferencePlatform.Contracts.csproj" />

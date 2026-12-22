@@ -1,8 +1,10 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using StoryForge.App.Web;
 using StoryForge.Conductor.Workflows;
 using StoryForge.Core.Artifacts;
 using StoryForge.Core.Workflows;
+using StoryForge.Operations;
 
 namespace StoryForge.Tests;
 
@@ -55,5 +57,81 @@ public sealed class ArchitectureBoundaryTests
         Assert.Equal(
             "StoryForge.Conductor",
             typeof(WorkflowPackage).Assembly.GetName().Name);
+    }
+
+    [Fact]
+    public void App_references_operations_and_operations_does_not_reference_app_or_conductor()
+    {
+        var appReferences = typeof(WebCommand).Assembly
+            .GetReferencedAssemblies()
+            .Select(reference => reference.Name);
+        var operationsReferences = typeof(OperationsStore).Assembly
+            .GetReferencedAssemblies()
+            .Select(reference => reference.Name);
+
+        Assert.Contains("StoryForge.Operations", appReferences);
+        Assert.DoesNotContain("StoryForge.App", operationsReferences);
+        Assert.DoesNotContain("StoryForge.Conductor", operationsReferences);
+    }
+
+    [Fact]
+    public void Conductor_and_core_do_not_reference_operations()
+    {
+        foreach (var assembly in new[]
+                 {
+                     typeof(WorkflowPackage).Assembly,
+                     typeof(ArtifactGraph).Assembly,
+                 })
+        {
+            var references = assembly
+                .GetReferencedAssemblies()
+                .Select(reference => reference.Name);
+            Assert.DoesNotContain("StoryForge.Operations", references);
+        }
+    }
+
+    [Fact]
+    public void Operations_store_is_the_only_sqlite_writer_in_the_operations_assembly()
+    {
+        var root = RepositoryRoot();
+        var sourceDirectory = Path.Combine(root, "dotnet", "src", "StoryForge.Operations");
+        var sqliteFiles = Directory
+            .GetFiles(sourceDirectory, "*.cs", SearchOption.AllDirectories)
+            .Where(path =>
+            {
+                var text = File.ReadAllText(path);
+                return text.Contains("Microsoft.Data.Sqlite", StringComparison.Ordinal)
+                    || text.Contains("SqliteConnection", StringComparison.Ordinal);
+            })
+            .Select(path => Path.GetRelativePath(sourceDirectory, path).Replace('\\', '/'))
+            .ToArray();
+        Assert.Equal(["OperationsStore.cs"], sqliteFiles);
+
+        var operationsDatabaseFiles = Directory
+            .GetFiles(
+                Path.Combine(root, "dotnet", "src", "StoryForge.App"),
+                "*.cs",
+                SearchOption.AllDirectories)
+            .Where(path => File.ReadAllText(path).Contains(
+                "\"operations.db\"",
+                StringComparison.Ordinal))
+            .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
+            .ToArray();
+        Assert.Equal(
+            ["dotnet/src/StoryForge.App/Web/WebCommand.cs"],
+            operationsDatabaseFiles);
+    }
+
+    private static string RepositoryRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null
+            && !File.Exists(Path.Combine(directory.FullName, "AGENTS.md")))
+        {
+            directory = directory.Parent;
+        }
+
+        return directory?.FullName
+            ?? throw new InvalidOperationException("Repository root was not found.");
     }
 }
