@@ -29,8 +29,10 @@ versions. A package author or tool can use it instead of reading C# source.
 `workflow validate` also prints every diagnostic and exits 3 when any package is
 invalid or no package is found.
 
-The repository contains six example packages. `workflows/example-story` is the
-minimal reference. `workflows/short-drama-episode` expresses one short-drama
+The repository contains seven example packages. `workflows/example-story` is the
+minimal reference. `workflows/statement-of-work` is the provider-neutral
+professional-services pilot that turns typed intake into a draft.
+`workflows/short-drama-episode` expresses one short-drama
 production sequence with general step types and package-local data models.
 `workflows/short-drama-production` adds the production stages,
 `workflows/freelancer-onboarding-kit` shows approvals and document bundling,

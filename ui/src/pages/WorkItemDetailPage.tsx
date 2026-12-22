@@ -15,7 +15,10 @@ import {
 } from '../lib/sessionPermissions';
 import { useAsyncLoad } from '../lib/useAsyncLoad';
 import {
+  ArtifactEvidenceList,
+  LinkedRunList,
   OperationsNav,
+  TimelineList,
   displayValue,
   formatDateTime,
 } from './operations/shared';
@@ -42,11 +45,18 @@ function WorkItemDetailContent({ workItemId }: { workItemId: string }) {
       operationsApi.workItemDecisions(workItemId),
       operationsApi.queues(),
       operationsApi.teams(),
-    ]).then(([item, decisions, queues, teams]) => ({
+      operationsApi.workItemRuns(workItemId),
+      operationsApi.workItemEvidence(workItemId),
+      operationsApi.workItemTimeline(workItemId),
+    ]).then(([item, decisions, queues, teams, runs, evidence, timeline]) => ({
       item,
       decisions: decisions.items,
       queues: queues.items,
       teams: teams.items,
+      runs: runs.items,
+      runRequests: runs.requests,
+      evidence: evidence.items,
+      timeline: timeline.items,
     }));
   const { data, error, busy, reload } = useAsyncLoad(load, canRead);
   const [assigneeType, setAssigneeType] = useState('person');
@@ -128,6 +138,15 @@ function WorkItemDetailContent({ workItemId }: { workItemId: string }) {
         blockedReasonCode: blockedReason.trim() || undefined,
         expectedVersion: data.item.version,
       }),
+    );
+  };
+
+  const submitComplete = () => {
+    if (!data) {
+      return;
+    }
+    void runAction('complete', () =>
+      operationsApi.completeWorkItem(workItemId, data.item.version),
     );
   };
 
@@ -344,6 +363,59 @@ function WorkItemDetailContent({ workItemId }: { workItemId: string }) {
               </form>
             </section>
           )}
+
+          <section className="card" aria-labelledby="work-item-completion-heading">
+            <h2 id="work-item-completion-heading">Completion</h2>
+            <p>
+              {data.item.readyForCompletion
+                ? 'All completion criteria are satisfied.'
+                : 'Completion is blocked by the criteria below.'}
+            </p>
+            {(data.item.completionBlockers ?? []).length > 0 && (
+              <ul className="operations-list">
+                {data.item.completionBlockers.map((blocker) => (
+                  <li key={blocker}>{blocker}</li>
+                ))}
+              </ul>
+            )}
+            {data.item.status !== 'done' &&
+              data.item.status !== 'cancelled' &&
+              canWrite && (
+                <div className="actions">
+                  <button
+                    className="primary"
+                    type="button"
+                    disabled={
+                      !data.item.readyForCompletion ||
+                      busyAction === 'complete'
+                    }
+                    onClick={submitComplete}
+                  >
+                    {busyAction === 'complete'
+                      ? 'Completing…'
+                      : 'Complete work item'}
+                  </button>
+                </div>
+              )}
+          </section>
+
+          <section className="card" aria-labelledby="work-item-runs-heading">
+            <h2 id="work-item-runs-heading">Linked runs</h2>
+            <LinkedRunList
+              runs={data.runs}
+              requests={data.runRequests}
+            />
+          </section>
+
+          <section className="card" aria-labelledby="work-item-evidence-heading">
+            <h2 id="work-item-evidence-heading">Artifact evidence</h2>
+            <ArtifactEvidenceList items={data.evidence} />
+          </section>
+
+          <section className="card" aria-labelledby="work-item-timeline-heading">
+            <h2 id="work-item-timeline-heading">Timeline</h2>
+            <TimelineList entries={data.timeline} />
+          </section>
 
           <section className="card">
             <h2>Decisions</h2>

@@ -56,6 +56,7 @@ internal sealed record OperationTimelineEntryDto(
     string EventType,
     string ActorType,
     string? ActorId,
+    string? CorrelationId,
     string SummaryCode,
     JsonElement Metadata,
     IReadOnlyList<OperationTimelineLinkDto> Links,
@@ -137,10 +138,31 @@ internal static class OperationsDtoMapper
             entry.EventType,
             entry.ActorType,
             entry.ActorId,
+            TimelineCorrelationId(metadata),
             entry.SummaryCode,
             metadata,
             TimelineLinks(entry, metadata),
             entry.OccurredAt);
+    }
+
+    private static string? TimelineCorrelationId(JsonElement metadata)
+    {
+        if (metadata.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        foreach (var name in new[] { "correlationId", "requestKey", "outboxId" })
+        {
+            if (metadata.TryGetProperty(name, out var value)
+                && value.ValueKind == JsonValueKind.String
+                && !string.IsNullOrWhiteSpace(value.GetString()))
+            {
+                return value.GetString();
+            }
+        }
+
+        return null;
     }
 
     /// <summary>

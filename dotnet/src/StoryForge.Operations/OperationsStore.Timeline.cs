@@ -58,6 +58,39 @@ public sealed partial class OperationsStore
         }
     }
 
+    public IReadOnlyList<OperationTimelineEntryRecord> ListWorkItemTimeline(
+        string organizationId,
+        string workItemId)
+    {
+        RequireOrganization(organizationId);
+        RequireIdentifier(workItemId, "workItemId");
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                SELECT sequence, timeline_id, organization_id, operation_id,
+                       entity_type, entity_id, event_type, actor_type, actor_id,
+                       summary_code, metadata_json, occurred_at
+                FROM operation_timeline
+                WHERE organization_id = $organization
+                  AND entity_type = 'work_item'
+                  AND entity_id = $id
+                ORDER BY sequence;
+                """;
+            Add(command, "$organization", organizationId);
+            Add(command, "$id", workItemId);
+            using var reader = command.ExecuteReader();
+            var entries = new List<OperationTimelineEntryRecord>();
+            while (reader.Read())
+            {
+                entries.Add(ReadTimelineEntry(reader));
+            }
+
+            return entries;
+        }
+    }
+
     public IReadOnlyList<OperationTimelineEntryRecord> ListTimeline(
         string organizationId,
         string operationId)

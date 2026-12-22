@@ -1,0 +1,54 @@
+schema: storyforge.data-model/v1
+id: intake
+name: Engagement intake
+version: 1.0.0
+kind: object
+description: Typed engagement intake fields used to draft a statement of work.
+fields:
+  - name: clientName
+    type: string
+    required: true
+    description: Client or party display name.
+    constraints:
+      min-length: 1
+      max-length: 200
+  - name: engagementTitle
+    type: string
+    required: true
+    description: Engagement title or summary.
+    constraints:
+      min-length: 1
+      max-length: 200
+  - name: serviceLine
+    type: string
+    required: true
+    description: Primary service line.
+    constraints:
+      min-length: 1
+      max-length: 100
+  - name: requestedServices
+    type: array
+    required: false
+    description: Services requested in the intake.
+    constraints:
+      max-items: 20
+    items:
+      type: string
+  - name: urgency
+    type: string
+    required: false
+    description: Intake urgency.
+    constraints:
+      max-length: 50
+  - name: intakeSummary
+    type: string
+    required: false
+    description: Summary of requirements gathered during intake.
+    constraints:
+      max-length: 4000
+  - name: budgetAmount
+    type: number
+    required: false
+    description: Optional budget amount.
+    constraints:
+      minimum: 0

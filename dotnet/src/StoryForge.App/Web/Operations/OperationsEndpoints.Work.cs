@@ -1619,7 +1619,8 @@ internal static partial class OperationsEndpoints
         WorkItemRecord record) =>
         OperationsWorkDtoMapper.WorkItem(
             record,
-            store.ListWorkItemDependencies(scope.OrganizationId, record.WorkItemId));
+            store.ListWorkItemDependencies(scope.OrganizationId, record.WorkItemId),
+            store.GetWorkItemCompletionReadiness(scope.OrganizationId, record.WorkItemId));
 
     private static IResult? ValidateAssignee(
         HttpContext context,

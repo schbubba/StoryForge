@@ -38,6 +38,36 @@ public sealed class WorkflowPackageLoaderTests
     }
 
     [Fact]
+    public void Statement_of_work_pilot_package_loads_with_typed_intake_and_draft_output()
+    {
+        var result = Loader.Load(
+            Path.Combine(RepositoryRoot(), "workflows", "statement-of-work"));
+
+        Assert.True(result.IsValid, Describe(result.Diagnostics));
+        var package = result.Package!;
+        Assert.Equal("statement-of-work", package.Id);
+        Assert.Equal("1.0.0", package.Version);
+        Assert.Equal("professional-services", package.Metadata["domain"]);
+        Assert.Single(package.Inputs);
+        Assert.Equal("intake", package.Inputs[0].Name);
+        Assert.Equal("models/intake.yaml", package.Inputs[0].ModelPath);
+        Assert.True(package.Inputs[0].Required);
+        Assert.Single(package.Outputs);
+        Assert.Equal("draft", package.Outputs[0].Name);
+        Assert.Equal("draft.text", package.Outputs[0].From);
+        Assert.Equal(2, package.Models.Count);
+        var draft = Assert.Single(package.Steps);
+        Assert.Equal("draft", draft.Id);
+        Assert.Equal("text.generate", draft.TypeId);
+        Assert.Equal("inputs.intake", draft.Inputs.Single().From);
+        Assert.Contains("{{request}}", draft.Configuration["template"], StringComparison.Ordinal);
+        Assert.DoesNotContain(
+            "short-drama",
+            package.Description,
+            StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public void Short_drama_package_loads_with_general_step_types()
     {
         var result = Loader.Load(

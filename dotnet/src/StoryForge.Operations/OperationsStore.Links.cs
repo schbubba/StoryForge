@@ -174,6 +174,7 @@ public sealed partial class OperationsStore
             string? timelineId = null;
             var metadata = new Dictionary<string, object?>
             {
+                ["linkId"] = linkId,
                 ["sourceType"] = sourceType,
                 ["sourceId"] = sourceId,
                 ["targetType"] = cleanTargetType,
@@ -185,15 +186,20 @@ public sealed partial class OperationsStore
                 metadata["targetVersion"] = cleanVersion;
             }
 
-            if (owningOperationId is not null)
+            if (owningOperationId is not null
+                || string.Equals(sourceType, "work_item", StringComparison.Ordinal))
             {
                 timelineId = InsertTimeline(
                     connection,
                     transaction,
                     organizationId,
                     owningOperationId,
-                    "link",
-                    linkId,
+                    string.Equals(sourceType, "work_item", StringComparison.Ordinal)
+                        ? "work_item"
+                        : "link",
+                    string.Equals(sourceType, "work_item", StringComparison.Ordinal)
+                        ? sourceId
+                        : linkId,
                     "operation.link.created",
                     actor,
                     "operation.link.created",
@@ -228,6 +234,78 @@ public sealed partial class OperationsStore
         string organizationId,
         string workItemId) =>
         ListLinks(organizationId, "work_item", workItemId, "workItemId");
+
+    public IReadOnlyList<OperationLinkRecord> ListWorkItemArtifactLinks(
+        string organizationId,
+        string workItemId)
+    {
+        RequireOrganization(organizationId);
+        RequireIdentifier(workItemId, "workItemId");
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = $"""
+                SELECT {LinkColumns}
+                FROM operation_links
+                WHERE organization_id = $organization
+                  AND target_type = 'artifact'
+                  AND (
+                    (source_type = 'work_item' AND source_id = $id)
+                    OR (
+                      source_type = 'operation'
+                      AND operation_id IS NOT NULL
+                      AND operation_id = (
+                        SELECT operation_id FROM work_items
+                        WHERE organization_id = $organization AND work_item_id = $id
+                      )
+                    )
+                  )
+                ORDER BY created_at, link_id;
+                """;
+            Add(command, "$organization", organizationId);
+            Add(command, "$id", workItemId);
+            using var reader = command.ExecuteReader();
+            var links = new List<OperationLinkRecord>();
+            while (reader.Read())
+            {
+                links.Add(ReadLink(reader));
+            }
+
+            return links;
+        }
+    }
+
+    public IReadOnlyList<OperationLinkRecord> ListOperationArtifactLinks(
+        string organizationId,
+        string operationId)
+    {
+        RequireOrganization(organizationId);
+        RequireIdentifier(operationId, "operationId");
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = $"""
+                SELECT {LinkColumns}
+                FROM operation_links
+                WHERE organization_id = $organization
+                  AND operation_id = $operation
+                  AND target_type = 'artifact'
+                ORDER BY created_at, link_id;
+                """;
+            Add(command, "$organization", organizationId);
+            Add(command, "$operation", operationId);
+            using var reader = command.ExecuteReader();
+            var links = new List<OperationLinkRecord>();
+            while (reader.Read())
+            {
+                links.Add(ReadLink(reader));
+            }
+
+            return links;
+        }
+    }
 
     private IReadOnlyList<OperationLinkRecord> ListLinks(
         string organizationId,
@@ -344,15 +422,20 @@ public sealed partial class OperationsStore
             }
 
             string? timelineId = null;
-            if (link.OperationId is not null)
+            if (link.OperationId is not null
+                || string.Equals(link.SourceType, "work_item", StringComparison.Ordinal))
             {
                 timelineId = InsertTimeline(
                     connection,
                     transaction,
                     organizationId,
                     link.OperationId,
-                    "link",
-                    linkId,
+                    string.Equals(link.SourceType, "work_item", StringComparison.Ordinal)
+                        ? "work_item"
+                        : "link",
+                    string.Equals(link.SourceType, "work_item", StringComparison.Ordinal)
+                        ? link.SourceId
+                        : linkId,
                     "operation.link.removed",
                     actor,
                     "operation.link.removed",

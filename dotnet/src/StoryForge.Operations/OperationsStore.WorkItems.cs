@@ -833,7 +833,11 @@ public sealed partial class OperationsStore
                 null,
                 actor,
                 "work_item.completed",
-                CompleteAuditMetadata(current),
+                CompleteTimelineMetadata(
+                    connection,
+                    transaction,
+                    organizationId,
+                    current),
                 now);
             transaction.Commit();
             return new WorkItemChangeResult(
@@ -1783,6 +1787,56 @@ public sealed partial class OperationsStore
         }
     }
 
+    public WorkItemCompletionReadinessRecord? GetWorkItemCompletionReadiness(
+        string organizationId,
+        string workItemId)
+    {
+        RequireOrganization(organizationId);
+        RequireIdentifier(workItemId, "workItemId");
+        lock (_gate)
+        {
+            using var connection = Open();
+            var current = ReadWorkItemRow(connection, null, organizationId, workItemId);
+            if (current is null)
+            {
+                return null;
+            }
+
+            var blockers = new List<string>();
+            if (WorkItemStates.IsTerminal(current.Status))
+            {
+                if (!string.Equals(
+                        current.Status,
+                        WorkItemStates.Done,
+                        StringComparison.Ordinal))
+                {
+                    blockers.Add("A cancelled work item cannot be completed.");
+                }
+            }
+            else
+            {
+                if (HasIncompleteDependencies(
+                        connection,
+                        null,
+                        organizationId,
+                        workItemId))
+                {
+                    blockers.Add("Work item dependencies are not complete.");
+                }
+
+                blockers.AddRange(CriteriaBlockers(
+                    connection,
+                    null,
+                    organizationId,
+                    workItemId,
+                    current.OperationId,
+                    current.CompletionCriteria));
+            }
+
+            return new WorkItemCompletionReadinessRecord(blockers.Count == 0, blockers);
+        }
+    }
+
     private static void EnsureCompletionCriteriaSatisfied(
         SqliteConnection connection,
         SqliteTransaction transaction,
@@ -1790,6 +1844,56 @@ public sealed partial class OperationsStore
         string workItemId,
         IReadOnlyList<string> criteria)
     {
+        var operationId = ReadWorkItemOperationId(
+            connection,
+            transaction,
+            organizationId,
+            workItemId);
+        var blockers = CriteriaBlockers(
+            connection,
+            transaction,
+            organizationId,
+            workItemId,
+            operationId,
+            criteria);
+        if (blockers.Count > 0)
+        {
+            throw new OperationsConflictException(blockers[0]);
+        }
+    }
+
+    private static bool HasIncompleteDependencies(
+        SqliteConnection connection,
+        SqliteTransaction? transaction,
+        string organizationId,
+        string workItemId)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT 1
+            FROM work_item_dependencies d
+            LEFT JOIN work_items w
+              ON w.organization_id = d.organization_id
+             AND w.work_item_id = d.depends_on_work_item_id
+            WHERE d.organization_id = $organization AND d.work_item_id = $id
+              AND (w.status IS NULL OR w.status <> 'done')
+            LIMIT 1;
+            """;
+        Add(command, "$organization", organizationId);
+        Add(command, "$id", workItemId);
+        return command.ExecuteScalar() is not null;
+    }
+
+    private static List<string> CriteriaBlockers(
+        SqliteConnection connection,
+        SqliteTransaction? transaction,
+        string organizationId,
+        string workItemId,
+        string? operationId,
+        IReadOnlyList<string> criteria)
+    {
+        var blockers = new List<string>();
         if (criteria.Contains(WorkItemCompletionCriteriaKinds.DecisionRecorded, StringComparer.Ordinal))
         {
             using var command = connection.CreateCommand();
@@ -1806,10 +1910,188 @@ public sealed partial class OperationsStore
             Add(command, "$id", workItemId);
             if (command.ExecuteScalar() is null)
             {
-                throw new OperationsConflictException(
+                blockers.Add(
                     "An approved recorded decision is required to complete this work item.");
             }
         }
+
+        if (criteria.Contains(WorkItemCompletionCriteriaKinds.LinkedRunSucceeded, StringComparer.Ordinal)
+            && !HasSucceededLinkedRun(
+                connection,
+                transaction,
+                organizationId,
+                workItemId,
+                operationId))
+        {
+            blockers.Add(
+                "A linked successful run is required to complete this work item.");
+        }
+
+        if (criteria.Contains(WorkItemCompletionCriteriaKinds.ArtifactEvidence, StringComparer.Ordinal)
+            && !HasArtifactEvidence(
+                connection,
+                transaction,
+                organizationId,
+                workItemId,
+                operationId))
+        {
+            blockers.Add(
+                "A linked artifact reference is required to complete this work item.");
+        }
+
+        return blockers;
+    }
+
+    private static bool HasSucceededLinkedRun(
+        SqliteConnection connection,
+        SqliteTransaction? transaction,
+        string organizationId,
+        string workItemId,
+        string? operationId)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT 1
+            FROM operation_links l
+            JOIN operation_run_states s
+              ON s.organization_id = l.organization_id
+             AND s.run_id = l.target_id
+            WHERE l.organization_id = $organization
+              AND l.target_type = 'run'
+              AND s.status = 'succeeded'
+              AND (
+                (l.source_type = 'work_item' AND l.source_id = $id)
+                OR (
+                  $operation IS NOT NULL
+                  AND l.source_type = 'operation'
+                  AND l.source_id = $operation
+                )
+              )
+            LIMIT 1;
+            """;
+        Add(command, "$organization", organizationId);
+        Add(command, "$id", workItemId);
+        Add(command, "$operation", operationId);
+        return command.ExecuteScalar() is not null;
+    }
+
+    private static bool HasArtifactEvidence(
+        SqliteConnection connection,
+        SqliteTransaction? transaction,
+        string organizationId,
+        string workItemId,
+        string? operationId)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT 1
+            FROM operation_links l
+            WHERE l.organization_id = $organization
+              AND l.target_type = 'artifact'
+              AND (
+                (l.source_type = 'work_item' AND l.source_id = $id)
+                OR (
+                  $operation IS NOT NULL
+                  AND l.source_type = 'operation'
+                  AND l.source_id = $operation
+                )
+              )
+            LIMIT 1;
+            """;
+        Add(command, "$organization", organizationId);
+        Add(command, "$id", workItemId);
+        Add(command, "$operation", operationId);
+        return command.ExecuteScalar() is not null;
+    }
+
+    private static Dictionary<string, object?> CompleteTimelineMetadata(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string organizationId,
+        WorkItemRecord current)
+    {
+        var metadata = CompleteAuditMetadata(current);
+        var runIds = new List<string>();
+        using (var runs = connection.CreateCommand())
+        {
+            runs.Transaction = transaction;
+            runs.CommandText = """
+                SELECT DISTINCT l.target_id
+                FROM operation_links l
+                JOIN operation_run_states s
+                  ON s.organization_id = l.organization_id
+                 AND s.run_id = l.target_id
+                WHERE l.organization_id = $organization
+                  AND l.target_type = 'run'
+                  AND s.status = 'succeeded'
+                  AND (
+                    (l.source_type = 'work_item' AND l.source_id = $id)
+                    OR (
+                      $operation IS NOT NULL
+                      AND l.source_type = 'operation'
+                      AND l.source_id = $operation
+                    )
+                  )
+                ORDER BY l.target_id;
+                """;
+            Add(runs, "$organization", organizationId);
+            Add(runs, "$id", current.WorkItemId);
+            Add(runs, "$operation", current.OperationId);
+            using var reader = runs.ExecuteReader();
+            while (reader.Read())
+            {
+                runIds.Add(reader.GetString(0));
+            }
+        }
+
+        if (runIds.Count > 0)
+        {
+            metadata["linkedRunIds"] = runIds;
+        }
+
+        var artifacts = new List<Dictionary<string, object?>>();
+        using (var links = connection.CreateCommand())
+        {
+            links.Transaction = transaction;
+            links.CommandText = """
+                SELECT l.link_id, l.target_id, l.target_version, l.relation
+                FROM operation_links l
+                WHERE l.organization_id = $organization
+                  AND l.target_type = 'artifact'
+                  AND (
+                    (l.source_type = 'work_item' AND l.source_id = $id)
+                    OR (
+                      $operation IS NOT NULL
+                      AND l.source_type = 'operation'
+                      AND l.source_id = $operation
+                    )
+                  )
+                ORDER BY l.created_at, l.link_id;
+                """;
+            Add(links, "$organization", organizationId);
+            Add(links, "$id", current.WorkItemId);
+            Add(links, "$operation", current.OperationId);
+            using var reader = links.ExecuteReader();
+            while (reader.Read())
+            {
+                artifacts.Add(new Dictionary<string, object?>
+                {
+                    ["linkId"] = reader.GetString(0),
+                    ["artifactId"] = reader.GetString(1),
+                    ["version"] = reader.IsDBNull(2) ? null : reader.GetInt32(2),
+                    ["relation"] = reader.GetString(3),
+                });
+            }
+        }
+
+        if (artifacts.Count > 0)
+        {
+            metadata["artifactReferences"] = artifacts;
+        }
+
+        return metadata;
     }
 
     private static IReadOnlyList<string> currentDependencies(
@@ -2010,7 +2292,7 @@ public sealed partial class OperationsStore
             if (!WorkItemCompletionCriteriaKinds.IsValid(clean))
             {
                 throw new OperationsValidationException(
-                    "completionCriteria supports manual_confirmation and decision_recorded.");
+                    "completionCriteria supports manual_confirmation, decision_recorded, linked_run_succeeded and artifact_evidence.");
             }
 
             if (!result.Contains(clean, StringComparer.Ordinal))

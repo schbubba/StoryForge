@@ -797,6 +797,7 @@ public sealed partial class OperationsStore
                 runSequence,
                 now);
             var links = ReadRunLinks(connection, transaction, organizationId, runId);
+            var correlation = ReadRunCorrelation(connection, transaction, organizationId, runId);
             var actor = new OperationsActor("service", "run-observer");
             foreach (var link in links)
             {
@@ -811,6 +812,7 @@ public sealed partial class OperationsStore
                     ["eventType"] = eventType,
                     ["runSequence"] = runSequence,
                 };
+                AddRunCorrelation(metadata, correlation);
                 if (cleanStatus is not null)
                 {
                     metadata["status"] = cleanStatus;
@@ -887,6 +889,7 @@ public sealed partial class OperationsStore
                 lastSequence,
                 observedAt);
             var links = ReadRunLinks(connection, transaction, organizationId, runId);
+            var correlation = ReadRunCorrelation(connection, transaction, organizationId, runId);
             var actor = new OperationsActor("service", "run-observer");
             foreach (var link in links)
             {
@@ -901,6 +904,7 @@ public sealed partial class OperationsStore
                     ["eventType"] = "run.reconciled",
                     ["runSequence"] = lastSequence,
                 };
+                AddRunCorrelation(metadata, correlation);
                 if (cleanStatus is not null)
                 {
                     metadata["status"] = cleanStatus;
@@ -1212,6 +1216,11 @@ public sealed partial class OperationsStore
         }
 
         var actor = new OperationsActor("service", "run-observer");
+        var correlation = ReadRunCorrelation(
+            connection,
+            transaction,
+            organizationId,
+            link.TargetId);
         foreach (var observation in observations)
         {
             var metadata = new Dictionary<string, object?>
@@ -1225,6 +1234,7 @@ public sealed partial class OperationsStore
                 ["eventType"] = observation.EventType,
                 ["runSequence"] = observation.Sequence,
             };
+            AddRunCorrelation(metadata, correlation);
             if (observation.Status is not null)
             {
                 metadata["status"] = observation.Status;
@@ -1247,6 +1257,44 @@ public sealed partial class OperationsStore
                 observation.EventType,
                 metadata,
                 observation.ObservedAt > now ? now : observation.ObservedAt);
+        }
+    }
+
+    private static (string? RequestKey, string? OutboxId) ReadRunCorrelation(
+        SqliteConnection connection,
+        SqliteTransaction? transaction,
+        string organizationId,
+        string runId)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            SELECT request_key, outbox_id
+            FROM operations_outbox
+            WHERE organization_id = $organization AND run_id = $run
+            ORDER BY created_at, outbox_id
+            LIMIT 1;
+            """;
+        Add(command, "$organization", organizationId);
+        Add(command, "$run", runId);
+        using var reader = command.ExecuteReader();
+        return reader.Read()
+            ? (reader.GetString(0), reader.GetString(1))
+            : (null, null);
+    }
+
+    private static void AddRunCorrelation(
+        Dictionary<string, object?> metadata,
+        (string? RequestKey, string? OutboxId) correlation)
+    {
+        if (correlation.RequestKey is not null)
+        {
+            metadata["correlationId"] = correlation.RequestKey;
+        }
+
+        if (correlation.OutboxId is not null)
+        {
+            metadata["outboxId"] = correlation.OutboxId;
         }
     }
 

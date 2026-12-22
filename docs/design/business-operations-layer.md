@@ -3,10 +3,11 @@
 Status: architecture design and approved Phase 0 decisions. This document adds no
 code, schema, route, migration or runtime behavior. Phase 0 decisions are
 recorded in [business-operations-phase0-decisions.md](business-operations-phase0-decisions.md).
-Phase 0 is complete. Phase 1 and the Phase 2 workflow-run start and observation
-slices (P2.1 durable run request keys and links; P2.2 outbox run starts and run
-lifecycle observation) are implemented. Checked against `origin/main` at
-`f12e55e` (2026-12-22).
+Phase 0 is complete. Phase 1 and the Phase 2 workflow linkage slices are
+implemented: P2.1 durable run request keys and links; P2.2 outbox run starts and
+run lifecycle observation; P2.3 work-item completion and artifact evidence;
+P2.4 the provider-neutral `statement-of-work` pilot workflow package. Checked
+against `origin/main` at `f12e55e` (2026-12-22).
 
 ## How to read this document
 Labels mark the confidence and status of each statement:
@@ -914,6 +915,9 @@ are later-phase proposals requiring phase-gate review.
 | `/api/operations/work-items/{id}/decision` | Human-only standalone approve/reject/request-change decision | `operations.decision.review` |
 | `/api/operations/work-items/{id}/runs` | `POST` queues a published workflow run request through the operations outbox; `GET` lists linked run state (including failed and waiting runs) and outbox requests. Request time records the actor and checks project `workflow.execute`; dispatch re-checks the recorded actor through `IHostRunStarter` and never escalates privilege. Workflow approvals stay in the existing approval inbox and routes. | `operations.read` (GET), `operations.work.write` (POST) plus project `workflow.execute` at request time |
 | `/api/operations/{operationId}/runs` | `GET` lists linked run state and outbox requests for an operation; the existing `POST` starts and links a run directly | `operations.read`, `operations.write` |
+| `/api/operations/work-items/{id}/evidence` | `GET` resolves linked artifact evidence for a work item (direct links or owning-operation links) with existing project visibility checks; unresolved references return an unavailable marker without other-organization metadata | `operations.read` |
+| `/api/operations/{operationId}/evidence` | `GET` resolves linked artifact evidence for an operation with the same project visibility checks | `operations.read` |
+| `/api/operations/work-items/{id}/timeline` | `GET` lists work-item timeline entries including linked run transitions, artifact links, decisions and completion evidence references | `operations.read` |
 | `/api/operations/queues` | List, read and manage queues; queue items view | `operations.read`, `operations.work.assign` |
 | `/api/operations/calendars`, `.../resources` | Calendars, business hours, exceptions, resources, capacity | `operations.read`, `operations.resources.manage` |
 | `/api/operations/resources/{id}/availability` | Computed availability and conflicts in a range | `operations.read` |
@@ -1792,7 +1796,7 @@ rule pipeline is proven internal. Keep each phase independently valuable.
 | --- | --- | --- | --- | --- |
 | 0. Decisions and thin proof | **Complete (2026-12-22):** approved decisions recorded in [business-operations-phase0-decisions.md](business-operations-phase0-decisions.md). A measurement against `runs.db` was optional and not a prerequisite. | Audit/RBAC structure, SQLite patterns | Any feature, UI, schedule or integration | Decision record approved and linked from §11.3; no code left half-built |
 | 1. Operations and work items | `operations.db`, operation/record type definitions with versioning, operations, records, manual commitments, teams (human users), queues and basic routing, work items, assignment with ETag/conflict, standalone human decisions, basic today/overdue views, timeline. Add the seven approved operations permissions and route policies; add the `operations` audit category and approved mandatory events. | Organizations, RBAC, human users as principals, projects as optional context, artifact/review APIs for links | Rules, triggers, calendars, resources, reservations, integrations, MCP | A team can run a non-workflow task list and intake with human decisions; team- and queue-targeted items reach the right people without extra permission; authorization isolation and audit tests pass; agents cannot write business data (decision 6). The professional-services Phase 1 exit proof in the decision record passes. |
-| 2. Workflow linkage and human approval bridge | Run links, one-way outbox run-start request with a durable request key (additive host change: persist the request key with the queued run in `runs.db`), run lifecycle observation and inbox, reconciliation, work item readiness/completion criteria tied to linked runs/artifacts, operational timeline references, visibility of failed and waiting runs, and the provider-neutral `statement-of-work` pilot workflow package. | Existing run start, batches optional, approval gate, SSE run events, artifacts, project checks | Trigger schedules, rules beyond simple manual actions, calendars, resources | The professional-services Phase 2 exit proof in the decision record passes: published workflow start, single run under duplicate/restart, draft artifact, linked evidence, completion criteria, existing approval authority preserved. |
+| 2. Workflow linkage and human approval bridge | **Complete (2026-12-22):** run links, one-way outbox run-start request with a durable request key (additive host change: persist the request key with the queued run in `runs.db`), run lifecycle observation and inbox, reconciliation, work item readiness/completion criteria tied to linked runs/artifacts, operational timeline references, visibility of failed and waiting runs, and the provider-neutral `statement-of-work` pilot workflow package. | Existing run start, batches optional, approval gate, SSE run events, artifacts, project checks | Trigger schedules, rules beyond simple manual actions, calendars, resources | The professional-services Phase 2 exit proof in the decision record passes: published workflow start, single run under duplicate/restart, draft artifact, linked evidence, completion criteria, existing approval authority preserved. |
 | 3. Events, rules and time triggers | Business event log, event pipeline, rule definitions/versions/test, closed action set, automation service identity, durable trigger rows, host timer loop with claims/leases/catch-up, escalations on deadlines and failures, rule failure exceptions and diagnostics. | Existing audit preflight/spool, run resume patterns, host configuration/settings patterns | Inbound integrations, resource reservations, outbound actions beyond workflow start/notifications | Rules react to internal events and time, start runs idempotently, survive restart, replay safely, fail visibly; missed slots follow configured policy; authorization tests prove a rule cannot exceed its automation identity |
 | 4. Calendars and commitment risk | Organization time zone setting, calendars, business hours, holidays/closures/exceptions, DST rules, service windows, at-risk/breach timers, workload/bottleneck views with `asOf`. | Time-zone user preference for display; timer loop from Phase 3 | Resource booking, external calendar sync | "Deliver within N business days" and service windows are correct across DST and holidays; at-risk work appears in views and triggers escalation; calendar changes are audited |
 | 5. Resources and reservations | Resources and capacity types (time and quantity), availability computation, holds/confirm/move/cancel/fulfill/no-show, multi-resource reservation sets, transactional conflict detection, resource calendar view, conflict and alternative responses. | Audited rules and timers, operation/commitment links, permissions from Phase 1 | External supplier booking, advanced optimization/solver | Concurrent reservation attempts produce exactly one confirmation; multi-resource sets are atomic; moves and holds release and claim correctly; availability respects calendars and exceptions |
@@ -1981,6 +1985,36 @@ records; Phase 1 implementation status is recorded in §11.5.
   values; definition validation rejects secret-like field names (for example
   `password`, `secret`, `token`, `credential`, `api_key` and `private_key`).
   The runtime vault remains the only credential store.
+
+### 11.6 Phase 2 implementation status (M12)
+
+- **Run requests and observation:** `operations_outbox`, `operation_run_inbox`
+  and `operation_run_states` record durable run requests, observed run status
+  (`waiting_for_approval`, `failed`, `succeeded`, `cancelled`) and reconciliation
+  without creating duplicate runs for repeated request keys or host restarts.
+  Workflow approval decisions remain in the existing approval inbox and routes;
+  operations does not store a duplicate approval decision.
+- **Completion criteria and evidence:** work-item completion criteria support
+  `manual_confirmation`, `decision_recorded`, `linked_run_succeeded` and
+  `artifact_evidence`. Readiness and completion checks return blockers and refuse
+  completion when a linked run is missing, waiting or failed, or when artifact
+  evidence is missing. Links on the owning operation also satisfy the linked run
+  and artifact criteria. Completion events and timeline metadata record linked
+  run ids and artifact references.
+- **Evidence endpoints:** work-item and operation evidence endpoints resolve
+  artifact links through the existing project visibility and organization
+  checks. They return read-only artifact metadata and a content reference, or an
+  `unavailable` marker with no project, run or content details for missing or
+  cross-organization artifacts. They never copy or edit artifact content.
+- **Timeline references:** operational timeline entries include run ids, run
+  transitions, artifact references, decisions and correlation ids from request
+  keys or outbox ids where available. Work-item links appear on the work-item
+  timeline as well as the operation timeline.
+- **Minimal UI and pilot package:** work-item and operation detail pages show
+  linked run status including waiting and failed states, artifact evidence,
+  completion blockers and completion action, and the work-item timeline. The
+  provider-neutral `workflows/statement-of-work` package turns typed intake into
+  a draft artifact for the professional-services pilot.
 
 ## 12. Sources reviewed
 

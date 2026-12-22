@@ -2859,6 +2859,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/operations/{operationId}/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List resolved artifact evidence references for an operation */
+        get: operations["listOperationEvidence"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/operations/{operationId}/runs": {
         parameters: {
             query?: never;
@@ -3295,6 +3312,40 @@ export interface paths {
         post?: never;
         /** Remove a reference-only link for a work item */
         delete: operations["removeWorkItemLink"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operations/work-items/{workItemId}/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List resolved artifact evidence references for a work item */
+        get: operations["listWorkItemEvidence"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operations/work-items/{workItemId}/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List timeline entries for a work item, including linked run and artifact events */
+        get: operations["listWorkItemTimeline"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -5113,6 +5164,7 @@ export interface components {
             eventType: string;
             actorType: string;
             actorId?: string | null;
+            correlationId: string | null;
             summaryCode: string;
             metadata: {
                 [key: string]: unknown;
@@ -5290,6 +5342,8 @@ export interface components {
             dependsOnWorkItemIds: string[];
             blockedReasonCode: string | null;
             cancellationReasonCode: string | null;
+            readyForCompletion: boolean;
+            completionBlockers: string[];
             version: number;
             /** Format: date-time */
             createdAt: string;
@@ -5310,7 +5364,7 @@ export interface components {
             queueId?: string | null;
             /** Format: date-time */
             dueAt?: string | null;
-            completionCriteria?: ("manual_confirmation" | "decision_recorded")[];
+            completionCriteria?: ("manual_confirmation" | "decision_recorded" | "linked_run_succeeded" | "artifact_evidence")[];
             dependsOnWorkItemIds?: string[];
         };
         WorkItemUpdateRequest: {
@@ -5322,7 +5376,7 @@ export interface components {
             queueId?: string | null;
             /** Format: date-time */
             dueAt?: string | null;
-            completionCriteria?: ("manual_confirmation" | "decision_recorded")[];
+            completionCriteria?: ("manual_confirmation" | "decision_recorded" | "linked_run_succeeded" | "artifact_evidence")[];
             dependsOnWorkItemIds?: string[];
             expectedVersion?: number;
         };
@@ -5461,6 +5515,32 @@ export interface components {
             /** Format: date-time */
             dispatchedAt: string | null;
             reused: boolean;
+        };
+        ArtifactEvidence: {
+            linkId: string;
+            operationId: string | null;
+            sourceType: string;
+            sourceId: string;
+            relation: string;
+            artifactId: string;
+            version: number | null;
+            /** @enum {string} */
+            status: "available" | "unavailable";
+            projectId: string | null;
+            artifactType: string | null;
+            mediaType: string | null;
+            /** Format: int64 */
+            byteLength: number | null;
+            runId: string | null;
+            stepId: string | null;
+            /** Format: date-time */
+            createdAt: string | null;
+            contentUrl: string | null;
+        };
+        ArtifactEvidenceResponse: {
+            items: components["schemas"]["ArtifactEvidence"][];
+            /** Format: date-time */
+            asOf: string;
         };
         LinkedRunState: {
             linkId: string;
@@ -14090,6 +14170,64 @@ export interface operations {
             };
         };
     };
+    listOperationEvidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                operationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Artifact evidence resolved through project visibility checks. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtifactEvidenceResponse"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Not permitted. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Operations store unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+        };
+    };
     listOperationRuns: {
         parameters: {
             query?: never;
@@ -17531,6 +17669,124 @@ export interface operations {
                 };
             };
             /** @description Audit store unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+        };
+    };
+    listWorkItemEvidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workItemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Artifact evidence resolved through project visibility checks. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArtifactEvidenceResponse"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Not permitted. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Operations store unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+        };
+    };
+    listWorkItemTimeline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workItemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Work item timeline entries. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["OperationTimelineEntry"][];
+                    };
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Not permitted. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Operations store unavailable. */
             503: {
                 headers: {
                     [name: string]: unknown;
