@@ -13,8 +13,11 @@ gate is complete (2026-12-22): its decisions are in the
 P3.1 is implemented: the append-only organization business event log (migration
 7), producer events in the existing mutation transactions, duplicate counting,
 `GET /api/operations/events` with filters and cursor pagination, and the
-organization-scoped SSE stream with `Last-Event-ID` replay. P3.2-P3.5 remain
-planned backlog. Checked against `origin/main` at `416d489` (2026-12-22).
+organization-scoped SSE stream with `Last-Event-ID` replay. P3.2 is implemented:
+versioned rule definitions and triggers (migration 8), `/api/operations/rules`
+and `/api/operations/triggers`, `operations.rules.read`/`operations.rules.manage`
+RBAC, rule audit events and read-only dry-run tests. P3.3-P3.5 remain planned
+backlog. Checked against `origin/main` at `9901802` (2026-12-22).
 
 ## How to read this document
 Labels mark the confidence and status of each statement:
@@ -593,9 +596,11 @@ the [Phase 3 gate decisions](business-operations-phase0-decisions.md#phase-3-gat
 The model below is the design direction; the decision record owns the closed
 event types, operators, paths, actions, limits, identity and validation rules.
 P3.1 is implemented (event log, producer events, Events API and SSE stream,
-permission `operations.read`); P3.2-P3.5 implement rules, triggers, automation
-identity and the minimal UI. Rule evaluation is not part of write transactions
-and no rules, triggers or timers exist yet.
+permission `operations.read`); P3.2 is implemented (versioned rule and trigger
+definitions, rule permissions, audit events and read-only dry-run tests);
+P3.3-P3.5 implement the automation identity, event rule runs, timers and the
+minimal UI. Rule evaluation is not part of write transactions; stored rules do
+not evaluate yet and no timer loop exists.
 
 **Event model (Phase 3).** An append-only organization event log stores facts
 with stable dotted types. The initial registry covers existing Phase 1/2
@@ -2091,8 +2096,20 @@ Phase 3 gate status is recorded in §11.7.
   with type, subject, source and time filters plus opaque cursor pagination;
   `GET /api/operations/events/stream` SSE with `Last-Event-ID` replay; both
   routes require `operations.read`.
-- **Implementation pending:** P3.2-P3.5 are planned backlog in M12. No rule,
-  trigger, timer, automation identity, Phase 3 permission or Phase 3 UI is
+- **P3.2 implemented:** `rules`, immutable `rule_versions` (name, description,
+  trigger, conditions, actions, automation identity pin and catalogue version)
+  and `triggers` tables in `operations.db` (migration 8); opaque `rule_` and
+  `trg_` ids; closed Phase 3 rule catalogue (`phase3-v1`) with bounded
+  conditions (16) and actions (8); `/api/operations/rules` list, create,
+  read, new version, validate, enable, disable and read-only dry-run test;
+  read-only `/api/operations/triggers`; human-only organization-scoped
+  `operations.rules.read` (Manager, Administrator, Owner) and
+  `operations.rules.manage` (Administrator, Owner); mandatory `rule.published`,
+  `rule.enabled` and `rule.disabled` audit with safe metadata; no
+  `trigger.changed` duplicate on publish, enable or disable; dry-run writes no
+  event, timeline, outbox or audit record.
+- **Implementation pending:** P3.3-P3.5 are planned backlog in M12. No timer,
+  rule executor, automation identity designation or Phase 3 UI is
   implemented yet.
 - **Next gates:** Phase 4 and Phase 5 remain planned backlog with their gate
   reviews before implementation. Phases 6-7 remain uncommitted.

@@ -81,7 +81,7 @@ public static partial class OperationsAuditContract
                 out var definition))
         {
             throw new OperationsAuditValidationException(
-                "The operations audit event type is not approved for Phase 1.");
+                "The operations audit event type is not approved.");
         }
 
         ValidateToken(auditEvent.OrganizationId, "organizationId", 128);
@@ -171,7 +171,7 @@ public static partial class OperationsAuditContract
         if (!OperationsAuditEvents.Definitions.ContainsKey(auditEvent.EventType))
         {
             throw new OperationsAuditValidationException(
-                "The operations audit event type is not approved for Phase 1.");
+                "The operations audit event type is not approved.");
         }
 
         if (!string.Equals(

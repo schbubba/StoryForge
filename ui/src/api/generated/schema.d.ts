@@ -3474,6 +3474,177 @@ export interface paths {
         patch: operations["updateOperationParty"];
         trace?: never;
     };
+    "/api/operations/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List organization rules */
+        get: operations["listRules"];
+        put?: never;
+        /** Create a rule with immutable version 1 in the disabled state */
+        post: operations["createRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operations/rules/validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Validate a rule draft without writing state */
+        post: operations["validateRuleDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operations/rules/{ruleId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read a rule version */
+        get: operations["getRule"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operations/rules/{ruleId}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish a new immutable rule version */
+        post: operations["createRuleVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operations/rules/{ruleId}/versions/{version}/validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Validate a stored rule version without writing state */
+        post: operations["validateRuleVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operations/rules/{ruleId}/enable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Enable a rule and its current trigger */
+        post: operations["enableRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operations/rules/{ruleId}/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Disable a rule and its current trigger */
+        post: operations["disableRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operations/rules/{ruleId}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dry-run a rule version against a sample event without side effects */
+        post: operations["testRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operations/triggers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List organization rule triggers */
+        get: operations["listTriggers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operations/triggers/{triggerId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read a rule trigger */
+        get: operations["getTrigger"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -5628,6 +5799,157 @@ export interface components {
                 [key: string]: string;
             } | null;
             requestKey?: string | null;
+        };
+        RuleTriggerDefinition: {
+            /** @enum {string} */
+            kind: "event" | "time";
+            eventType?: string | null;
+            source?: string | null;
+            subjectType?: string | null;
+            /** Format: date-time */
+            fixedAt?: string | null;
+            intervalSeconds?: number | null;
+            daysOfWeek?: ("mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun")[] | null;
+            localTime?: string | null;
+            timeZone?: string | null;
+            /** @enum {string|null} */
+            reference?: "commitment.due_at" | "commitment.service_window_start" | "commitment.service_window_end" | "work_item.due_at" | null;
+            offsetSeconds?: number | null;
+        };
+        RuleCondition: {
+            path: string;
+            /** @enum {string} */
+            operator: "==" | "!=" | "<" | "<=" | ">" | ">=" | "contains" | "in" | "is empty" | "within business hours";
+            /** @description Scalar literal or literal list for the in operator. */
+            value?: unknown;
+            valuePath?: string | null;
+        };
+        RuleAction: {
+            /** @enum {string} */
+            kind: "work_item.create" | "work_item.update" | "work_item.transition" | "work_item.assign" | "work_item.set_priority" | "work_item.set_due" | "operation.transition" | "record.update" | "record.transition" | "commitment.create" | "commitment.change_due" | "commitment.fulfill" | "commitment.cancel" | "event.emit" | "workflow.run.request";
+            /** @description Mapping of field names to scalar literals or {"path": "<declared path>"} references. */
+            target?: {
+                [key: string]: unknown;
+            };
+            /** @description Mapping of field names to scalar literals or {"path": "<declared path>"} references. */
+            fields?: {
+                [key: string]: unknown;
+            };
+            /** @description Mapping of field names to scalar literals or {"path": "<declared path>"} references. */
+            inputs?: {
+                [key: string]: unknown;
+            };
+        };
+        RuleDraft: {
+            name?: string | null;
+            description?: string | null;
+            trigger: components["schemas"]["RuleTriggerDefinition"];
+            conditions?: components["schemas"]["RuleCondition"][];
+            actions: components["schemas"]["RuleAction"][];
+            automationIdentityId: string;
+            /** @default phase3-v1 */
+            catalogueVersion: string;
+        };
+        RuleSampleEvent: {
+            eventType: string;
+            source?: string | null;
+            subjectType?: string | null;
+            subjectId?: string | null;
+            correlationId?: string | null;
+            payload?: Record<string, never> | null;
+        };
+        RuleTrigger: {
+            triggerId: string;
+            organizationId: string;
+            ruleId: string;
+            ruleVersion: number;
+            /** @enum {string} */
+            kind: "event" | "time";
+            enabled: boolean;
+            definition: components["schemas"]["RuleTriggerDefinition"];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        Rule: {
+            ruleId: string;
+            organizationId: string;
+            ownerUserId?: string | null;
+            name: string;
+            description?: string | null;
+            /** @enum {string} */
+            status: "enabled" | "disabled";
+            currentVersion: number;
+            version: number;
+            trigger: components["schemas"]["RuleTrigger"];
+            conditions: components["schemas"]["RuleCondition"][];
+            actions: components["schemas"]["RuleAction"][];
+            automationIdentityId: string;
+            catalogueVersion: string;
+            /** Format: date-time */
+            versionCreatedAt: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        RuleSummary: {
+            ruleId: string;
+            organizationId: string;
+            ownerUserId?: string | null;
+            name: string;
+            description?: string | null;
+            /** @enum {string} */
+            status: "enabled" | "disabled";
+            currentVersion: number;
+            triggerId: string;
+            /** @enum {string} */
+            triggerKind: "event" | "time";
+            automationIdentityId: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        RuleListResponse: {
+            items: components["schemas"]["RuleSummary"][];
+        };
+        RuleTriggerListResponse: {
+            items: components["schemas"]["RuleTrigger"][];
+        };
+        RuleValidationResponse: {
+            valid: boolean;
+            rule: components["schemas"]["Rule"];
+        };
+        RuleTestRequest: {
+            version?: number | null;
+            sampleEvent: components["schemas"]["RuleSampleEvent"];
+            /** Format: date-time */
+            evaluationNow?: string | null;
+        };
+        RuleDryRunConditionResult: {
+            index: number;
+            path: string;
+            operator: string;
+            matched: boolean;
+        };
+        RuleDryRunPlannedAction: {
+            index: number;
+            kind: string;
+            target: Record<string, never>;
+            fields: Record<string, never>;
+            inputs: Record<string, never>;
+        };
+        RuleTestResult: {
+            ruleId: string;
+            version: number;
+            /** @enum {string} */
+            triggerKind: "event" | "time";
+            triggerMatched: boolean;
+            matched: boolean;
+            conditions: components["schemas"]["RuleDryRunConditionResult"][];
+            plannedActions: components["schemas"]["RuleDryRunPlannedAction"][];
         };
     };
     responses: never;
@@ -18655,6 +18977,386 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["OperationsProblem"];
                 };
+            };
+        };
+    };
+    listRules: {
+        parameters: {
+            query?: {
+                status?: "enabled" | "disabled";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rules. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleListResponse"];
+                };
+            };
+            /** @description Forbidden; rules routes are human-only. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createRule: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuleDraft"];
+            };
+        };
+        responses: {
+            /** @description Created rule. */
+            201: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Rule"];
+                };
+            };
+            /** @description Problem Details response. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden; rules routes are human-only. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    validateRuleDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuleDraft"];
+            };
+        };
+        responses: {
+            /** @description Valid rule draft. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleValidationResponse"];
+                };
+            };
+            /** @description Problem Details response. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getRule: {
+        parameters: {
+            query?: {
+                version?: number;
+            };
+            header?: never;
+            path: {
+                ruleId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rule version. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Rule"];
+                };
+            };
+            /** @description Rule not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createRuleVersion: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "If-Match"?: string;
+            };
+            path: {
+                ruleId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuleDraft"];
+            };
+        };
+        responses: {
+            /** @description Created rule version. */
+            201: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Rule"];
+                };
+            };
+            /** @description Problem Details response. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Rule not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description If-Match precondition failed. */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    validateRuleVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ruleId: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Valid rule version. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleValidationResponse"];
+                };
+            };
+            /** @description Problem Details response. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Rule version not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    enableRule: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "If-Match"?: string;
+            };
+            path: {
+                ruleId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rule version. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Rule"];
+                };
+            };
+            /** @description Rule not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    disableRule: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "If-Match"?: string;
+            };
+            path: {
+                ruleId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rule version. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Rule"];
+                };
+            };
+            /** @description Rule not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    testRule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ruleId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuleTestRequest"];
+            };
+        };
+        responses: {
+            /** @description Dry-run result. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleTestResult"];
+                };
+            };
+            /** @description Problem Details response. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Rule or rule version not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listTriggers: {
+        parameters: {
+            query?: {
+                ruleId?: string;
+                kind?: "event" | "time";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Triggers. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleTriggerListResponse"];
+                };
+            };
+        };
+    };
+    getTrigger: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                triggerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Trigger. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleTrigger"];
+                };
+            };
+            /** @description Trigger not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

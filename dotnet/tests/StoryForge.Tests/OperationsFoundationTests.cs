@@ -30,6 +30,8 @@ public sealed class OperationsFoundationTests
         "operations.decision.review",
         "operations.definitions.read",
         "operations.definitions.manage",
+        "operations.rules.read",
+        "operations.rules.manage",
     ];
 
     [Fact]
@@ -90,7 +92,7 @@ public sealed class OperationsFoundationTests
         reopened.Initialize();
 
         var migrations = reopened.AppliedMigrations();
-        Assert.Equal(7, migrations.Count);
+        Assert.Equal(8, migrations.Count);
         Assert.Equal(1, migrations[0].Version);
         Assert.Equal("operations_foundation", migrations[0].Name);
         Assert.Equal(2, migrations[1].Version);
@@ -105,12 +107,14 @@ public sealed class OperationsFoundationTests
         Assert.Equal("operations_run_outbox_and_observations", migrations[5].Name);
         Assert.Equal(7, migrations[6].Version);
         Assert.Equal("operations_business_events", migrations[6].Name);
+        Assert.Equal(8, migrations[7].Version);
+        Assert.Equal("operations_rules_and_triggers", migrations[7].Name);
         using (var connection = new SqliteConnection($"Data Source={database}"))
         {
             connection.Open();
             using var command = connection.CreateCommand();
             command.CommandText = "SELECT COUNT(*) FROM schema_migrations;";
-            Assert.Equal(7L, (long)command.ExecuteScalar()!);
+            Assert.Equal(8L, (long)command.ExecuteScalar()!);
         }
 
         Assert.True(reopened.TryGetIdempotency("org_a", "key-1", out var record));
@@ -164,7 +168,7 @@ public sealed class OperationsFoundationTests
     }
 
     [Fact]
-    public void Permissions_are_exactly_the_seven_approved_phase_one_names()
+    public void Permissions_are_exactly_the_approved_phase_one_and_phase_three_names()
     {
         var actual = RbacPermissions.All
             .Where(permission => permission.StartsWith("operations.", StringComparison.Ordinal))
@@ -179,8 +183,6 @@ public sealed class OperationsFoundationTests
                  {
                      "operations.reservations.write",
                      "operations.resources.manage",
-                     "operations.rules.read",
-                     "operations.rules.manage",
                      "operations.integrations.manage",
                  })
         {
@@ -199,6 +201,8 @@ public sealed class OperationsFoundationTests
                      RbacPermissions.OperationsDecisionReview,
                      RbacPermissions.OperationsDefinitionsRead,
                      RbacPermissions.OperationsDefinitionsManage,
+                     RbacPermissions.OperationsRulesRead,
+                     RbacPermissions.OperationsRulesManage,
                  })
         {
             Assert.Contains(organizationScoped, RbacPermissions.OrganizationScoped);
@@ -327,6 +331,26 @@ public sealed class OperationsFoundationTests
         {
             Assert.Contains(permission, admin);
         }
+
+        Assert.Contains(
+            RbacPermissions.OperationsRulesRead,
+            RbacCatalog.PermissionsForScopes(["read"]));
+        foreach (var permission in new[]
+                 {
+                     RbacPermissions.OperationsRulesRead,
+                     RbacPermissions.OperationsRulesManage,
+                 })
+        {
+            foreach (var scope in new[] { "run", "agent", "approve" })
+            {
+                Assert.DoesNotContain(
+                    permission, RbacCatalog.PermissionsForScopes([scope]));
+            }
+        }
+
+        Assert.DoesNotContain(
+            RbacPermissions.OperationsRulesManage,
+            RbacCatalog.PermissionsForScopes(["read"]));
     }
 
     [Fact]
@@ -613,7 +637,7 @@ public sealed class OperationsFoundationTests
             connection.Open();
             using var command = connection.CreateCommand();
             command.CommandText = "SELECT COUNT(*) FROM schema_migrations;";
-            Assert.Equal(7L, (long)command.ExecuteScalar()!);
+            Assert.Equal(8L, (long)command.ExecuteScalar()!);
         }
 
         var existingData = Path.Combine(root.Path, "existing-host");

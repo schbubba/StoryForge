@@ -35,6 +35,10 @@ public static class OperationsAuditEvents
     public const string OperationRunRequested = "operation.run.requested";
     public const string OperationRunDispatched = "operation.run.dispatched";
     public const string OutboxDispatchFailed = "outbox.dispatch.failed";
+    public const string RulePublished = "rule.published";
+    public const string RuleEnabled = "rule.enabled";
+    public const string RuleDisabled = "rule.disabled";
+    public const string TriggerChanged = "trigger.changed";
 
     public static readonly IReadOnlyList<string> All =
     [
@@ -55,6 +59,10 @@ public static class OperationsAuditEvents
         OperationRunRequested,
         OperationRunDispatched,
         OutboxDispatchFailed,
+        RulePublished,
+        RuleEnabled,
+        RuleDisabled,
+        TriggerChanged,
     ];
 
     public static readonly IReadOnlyDictionary<string, OperationsAuditEventDefinition> Definitions =
@@ -149,6 +157,26 @@ public static class OperationsAuditEvents
                 ["outboxId", "sourceType", "sourceId", "reasonCode"],
                 ["operationId", "workItemId", "workflowId", "workflowVersion", "requestKey"],
                 []),
+            new OperationsAuditEventDefinition(
+                RulePublished,
+                ["ruleId", "version", "triggerKind", "actionKinds", "automationIdentityId"],
+                [],
+                ["actionKinds"]),
+            new OperationsAuditEventDefinition(
+                RuleEnabled,
+                ["ruleId", "version", "automationIdentityId", "state"],
+                [],
+                []),
+            new OperationsAuditEventDefinition(
+                RuleDisabled,
+                ["ruleId", "priorState", "newState"],
+                ["version"],
+                []),
+            new OperationsAuditEventDefinition(
+                TriggerChanged,
+                ["triggerId", "ruleId", "version", "triggerKind", "changedFields"],
+                ["priorState", "newState"],
+                ["changedFields"]),
         };
 
         return definitions.ToDictionary(

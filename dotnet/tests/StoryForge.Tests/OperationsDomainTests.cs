@@ -73,7 +73,7 @@ public sealed class OperationsDomainTests
         Assert.Throws<SqliteException>(() => tamperDisabled.ExecuteNonQuery());
 
         store.Initialize();
-        Assert.Equal(7, store.AppliedMigrations().Count);
+        Assert.Equal(8, store.AppliedMigrations().Count);
         Assert.Equal(
             "operations_teams_queues_work_items",
             store.AppliedMigrations()[2].Name);
@@ -727,6 +727,16 @@ public sealed class OperationsDomainTests
                      "/api/operations/timeline",
                      "/api/operations/events",
                      "/api/operations/events/stream",
+                     "/api/operations/rules",
+                     "/api/operations/rules/validate",
+                     "/api/operations/rules/{ruleId}",
+                     "/api/operations/rules/{ruleId}/versions",
+                     "/api/operations/rules/{ruleId}/versions/{version}/validate",
+                     "/api/operations/rules/{ruleId}/enable",
+                     "/api/operations/rules/{ruleId}/disable",
+                     "/api/operations/rules/{ruleId}/test",
+                     "/api/operations/triggers",
+                     "/api/operations/triggers/{triggerId}",
                      "/api/operations/today",
                      "/api/operations/overdue",
                      "/api/operations/decisions",
@@ -829,6 +839,21 @@ public sealed class OperationsDomainTests
                      "WorkItemDecision",
                      "WorkItemDecisionRequest",
                      "WorkItemDecisionResponse",
+                     "RuleDraft",
+                     "RuleTriggerDefinition",
+                     "RuleCondition",
+                     "RuleAction",
+                     "Rule",
+                     "RuleSummary",
+                     "RuleListResponse",
+                     "RuleTrigger",
+                     "RuleTriggerListResponse",
+                     "RuleValidationResponse",
+                     "RuleSampleEvent",
+                     "RuleTestRequest",
+                     "RuleTestResult",
+                     "RuleDryRunConditionResult",
+                     "RuleDryRunPlannedAction",
                  })
         {
             Assert.True(schemas.TryGetProperty(schema, out _), schema);
