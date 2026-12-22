@@ -531,7 +531,7 @@ public sealed class OperationsRuleRunsTests
         ["automationIdentityId"] = identity,
     };
 
-    private static async Task<(OperationsStore Ops, RbacService Rbac, string Org, ServiceIdentityRecord Identity, AuditStore Audit)>
+    private static Task<(OperationsStore Ops, RbacService Rbac, string Org, ServiceIdentityRecord Identity, AuditStore Audit)>
         SetupAsync(string data, string role = RbacRoles.Manager)
     {
         var security = new SecurityStore(Path.Combine(data, "app.db"));
@@ -551,7 +551,8 @@ public sealed class OperationsRuleRunsTests
             null);
         var ops = new OperationsStore(Path.Combine(data, "operations.db"));
         var audit = new AuditStore(Path.Combine(data, "audit.db"));
-        return (ops, rbac, organization.OrganizationId, identity, audit);
+        return Task.FromResult(
+            (ops, rbac, organization.OrganizationId, identity, audit));
     }
 
     private static async Task<HttpResponseMessage> SendAsync(
