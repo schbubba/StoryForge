@@ -31,6 +31,10 @@
       <LogicalName>StoryForge.App.openapi.app.json</LogicalName>
     </EmbeddedResource>
     <None Update="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\..\samples\business-operations\**\*.*">
+      <Link>samples\business-operations\%(RecursiveDir)%(Filename)%(Extension)</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
   </ItemGroup>
 
 </Project>

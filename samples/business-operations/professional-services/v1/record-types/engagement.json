@@ -1,0 +1,65 @@
+{
+  "typeKey": "engagement",
+  "label": "Engagement record",
+  "description": "Engagement details linked to a client, intake and statement of work.",
+  "schema": {
+    "initialState": "active",
+    "states": ["active", "closed"],
+    "transitions": {
+      "active": ["closed"],
+      "closed": []
+    },
+    "fields": [
+      {
+        "name": "engagement_name",
+        "type": "text",
+        "required": true,
+        "searchable": true,
+        "maxLength": 200
+      },
+      {
+        "name": "status_note",
+        "type": "text",
+        "required": false,
+        "searchable": false,
+        "maxLength": 500
+      },
+      {
+        "name": "signed_date",
+        "type": "date",
+        "required": false,
+        "searchable": false
+      },
+      {
+        "name": "fee_amount",
+        "type": "number",
+        "required": false,
+        "searchable": false,
+        "sensitivity": "financial",
+        "min": 0
+      }
+    ],
+    "relations": [
+      {
+        "name": "client",
+        "target": "party",
+        "cardinality": "one",
+        "required": true
+      },
+      {
+        "name": "intake",
+        "target": "record",
+        "cardinality": "one",
+        "required": false,
+        "targetTypeKey": "engagement_intake"
+      },
+      {
+        "name": "statement_of_work",
+        "target": "record",
+        "cardinality": "one",
+        "required": false,
+        "targetTypeKey": "statement_of_work"
+      }
+    ]
+  }
+}

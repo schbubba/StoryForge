@@ -1,0 +1,61 @@
+{
+  "typeKey": "client",
+  "label": "Client",
+  "description": "Organization or person receiving professional services.",
+  "schema": {
+    "initialState": "active",
+    "states": ["active", "inactive"],
+    "transitions": {
+      "active": ["inactive"],
+      "inactive": ["active"]
+    },
+    "fields": [
+      {
+        "name": "legal_name",
+        "type": "text",
+        "required": true,
+        "searchable": true,
+        "maxLength": 200
+      },
+      {
+        "name": "primary_contact_name",
+        "type": "text",
+        "required": false,
+        "searchable": false,
+        "sensitivity": "personal",
+        "maxLength": 200
+      },
+      {
+        "name": "primary_contact_email",
+        "type": "text",
+        "required": false,
+        "searchable": false,
+        "sensitivity": "personal",
+        "maxLength": 200
+      },
+      {
+        "name": "phone",
+        "type": "text",
+        "required": false,
+        "searchable": false,
+        "sensitivity": "personal",
+        "maxLength": 50
+      },
+      {
+        "name": "notes",
+        "type": "long_text",
+        "required": false,
+        "searchable": false,
+        "maxLength": 2000
+      }
+    ],
+    "relations": [
+      {
+        "name": "primary_party",
+        "target": "party",
+        "cardinality": "one",
+        "required": false
+      }
+    ]
+  }
+}

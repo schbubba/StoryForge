@@ -1,0 +1,78 @@
+{
+  "typeKey": "engagement_intake",
+  "label": "Engagement intake",
+  "description": "Typed intake information captured before the engagement starts.",
+  "schema": {
+    "initialState": "draft",
+    "states": ["draft", "submitted", "reviewed"],
+    "transitions": {
+      "draft": ["submitted"],
+      "submitted": ["reviewed"],
+      "reviewed": []
+    },
+    "fields": [
+      {
+        "name": "client_name",
+        "type": "text",
+        "required": true,
+        "searchable": true,
+        "maxLength": 200
+      },
+      {
+        "name": "contact_name",
+        "type": "text",
+        "required": false,
+        "searchable": false,
+        "sensitivity": "personal",
+        "maxLength": 200
+      },
+      {
+        "name": "contact_email",
+        "type": "text",
+        "required": false,
+        "searchable": false,
+        "sensitivity": "personal",
+        "maxLength": 200
+      },
+      {
+        "name": "requested_services",
+        "type": "list",
+        "required": false,
+        "searchable": false,
+        "items": {
+          "type": "enum",
+          "enumValues": ["advisory", "audit", "tax", "legal"]
+        }
+      },
+      {
+        "name": "urgency",
+        "type": "enum",
+        "required": true,
+        "searchable": false,
+        "enumValues": ["low", "normal", "high"]
+      },
+      {
+        "name": "intake_summary",
+        "type": "long_text",
+        "required": false,
+        "searchable": false,
+        "maxLength": 4000
+      }
+    ],
+    "relations": [
+      {
+        "name": "client",
+        "target": "party",
+        "cardinality": "one",
+        "required": false
+      },
+      {
+        "name": "engagement",
+        "target": "record",
+        "cardinality": "one",
+        "required": false,
+        "targetTypeKey": "engagement"
+      }
+    ]
+  }
+}

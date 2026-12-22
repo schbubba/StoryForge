@@ -1,0 +1,63 @@
+{
+  "typeKey": "engagement",
+  "label": "Engagement",
+  "description": "Client engagement tracked from intake through delivery and close.",
+  "schema": {
+    "initialState": "intake",
+    "states": ["intake", "active", "delivered", "closed", "cancelled"],
+    "transitions": {
+      "intake": ["active", "cancelled"],
+      "active": ["delivered", "cancelled"],
+      "delivered": ["closed", "cancelled"],
+      "closed": [],
+      "cancelled": []
+    },
+    "fields": [
+      {
+        "name": "engagement_summary",
+        "type": "long_text",
+        "required": true,
+        "searchable": false,
+        "maxLength": 4000
+      },
+      {
+        "name": "service_line",
+        "type": "enum",
+        "required": true,
+        "searchable": true,
+        "enumValues": ["advisory", "audit", "tax", "legal"]
+      },
+      {
+        "name": "budget_amount",
+        "type": "number",
+        "required": false,
+        "searchable": false,
+        "sensitivity": "financial",
+        "min": 0,
+        "max": 100000000
+      },
+      {
+        "name": "start_date",
+        "type": "date",
+        "required": false,
+        "searchable": false
+      },
+      {
+        "name": "target_end_date",
+        "type": "date",
+        "required": false,
+        "searchable": false
+      },
+      {
+        "name": "confidential",
+        "type": "boolean",
+        "required": false,
+        "searchable": false
+      }
+    ],
+    "requiredRelations": [],
+    "defaultWorkTemplate": "statement-of-work",
+    "numberingPolicy": "engagement-number",
+    "retentionHint": "standard"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "sampleKey": "professional-services",
+  "version": "v1",
+  "title": "Professional services client intake",
+  "operationTypes": [
+    {
+      "typeKey": "engagement",
+      "file": "operation-types/engagement.json"
+    }
+  ],
+  "recordTypes": [
+    {
+      "typeKey": "client",
+      "file": "record-types/client.json"
+    },
+    {
+      "typeKey": "engagement",
+      "file": "record-types/engagement.json"
+    },
+    {
+      "typeKey": "engagement_intake",
+      "file": "record-types/engagement_intake.json"
+    },
+    {
+      "typeKey": "statement_of_work",
+      "file": "record-types/statement_of_work.json"
+    }
+  ]
+}

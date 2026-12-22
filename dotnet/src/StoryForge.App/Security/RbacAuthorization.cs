@@ -282,6 +282,8 @@ internal static class RbacRoutePolicy
         Any("POST", "/api/operations", RbacPermissions.OperationsWrite);
         Any("GET", "/api/operations/{operationId}", RbacPermissions.OperationsRead);
         Any("PATCH", "/api/operations/{operationId}", RbacPermissions.OperationsWrite);
+        Any("POST", "/api/operations/{operationId}/transition",
+            RbacPermissions.OperationsWrite);
         Any("POST", "/api/operations/{operationId}/close",
             RbacPermissions.OperationsWrite);
         Any("POST", "/api/operations/{operationId}/cancel",
@@ -292,14 +294,36 @@ internal static class RbacRoutePolicy
             RbacPermissions.OperationsRead);
         Any("POST", "/api/operations/{operationId}/records",
             RbacPermissions.OperationsWrite);
+        Any("GET", "/api/operations/{operationId}/records/{recordId}",
+            RbacPermissions.OperationsRead);
+        Any("PATCH", "/api/operations/{operationId}/records/{recordId}",
+            RbacPermissions.OperationsWrite);
         Any("GET", "/api/operations/{operationId}/commitments",
             RbacPermissions.OperationsRead);
         Any("POST", "/api/operations/{operationId}/commitments",
             RbacPermissions.OperationsWrite);
+        Any("GET", "/api/operations/{operationId}/commitments/{commitmentId}",
+            RbacPermissions.OperationsRead);
+        Any("PATCH", "/api/operations/{operationId}/commitments/{commitmentId}",
+            RbacPermissions.OperationsWrite);
+        Any("POST", "/api/operations/{operationId}/commitments/{commitmentId}/fulfill",
+            RbacPermissions.OperationsWrite);
+        Any("POST", "/api/operations/{operationId}/commitments/{commitmentId}/cancel",
+            RbacPermissions.OperationsWrite);
+        Any("GET", "/api/operations/{operationId}/links",
+            RbacPermissions.OperationsRead);
         Any("POST", "/api/operations/{operationId}/links",
             RbacPermissions.OperationsWrite);
         Any("DELETE", "/api/operations/{operationId}/links/{linkId}",
             RbacPermissions.OperationsWrite);
+        Any("GET", "/api/operations/parties", RbacPermissions.OperationsRead);
+        Any("POST", "/api/operations/parties", RbacPermissions.OperationsWrite);
+        Any("GET", "/api/operations/parties/{partyId}", RbacPermissions.OperationsRead);
+        Any("PATCH", "/api/operations/parties/{partyId}", RbacPermissions.OperationsWrite);
+        Any("GET", "/api/operations/definition-samples",
+            RbacPermissions.OperationsDefinitionsRead);
+        Any("POST", "/api/operations/definition-samples/import",
+            RbacPermissions.OperationsDefinitionsManage, humanOnly: true);
         Any("GET", "/api/operations/operation-types",
             RbacPermissions.OperationsDefinitionsRead);
         Any("POST", "/api/operations/operation-types",
