@@ -25,7 +25,8 @@ internal static class OperationsEndpointSupport
         RbacService rbac,
         string permission,
         out OperationsScope scope,
-        out IResult? error)
+        out IResult? error,
+        bool humanOnly = false)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(rbac);
@@ -41,7 +42,8 @@ internal static class OperationsEndpointSupport
         }
 
         var principal = RbacPrincipal.From(identity);
-        if (!rbac.IsActive(principal))
+        if (!rbac.IsActive(principal)
+            || (humanOnly && !principal.IsUser))
         {
             error = OperationsProblems.Forbidden(context);
             return false;

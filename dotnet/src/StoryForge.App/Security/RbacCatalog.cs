@@ -44,6 +44,8 @@ public static class RbacPermissions
     public const string OperationsDecisionReview = "operations.decision.review";
     public const string OperationsDefinitionsRead = "operations.definitions.read";
     public const string OperationsDefinitionsManage = "operations.definitions.manage";
+    public const string OperationsRulesRead = "operations.rules.read";
+    public const string OperationsRulesManage = "operations.rules.manage";
 
     public const string InstallationRead = "installation.read";
     public const string InstallationManage = "installation.manage";
@@ -92,6 +94,8 @@ public static class RbacPermissions
         OperationsDecisionReview,
         OperationsDefinitionsRead,
         OperationsDefinitionsManage,
+        OperationsRulesRead,
+        OperationsRulesManage,
         InstallationRead,
         InstallationManage,
         AuthManage,
@@ -158,6 +162,8 @@ public static class RbacPermissions
             OperationsDecisionReview,
             OperationsDefinitionsRead,
             OperationsDefinitionsManage,
+            OperationsRulesRead,
+            OperationsRulesManage,
             ProjectCreate,
         ],
         StringComparer.Ordinal);
@@ -243,6 +249,7 @@ public static class RbacCatalog
                 RbacPermissions.OperationsWorkAssign,
                 RbacPermissions.OperationsDecisionReview,
                 RbacPermissions.OperationsDefinitionsRead,
+                RbacPermissions.OperationsRulesRead,
             ],
             StringComparer.Ordinal);
         var contributor = new HashSet<string>(
@@ -359,6 +366,7 @@ public static class RbacCatalog
                 RbacPermissions.ConnectionRead,
                 RbacPermissions.OperationsRead,
                 RbacPermissions.OperationsDefinitionsRead,
+                RbacPermissions.OperationsRulesRead,
             ],
             StringComparer.Ordinal);
         var run = new HashSet<string>(

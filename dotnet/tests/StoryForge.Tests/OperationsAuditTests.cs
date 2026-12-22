@@ -58,6 +58,10 @@ public sealed class OperationsAuditTests
                 "operation.run.requested",
                 "operation.run.dispatched",
                 "outbox.dispatch.failed",
+                "rule.published",
+                "rule.enabled",
+                "rule.disabled",
+                "trigger.changed",
             ],
             OperationsAuditEvents.All);
     }
@@ -92,7 +96,7 @@ public sealed class OperationsAuditTests
         Assert.Throws<OperationsAuditValidationException>(
             () => OperationsAuditContract.Validate(created with
             {
-                EventType = "rule.published",
+                EventType = "rule.deleted",
             }));
         Assert.Throws<OperationsAuditValidationException>(
             () => OperationsAuditContract.Validate(created with
@@ -616,6 +620,60 @@ public sealed class OperationsAuditTests
                     ["workflowId"] = "example-story",
                     ["workflowVersion"] = "1.0.0",
                     ["requestKey"] = "request_1",
+                }),
+            OperationsAuditEvents.RulePublished => new(
+                eventType,
+                "org_a",
+                "publish",
+                "rule",
+                "rule_1",
+                new Dictionary<string, object?>
+                {
+                    ["ruleId"] = "rule_1",
+                    ["version"] = 1,
+                    ["triggerKind"] = "event",
+                    ["actionKinds"] = new[] { "work_item.create" },
+                    ["automationIdentityId"] = "svc_1",
+                }),
+            OperationsAuditEvents.RuleEnabled => new(
+                eventType,
+                "org_a",
+                "enable",
+                "rule",
+                "rule_1",
+                new Dictionary<string, object?>
+                {
+                    ["ruleId"] = "rule_1",
+                    ["version"] = 1,
+                    ["automationIdentityId"] = "svc_1",
+                    ["state"] = "enabled",
+                }),
+            OperationsAuditEvents.RuleDisabled => new(
+                eventType,
+                "org_a",
+                "disable",
+                "rule",
+                "rule_1",
+                new Dictionary<string, object?>
+                {
+                    ["ruleId"] = "rule_1",
+                    ["version"] = 1,
+                    ["priorState"] = "enabled",
+                    ["newState"] = "disabled",
+                }),
+            OperationsAuditEvents.TriggerChanged => new(
+                eventType,
+                "org_a",
+                "change",
+                "trigger",
+                "trg_1",
+                new Dictionary<string, object?>
+                {
+                    ["triggerId"] = "trg_1",
+                    ["ruleId"] = "rule_1",
+                    ["version"] = 1,
+                    ["triggerKind"] = "event",
+                    ["changedFields"] = new[] { "retry" },
                 }),
             _ => throw new InvalidOperationException(
                 $"No sample event for '{eventType}'."),

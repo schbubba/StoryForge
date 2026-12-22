@@ -296,6 +296,28 @@ internal static class RbacRoutePolicy
             RbacPermissions.OperationsRead);
         Any("GET", "/api/operations/events", RbacPermissions.OperationsRead);
         Any("GET", "/api/operations/events/stream", RbacPermissions.OperationsRead);
+        Any("GET", "/api/operations/rules", RbacPermissions.OperationsRulesRead,
+            humanOnly: true);
+        Any("POST", "/api/operations/rules", RbacPermissions.OperationsRulesManage,
+            humanOnly: true);
+        Any("POST", "/api/operations/rules/validate",
+            RbacPermissions.OperationsRulesManage, humanOnly: true);
+        Any("GET", "/api/operations/rules/{ruleId}", RbacPermissions.OperationsRulesRead,
+            humanOnly: true);
+        Any("POST", "/api/operations/rules/{ruleId}/versions",
+            RbacPermissions.OperationsRulesManage, humanOnly: true);
+        Any("POST", "/api/operations/rules/{ruleId}/versions/{version:int}/validate",
+            RbacPermissions.OperationsRulesManage, humanOnly: true);
+        Any("POST", "/api/operations/rules/{ruleId}/enable",
+            RbacPermissions.OperationsRulesManage, humanOnly: true);
+        Any("POST", "/api/operations/rules/{ruleId}/disable",
+            RbacPermissions.OperationsRulesManage, humanOnly: true);
+        Any("POST", "/api/operations/rules/{ruleId}/test",
+            RbacPermissions.OperationsRulesManage, humanOnly: true);
+        Any("GET", "/api/operations/triggers", RbacPermissions.OperationsRulesRead,
+            humanOnly: true);
+        Any("GET", "/api/operations/triggers/{triggerId}",
+            RbacPermissions.OperationsRulesRead, humanOnly: true);
         Any("GET", "/api/operations/timeline", RbacPermissions.OperationsRead);
         Any("GET", "/api/operations/today", RbacPermissions.OperationsRead);
         Any("GET", "/api/operations/overdue", RbacPermissions.OperationsRead);

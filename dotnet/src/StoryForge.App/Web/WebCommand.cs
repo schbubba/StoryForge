@@ -836,7 +836,8 @@ public sealed class WebCommand
             store,
             auditTrail,
             hostRunStarter,
-            outboxDispatcher);
+            outboxDispatcher,
+            new WorkflowCatalog(options.WorkflowsDirectory, options.DataDirectory));
         WorkflowRunEndpoints.Map(
             app,
             runApi,

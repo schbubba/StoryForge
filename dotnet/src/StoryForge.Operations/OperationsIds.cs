@@ -31,6 +31,10 @@ public static class OperationsIds
 
     public static string NewBusinessEvent() => New("evt");
 
+    public static string NewRule() => New("rule");
+
+    public static string NewTrigger() => New("trg");
+
     private static string New(string prefix) =>
         $"{prefix}_{Guid.NewGuid():N}";
 }

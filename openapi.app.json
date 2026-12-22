@@ -14667,6 +14667,543 @@
           }
         }
       }
+    },
+    "/api/operations/rules": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "listRules",
+        "summary": "List organization rules",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "enabled",
+                "disabled"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Rules.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleListResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden; rules routes are human-only."
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "createRule",
+        "summary": "Create a rule with immutable version 1 in the disabled state",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleDraft"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created rule.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rule"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem Details response."
+          },
+          "403": {
+            "description": "Forbidden; rules routes are human-only."
+          }
+        }
+      }
+    },
+    "/api/operations/rules/validate": {
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "validateRuleDraft",
+        "summary": "Validate a rule draft without writing state",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleDraft"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Valid rule draft.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleValidationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem Details response."
+          }
+        }
+      }
+    },
+    "/api/operations/rules/{ruleId}": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "getRule",
+        "summary": "Read a rule version",
+        "parameters": [
+          {
+            "name": "ruleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Rule version.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rule"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Rule not found."
+          }
+        }
+      }
+    },
+    "/api/operations/rules/{ruleId}/versions": {
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "createRuleVersion",
+        "summary": "Publish a new immutable rule version",
+        "parameters": [
+          {
+            "name": "ruleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleDraft"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created rule version.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rule"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem Details response."
+          },
+          "404": {
+            "description": "Rule not found."
+          },
+          "412": {
+            "description": "If-Match precondition failed."
+          }
+        }
+      }
+    },
+    "/api/operations/rules/{ruleId}/versions/{version}/validate": {
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "validateRuleVersion",
+        "summary": "Validate a stored rule version without writing state",
+        "parameters": [
+          {
+            "name": "ruleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Valid rule version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleValidationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem Details response."
+          },
+          "404": {
+            "description": "Rule version not found."
+          }
+        }
+      }
+    },
+    "/api/operations/rules/{ruleId}/enable": {
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "enableRule",
+        "summary": "Enable a rule and its current trigger",
+        "parameters": [
+          {
+            "name": "ruleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Rule version.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rule"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Rule not found."
+          }
+        }
+      }
+    },
+    "/api/operations/rules/{ruleId}/disable": {
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "disableRule",
+        "summary": "Disable a rule and its current trigger",
+        "parameters": [
+          {
+            "name": "ruleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Rule version.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rule"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Rule not found."
+          }
+        }
+      }
+    },
+    "/api/operations/rules/{ruleId}/test": {
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "testRule",
+        "summary": "Dry-run a rule version against a sample event without side effects",
+        "parameters": [
+          {
+            "name": "ruleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuleTestRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Dry-run result.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleTestResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem Details response."
+          },
+          "404": {
+            "description": "Rule or rule version not found."
+          }
+        }
+      }
+    },
+    "/api/operations/triggers": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "listTriggers",
+        "summary": "List organization rule triggers",
+        "parameters": [
+          {
+            "name": "ruleId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "event",
+                "time"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Triggers.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleTriggerListResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/operations/triggers/{triggerId}": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "getTrigger",
+        "summary": "Read a rule trigger",
+        "parameters": [
+          {
+            "name": "triggerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Trigger.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleTrigger"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Trigger not found."
+          }
+        }
+      }
     }
   },
   "components": {
@@ -20892,7 +21429,596 @@
       "nullable": true
     }
   }
-}
+},
+    "RuleTriggerDefinition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "event",
+            "time"
+          ]
+        },
+        "eventType": {
+          "type": "string",
+          "nullable": true
+        },
+        "source": {
+          "type": "string",
+          "nullable": true
+        },
+        "subjectType": {
+          "type": "string",
+          "nullable": true
+        },
+        "fixedAt": {
+          "type": "string",
+          "format": "date-time",
+          "nullable": true
+        },
+        "intervalSeconds": {
+          "type": "integer",
+          "minimum": 60,
+          "nullable": true
+        },
+        "daysOfWeek": {
+          "type": "array",
+          "nullable": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "mon",
+              "tue",
+              "wed",
+              "thu",
+              "fri",
+              "sat",
+              "sun"
+            ]
+          }
+        },
+        "localTime": {
+          "type": "string",
+          "nullable": true
+        },
+        "timeZone": {
+          "type": "string",
+          "nullable": true
+        },
+        "reference": {
+          "type": "string",
+          "nullable": true,
+          "enum": [
+            "commitment.due_at",
+            "commitment.service_window_start",
+            "commitment.service_window_end",
+            "work_item.due_at"
+          ]
+        },
+        "offsetSeconds": {
+          "type": "integer",
+          "nullable": true
+        }
+      }
+    },
+    "RuleCondition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "operator"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "operator": {
+          "type": "string",
+          "enum": [
+            "==",
+            "!=",
+            "<",
+            "<=",
+            ">",
+            ">=",
+            "contains",
+            "in",
+            "is empty",
+            "within business hours"
+          ]
+        },
+        "value": {
+          "nullable": true,
+          "description": "Scalar literal or literal list for the in operator."
+        },
+        "valuePath": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
+    "RuleAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "work_item.create",
+            "work_item.update",
+            "work_item.transition",
+            "work_item.assign",
+            "work_item.set_priority",
+            "work_item.set_due",
+            "operation.transition",
+            "record.update",
+            "record.transition",
+            "commitment.create",
+            "commitment.change_due",
+            "commitment.fulfill",
+            "commitment.cancel",
+            "event.emit",
+            "workflow.run.request"
+          ]
+        },
+        "target": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Mapping of field names to scalar literals or {\"path\": \"<declared path>\"} references."
+        },
+        "fields": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Mapping of field names to scalar literals or {\"path\": \"<declared path>\"} references."
+        },
+        "inputs": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Mapping of field names to scalar literals or {\"path\": \"<declared path>\"} references."
+        }
+      }
+    },
+    "RuleDraft": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "trigger",
+        "actions",
+        "automationIdentityId"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "nullable": true
+        },
+        "description": {
+          "type": "string",
+          "nullable": true
+        },
+        "trigger": {
+          "$ref": "#/components/schemas/RuleTriggerDefinition"
+        },
+        "conditions": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/components/schemas/RuleCondition"
+          }
+        },
+        "actions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/components/schemas/RuleAction"
+          }
+        },
+        "automationIdentityId": {
+          "type": "string"
+        },
+        "catalogueVersion": {
+          "type": "string",
+          "default": "phase3-v1"
+        }
+      }
+    },
+    "RuleSampleEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "eventType"
+      ],
+      "properties": {
+        "eventType": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string",
+          "nullable": true
+        },
+        "subjectType": {
+          "type": "string",
+          "nullable": true
+        },
+        "subjectId": {
+          "type": "string",
+          "nullable": true
+        },
+        "correlationId": {
+          "type": "string",
+          "nullable": true
+        },
+        "payload": {
+          "type": "object",
+          "nullable": true
+        }
+      }
+    },
+    "RuleTrigger": {
+      "type": "object",
+      "required": [
+        "triggerId",
+        "organizationId",
+        "ruleId",
+        "ruleVersion",
+        "kind",
+        "enabled",
+        "definition",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "triggerId": {
+          "type": "string"
+        },
+        "organizationId": {
+          "type": "string"
+        },
+        "ruleId": {
+          "type": "string"
+        },
+        "ruleVersion": {
+          "type": "integer"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "event",
+            "time"
+          ]
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "definition": {
+          "$ref": "#/components/schemas/RuleTriggerDefinition"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "Rule": {
+      "type": "object",
+      "required": [
+        "ruleId",
+        "organizationId",
+        "name",
+        "status",
+        "currentVersion",
+        "version",
+        "trigger",
+        "conditions",
+        "actions",
+        "automationIdentityId",
+        "catalogueVersion",
+        "versionCreatedAt",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "ruleId": {
+          "type": "string"
+        },
+        "organizationId": {
+          "type": "string"
+        },
+        "ownerUserId": {
+          "type": "string",
+          "nullable": true
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string",
+          "nullable": true
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "enabled",
+            "disabled"
+          ]
+        },
+        "currentVersion": {
+          "type": "integer"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "trigger": {
+          "$ref": "#/components/schemas/RuleTrigger"
+        },
+        "conditions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/RuleCondition"
+          }
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/RuleAction"
+          }
+        },
+        "automationIdentityId": {
+          "type": "string"
+        },
+        "catalogueVersion": {
+          "type": "string"
+        },
+        "versionCreatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "RuleSummary": {
+      "type": "object",
+      "required": [
+        "ruleId",
+        "organizationId",
+        "name",
+        "status",
+        "currentVersion",
+        "triggerId",
+        "triggerKind",
+        "automationIdentityId",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "ruleId": {
+          "type": "string"
+        },
+        "organizationId": {
+          "type": "string"
+        },
+        "ownerUserId": {
+          "type": "string",
+          "nullable": true
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string",
+          "nullable": true
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "enabled",
+            "disabled"
+          ]
+        },
+        "currentVersion": {
+          "type": "integer"
+        },
+        "triggerId": {
+          "type": "string"
+        },
+        "triggerKind": {
+          "type": "string",
+          "enum": [
+            "event",
+            "time"
+          ]
+        },
+        "automationIdentityId": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "RuleListResponse": {
+      "type": "object",
+      "required": [
+        "items"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/RuleSummary"
+          }
+        }
+      }
+    },
+    "RuleTriggerListResponse": {
+      "type": "object",
+      "required": [
+        "items"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/RuleTrigger"
+          }
+        }
+      }
+    },
+    "RuleValidationResponse": {
+      "type": "object",
+      "required": [
+        "valid",
+        "rule"
+      ],
+      "properties": {
+        "valid": {
+          "type": "boolean"
+        },
+        "rule": {
+          "$ref": "#/components/schemas/Rule"
+        }
+      }
+    },
+    "RuleTestRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sampleEvent"
+      ],
+      "properties": {
+        "version": {
+          "type": "integer",
+          "nullable": true
+        },
+        "sampleEvent": {
+          "$ref": "#/components/schemas/RuleSampleEvent"
+        },
+        "evaluationNow": {
+          "type": "string",
+          "format": "date-time",
+          "nullable": true
+        }
+      }
+    },
+    "RuleDryRunConditionResult": {
+      "type": "object",
+      "required": [
+        "index",
+        "path",
+        "operator",
+        "matched"
+      ],
+      "properties": {
+        "index": {
+          "type": "integer"
+        },
+        "path": {
+          "type": "string"
+        },
+        "operator": {
+          "type": "string"
+        },
+        "matched": {
+          "type": "boolean"
+        }
+      }
+    },
+    "RuleDryRunPlannedAction": {
+      "type": "object",
+      "required": [
+        "index",
+        "kind",
+        "target",
+        "fields",
+        "inputs"
+      ],
+      "properties": {
+        "index": {
+          "type": "integer"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "target": {
+          "type": "object"
+        },
+        "fields": {
+          "type": "object"
+        },
+        "inputs": {
+          "type": "object"
+        }
+      }
+    },
+    "RuleTestResult": {
+      "type": "object",
+      "required": [
+        "ruleId",
+        "version",
+        "triggerKind",
+        "triggerMatched",
+        "matched",
+        "conditions",
+        "plannedActions"
+      ],
+      "properties": {
+        "ruleId": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "triggerKind": {
+          "type": "string",
+          "enum": [
+            "event",
+            "time"
+          ]
+        },
+        "triggerMatched": {
+          "type": "boolean"
+        },
+        "matched": {
+          "type": "boolean"
+        },
+        "conditions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/RuleDryRunConditionResult"
+          }
+        },
+        "plannedActions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/RuleDryRunPlannedAction"
+          }
+        }
+      }
+    }
     }
   }
 }
