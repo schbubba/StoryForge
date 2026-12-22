@@ -3,9 +3,10 @@
 Status: architecture design and approved Phase 0 decisions. This document adds no
 code, schema, route, migration or runtime behavior. Phase 0 decisions are
 recorded in [business-operations-phase0-decisions.md](business-operations-phase0-decisions.md).
-Phase 0 is complete. M12 tracks Phases 1–2 as backlog; no implementation
-starts from this document alone. Checked against `origin/main` at `f12e55e`
-(2026-12-22).
+Phase 0 is complete. Phase 1 and the Phase 2 workflow-run start and observation
+slices (P2.1 durable run request keys and links; P2.2 outbox run starts and run
+lifecycle observation) are implemented. Checked against `origin/main` at
+`f12e55e` (2026-12-22).
 
 ## How to read this document
 Labels mark the confidence and status of each statement:
@@ -806,8 +807,13 @@ operations.db
   reservations, reservation_conflicts (or in-row interval data + indexes)
   triggers, rules, rule_versions, rule_runs, rule_run_actions
   business_events, event_deliveries (inbox), outbox
+  operations_outbox (run start requests, lease and retry state)
+  operation_run_inbox (observed run events, unique by org, run and sequence)
+  operation_run_states (last observed run state and pending step per link)
   idempotency_keys (operations scope)
 ```
+
+Migration 6 adds the three run-start and observation tables above.
 
 ### 5.3 Transaction and consistency rules
 
@@ -823,24 +829,22 @@ operations.db
    exception, never a silent loss.
 3. Links to runs are unique by `(run_request_key)` or
    `(work_item_id, run_id, relation)` so replay cannot create duplicate links.
-   Existing `Idempotency-Key` handling for `POST /api/runs` is in memory and a
-   restart forgets it, so it cannot by itself prevent a duplicate run after a
-   crash between run creation and link recording. **Phase 2 prerequisite
-   (decision 14):** the host run start records an optional durable request key with
-   the queued run in `runs.db` in the same transaction, unique per organization
-   (a dedicated request-key table or a nullable key column with a unique
-   index); a repeat with the same key returns the existing run. Operations
-   outbox rows carry that deterministic key. Until that durable key exists, an
-   unknown run-start outcome becomes an operator exception for reconciliation,
-   never an automatic retry that could create a second run.
+   The host run start records the durable request key with the queued run in
+   `runs.db` in the same transaction, unique per organization; a repeat with the
+   same key returns the existing run. Operations outbox rows carry that
+   deterministic key (`outbox:<outboxId>` when the caller does not supply one),
+   so retries and restarts after an unknown outcome return the same run instead
+   of creating a second one.
 4. Inbound run lifecycle observation is durable, and the operations store owns
-   the inbox table. After a run transition commits, the host emits the run fact
-   through a small host event hook; if the operations store is unavailable, the
-   host writes it to a durable owner-only spool file (the same pattern as the
-   audit outbox), and the operations store replays the spool on start. Reconciling
-   linked runs from `runs.db` on start fills any remaining gap. Facts are keyed by
-   run id and run event sequence so replay is idempotent. Business state never
-   claims a run succeeded until the successful transition is observed.
+   the inbox table. After a run transition commits, the conductor emits a
+   neutral lifecycle notification; the host observer writes it to the
+   operations inbox, linked run state and timeline. If the operations store is
+   unavailable, the host writes it to a durable owner-only spool file
+   (`dataDirectory/operations-run-events.ndjson`) and replays the spool on
+   start. Reconciling linked runs from `runs.db` on start fills any remaining
+   gap. Facts are keyed by organization, run id and run event sequence so
+   replay is idempotent. Business state never claims a run succeeded until the
+   successful transition is observed.
 5. There is no distributed transaction and no two-phase commit. Every handler is
    written for at-least-once delivery with idempotent effects. UI actions that
    touch both stores are modelled as one operations command with an outbox
@@ -860,8 +864,9 @@ The host can stop between any two effects. On start:
 
 1. The operations store opens and runs additive migrations.
 2. The timer loop scans due triggers and due timers by indexed `next_due_at`.
-3. The outbox dispatcher claims pending actions and removes stale ownership with
-   expiring leases.
+3. The outbox dispatcher claims pending actions with an expiring lease and
+   removes stale ownership; retries reuse the deterministic request key and
+   failures stay visible on the work item and operation run views.
 4. The run reconciliation pass reads linked runs in `runs.db` whose state
    differs from the recorded link state and enqueues the missing observed
    events.
@@ -905,6 +910,8 @@ are later-phase proposals requiring phase-gate review.
 | `/api/operations/{operationId}/timeline` | Ordered operational history, cursor or SSE | `operations.read` |
 | `/api/operations/work-items` | Create, list, read, update, transition, complete, cancel; filter by queue, assignee, due, status, operation | `operations.read`, `operations.work.write`, `operations.work.assign` |
 | `/api/operations/work-items/{id}/decision` | Human-only standalone approve/reject/request-change decision | `operations.decision.review` |
+| `/api/operations/work-items/{id}/runs` | `POST` queues a published workflow run request through the operations outbox; `GET` lists linked run state (including failed and waiting runs) and outbox requests. Request time records the actor and checks project `workflow.execute`; dispatch re-checks the recorded actor through `IHostRunStarter` and never escalates privilege. Workflow approvals stay in the existing approval inbox and routes. | `operations.read` (GET), `operations.work.write` (POST) plus project `workflow.execute` at request time |
+| `/api/operations/{operationId}/runs` | `GET` lists linked run state and outbox requests for an operation; the existing `POST` starts and links a run directly | `operations.read`, `operations.write` |
 | `/api/operations/queues` | List, read and manage queues; queue items view | `operations.read`, `operations.work.assign` |
 | `/api/operations/calendars`, `.../resources` | Calendars, business hours, exceptions, resources, capacity | `operations.read`, `operations.resources.manage` |
 | `/api/operations/resources/{id}/availability` | Computed availability and conflicts in a range | `operations.read` |
@@ -1218,6 +1225,8 @@ decision record](business-operations-phase0-decisions.md#11-audit-contract).
 | Work items | `work_item.created`, `work_item.assigned`, `work_item.reassigned`, `work_item.completed`, `work_item.cancelled` | Mandatory for create, assignment, reassignment, completion and cancellation. |
 | Decisions | `decision.recorded` | Mandatory; the actor must be the human decider. |
 | Links | `operation.link.created`, `operation.link.removed` | Mandatory when a contextual link is created or removed. |
+| Run requests (Phase 2) | `operation.run.requested` | Mandatory when a new outbox run request is recorded; duplicates and replays do not record a second event. |
+| Run dispatch (Phase 2) | `operation.run.dispatched`, `outbox.dispatch.failed` | Optional best effort for dispatch success and failure; failures also stay visible in outbox state and timeline. |
 
 Consequential mutations must not succeed if their mandatory audit event cannot be
 durably recorded, following the existing audit preflight and durable spool/rollback
@@ -1237,7 +1246,7 @@ reviews before implementation:
 | Create, edit, enable or disable a rule or trigger | `rule.published`, `rule.enabled`, `rule.disabled`, `trigger.changed` | Phase 3 mandatory review. |
 | Rule evaluated an action | `rule.action.executed` / `rule.action.denied` | Phase 3: action side effect mandatory; read-only evaluations optional/best effort. |
 | Inbound integration event accepted or rejected | `integration.event.accepted` / `integration.event.rejected` | Phase 6: mandatory for auth/signature failure and rejected mappings; duplicate suppression optional. |
-| Rule run failed; outbox dispatch failed | `rule.run.failed`, `outbox.dispatch.failed` | Phase 3/6: optional best effort plus diagnostic occurrence. |
+| Rule run failed | `rule.run.failed` | Phase 3: optional best effort plus diagnostic occurrence. |
 | Query or export operational data at scale | `operations.data.exported` | Later phase: mandatory for export after phase-gate review. |
 
 Metadata stays identifiers, counts, state names and safe values. A record field
@@ -1378,10 +1387,9 @@ Delivery is at least once; effects are idempotent:
 - Each rule evaluation is uniquely keyed by `(rule_version, trigger_or_event_key)`.
   A replayed event does not create a second work item or a second run request.
 - Outbox rows are unique on the deterministic request key. The host run start
-  currently keeps `Idempotency-Key` results in memory only; the proposed durable
-  run request key (§5.3) makes a retry after restart return the existing run.
-  Action integrations require provider idempotency or become manual exceptions
-  after an unknown outcome.
+  stores the durable run request key with the queued run, so a retry after
+  restart returns the existing run. Action integrations require provider
+  idempotency or become manual exceptions after an unknown outcome.
 - A rule condition reads current state. A late event can therefore produce a
   different, still valid outcome than an on-time event; the rule run records the
   state version/time it read.
@@ -1398,11 +1406,10 @@ Delivery is at least once; effects are idempotent:
   rolled back by SQLite. No half-state business change is committed without its
   event and outbox rows.
 - **Host stop during run start request:** the outbox row keeps the same
-  deterministic request key. With the durable run request key (Phase 2
-  prerequisite, decision 14), a retry after restart returns the existing run and
-  reconciliation records the link. If the key is absent, an unknown outcome stays
-  an operator exception and is reconciled from recorded request fields, not
-  retried blindly.
+  deterministic request key. The durable run request key makes a retry after
+  restart return the existing run and records the link without a duplicate.
+  A request without a durable key stays an operator exception and is reconciled
+  from recorded request fields, not retried blindly.
 - **Run finishes while the host or operations store is down:** reconciliation
   scans linked runs and observed-event gaps on start and periodically, so the
   business state catches up without a broker.

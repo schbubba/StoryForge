@@ -7,6 +7,7 @@ using StoryForge.App.Web.Projects;
 using StoryForge.App.Web.SystemApi;
 using StoryForge.App.Workflows;
 using StoryForge.Conductor.Workflows.Runs;
+using StoryForge.Core.Users;
 
 namespace StoryForge.App.Web.Workflows;
 
@@ -20,6 +21,17 @@ internal sealed record HostRunStartCommand(
     string? Model = null,
     IReadOnlyDictionary<string, string>? Connections = null,
     string? RequestKey = null);
+
+/// <summary>The recorded requesting actor rebuilt for background dispatch.</summary>
+internal sealed record HostRunStartActor(
+    string ActorType,
+    string? ActorId,
+    string Name,
+    string? UserId,
+    string? ServiceIdentityId,
+    string? AgentId,
+    string[] Scopes,
+    string? OrganizationId);
 
 /// <summary>The queued or existing run, or the host problem that refused the start.</summary>
 internal sealed record HostRunStartOutcome(
@@ -44,6 +56,16 @@ internal interface IHostRunStarter
     Task<HostRunStartOutcome> StartAsync(
         HttpContext context,
         HostRunStartCommand command,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Dispatches a previously authorized request as its recorded actor. The
+    /// actor is re-checked, so dispatch never escalates privilege.
+    /// </summary>
+    Task<HostRunStartOutcome> StartForActorAsync(
+        HostRunStartActor actor,
+        HostRunStartCommand command,
+        string requestId,
         CancellationToken cancellationToken = default);
 }
 
@@ -71,6 +93,39 @@ internal sealed class HostRunStarter : IHostRunStarter
         _dataDirectory = dataDirectory;
         _audit = audit;
         _rbac = rbac;
+    }
+
+    public Task<HostRunStartOutcome> StartForActorAsync(
+        HostRunStartActor actor,
+        HostRunStartCommand command,
+        string requestId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(actor);
+        ArgumentNullException.ThrowIfNull(command);
+        var isService = string.Equals(
+            actor.ActorType,
+            RbacPrincipal.ServiceType,
+            StringComparison.Ordinal);
+        var context = new DefaultHttpContext();
+        context.Request.Headers["X-Request-Id"] = requestId;
+        context.Request.Headers["X-Correlation-Id"] = requestId;
+        context.Items["storivara.identity"] = new AuthIdentity(
+            actor.Name,
+            actor.Scopes,
+            isService ? "token" : "local",
+            null,
+            null,
+            UserId: actor.UserId ?? actor.ActorId ?? UserIds.LocalOwner,
+            DisplayName: actor.Name,
+            PrincipalType: isService
+                ? RbacPrincipal.ServiceType
+                : RbacPrincipal.HumanType,
+            ServiceIdentityId: actor.ServiceIdentityId,
+            DelegatedByUserId: isService ? actor.UserId : null,
+            OrganizationId: actor.OrganizationId,
+            AgentId: actor.AgentId);
+        return StartAsync(context, command, cancellationToken);
     }
 
     public async Task<HostRunStartOutcome> StartAsync(

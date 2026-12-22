@@ -18,6 +18,54 @@ internal sealed class OperationsAuditRecorder
 
     public IResult? Preflight() => AuditEndpointSupport.EnsureAvailable(_audit);
 
+    /// <summary>Records a background operations event when audit is configured.</summary>
+    public void RecordBestEffort(
+        OperationsAuditEvent auditEvent,
+        string actorType,
+        string? actorUserId,
+        string? actorName,
+        string requestId)
+    {
+        ArgumentNullException.ThrowIfNull(auditEvent);
+        var metadata = OperationsAuditContract.Validate(auditEvent);
+        OperationsAuditContract.ValidateActor(
+            auditEvent,
+            actorType,
+            actorUserId,
+            metadata);
+        if (_audit is null || !_audit.Enabled)
+        {
+            return;
+        }
+
+        var type = actorType is "human" or "service" ? actorType : "service";
+        var name = string.IsNullOrWhiteSpace(actorName) ? type : actorName.Trim();
+        if (name.Length > 128)
+        {
+            name = name[..128];
+        }
+
+        var submission = new AuditEventSubmission(
+            AuditContract.SchemaVersion,
+            null,
+            auditEvent.EventType,
+            OperationsAuditContract.Category,
+            DateTimeOffset.UtcNow,
+            "success",
+            "info",
+            new AuditActorRef(type, actorUserId, name),
+            null,
+            new AuditTargetRef(auditEvent.TargetType, auditEvent.TargetId),
+            auditEvent.Action,
+            null,
+            metadata,
+            new AuditSourceRef(
+                AuditService.HostProducer,
+                RequestId: string.IsNullOrWhiteSpace(requestId) ? null : requestId,
+                CorrelationId: string.IsNullOrWhiteSpace(requestId) ? null : requestId));
+        _audit.RecordBestEffort(submission);
+    }
+
     public void RecordMandatory(
         HttpContext context,
         OperationsAuditEvent auditEvent,

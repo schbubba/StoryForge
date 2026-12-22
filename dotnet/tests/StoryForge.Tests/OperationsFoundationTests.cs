@@ -90,7 +90,7 @@ public sealed class OperationsFoundationTests
         reopened.Initialize();
 
         var migrations = reopened.AppliedMigrations();
-        Assert.Equal(5, migrations.Count);
+        Assert.Equal(6, migrations.Count);
         Assert.Equal(1, migrations[0].Version);
         Assert.Equal("operations_foundation", migrations[0].Name);
         Assert.Equal(2, migrations[1].Version);
@@ -101,12 +101,14 @@ public sealed class OperationsFoundationTests
         Assert.Equal("operations_views_and_timeline_indexes", migrations[3].Name);
         Assert.Equal(5, migrations[4].Version);
         Assert.Equal("operations_resource_links_and_versions", migrations[4].Name);
+        Assert.Equal(6, migrations[5].Version);
+        Assert.Equal("operations_run_outbox_and_observations", migrations[5].Name);
         using (var connection = new SqliteConnection($"Data Source={database}"))
         {
             connection.Open();
             using var command = connection.CreateCommand();
             command.CommandText = "SELECT COUNT(*) FROM schema_migrations;";
-            Assert.Equal(5L, (long)command.ExecuteScalar()!);
+            Assert.Equal(6L, (long)command.ExecuteScalar()!);
         }
 
         Assert.True(reopened.TryGetIdempotency("org_a", "key-1", out var record));
@@ -609,7 +611,7 @@ public sealed class OperationsFoundationTests
             connection.Open();
             using var command = connection.CreateCommand();
             command.CommandText = "SELECT COUNT(*) FROM schema_migrations;";
-            Assert.Equal(5L, (long)command.ExecuteScalar()!);
+            Assert.Equal(6L, (long)command.ExecuteScalar()!);
         }
 
         var existingData = Path.Combine(root.Path, "existing-host");

@@ -32,6 +32,9 @@ public static class OperationsAuditEvents
     public const string DecisionRecorded = "decision.recorded";
     public const string OperationLinkCreated = "operation.link.created";
     public const string OperationLinkRemoved = "operation.link.removed";
+    public const string OperationRunRequested = "operation.run.requested";
+    public const string OperationRunDispatched = "operation.run.dispatched";
+    public const string OutboxDispatchFailed = "outbox.dispatch.failed";
 
     public static readonly IReadOnlyList<string> All =
     [
@@ -49,6 +52,9 @@ public static class OperationsAuditEvents
         DecisionRecorded,
         OperationLinkCreated,
         OperationLinkRemoved,
+        OperationRunRequested,
+        OperationRunDispatched,
+        OutboxDispatchFailed,
     ];
 
     public static readonly IReadOnlyDictionary<string, OperationsAuditEventDefinition> Definitions =
@@ -127,6 +133,21 @@ public static class OperationsAuditEvents
                 OperationLinkRemoved,
                 ["linkId", "sourceType", "sourceId", "targetType", "targetId", "relation"],
                 ["reasonCode", "targetVersion"],
+                []),
+            new OperationsAuditEventDefinition(
+                OperationRunRequested,
+                ["outboxId", "sourceType", "sourceId", "projectId", "workflowId", "workflowVersion", "requestKey"],
+                ["operationId", "workItemId"],
+                []),
+            new OperationsAuditEventDefinition(
+                OperationRunDispatched,
+                ["outboxId", "runId", "requestKey", "workflowId", "workflowVersion"],
+                ["operationId", "workItemId", "sourceType", "sourceId"],
+                []),
+            new OperationsAuditEventDefinition(
+                OutboxDispatchFailed,
+                ["outboxId", "sourceType", "sourceId", "reasonCode"],
+                ["operationId", "workItemId", "workflowId", "workflowVersion", "requestKey"],
                 []),
         };
 
