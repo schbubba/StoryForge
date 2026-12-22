@@ -15,6 +15,7 @@ export type SessionIdentity = {
   scopes: string[];
   permissions?: string[];
   principalType?: string;
+  userId?: string | null;
   activeOrganizationId?: string | null;
 };
 

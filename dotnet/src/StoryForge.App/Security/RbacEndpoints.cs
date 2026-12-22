@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Builder;
 using StoryForge.App.Audit;
+using StoryForge.Operations;
 
 namespace StoryForge.App.Security;
 
@@ -14,13 +15,14 @@ internal static partial class RbacEndpoints
         WebApplication app,
         SecurityService security,
         RbacService rbac,
-        AuditTrail? audit = null)
+        AuditTrail? audit = null,
+        OperationsStore? operations = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(security);
         ArgumentNullException.ThrowIfNull(rbac);
 
-        MapOrganizations(app, security, rbac, audit);
+        MapOrganizations(app, security, rbac, audit, operations);
         MapAgents(app, rbac, audit);
         MapProjectMembers(app, security, rbac, audit);
     }

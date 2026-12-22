@@ -28,10 +28,17 @@ internal static partial class OperationsEndpoints
 
             return OperationsEndpointSupport.Execute(context, () =>
             {
-                var items = store.ListOrganizationTimeline(scope.OrganizationId)
-                    .Select(OperationsDtoMapper.Timeline)
-                    .ToArray();
-                return OperationsEndpointSupport.Json(new { items });
+                var query = context.Request.Query;
+                var page = store.ListOrganizationTimelinePage(
+                    scope.OrganizationId,
+                    ParseQueryInt(query["limit"].ToString(), 50, "limit"),
+                    ParseQueryCursor(query["cursor"].ToString()),
+                    NullIfBlank(query["operationId"].ToString()));
+                return OperationsEndpointSupport.Json(new
+                {
+                    items = page.Items.Select(OperationsDtoMapper.Timeline).ToArray(),
+                    nextCursor = page.NextCursor,
+                });
             });
         });
         MapTeams(group, store, rbac);
@@ -1854,6 +1861,27 @@ internal static partial class OperationsEndpoints
 
     private static string? NullIfBlank(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value;
+
+    private static long? ParseQueryCursor(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        if (!long.TryParse(
+                value,
+                NumberStyles.Integer,
+                CultureInfo.InvariantCulture,
+                out var parsed)
+            || parsed < 0)
+        {
+            throw new OperationsValidationException(
+                "cursor must be a non-negative integer sequence.");
+        }
+
+        return parsed;
+    }
 
     private static int ParseQueryInt(string? value, int defaultValue, string name)
     {

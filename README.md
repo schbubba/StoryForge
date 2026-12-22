@@ -132,7 +132,10 @@ id, display-name snapshot, instruction revision and instruction SHA-256.
   change, and an explicit local owner security reset (`--reset-owner`).
 - **Web UI and mobile shell:** the React single-page app covers the workflow
   catalog, workflow builder, projects, artifacts, runs, approvals, batches,
-  organizations (members, invitations, ownership and agents) and settings. A
+  organizations (members, invitations, ownership and agents), business
+  operations (today and overdue views, operations with fields/links/timeline,
+  work items, queues, standalone decision inbox, read-only definitions with
+  explicit sample import) and settings. A
   Capacitor connect shell pairs a mobile device with a host, verifies its
   identity and pins the certificate fingerprint before loading the same UI.
   Human users can switch the active organization from the header.
@@ -226,7 +229,10 @@ StoryForge.App (.NET 8 host)
   organization agents and their instruction revisions, the owner account,
   sessions, pairing codes, OAuth MCP state, API tokens, preferences, connection
   metadata and project grants; `audit.db` is the separate append-only,
-  hash-chained security audit store.
+  hash-chained security audit store; `operations.db` holds operations, versioned
+  operation and record definitions, typed records, parties, commitments, teams,
+  queues, work items, work item events and decisions, operation links and the
+  operational timeline.
   Project artifact files and package snapshots live under
   `<data>/projects/<projectId>/`. The Python service keeps runtime
   configuration and verification state in `inference.db` and credentials in a
@@ -275,6 +281,7 @@ is described in the [UI README](ui/README.md).
 | Projects and deliverables | Organization-owned projects; archive and restore with active-run conflict; project members, roles, ownership transfer and service-identity project roles via API; uploads as artifact references and run-input handoff; project connection grants and defaults; deliverables with produced versions; Markdown export with review gate and lineage; project backup and restore CLI |
 | Artifacts, review and QA | Content-addressed immutable artifact families and versions with lineage and byte-range content; text, JSON, image, audio and video preview; deterministic diff; approve/reject decisions, 1–5 ratings, revision request and accept/reject/rollback; QA reports, model judgments, status and gate, calibration and reviews; export gate |
 | Organizations and access | Default `org_local`; create, switch, disable, enable and remove organizations; members, invitations and ownership transfer; local users; built-in organization and project roles; service identities with `read`, `run` and `approve` scopes, roles, rotation and revocation, managed through the API; human-only gates; active-organization isolation; authenticated resource calls check RBAC permissions and credential scopes |
+| Business operations (Phase 1) | Organization-scoped operations; versioned operation and record definitions managed through the API with a read-only UI and explicit sample import; typed records; manual commitments; teams; queues; work items with assignment, transition and dependencies; standalone human-only decisions; cursor-paginated organization and operation timelines with typed links; today and overdue views in the user's time zone with `asOf` override; standalone decision inbox; seven operations permissions; separate `operations.db` included in host backups and `--reset-owner`; organization removal purges its operations data |
 | Agents | Organization profiles linked one to one to a service identity; immutable instruction revisions and hashes; management API and Organizations Agents UI; create, update, rotate, disable, enable and revoke (no hard delete); tokens with only `read` and `agent`; project-only roles allowed; can start runs, batches and draft tests under `workflow.execute`; cannot approve, export, manage the installation, or directly write project data or artifacts, but workflow runs can produce artifacts; `GET /api/agents/me`; run attribution with id, name snapshot, revision and SHA-256 recorded when the caller is an agent token; historical revision route with unavailable state after reset; approvals human-only |
 | Web UI and mobile shell | Catalog, workflow builder, projects, artifacts, runs, approvals, batches, organizations (members and agents) and settings; generated OpenAPI types; Capacitor connect shell with QR pairing, one-time code, host check and certificate pinning |
 | Application API and CLI | `openapi.app.json` API; local loopback owner mode or Network TLS, login, sessions, CSRF, rate limit, devices and OAuth; CLI commands for workflows, project backup/restore, diagnostics, audit and web (`--reset-owner`) |
@@ -465,7 +472,10 @@ branch workflow is in the
   with project rows, artifacts, runs and approval data; it is not encrypted and
   does not include `app.db`, credentials, runtime state or the audit trail. It
   also omits QA reports, artifact decisions, ratings and revisions, batch
-  records, run leases and diagnostics.
+  records, run leases and diagnostics. Project backups never include business
+  operations data; host backups include `operations.db`, and organization
+  removal or `--reset-owner` purges operations data as described in the
+  [business operations design](docs/design/business-operations-layer.md).
 - User connections, grants and preferences are scoped to one user. The Python runtime
   vault holds provider and connection secrets; host backups exclude
   `inference.db`, the vault and its key and remove connection, grant and

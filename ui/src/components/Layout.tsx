@@ -10,12 +10,30 @@ const links = [
   { to: '/artifacts', label: 'Artifacts' },
   { to: '/runs', label: 'Runs' },
   { to: '/approvals', label: 'Approvals' },
+  { to: '/operations', label: 'Operations' },
   { to: '/batches', label: 'Batches' },
   { to: '/organizations', label: 'Organizations' },
   { to: '/settings', label: 'Settings' },
 ];
 
 function organizationDetailBasePath(pathname: string): string | null {
+  const workItem = /^\/operations\/work-items\/[^/]+/.exec(pathname);
+  if (workItem) {
+    return '/operations/work-items';
+  }
+  const queue = /^\/operations\/queues\/[^/]+/.exec(pathname);
+  if (queue) {
+    return '/operations/queues';
+  }
+  const operation = /^\/operations\/([^/]+)$/.exec(pathname);
+  if (
+    operation &&
+    !['work-items', 'queues', 'decisions', 'definitions'].includes(
+      operation[1],
+    )
+  ) {
+    return '/operations';
+  }
   const match = /^\/(projects|runs|batches)\/[^/]+/.exec(pathname);
   return match ? `/${match[1]}` : null;
 }

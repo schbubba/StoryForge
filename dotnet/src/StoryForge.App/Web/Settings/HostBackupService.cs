@@ -10,8 +10,8 @@ namespace StoryForge.App.Web.Settings;
 
 /// <summary>
 /// Writes and lists host backups under <c>data/backups</c>. One backup holds a
-/// consistent copy of the app and run databases, the host settings, the
-/// project files, organization workflow packages and builder drafts. No
+/// consistent copy of the app, run and operations databases, the host settings,
+/// the project files, organization workflow packages and builder drafts. No
 /// absolute path leaves the service.
 /// </summary>
 internal sealed class HostBackupService
@@ -95,6 +95,12 @@ internal sealed class HostBackupService
                     Path.Combine(_dataDirectory, "app.db"),
                     Path.Combine(staging, "app.db"),
                     scrubConnectionTables: true);
+                // Operations business data, including typed records and the
+                // operational timeline, is part of the host backup. Project
+                // backups stay project-only and never include it.
+                CopyDatabase(
+                    Path.Combine(_dataDirectory, WebCommand.OperationsDatabaseFileName),
+                    Path.Combine(staging, WebCommand.OperationsDatabaseFileName));
 
                 var settings = Path.Combine(_dataDirectory, "host-settings.json");
                 if (File.Exists(settings))

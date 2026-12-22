@@ -334,6 +334,9 @@ public sealed class WebServerHandle : IAsyncDisposable
 /// </summary>
 public sealed class WebCommand
 {
+    /// <summary>File name of the separate business operations store.</summary>
+    internal const string OperationsDatabaseFileName = "operations.db";
+
     /// <summary>Starts the server and blocks until cancellation or shutdown.</summary>
     public async Task<int> RunAsync(
         WebCommandOptions options,
@@ -393,7 +396,8 @@ public sealed class WebCommand
     /// Local recovery without a server: remove the owner, additional users,
     /// organizations, roles, service identities, connections and all owner,
     /// user, service-identity, API-token, session and pairing credentials, then
-    /// print a setup token. Project records, runs, artifacts and local owner
+    /// print a setup token. Operations business data is removed with the
+    /// organizations. Project records, runs, artifacts and local owner
     /// preferences stay.
     /// </summary>
     internal static async Task<int> ResetOwnerAsync(
@@ -421,6 +425,14 @@ public sealed class WebCommand
             createCertificate: false);
         security.ResetOwner();
         HostPermissions.RestrictFile(security.Store.DatabasePath);
+        var operationsPath = Path.Combine(options.DataDirectory, "operations.db");
+        if (File.Exists(operationsPath))
+        {
+            var operations = new OperationsStore(operationsPath);
+            operations.PurgeAllData();
+            HostPermissions.RestrictFile(operations.DatabasePath);
+        }
+
         var setupTokenFile = security.PrepareSetupToken(
             options.DataDirectory,
             outputRedirected);
@@ -428,9 +440,9 @@ public sealed class WebCommand
         await output
             .WriteLineAsync(
                 "owner reset: owner, additional users, organizations, roles, "
-                + "service identities, connections and credentials removed; "
-                + "project records, runs, artifacts and local owner preferences kept. "
-                + "Start the host again to set up.")
+                + "service identities, connections, credentials and operations data "
+                + "removed; project records, runs, artifacts and local owner "
+                + "preferences kept. Start the host again to set up.")
             .ConfigureAwait(false);
         await output
             .WriteLineAsync(SetupMessage(security.SetupToken, setupTokenFile))
@@ -646,6 +658,7 @@ public sealed class WebCommand
             () => RunDiagnosticsRetentionLoopAsync(
                 store,
                 diagnosticsHealth,
+                operationsStore,
                 app.Lifetime.ApplicationStopping));
         var projects = new ProjectStore(store.DatabasePath);
         var batchStore = new BatchStore(store.DatabasePath);
@@ -847,7 +860,7 @@ public sealed class WebCommand
         app.Lifetime.ApplicationStopped.Register(system.Dispose);
         SystemEndpoints.Map(app, system);
         AuthEndpoints.Map(app, security, rbac);
-        RbacEndpoints.Map(app, security, rbac, auditTrail);
+        RbacEndpoints.Map(app, security, rbac, auditTrail, operationsStore);
         UserPreferenceEndpoints.Map(app, security);
         _ = Task.Run(
             async () =>
@@ -1157,6 +1170,7 @@ public sealed class WebCommand
     private static async Task RunDiagnosticsRetentionLoopAsync(
         WorkflowRunStore store,
         DiagnosticsHealth health,
+        OperationsStore operations,
         CancellationToken cancellationToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromHours(24));
@@ -1165,6 +1179,15 @@ public sealed class WebCommand
             while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
             {
                 DiagnosticsHealth.RunCleanup(store, health);
+                try
+                {
+                    // Idempotency records are retention-bound operation data.
+                    operations.PurgeAllIdempotencyBefore(DateTimeOffset.UtcNow.AddHours(-24));
+                }
+                catch (Exception)
+                {
+                    // A retention failure must not stop the host loop.
+                }
             }
         }
         catch (OperationCanceledException)

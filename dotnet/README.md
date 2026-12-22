@@ -165,6 +165,45 @@ Limits and exclusions:
   project directory are not.
 - Restore does not resume a run. A waiting approval stays waiting.
 
+## Business operations (Phase 1)
+
+Operations data lives in a separate `<data>/operations.db` store. The host
+creates and migrates it on startup. Host backups include `operations.db`;
+project backups never include operations data.
+
+- **API:** `/api/operations` covers operations, records, parties, commitments,
+  links, operation and organization timelines, teams, queues, work items,
+  decisions and read-only definitions. `GET /api/operations/today`,
+  `/api/operations/overdue` and `/api/operations/decisions` serve the views.
+- **Time zone:** the local day uses the caller's stored `timezone` preference
+  and falls back to UTC. The optional `asOf` query parameter overrides the
+  current instant.
+- **Timeline:** organization timeline reads newest first; operation timeline
+  reads oldest first. Both accept `limit` and an opaque `cursor` from
+  `nextCursor`. Entries include typed `links` to operations, work items,
+  decisions, records, commitments, parties, queues, teams and external
+  references.
+- **Definitions:** definitions and sample import are API-only. The UI shows
+  published definitions read-only and imports a sample only on an explicit
+  action. New organizations are never seeded automatically.
+- **UI:** the Operations navigation group contains Today, Work items, Queues,
+  Decisions and Definitions. Definitions show fields, links and timeline;
+  work-item pages assign, transition and handle standalone decisions.
+- **Permissions:** `operations.read` and `operations.definitions.read` map to
+  the `read` scope; `operations.write`, `operations.work.write`,
+  `operations.work.assign`, `operations.decision.review` and
+  `operations.definitions.manage` require the `admin` scope. Decisions remain
+  human-only.
+- **Retention, deletion and privacy:** idempotency records older than 24 hours
+  are pruned by the host retention loop. Removing an organization purges that
+  organization's operations rows in one transaction; `--reset-owner` purges
+  all operations data while keeping project and run data. Operations, records
+  and definitions have no automatic age-based deletion in Phase 1;
+  `retentionHint` is declarative. Personal and financial fields use sensitivity
+  tags, personal fields are non-searchable and not indexed, timeline and audit
+  metadata carry ids and safe codes only, and definitions reject secret-like
+  field names such as `password`, `token` or `secret`.
+
 ## Workflow commands and stages
 
 | Command | Work |
@@ -344,8 +383,9 @@ linked to the session or token in Network mode). Projects carry an owner and a
 project owned by another user returns 404. Existing projects and credentials are
 backfilled to `user_local_owner` on startup. `--reset-owner` removes login
 credentials, additional users, organizations, roles, service identities,
-connections, sessions, devices, tokens and pairings but keeps project records,
-runs, artifacts, the local owner user record and its preferences. Projects
+connections, sessions, devices, tokens, pairings and all operations data in
+`operations.db` but keeps project records, runs, artifacts, the local owner user
+record and its preferences. Projects
 owned by removed users or organizations stay stored but are not visible to the
 new owner; secrets in a separate runtime vault and the separate audit service
 are not changed.
@@ -354,8 +394,9 @@ Security-relevant actions also write to the isolated audit API and separate
 `audit.db` (its own loopback listener, `/v1` API, hashed service tokens and
 `audit-read`/`audit-export`/`audit-admin` host scopes). Ordinary `admin` does not
 imply audit access in Network mode; the owner session and local mode have all
-scopes. Host backups exclude `audit.db`, `auth.log` and the runtime audit token
-files; use the `audit` commands for a separate verified audit backup. See
+scopes. Host backups include `operations.db` and exclude `audit.db`, `auth.log`
+and the runtime audit token files; project backups exclude operations data. Use
+the `audit` commands for a separate verified audit backup. See
 [Platform security audit service](../docs/design/security-audit.md).
 
 ## Configuration

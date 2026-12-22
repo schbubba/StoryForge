@@ -368,6 +368,21 @@ public sealed partial class OperationsStore
                 SELECT RAISE(ABORT, 'recorded decision is immutable');
             END;
             """),
+        new(
+            4,
+            "operations_views_and_timeline_indexes",
+            """
+            CREATE INDEX IF NOT EXISTS operation_timeline_org_sequence
+                ON operation_timeline (organization_id, sequence DESC);
+            CREATE INDEX IF NOT EXISTS operation_timeline_org_operation_sequence
+                ON operation_timeline (organization_id, operation_id, sequence);
+            CREATE INDEX IF NOT EXISTS work_items_org_due
+                ON work_items (organization_id, due_at, status);
+            CREATE INDEX IF NOT EXISTS work_item_decisions_org_status_due
+                ON work_item_decisions (organization_id, status, due_at);
+            CREATE INDEX IF NOT EXISTS commitments_org_due
+                ON commitments (organization_id, due_at, state);
+            """),
     ];
 
     private readonly string _connectionString;
@@ -582,6 +597,93 @@ public sealed partial class OperationsStore
             return command.ExecuteNonQuery();
         }
     }
+
+    /// <summary>Prunes expired idempotency records for every organization.</summary>
+    public int PurgeAllIdempotencyBefore(DateTimeOffset cutoff)
+    {
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = """
+                DELETE FROM operations_idempotency_keys
+                WHERE created_at < $cutoff;
+                """;
+            Add(command, "$cutoff", Timestamp(cutoff));
+            return command.ExecuteNonQuery();
+        }
+    }
+
+    /// <summary>
+    /// Removes every operations row owned by one organization. Used when an
+    /// organization is removed, and by local owner reset for all organizations.
+    /// </summary>
+    public int PurgeOrganization(string organizationId)
+    {
+        RequireOrganization(organizationId);
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var transaction = connection.BeginTransaction(deferred: false);
+            var removed = 0;
+            foreach (var table in OrganizationTables)
+            {
+                using var command = connection.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText =
+                    $"DELETE FROM {table} WHERE organization_id = $organization;";
+                Add(command, "$organization", organizationId);
+                removed += command.ExecuteNonQuery();
+            }
+
+            transaction.Commit();
+            return removed;
+        }
+    }
+
+    /// <summary>Removes every operations row for all organizations (local owner reset).</summary>
+    public int PurgeAllData()
+    {
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var transaction = connection.BeginTransaction(deferred: false);
+            var removed = 0;
+            foreach (var table in OrganizationTables)
+            {
+                using var command = connection.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText = $"DELETE FROM {table};";
+                removed += command.ExecuteNonQuery();
+            }
+
+            transaction.Commit();
+            return removed;
+        }
+    }
+
+    private static readonly string[] OrganizationTables =
+    [
+        "operations_idempotency_keys",
+        "operation_type_versions",
+        "record_type_versions",
+        "operation_links",
+        "operation_timeline",
+        "records",
+        "record_relations",
+        "record_index",
+        "commitments",
+        "operations",
+        "parties",
+        "work_item_decisions",
+        "work_item_events",
+        "work_item_dependencies",
+        "work_items",
+        "team_members",
+        "teams",
+        "queue_members",
+        "queues",
+    ];
 
     private static HashSet<int> AppliedVersions(
         SqliteConnection connection,

@@ -1,0 +1,495 @@
+import { request } from './http';
+
+export type OperationsTimelineLink = {
+  type: string;
+  id: string;
+  relation?: string | null;
+};
+
+export type OperationsTimelineEntry = {
+  sequence: number;
+  timelineId: string;
+  operationId?: string | null;
+  entityType: string;
+  entityId: string;
+  eventType: string;
+  actorType: string;
+  actorId?: string | null;
+  summaryCode: string;
+  metadata: Record<string, unknown>;
+  links: OperationsTimelineLink[];
+  occurredAt: string;
+};
+
+export type OperationsTimelinePage = {
+  items: OperationsTimelineEntry[];
+  nextCursor?: string | null;
+};
+
+export type Operation = {
+  operationId: string;
+  organizationId: string;
+  operationTypeKey: string;
+  operationTypeVersion: number;
+  title: string;
+  description?: string | null;
+  state: string;
+  priority: string;
+  coordinatorUserId?: string | null;
+  partyId?: string | null;
+  fields: Record<string, unknown>;
+  outcomeCode?: string | null;
+  cancellationReasonCode?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  closedAt?: string | null;
+  cancelledAt?: string | null;
+};
+
+export type OperationRecordRelation = {
+  relation: string;
+  targetType: string;
+  targetId: string;
+  targetTypeKey?: string | null;
+};
+
+export type OperationRecord = {
+  recordId: string;
+  organizationId: string;
+  operationId: string;
+  recordTypeKey: string;
+  recordTypeVersion: number;
+  state: string;
+  data: Record<string, unknown>;
+  ownerUserId?: string | null;
+  relations: OperationRecordRelation[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type OperationLink = {
+  organizationId: string;
+  linkId: string;
+  operationId: string;
+  sourceType: string;
+  sourceId: string;
+  targetType: string;
+  targetId: string;
+  relation: string;
+  createdByUserId?: string | null;
+  createdAt: string;
+};
+
+export type Commitment = {
+  commitmentId: string;
+  organizationId: string;
+  operationId: string;
+  kind: string;
+  title?: string | null;
+  dueAt?: string | null;
+  timeZone: string;
+  state: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type WorkItem = {
+  workItemId: string;
+  organizationId: string;
+  operationId?: string | null;
+  queueId?: string | null;
+  kind: string;
+  title: string;
+  description?: string | null;
+  status: string;
+  priority: string;
+  assigneeType?: string | null;
+  assigneeId?: string | null;
+  dueAt?: string | null;
+  completionCriteria?: string[];
+  dependsOnWorkItemIds?: string[];
+  blockedReasonCode?: string | null;
+  cancellationReasonCode?: string | null;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+  completedAt?: string | null;
+  cancelledAt?: string | null;
+};
+
+export type WorkItemDecision = {
+  decisionId: string;
+  organizationId: string;
+  workItemId: string;
+  operationId?: string | null;
+  prompt: string;
+  dueAt?: string | null;
+  status: string;
+  outcome?: string | null;
+  note?: string | null;
+  deciderUserId?: string | null;
+  createdByUserId?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  decidedAt?: string | null;
+};
+
+export type DecisionInboxItem = {
+  decision: WorkItemDecision;
+  workItemTitle: string;
+  workItemStatus: string;
+};
+
+export type TodayView = {
+  asOf: string;
+  timeZone: string;
+  dayStart: string;
+  dayEnd: string;
+  dueToday: WorkItem[];
+  dueCommitments: Commitment[];
+  waitingDecisions: DecisionInboxItem[];
+};
+
+export type OverdueView = {
+  asOf: string;
+  timeZone: string;
+  workItems: WorkItem[];
+  commitments: Commitment[];
+  decisions: DecisionInboxItem[];
+};
+
+export type Queue = {
+  queueId: string;
+  organizationId: string;
+  name: string;
+  description?: string | null;
+  status: string;
+  memberUserIds: string[];
+  createdAt: string;
+  updatedAt: string;
+  disabledAt?: string | null;
+};
+
+export type DefinitionSummary = {
+  organizationId: string;
+  definitionKind: string;
+  typeKey: string;
+  version: number;
+  label: string;
+  description?: string | null;
+  state: string;
+  createdAt: string;
+  updatedAt: string;
+  publishedAt?: string | null;
+  disabledAt?: string | null;
+};
+
+export type Party = {
+  partyId: string;
+  organizationId: string;
+  displayName: string;
+  kind: string;
+  contactReference?: string | null;
+  linkedRecordId?: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type Team = {
+  teamId: string;
+  organizationId: string;
+  name: string;
+  description?: string | null;
+  status: string;
+  memberUserIds: string[];
+  createdAt: string;
+  updatedAt: string;
+  disabledAt?: string | null;
+};
+
+export type OperationsFieldItems = {
+  type: string;
+  enumValues?: string[] | null;
+};
+
+export type OperationsFieldDefinition = {
+  name: string;
+  type: string;
+  required?: boolean;
+  searchable?: boolean;
+  sensitivity?: string | null;
+  items?: OperationsFieldItems | null;
+  enumValues?: string[] | null;
+  minLength?: number | null;
+  maxLength?: number | null;
+  min?: number | null;
+  max?: number | null;
+  referenceType?: string | null;
+  referenceTypeKey?: string | null;
+};
+
+export type RecordTypeDefinition = DefinitionSummary & {
+  schema: {
+    initialState: string;
+    states: string[];
+    fields: OperationsFieldDefinition[];
+  };
+};
+
+export type DefinitionSample = {
+  sampleKey: string;
+  version: string;
+  title?: string | null;
+};
+
+export type ImportedDefinition = {
+  typeKey: string;
+  version: number;
+  state: string;
+  reused: boolean;
+};
+
+export type DefinitionImportResult = {
+  sampleKey: string;
+  version: string;
+  operationTypes: ImportedDefinition[];
+  recordTypes: ImportedDefinition[];
+};
+
+let keySequence = 0;
+
+export function newIdempotencyKey(prefix = 'operations-ui'): string {
+  const random =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now().toString(36)}-${(keySequence += 1).toString(36)}`;
+  return `${prefix}-${random}`;
+}
+
+function post<T>(path: string, body: unknown, prefix: string): Promise<T> {
+  return request<T>(path, {
+    method: 'POST',
+    headers: { 'Idempotency-Key': newIdempotencyKey(prefix) },
+    body: JSON.stringify(body ?? {}),
+  });
+}
+
+function queryString(params: Record<string, string | number | undefined | null>) {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== '') {
+      search.set(key, String(value));
+    }
+  }
+  const text = search.toString();
+  return text ? `?${text}` : '';
+}
+
+const operationPath = (operationId: string) =>
+  `/api/operations/${encodeURIComponent(operationId)}`;
+const workItemPath = (workItemId: string) =>
+  `/api/operations/work-items/${encodeURIComponent(workItemId)}`;
+const queuePath = (queueId: string) =>
+  `/api/operations/queues/${encodeURIComponent(queueId)}`;
+
+export const operationsApi = {
+  operationsToday: (asOf?: string) =>
+    request<TodayView>(`/api/operations/today${queryString({ asOf })}`),
+
+  operationsOverdue: (asOf?: string) =>
+    request<OverdueView>(`/api/operations/overdue${queryString({ asOf })}`),
+
+  operationDecisions: (filters?: {
+    status?: string;
+    dueBefore?: string;
+    limit?: number;
+    offset?: number;
+  }) =>
+    request<{ items: DecisionInboxItem[] }>(
+      `/api/operations/decisions${queryString(filters ?? {})}`,
+    ),
+
+  operations: (filters?: { state?: string; operationTypeKey?: string }) =>
+    request<{ items: Operation[] }>(
+      `/api/operations${queryString({ ...filters, limit: 100 })}`,
+    ),
+
+  operation: (operationId: string) =>
+    request<Operation>(operationPath(operationId)),
+
+  createOperation: (body: {
+    operationTypeKey: string;
+    title: string;
+    description?: string;
+    priority?: string;
+    partyId?: string;
+    fields?: Record<string, unknown>;
+  }) => post<Operation>('/api/operations', body, 'operation'),
+
+  parties: () => request<{ items: Party[] }>('/api/operations/parties'),
+
+  createParty: (body: {
+    displayName: string;
+    kind: string;
+    contactReference?: string;
+  }) => post<Party>('/api/operations/parties', body, 'party'),
+
+  operationRecords: (operationId: string) =>
+    request<{ items: OperationRecord[] }>(
+      `${operationPath(operationId)}/records?limit=100`,
+    ),
+
+  createOperationRecord: (
+    operationId: string,
+    body: {
+      recordTypeKey: string;
+      state?: string;
+      data: Record<string, unknown>;
+    },
+  ) =>
+    post<OperationRecord>(
+      `${operationPath(operationId)}/records`,
+      body,
+      'operation-record',
+    ),
+
+  operationLinks: (operationId: string) =>
+    request<{ items: OperationLink[] }>(`${operationPath(operationId)}/links`),
+
+  operationTimeline: (operationId: string, cursor?: string | null) =>
+    request<OperationsTimelinePage>(
+      `${operationPath(operationId)}/timeline${queryString({
+        limit: 50,
+        cursor,
+      })}`,
+    ),
+
+  organizationTimeline: (cursor?: string | null) =>
+    request<OperationsTimelinePage>(
+      `/api/operations/timeline${queryString({ limit: 50, cursor })}`,
+    ),
+
+  workItems: (filters?: {
+    operationId?: string;
+    queueId?: string;
+    status?: string;
+    dueBefore?: string;
+  }) =>
+    request<{ items: WorkItem[] }>(
+      `/api/operations/work-items${queryString({ ...filters, limit: 100 })}`,
+    ),
+
+  workItem: (workItemId: string) =>
+    request<WorkItem>(workItemPath(workItemId)),
+
+  createWorkItem: (body: {
+    kind: string;
+    title: string;
+    description?: string;
+    priority?: string;
+    operationId?: string;
+    queueId?: string;
+    dueAt?: string;
+  }) => post<WorkItem>('/api/operations/work-items', body, 'work-item'),
+
+  assignWorkItem: (
+    workItemId: string,
+    body: { assigneeType: string; assigneeId: string; expectedVersion?: number },
+  ) =>
+    post<WorkItem>(
+      `${workItemPath(workItemId)}/assign`,
+      body,
+      'work-item-assign',
+    ),
+
+  reassignWorkItem: (
+    workItemId: string,
+    body: { assigneeType: string; assigneeId: string; expectedVersion?: number },
+  ) =>
+    post<WorkItem>(
+      `${workItemPath(workItemId)}/reassign`,
+      body,
+      'work-item-reassign',
+    ),
+
+  transitionWorkItem: (
+    workItemId: string,
+    body: {
+      status: string;
+      blockedReasonCode?: string;
+      expectedVersion?: number;
+    },
+  ) =>
+    post<WorkItem>(
+      `${workItemPath(workItemId)}/transition`,
+      body,
+      'work-item-transition',
+    ),
+
+  requestWorkItemDecision: (
+    workItemId: string,
+    body: { prompt: string; dueAt?: string; expectedVersion?: number },
+  ) =>
+    post<{ decision: WorkItemDecision; workItem: WorkItem }>(
+      `${workItemPath(workItemId)}/decision`,
+      body,
+      'work-item-decision',
+    ),
+
+  recordWorkItemDecision: (
+    workItemId: string,
+    body: {
+      decisionId: string;
+      outcome: string;
+      note?: string;
+      expectedVersion?: number;
+    },
+  ) =>
+    post<{ decision: WorkItemDecision; workItem: WorkItem }>(
+      `${workItemPath(workItemId)}/decision`,
+      body,
+      'work-item-decision-record',
+    ),
+
+  workItemDecisions: (workItemId: string) =>
+    request<{ items: WorkItemDecision[] }>(
+      `${workItemPath(workItemId)}/decisions`,
+    ),
+
+  queues: () => request<{ items: Queue[] }>('/api/operations/queues?limit=100'),
+
+  queue: (queueId: string) => request<Queue>(queuePath(queueId)),
+
+  createQueue: (body: { name: string; description?: string }) =>
+    post<Queue>('/api/operations/queues', body, 'queue'),
+
+  teams: () => request<{ items: Team[] }>('/api/operations/teams?limit=100'),
+
+  createTeam: (body: { name: string; description?: string }) =>
+    post<Team>('/api/operations/teams', body, 'team'),
+
+  operationTypes: (state = 'published') =>
+    request<{ items: DefinitionSummary[] }>(
+      `/api/operations/operation-types?state=${encodeURIComponent(state)}`,
+    ),
+
+  recordTypes: (state = 'published') =>
+    request<{ items: DefinitionSummary[] }>(
+      `/api/operations/record-types?state=${encodeURIComponent(state)}`,
+    ),
+
+  recordType: (typeKey: string, version?: number) =>
+    request<RecordTypeDefinition>(
+      `/api/operations/record-types/${encodeURIComponent(typeKey)}${queryString({ version })}`,
+    ),
+
+  definitionSamples: () =>
+    request<{ samples: DefinitionSample[] }>('/api/operations/definition-samples'),
+
+  importDefinitionSample: (sampleKey: string, version: string) =>
+    post<DefinitionImportResult>(
+      '/api/operations/definition-samples/import',
+      { sampleKey, version },
+      'definition-sample',
+    ),
+};

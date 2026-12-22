@@ -87,6 +87,11 @@ internal sealed record WorkItemDecisionResponseDto(
     WorkItemDecisionDto Decision,
     WorkItemDto WorkItem);
 
+internal sealed record WorkItemDecisionInboxItemDto(
+    WorkItemDecisionDto Decision,
+    string WorkItemTitle,
+    string WorkItemStatus);
+
 internal static class OperationsWorkDtoMapper
 {
     public static TeamDto Team(TeamRecord record) =>
@@ -176,4 +181,11 @@ internal static class OperationsWorkDtoMapper
             record.CreatedAt,
             record.UpdatedAt,
             record.DecidedAt);
+
+    public static WorkItemDecisionInboxItemDto DecisionInbox(
+        WorkItemDecisionInboxRecord record) =>
+        new(
+            Decision(record.Decision),
+            record.WorkItemTitle,
+            record.WorkItemStatus);
 }
