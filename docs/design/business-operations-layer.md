@@ -1,7 +1,7 @@
 # Business operations layer
 
 Status: architecture design with approved Phase 0 decisions, approved Phase 3
-gate decisions and implemented Phase 1 and Phase 2 slices. This document adds
+gate decisions and implemented Phase 1, Phase 2 and Phase 3 slices. This document adds
 no code, schema, route, migration or runtime behavior. Decisions are recorded
 in [business-operations-phase0-decisions.md](business-operations-phase0-decisions.md).
 Phase 0 is complete. Phase 1 and the Phase 2 workflow linkage slices are
@@ -28,8 +28,11 @@ valid 5-60s, `STORYFORGE_OPERATIONS_TIMER_SECONDS`), claimed leases with fencing
 fixed/recurring/relative time triggers, bounded catch-up (`latest`/`skip`/`all`)
 with `trigger.slot_skipped`, bounded retry and manual retry, mandatory
 `trigger.changed` audit, and `PATCH /api/operations/triggers/{triggerId}` plus
-`POST /api/operations/triggers/{triggerId}/retry` routes. P3.5 remains planned
-backlog. Checked against `origin/main` at `b876ec6` (2026-12-22).
+`POST /api/operations/triggers/{triggerId}/retry` routes. P3.5 is implemented:
+the minimal rules and failures UI at `/operations/rules`, the human-only
+`GET /api/operations/failures` read route, and the Phase 3 exit proof with the
+existing fake runtime and stores. Phase 3 is complete. Checked against
+`origin/main` at `b6b2908` (2026-12-22).
 
 ## How to read this document
 Labels mark the confidence and status of each statement:
@@ -613,7 +616,8 @@ definitions, rule permissions, audit events and read-only dry-run tests); P3.3
 is implemented (automation identity designation, asynchronous event-triggered
 rule runs, action result tracking and retry); P3.4 is implemented (durable time
 trigger runtime, host timer loop with claims/leases/fencing, catch-up policies,
-relative references and retries). P3.5 implements the minimal UI. Rule evaluation
+relative references and retries); P3.5 is implemented (minimal rules and failures
+UI plus Phase 3 exit proof). Rule evaluation
 is not part of write transactions; stored rules evaluate asynchronously against
 persisted events or due time slots when their designated active automation
 identity is valid.
@@ -1157,8 +1161,9 @@ create/update work item when the caller has permission, list queues and
 The seven Phase 1 permission names are **approved (decision 10)** and implemented
 in the central RBAC policy and permission catalog. Credential scopes remain a
 separate narrowing gate. The Phase 3 gate approves only `operations.rules.read`
-and `operations.rules.manage`; they are human-only and are not implemented until
-P3.2. The other later permissions below remain **proposed later-phase** and
+and `operations.rules.manage`; they are human-only and are implemented in P3.2,
+with the P3.5 UI using both. The other later permissions below remain
+**proposed later-phase** and
 deferred. Check permissions in handlers and the route map.
 
 | Permission | Meaning | Natural roles |
@@ -1394,6 +1399,22 @@ catch-up and retry settings and `POST /api/operations/triggers/{triggerId}/retry
 requeues a failed time trigger; both routes require
 `operations.rules.manage`, an `Idempotency-Key`, optional `If-Match`, and write
 mandatory `trigger.changed` audit with rollback.
+
+**P3.5 implemented:** the operations UI adds `/operations/rules` (Rules and
+failures) with rule and version lists, enable/disable controls, a dry-run test
+form, trigger status with failed diagnostics links and manual retry, rule runs
+with action results and exception links, failed rule runs, failed triggers and
+failed outbox requests linked to operations, and recent operations events.
+Manage controls are hidden when the session lacks `operations.rules.manage`.
+`GET /api/operations/failures` is a human-only `operations.rules.read` route
+that returns failed rule runs, failed triggers, failed outbox requests linked to
+operations and `asOf`. The Phase 3 exit proof uses the existing fake runtime and
+stores to prove event and time rules start one workflow run through the outbox,
+duplicate ticks, retries, restarts and replay create no second run, missed slots
+follow the stored catch-up policy, failed rules and actions create a diagnostic
+occurrence, exception work item and visible state, rules cannot exceed the
+automation identity, approve decisions or approvals, or manage rules or
+definitions, and cross-organization denial and audit metadata stay safe.
 
 The time trigger states are `scheduled` (waiting for next due time), `due`
 (claimed for evaluation), `running` (rule evaluation in progress), `succeeded`
@@ -1872,10 +1893,10 @@ industry modules.
 ## 10. Phased implementation strategy
 
 Phase 0 is complete: the architectural decisions are recorded in the
-[Phase 0 decision record](business-operations-phase0-decisions.md). Phases 1 and
-2 are complete in M12, and the Phase 3 gate decisions are recorded in the same
-decision record. M12 tracks Phases 3-5 as planned backlog; each phase starts with
-a gate issue before implementation. Phases 6-7 remain uncommitted. Every phase
+[Phase 0 decision record](business-operations-phase0-decisions.md). Phases 1, 2
+and 3 are complete in M12, and the Phase 3 gate decisions are recorded in the
+same decision record. M12 tracks Phases 4-5 as planned backlog; each phase starts
+with a gate issue before implementation. Phases 6-7 remain uncommitted. Every phase
 needs its own issue or milestone with acceptance criteria, tests, documentation,
 independent review and the repository's normal process.
 
@@ -1891,7 +1912,7 @@ rule pipeline is proven internal. Keep each phase independently valuable.
 | 0. Decisions and thin proof | **Complete (2026-12-22):** approved decisions recorded in [business-operations-phase0-decisions.md](business-operations-phase0-decisions.md). A measurement against `runs.db` was optional and not a prerequisite. | Audit/RBAC structure, SQLite patterns | Any feature, UI, schedule or integration | Decision record approved and linked from §11.3; no code left half-built |
 | 1. Operations and work items | `operations.db`, operation/record type definitions with versioning, operations, records, manual commitments, teams (human users), queues and basic routing, work items, assignment with ETag/conflict, standalone human decisions, basic today/overdue views, timeline. Add the seven approved operations permissions and route policies; add the `operations` audit category and approved mandatory events. | Organizations, RBAC, human users as principals, projects as optional context, artifact/review APIs for links | Rules, triggers, calendars, resources, reservations, integrations, MCP | A team can run a non-workflow task list and intake with human decisions; team- and queue-targeted items reach the right people without extra permission; authorization isolation and audit tests pass; agents cannot write business data (decision 6). The professional-services Phase 1 exit proof in the decision record passes. |
 | 2. Workflow linkage and human approval bridge | **Complete (2026-12-22):** run links, one-way outbox run-start request with a durable request key (additive host change: persist the request key with the queued run in `runs.db`), run lifecycle observation and inbox, reconciliation, work item readiness/completion criteria tied to linked runs/artifacts, operational timeline references, visibility of failed and waiting runs, and the provider-neutral `statement-of-work` pilot workflow package. | Existing run start, batches optional, approval gate, SSE run events, artifacts, project checks | Trigger schedules, rules beyond simple manual actions, calendars, resources | The professional-services Phase 2 exit proof in the decision record passes: published workflow start, single run under duplicate/restart, draft artifact, linked evidence, completion criteria, existing approval authority preserved. |
-| 3. Events, rules and time triggers | **Gate complete (2026-12-22):** Phase 3 decisions are recorded in the [decision record](business-operations-phase0-decisions.md#phase-3-gate-decisions-approved-2026-12-22); build is pending. Business event log, event pipeline, rule definitions/versions/test, closed action set, automation service identity, durable trigger rows, host timer loop with claims/leases/catch-up, escalations on deadlines and failures, rule failure exceptions and diagnostics. | Existing audit preflight/spool, run resume patterns, host configuration/settings patterns | Inbound integrations, resource reservations, outbound actions beyond workflow start/notifications | Rules react to internal events and time, start runs idempotently, survive restart, replay safely, fail visibly; missed slots follow configured policy; authorization tests prove a rule cannot exceed its automation identity |
+| 3. Events, rules and time triggers | **Complete (2026-12-22):** Phase 3 decisions are recorded in the [decision record](business-operations-phase0-decisions.md#phase-3-gate-decisions-approved-2026-12-22). P3.1-P3.5 are implemented: business event log, event pipeline, rule definitions/versions/test, closed action set, automation service identity, durable trigger rows, host timer loop with claims/leases/catch-up, escalations on deadlines and failures, rule failure exceptions and diagnostics, the minimal rules and failures UI, and the Phase 3 exit proof. | Existing audit preflight/spool, run resume patterns, host configuration/settings patterns | Inbound integrations, resource reservations, outbound actions beyond workflow start/notifications | Rules react to internal events and time, start runs idempotently, survive restart, replay safely, fail visibly; missed slots follow configured policy; authorization tests prove a rule cannot exceed its automation identity |
 | 4. Calendars and commitment risk | Organization time zone setting, calendars, business hours, holidays/closures/exceptions, DST rules, service windows, at-risk/breach timers, workload/bottleneck views with `asOf`. | Time-zone user preference for display; timer loop from Phase 3 | Resource booking, external calendar sync | "Deliver within N business days" and service windows are correct across DST and holidays; at-risk work appears in views and triggers escalation; calendar changes are audited |
 | 5. Resources and reservations | Resources and capacity types (time and quantity), availability computation, holds/confirm/move/cancel/fulfill/no-show, multi-resource reservation sets, transactional conflict detection, resource calendar view, conflict and alternative responses. | Audited rules and timers, operation/commitment links, permissions from Phase 1 | External supplier booking, advanced optimization/solver | Concurrent reservation attempts produce exactly one confirmation; multi-resource sets are atomic; moves and holds release and claim correctly; availability respects calendars and exceptions |
 | 6. Inbound and action integrations | Separate `source` and `action` integration kinds, host inbound verified webhook endpoints or poll adapters, normalization to business events, connection grants for automation, action outbox with idempotency/manual-unknown handling, freshness/external-id tracking, credential vault reuse. | Existing connection metadata, runtime vault, integration catalog ideas, audit and rate-limit patterns | Systems-of-record replacement, money movement, outbound public webhook product | Signed external events create/reconcile operations once; invalid/duplicate events rejected safely; actions use granted connections only; unknown-outcome actions become human exceptions; no secret in records or logs |
@@ -2027,13 +2048,13 @@ overdue views; and the later-phase directions in decision 15; the Phase 3 gate
 is complete and Phases 4-7 still need their gate reviews. See §11.5 for the
 implemented Phase 1 surface.
 
-**Planned later work (Phases 3-5) and proposed later-phase (Phases 6-7):**
-operations subsystem capabilities beyond Phase 1 and Phase 2. The Phase 3 gate
-decisions are approved and Phases 3-5 are planned backlog in M12; Phases 6-7
-remain uncommitted. Implementation follows the phase issues and gate reviews:
-rules, triggers and events in Phase 3; calendars and commitment risk in Phase 4;
-resources and reservations in Phase 5; inbound/action integrations, operational
-UI, MCP tools and automation loops in later phases.
+**Planned later work (Phases 4-5) and proposed later-phase (Phases 6-7):**
+operations subsystem capabilities beyond Phase 1, Phase 2 and Phase 3. Phase 3
+is complete; Phases 4-5 are planned backlog in M12 and Phases 6-7 remain
+uncommitted. Implementation follows the phase issues and gate reviews:
+calendars and commitment risk in Phase 4; resources and reservations in
+Phase 5; inbound/action integrations, operational UI, MCP tools and automation
+loops in later phases.
 
 **Decisions still requiring review:** the items in the decision record's open
 items and §11.3 deferred note: mandatory audit names for record, party, team,
@@ -2195,8 +2216,15 @@ Phase 3 gate status is recorded in §11.7.
   `POST /api/operations/triggers/{triggerId}/retry` are human-only,
   `operations.rules.manage`, idempotent, `ETag`/`If-Match` guarded and write
   mandatory `trigger.changed` audit with rollback.
-- **Implementation pending:** P3.5 is planned backlog in M12. No Phase 3 UI is
-  implemented yet.
+- **P3.5 implemented:** the minimal rules and failures UI at `/operations/rules`
+  shows rules and versions, enabled state, triggers, rule runs, action results,
+  failed rule runs and triggers, failed outbox requests linked to operations,
+  diagnostics links and recent events; manage controls follow returned
+  permissions. `GET /api/operations/failures` is a human-only
+  `operations.rules.read` read route. The Phase 3 exit proof covers event and
+  time rules through the outbox, retries, restarts, replay, catch-up policy,
+  failed action diagnostics and exception items, automation identity limits,
+  cross-organization denial and safe audit metadata. Phase 3 is complete.
 - **Next gates:** Phase 4 and Phase 5 remain planned backlog with their gate
   reviews before implementation. Phases 6-7 remain uncommitted.
 

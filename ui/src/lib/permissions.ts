@@ -19,6 +19,8 @@ const permissionScopes: Record<string, string> = {
   'approval.review': 'approve',
   'operations.read': 'read',
   'operations.definitions.read': 'read',
+  'operations.rules.read': 'read',
+  'operations.rules.manage': 'admin',
   'operations.write': 'admin',
   'operations.work.write': 'admin',
   'operations.work.assign': 'admin',
