@@ -12,16 +12,24 @@ import { ArtifactsPage } from './pages/ArtifactsPage';
 import { BatchPage } from './pages/BatchPage';
 import { BatchesPage } from './pages/BatchesPage';
 import { CatalogPage } from './pages/CatalogPage';
+import { DecisionsPage } from './pages/DecisionsPage';
+import { DefinitionsPage } from './pages/DefinitionsPage';
 import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { OperationDetailPage } from './pages/OperationDetailPage';
+import { OperationsTodayPage } from './pages/OperationsTodayPage';
 import { OrganizationsPage } from './pages/OrganizationsPage';
 import { ProjectPage } from './pages/ProjectPage';
 import { ProjectsPage } from './pages/ProjectsPage';
+import { QueueDetailPage } from './pages/QueueDetailPage';
+import { QueuesPage } from './pages/QueuesPage';
 import { SetupPage } from './pages/SetupPage';
 import { RunPage } from './pages/RunPage';
 import { RunsPage } from './pages/RunsPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { WorkflowBuilderPage } from './pages/WorkflowBuilderPage';
+import { WorkItemDetailPage } from './pages/WorkItemDetailPage';
+import { WorkItemsPage } from './pages/WorkItemsPage';
 
 interface AuthState {
   status: 'loading' | 'login' | 'ready';
@@ -109,6 +117,23 @@ function AppContent() {
             <Route path="approvals" element={<ApprovalsPage />} />
             <Route path="batches" element={<BatchesPage />} />
             <Route path="batches/:batchId" element={<BatchPage />} />
+            <Route path="operations" element={<OperationsTodayPage />} />
+            <Route path="operations/work-items" element={<WorkItemsPage />} />
+            <Route
+              path="operations/work-items/:workItemId"
+              element={<WorkItemDetailPage />}
+            />
+            <Route path="operations/queues" element={<QueuesPage />} />
+            <Route
+              path="operations/queues/:queueId"
+              element={<QueueDetailPage />}
+            />
+            <Route path="operations/decisions" element={<DecisionsPage />} />
+            <Route path="operations/definitions" element={<DefinitionsPage />} />
+            <Route
+              path="operations/:operationId"
+              element={<OperationDetailPage />}
+            />
             <Route path="organizations" element={<OrganizationsPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="*" element={<NotFoundPage />} />

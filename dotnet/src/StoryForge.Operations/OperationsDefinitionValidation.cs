@@ -343,6 +343,12 @@ public static partial class OperationsDefinitionValidator
     private static OperationsFieldDefinition NormalizeField(OperationsFieldDefinition field)
     {
         var name = RequireFieldOrRelationName(field.Name, "field.name");
+        if (IsSecretLikeName(name))
+        {
+            throw Invalid(
+                $"Field '{name}' looks like a secret and cannot be stored in operations data.");
+        }
+
         var type = field.Type?.Trim() ?? string.Empty;
         if (!FieldTypes.Contains(type))
         {
@@ -542,6 +548,27 @@ public static partial class OperationsDefinitionValidator
             default:
                 throw Invalid($"{label} has an unsupported type.");
         }
+    }
+
+    /// <summary>
+    /// Secrets belong in host configuration or the connection vault, never in
+    /// business records. Refuse field names that name a credential.
+    /// </summary>
+    private static bool IsSecretLikeName(string name)
+    {
+        var lower = name.ToLowerInvariant();
+        return lower.Contains("password", StringComparison.Ordinal)
+            || lower.Contains("secret", StringComparison.Ordinal)
+            || lower.Contains("token", StringComparison.Ordinal)
+            || lower.Contains("credential", StringComparison.Ordinal)
+            || lower.Contains("api_key", StringComparison.Ordinal)
+            || lower.Contains("apikey", StringComparison.Ordinal)
+            || lower.Contains("private_key", StringComparison.Ordinal)
+            || lower.Contains("privatekey", StringComparison.Ordinal)
+            || lower.Contains("access_key", StringComparison.Ordinal)
+            || lower.Contains("accesskey", StringComparison.Ordinal)
+            || lower.Contains("connectionstring", StringComparison.Ordinal)
+            || lower.Contains("connection_string", StringComparison.Ordinal);
     }
 
     private static IReadOnlyList<string>? NormalizeEnumValues(

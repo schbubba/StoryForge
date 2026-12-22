@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Http;
 using StoryForge.App.Audit;
 using StoryForge.Core.Organizations;
 using StoryForge.Core.Users;
+using StoryForge.Operations;
 
 namespace StoryForge.App.Security;
 
@@ -13,7 +14,8 @@ internal static partial class RbacEndpoints
     private static void MapOrganizationLifecycle(
         WebApplication app,
         RbacService rbac,
-        AuditTrail? audit)
+        AuditTrail? audit,
+        OperationsStore? operations = null)
     {
         void MapLifecycle(
             string suffix,
@@ -65,6 +67,29 @@ internal static partial class RbacEndpoints
                         return OrganizationNotFound(organizationId);
                     }
 
+                    if (string.Equals(targetStatus, "removed", StringComparison.Ordinal)
+                        && operations is not null)
+                    {
+                        try
+                        {
+                            // Organization removal deletes the organization's
+                            // operations data, including records and timeline.
+                            // Purge before recording audit success so a failed
+                            // purge never leaves a success audit entry behind.
+                            operations.PurgeOrganization(organizationId);
+                        }
+                        catch (Exception)
+                        {
+                            rbac.Store.RestoreOrganizationLifecycle(snapshot);
+                            return Results.Json(
+                                new
+                                {
+                                    error = "The organization's operations data could not be removed.",
+                                },
+                                statusCode: StatusCodes.Status500InternalServerError);
+                        }
+                    }
+
                     AuditEndpointSupport.Record(
                         context,
                         audit,
@@ -77,6 +102,7 @@ internal static partial class RbacEndpoints
                         organizationId,
                         new { name = updated.Name, status = updated.Status },
                         rollback: () => rbac.Store.RestoreOrganizationLifecycle(snapshot));
+
                     return Results.Ok(OrganizationDto(
                         rbac,
                         RbacEndpointSupport.Principal(context)!,

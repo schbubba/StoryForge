@@ -4,6 +4,7 @@ import { authApi } from './authApi';
 import { batchesApi } from './batchesApi';
 import { connectionsApi } from './connectionsApi';
 import { diagnosticsApi } from './diagnosticsApi';
+import { operationsApi } from './operationsApi';
 import { organizationsApi } from './organizationsApi';
 import { projectsApi } from './projectsApi';
 import { runsApi } from './runsApi';
@@ -118,6 +119,7 @@ export const api = {
   ...settingsApi,
   ...diagnosticsApi,
   ...connectionsApi,
+  ...operationsApi,
   ...organizationsApi,
   ...workflowsApi,
   ...workflowBuilderApi,

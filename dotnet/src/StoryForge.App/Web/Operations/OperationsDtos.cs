@@ -41,6 +41,11 @@ internal sealed record OperationRecordDto(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt);
 
+internal sealed record OperationTimelineLinkDto(
+    string Type,
+    string Id,
+    string? Relation);
+
 internal sealed record OperationTimelineEntryDto(
     long Sequence,
     string TimelineId,
@@ -52,6 +57,7 @@ internal sealed record OperationTimelineEntryDto(
     string? ActorId,
     string SummaryCode,
     JsonElement Metadata,
+    IReadOnlyList<OperationTimelineLinkDto> Links,
     DateTimeOffset OccurredAt);
 
 internal sealed record DefinitionSampleDto(
@@ -118,8 +124,10 @@ internal static class OperationsDtoMapper
             record.UpdatedAt);
     }
 
-    public static OperationTimelineEntryDto Timeline(OperationTimelineEntryRecord entry) =>
-        new(
+    public static OperationTimelineEntryDto Timeline(OperationTimelineEntryRecord entry)
+    {
+        var metadata = ParseJson(entry.MetadataJson);
+        return new(
             entry.Sequence,
             entry.TimelineId,
             entry.OperationId,
@@ -129,8 +137,62 @@ internal static class OperationsDtoMapper
             entry.ActorType,
             entry.ActorId,
             entry.SummaryCode,
-            ParseJson(entry.MetadataJson),
+            metadata,
+            TimelineLinks(entry, metadata),
             entry.OccurredAt);
+    }
+
+    /// <summary>
+    /// Typed navigation links for one timeline entry: the owning operation, the
+    /// entity, linked work items, decisions, records, commitments, parties,
+    /// queues and teams, and external project, run or artifact references.
+    /// </summary>
+    private static IReadOnlyList<OperationTimelineLinkDto> TimelineLinks(
+        OperationTimelineEntryRecord entry,
+        JsonElement metadata)
+    {
+        var links = new List<OperationTimelineLinkDto>();
+        void Add(string? type, string? id, string? relation = null)
+        {
+            if (string.IsNullOrWhiteSpace(type) || string.IsNullOrWhiteSpace(id))
+            {
+                return;
+            }
+
+            if (links.Any(link =>
+                    string.Equals(link.Type, type, StringComparison.Ordinal)
+                    && string.Equals(link.Id, id, StringComparison.Ordinal)))
+            {
+                return;
+            }
+
+            links.Add(new OperationTimelineLinkDto(type, id, relation));
+        }
+
+        string? Text(string name) =>
+            metadata.ValueKind == JsonValueKind.Object
+            && metadata.TryGetProperty(name, out var value)
+            && value.ValueKind == JsonValueKind.String
+                ? value.GetString()
+                : null;
+
+        Add("operation", entry.OperationId);
+        if (entry.EntityType is not ("link" or "operation"))
+        {
+            Add(entry.EntityType, entry.EntityId);
+        }
+
+        Add("operation", Text("operationId"));
+        Add("work_item", Text("workItemId"));
+        Add("decision", Text("decisionId"));
+        Add("record", Text("recordId"));
+        Add("commitment", Text("commitmentId"));
+        Add("party", Text("partyId"));
+        Add("queue", Text("queueId"));
+        Add("team", Text("teamId"));
+        Add(Text("targetType"), Text("targetId"), Text("relation"));
+        return links;
+    }
 
     public static JsonElement ParseJson(string json)
     {

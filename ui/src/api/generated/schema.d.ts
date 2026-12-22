@@ -2687,6 +2687,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/operations/today": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read work items and commitments due today in the caller's time zone */
+        get: operations["getOperationsToday"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operations/overdue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read overdue work items, commitments and decisions */
+        get: operations["getOperationsOverdue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operations/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the organization decision inbox */
+        get: operations["listOperationsDecisions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/operations": {
         parameters: {
             query?: never;
@@ -2712,7 +2763,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Read the organization operational timeline */
+        /** Read the organization operational timeline, newest first */
         get: operations["listOrganizationTimeline"];
         put?: never;
         post?: never;
@@ -4961,8 +5012,14 @@ export interface components {
             metadata: {
                 [key: string]: unknown;
             };
+            links: components["schemas"]["OperationTimelineLink"][];
             /** Format: date-time */
             occurredAt: string;
+        };
+        OperationTimelineLink: {
+            type: string;
+            id: string;
+            relation?: string | null;
         };
         Party: {
             partyId: string;
@@ -5211,6 +5268,31 @@ export interface components {
             };
             /** Format: date-time */
             occurredAt: string;
+        };
+        WorkItemDecisionInboxItem: {
+            decision: components["schemas"]["WorkItemDecision"];
+            workItemTitle: string;
+            workItemStatus: string;
+        };
+        TodayView: {
+            /** Format: date-time */
+            asOf: string;
+            timeZone: string;
+            /** Format: date-time */
+            dayStart: string;
+            /** Format: date-time */
+            dayEnd: string;
+            dueToday: components["schemas"]["WorkItem"][];
+            dueCommitments: components["schemas"]["Commitment"][];
+            waitingDecisions: components["schemas"]["WorkItemDecisionInboxItem"][];
+        };
+        OverdueView: {
+            /** Format: date-time */
+            asOf: string;
+            timeZone: string;
+            workItems: components["schemas"]["WorkItem"][];
+            commitments: components["schemas"]["Commitment"][];
+            decisions: components["schemas"]["WorkItemDecisionInboxItem"][];
         };
         WorkItemDecision: {
             decisionId: string;
@@ -13002,6 +13084,160 @@ export interface operations {
             };
         };
     };
+    getOperationsToday: {
+        parameters: {
+            query?: {
+                /** @description Instant used for the local day window; defaults to the current time. */
+                asOf?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Today view. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TodayView"];
+                };
+            };
+            /** @description Invalid request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Not permitted. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+        };
+    };
+    getOperationsOverdue: {
+        parameters: {
+            query?: {
+                /** @description Instant used for overdue comparison; defaults to the current time. */
+                asOf?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Overdue view. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OverdueView"];
+                };
+            };
+            /** @description Invalid request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Not permitted. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+        };
+    };
+    listOperationsDecisions: {
+        parameters: {
+            query?: {
+                status?: "open" | "recorded";
+                dueBefore?: string;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Decision inbox. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["WorkItemDecisionInboxItem"][];
+                    };
+                };
+            };
+            /** @description Invalid request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+            /** @description Not permitted. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationsProblem"];
+                };
+            };
+        };
+    };
     listOperations: {
         parameters: {
             query?: {
@@ -13147,7 +13383,12 @@ export interface operations {
     };
     listOrganizationTimeline: {
         parameters: {
-            query?: never;
+            query?: {
+                limit?: number;
+                /** @description Opaque cursor returned as nextCursor. */
+                cursor?: string;
+                operationId?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -13162,6 +13403,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         items: components["schemas"]["OperationTimelineEntry"][];
+                        nextCursor?: string | null;
                     };
                 };
             };
@@ -13618,7 +13860,10 @@ export interface operations {
     };
     listOperationTimeline: {
         parameters: {
-            query?: never;
+            query?: {
+                limit?: number;
+                cursor?: string;
+            };
             header?: never;
             path: {
                 operationId: string;
@@ -13635,6 +13880,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         items: components["schemas"]["OperationTimelineEntry"][];
+                        nextCursor?: string | null;
                     };
                 };
             };

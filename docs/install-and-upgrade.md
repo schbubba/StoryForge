@@ -135,10 +135,10 @@ rollback again.
 
 ## Data and ports
 
-- `--data <root>/data` holds `runs.db`, `app.db`, `host-settings.json`,
+- `--data <root>/data` holds `runs.db`, `app.db`, `operations.db`, `host-settings.json`,
   `projects/`, `workflows/`, `workflow-builder/`, `logs/`, `backups/`,
   `diagnostics/`, `certs/`, and, when present, `auth.log` and `setup-token`.
-- Host backups include `runs.db`, `app.db`, `host-settings.json`, `projects/`,
+- Host backups include `runs.db`, `app.db`, `operations.db`, `host-settings.json`, `projects/`,
   `<data>/workflows/` and `<data>/workflow-builder/` (excluding `tmp`
   directories), plus a manifest. They scrub `diagnostic_occurrences` from the
   copied `runs.db` (and vacuum it when the table exists) and exclude
@@ -149,9 +149,19 @@ rollback again.
   directory. A clean directory prevents old workflow files from mixing with the
   restored copy. Organization ids in `app.db` and `runs.db` keep restored
   organization packages and drafts with their owners. Project backups omit
-  `diagnostic_occurrences`; restoring either backup does not recreate past
-  diagnostics or overwrite the live diagnostics table. Normal startup
-  initializes the schema and repopulates occurrences.
+  `diagnostic_occurrences` and never include operations data; restoring either
+  backup does not recreate past diagnostics or overwrite the live diagnostics
+  table. Normal startup initializes the schema and repopulates occurrences.
+- Operations data lives in `operations.db`. Removing an organization purges all
+  of its operations rows in one transaction; `--reset-owner` clears all
+  operations data and keeps project and run data. Idempotency records older than
+  24 hours are pruned automatically. Operations, records and definitions have
+  no automatic age-based deletion in Phase 1; `retentionHint` is declarative and
+  deletion happens through organization removal or owner reset. Personal and
+  financial fields carry sensitivity tags and non-searchable personal fields are
+  not indexed; timeline and audit metadata contain ids and safe codes only,
+  records reject secret-like field names, and backups never include the runtime
+  vault.
 - The host listens on `127.0.0.1:5180` by default.
 - The inference service is a separate process. Point the host at it with
   `STORYFORGE__INFERENCE__BASEADDRESS`, or run it on the default address

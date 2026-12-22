@@ -40,6 +40,7 @@ internal static partial class OperationsEndpoints
         MapParties(group, store, rbac, auditRecorder);
         MapCommitments(group, store, rbac, auditRecorder);
         MapWork(group, store, rbac, auditRecorder);
+        MapViews(group, store, rbac);
         return group;
     }
 }

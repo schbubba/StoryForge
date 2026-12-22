@@ -20,6 +20,11 @@ function Shell() {
         <Route path="runs/:runId" element={<h1>Run detail</h1>} />
         <Route path="batches" element={<h1>Batches</h1>} />
         <Route path="batches/:batchId" element={<h1>Batch detail</h1>} />
+        <Route path="operations" element={<h1>Operations today</h1>} />
+        <Route
+          path="operations/:operationId"
+          element={<h1>Operation detail</h1>}
+        />
       </Route>
     </Routes>
   );
@@ -52,7 +57,7 @@ describe('Layout', () => {
     expect(within(menu).getByText('Workflows')).toBeInTheDocument();
     expect(nav).toHaveAttribute('id', 'primary-navigation');
     expect(nav).toHaveAttribute('data-open', 'false');
-    expect(within(nav).getAllByRole('link')).toHaveLength(8);
+    expect(within(nav).getAllByRole('link')).toHaveLength(9);
     expect(workflows).toHaveAttribute('aria-current', 'page');
 
     await user.tab();
@@ -274,6 +279,7 @@ describe('Layout', () => {
     ['/projects/project_one', 'Project detail', 'Projects'],
     ['/runs/run_one', 'Run detail', 'Runs'],
     ['/batches/batch_one', 'Batch detail', 'Batches'],
+    ['/operations/op_one', 'Operation detail', 'Operations today'],
   ])(
     'redirects safely from %s when the active organization changes',
     async (detailPath, detailHeading, listHeading) => {

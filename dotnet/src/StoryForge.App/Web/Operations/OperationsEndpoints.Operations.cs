@@ -262,10 +262,17 @@ internal static partial class OperationsEndpoints
                     return OperationsProblems.NotFound(context, "operation", operationId);
                 }
 
-                var timeline = store.ListTimeline(scope.OrganizationId, operationId)
-                    .Select(OperationsDtoMapper.Timeline)
-                    .ToArray();
-                return OperationsEndpointSupport.Json(new { items = timeline });
+                var query = context.Request.Query;
+                var page = store.ListTimelinePage(
+                    scope.OrganizationId,
+                    operationId,
+                    ParseQueryInt(query["limit"].ToString(), 100, "limit"),
+                    ParseQueryCursor(query["cursor"].ToString()));
+                return OperationsEndpointSupport.Json(new
+                {
+                    items = page.Items.Select(OperationsDtoMapper.Timeline).ToArray(),
+                    nextCursor = page.NextCursor,
+                });
             });
         });
 

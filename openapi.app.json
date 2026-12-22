@@ -7546,6 +7546,233 @@
         }
       }
     },
+    "/api/operations/today": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "getOperationsToday",
+        "summary": "Read work items and commitments due today in the caller's time zone",
+        "parameters": [
+          {
+            "name": "asOf",
+            "in": "query",
+            "required": false,
+            "description": "Instant used for the local day window; defaults to the current time.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Today view.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TodayView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/operations/overdue": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "getOperationsOverdue",
+        "summary": "Read overdue work items, commitments and decisions",
+        "parameters": [
+          {
+            "name": "asOf",
+            "in": "query",
+            "required": false,
+            "description": "Instant used for overdue comparison; defaults to the current time.",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Overdue view.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverdueView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/operations/decisions": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "listOperationsDecisions",
+        "summary": "Read the organization decision inbox",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "recorded"
+              ]
+            }
+          },
+          {
+            "name": "dueBefore",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Decision inbox.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "items"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/WorkItemDecisionInboxItem"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationsProblem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/operations": {
       "get": {
         "tags": [
@@ -7757,7 +7984,34 @@
           "operations"
         ],
         "operationId": "listOrganizationTimeline",
-        "summary": "Read the organization operational timeline",
+        "summary": "Read the organization operational timeline, newest first",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Opaque cursor returned as nextCursor.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "operationId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Timeline entries.",
@@ -7774,6 +8028,10 @@
                       "items": {
                         "$ref": "#/components/schemas/OperationTimelineEntry"
                       }
+                    },
+                    "nextCursor": {
+                      "type": "string",
+                      "nullable": true
                     }
                   }
                 }
@@ -8405,7 +8663,23 @@
           {
             "name": "operationId",
             "in": "path",
-            "required": true,
+           "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -8427,6 +8701,10 @@
                       "items": {
                         "$ref": "#/components/schemas/OperationTimelineEntry"
                       }
+                    },
+                    "nextCursor": {
+                      "type": "string",
+                      "nullable": true
                     }
                   }
                 }
@@ -17948,6 +18226,7 @@
           "actorType",
           "summaryCode",
           "metadata",
+          "links",
           "occurredAt"
         ],
         "properties": {
@@ -17985,9 +18264,34 @@
             "type": "object",
             "additionalProperties": true
           },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OperationTimelineLink"
+            }
+          },
           "occurredAt": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "OperationTimelineLink": {
+        "type": "object",
+        "required": [
+          "type",
+          "id"
+        ],
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "relation": {
+            "type": "string",
+            "nullable": true
           }
         }
       },
@@ -18929,6 +19233,109 @@
         "occurredAt": {
           "type": "string",
           "format": "date-time"
+        }
+      }
+    },
+    "WorkItemDecisionInboxItem": {
+      "type": "object",
+      "required": [
+        "decision",
+        "workItemTitle",
+        "workItemStatus"
+      ],
+      "properties": {
+        "decision": {
+          "$ref": "#/components/schemas/WorkItemDecision"
+        },
+        "workItemTitle": {
+          "type": "string"
+        },
+        "workItemStatus": {
+          "type": "string"
+        }
+      }
+    },
+    "TodayView": {
+      "type": "object",
+      "required": [
+        "asOf",
+        "timeZone",
+        "dayStart",
+        "dayEnd",
+        "dueToday",
+        "dueCommitments",
+        "waitingDecisions"
+      ],
+      "properties": {
+        "asOf": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "timeZone": {
+          "type": "string"
+        },
+        "dayStart": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "dayEnd": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "dueToday": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/WorkItem"
+          }
+        },
+        "dueCommitments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/Commitment"
+          }
+        },
+        "waitingDecisions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/WorkItemDecisionInboxItem"
+          }
+        }
+      }
+    },
+    "OverdueView": {
+      "type": "object",
+      "required": [
+        "asOf",
+        "timeZone",
+        "workItems",
+        "commitments",
+        "decisions"
+      ],
+      "properties": {
+        "asOf": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "timeZone": {
+          "type": "string"
+        },
+        "workItems": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/WorkItem"
+          }
+        },
+        "commitments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/Commitment"
+          }
+        },
+        "decisions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/WorkItemDecisionInboxItem"
+          }
         }
       }
     },

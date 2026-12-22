@@ -329,7 +329,7 @@ model and not by extending project rows until they resemble a business system.
 │   ├── Projects, uploads, exports, diagnostics, security audit           │
 │   └── Host loops: run resume loop, audit outbox replay                  │
 │                                                                         │
-│  Approved: StoryForge.Operations module (same process, not built)        │
+│  Approved: StoryForge.Operations module (same process, Phase 1 built)   │
 │   ├── Operations API        /api/operations/* (thin handlers)            │
 │   ├── OperationService      operations, record types, timelines          │
 │   ├── WorkService           work items, queues, assignments, decisions   │
@@ -760,7 +760,7 @@ users can see stale data.
 | Runs, steps, run events, run leases, approvals, batches, QA, revisions, decisions, ratings, uploads | Existing conductor and host stores | `runs.db` | References run ids; requests run start through the existing service; observes run lifecycle events |
 | Artifacts, versions, lineage, content | Existing artifact store | `runs.db` metadata, files under project directory | Stores artifact/version references; reads content only through artifact API checks; never copies or edits bytes |
 | Security audit | Existing audit service | `audit.db` | Submits operational security events through the audit boundary |
-| Operations, record types/instances, work items, queues, decisions, commitments, resources, calendars, reservations, triggers, rules, business events, outbox, run/artifact links, operational timeline | New operations store | `operations.db` (approved, decision 2; not built) | Owns all operational state |
+| Operations, record types/instances, work items, queues, decisions, commitments, resources, calendars, reservations, triggers, rules, business events, outbox, run/artifact links, operational timeline | New operations store | `operations.db` (approved, decision 2; Phase 1 built) | Owns all operational state |
 | Diagnostics | Existing diagnostics store | `runs.db` | Records operational rule/dispatch failures as diagnostic occurrences with links |
 | Provider and connection secrets | Python runtime vault | Vault | Never stored in operations records; actions use connection ids and host/runtime mediation |
 
@@ -1906,14 +1906,16 @@ packages and builder, durable runs and recovery, batches, artifacts, review,
 revisions, QA, exports, connections and vault, settings, diagnostics, security
 audit, API conventions and MCP gateway.
 
-**Approved architecture, not built:** the distinct `StoryForge.Operations` host
-module and `operations.db`; organization-owned operations with contextual links;
-versioned operation/record definitions with API writes and a read-only UI;
-first-class kernel commitments (manual in Phase 1); standalone human-only
-work-item decisions; seven Phase 1 permissions and the `operations` audit
-category/events; teams/queues semantics; backup/reset/retention requirements;
-the professional-services pilot and its sample definitions; and the later-phase
-directions in decision 15 accepted with phase-gate reviews.
+**Approved architecture, Phase 1 built (M12):** the distinct
+`StoryForge.Operations` host module and `operations.db`; organization-owned
+operations with contextual links; versioned operation/record definitions with
+API writes and a read-only UI; first-class kernel commitments (manual in Phase
+1); standalone human-only work-item decisions; seven Phase 1 permissions and
+the `operations` audit category/events; teams/queues semantics;
+backup/reset/retention requirements; the professional-services pilot and its
+sample definitions; cursor-paginated timelines with typed links; today and
+overdue views; and the later-phase directions in decision 15 accepted with
+phase-gate reviews. See §11.5 for the implemented Phase 1 surface.
 
 **Proposed later-phase (not approved for immediate implementation):** operations
 subsystem capabilities beyond Phase 1 and Phase 2, including rules, triggers,
@@ -1928,9 +1930,48 @@ dataset source; organization-scoped connection details; fixed-slot reservation
 optimization; public outbound webhooks; agent/service work-item write scope; and
 rule action/inbound adapter details. None is a Phase 0 blocker.
 
-This document and the Phase 0 decision record are architecture and decision
-records, not implementation specifications. No application code, database
-schema, workflow package, setting or runtime behavior was changed by them.
+This document and the Phase 0 decision record remain architecture and decision
+records; Phase 1 implementation status is recorded in §11.5.
+
+### 11.5 Phase 1 implementation status (M12)
+
+- **Store and migrations:** `operations.db` uses migrations 1-4. Migration 4 adds
+  the timeline and due-view indexes (`operation_timeline_org_sequence`,
+  `operation_timeline_org_operation_sequence`, `work_items_org_due`,
+  `work_item_decisions_org_status_due`, `commitments_org_due`). Reopening an
+  older database applies the new migration without losing operations data.
+- **Operational visibility:** `GET /api/operations/timeline` reads the
+  organization timeline newest first with opaque `cursor`/`nextCursor` paging
+  and an optional `operationId` filter. `GET /api/operations/{operationId}/timeline`
+  reads oldest first with the same paging. Entries include typed `links`
+  derived from the operation, entity and safe metadata ids.
+- **Today, overdue and decisions:** `GET /api/operations/today`,
+  `GET /api/operations/overdue` and `GET /api/operations/decisions` use the
+  caller's stored time zone preference (UTC fallback) and accept an optional
+  `asOf` instant. Today lists non-terminal work items and commitments due in the
+  local day plus open decisions; overdue lists non-terminal work items and
+  commitments due before `asOf` plus open decisions due before `asOf`; the
+  decision inbox joins each decision with its work item title and status.
+- **Minimal UI:** the Operations navigation group provides Today (including
+  overdue), operation detail with fields, links, records and paginated timeline,
+  queue and work-item list/detail with create, assign and transition actions,
+  standalone decision inbox and read-only definitions with explicit sample
+  import. Controls follow returned permissions; the API remains authoritative.
+  Definitions stay API-only and sample import never runs automatically.
+- **Hardening:** host backups include `operations.db`; project backups do not.
+  Removing an organization purges all of that organization's operations rows in
+  one transaction (with snapshot restore on failure). `--reset-owner` purges all
+  operations data while keeping project and run data. The host retention loop
+  prunes idempotency records older than 24 hours. Operations, records and
+  definitions have no automatic age-based deletion in Phase 1; `retentionHint`
+  is declarative and deletion is explicit through organization removal or owner
+  reset.
+- **Privacy and secrets:** records use sensitivity tags (`personal`,
+  `financial`); personal fields are non-searchable and omitted from the record
+  index; timeline and audit metadata carry ids and safe codes, never field
+  values; definition validation rejects secret-like field names (for example
+  `password`, `secret`, `token`, `credential`, `api_key` and `private_key`).
+  The runtime vault remains the only credential store.
 
 ## 12. Sources reviewed
 

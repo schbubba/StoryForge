@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Http;
 using StoryForge.App.Audit;
 using StoryForge.Core.Organizations;
 using StoryForge.Core.Users;
+using StoryForge.Operations;
 
 namespace StoryForge.App.Security;
 
@@ -14,7 +15,8 @@ internal static partial class RbacEndpoints
         WebApplication app,
         SecurityService security,
         RbacService rbac,
-        AuditTrail? audit)
+        AuditTrail? audit,
+        OperationsStore? operations = null)
     {
         app.MapGet(
             "/api/organizations",
@@ -215,7 +217,7 @@ internal static partial class RbacEndpoints
                     updated));
             });
 
-        MapOrganizationLifecycle(app, rbac, audit);
+        MapOrganizationLifecycle(app, rbac, audit, operations);
         MapOrganizationInvitations(app, rbac, audit);
 
         app.MapGet(

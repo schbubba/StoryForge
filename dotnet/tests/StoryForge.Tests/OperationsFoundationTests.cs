@@ -90,19 +90,21 @@ public sealed class OperationsFoundationTests
         reopened.Initialize();
 
         var migrations = reopened.AppliedMigrations();
-        Assert.Equal(3, migrations.Count);
+        Assert.Equal(4, migrations.Count);
         Assert.Equal(1, migrations[0].Version);
         Assert.Equal("operations_foundation", migrations[0].Name);
         Assert.Equal(2, migrations[1].Version);
         Assert.Equal("operations_definitions_and_core", migrations[1].Name);
         Assert.Equal(3, migrations[2].Version);
         Assert.Equal("operations_teams_queues_work_items", migrations[2].Name);
+        Assert.Equal(4, migrations[3].Version);
+        Assert.Equal("operations_views_and_timeline_indexes", migrations[3].Name);
         using (var connection = new SqliteConnection($"Data Source={database}"))
         {
             connection.Open();
             using var command = connection.CreateCommand();
             command.CommandText = "SELECT COUNT(*) FROM schema_migrations;";
-            Assert.Equal(3L, (long)command.ExecuteScalar()!);
+            Assert.Equal(4L, (long)command.ExecuteScalar()!);
         }
 
         Assert.True(reopened.TryGetIdempotency("org_a", "key-1", out var record));
@@ -335,6 +337,9 @@ public sealed class OperationsFoundationTests
                      ("POST", "/api/operations/{operationId}/cancel",
                          RbacPermissions.OperationsWrite, false),
                      ("GET", "/api/operations/timeline", RbacPermissions.OperationsRead, false),
+                     ("GET", "/api/operations/today", RbacPermissions.OperationsRead, false),
+                     ("GET", "/api/operations/overdue", RbacPermissions.OperationsRead, false),
+                     ("GET", "/api/operations/decisions", RbacPermissions.OperationsRead, false),
                      ("GET", "/api/operations/{operationId}/timeline",
                          RbacPermissions.OperationsRead, false),
                      ("GET", "/api/operations/operation-types",
@@ -602,7 +607,7 @@ public sealed class OperationsFoundationTests
             connection.Open();
             using var command = connection.CreateCommand();
             command.CommandText = "SELECT COUNT(*) FROM schema_migrations;";
-            Assert.Equal(3L, (long)command.ExecuteScalar()!);
+            Assert.Equal(4L, (long)command.ExecuteScalar()!);
         }
 
         var existingData = Path.Combine(root.Path, "existing-host");
