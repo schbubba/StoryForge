@@ -90,17 +90,19 @@ public sealed class OperationsFoundationTests
         reopened.Initialize();
 
         var migrations = reopened.AppliedMigrations();
-        Assert.Equal(2, migrations.Count);
+        Assert.Equal(3, migrations.Count);
         Assert.Equal(1, migrations[0].Version);
         Assert.Equal("operations_foundation", migrations[0].Name);
         Assert.Equal(2, migrations[1].Version);
         Assert.Equal("operations_definitions_and_core", migrations[1].Name);
+        Assert.Equal(3, migrations[2].Version);
+        Assert.Equal("operations_teams_queues_work_items", migrations[2].Name);
         using (var connection = new SqliteConnection($"Data Source={database}"))
         {
             connection.Open();
             using var command = connection.CreateCommand();
             command.CommandText = "SELECT COUNT(*) FROM schema_migrations;";
-            Assert.Equal(2L, (long)command.ExecuteScalar()!);
+            Assert.Equal(3L, (long)command.ExecuteScalar()!);
         }
 
         Assert.True(reopened.TryGetIdempotency("org_a", "key-1", out var record));
@@ -332,6 +334,7 @@ public sealed class OperationsFoundationTests
                          RbacPermissions.OperationsWrite, false),
                      ("POST", "/api/operations/{operationId}/cancel",
                          RbacPermissions.OperationsWrite, false),
+                     ("GET", "/api/operations/timeline", RbacPermissions.OperationsRead, false),
                      ("GET", "/api/operations/{operationId}/timeline",
                          RbacPermissions.OperationsRead, false),
                      ("GET", "/api/operations/operation-types",
@@ -349,6 +352,34 @@ public sealed class OperationsFoundationTests
                      ("GET", "/api/operations/queues", RbacPermissions.OperationsRead, false),
                      ("POST", "/api/operations/queues",
                          RbacPermissions.OperationsWorkAssign, false),
+                     ("GET", "/api/operations/teams", RbacPermissions.OperationsRead, false),
+                     ("POST", "/api/operations/teams",
+                         RbacPermissions.OperationsWorkAssign, false),
+                     ("PATCH", "/api/operations/teams/{teamId}",
+                         RbacPermissions.OperationsWorkAssign, false),
+                     ("DELETE", "/api/operations/teams/{teamId}",
+                         RbacPermissions.OperationsWorkAssign, false),
+                     ("GET", "/api/operations/work-items", RbacPermissions.OperationsRead, false),
+                     ("PATCH", "/api/operations/work-items/{workItemId}",
+                         RbacPermissions.OperationsWorkWrite, false),
+                     ("POST", "/api/operations/work-items/{workItemId}/transition",
+                         RbacPermissions.OperationsWorkWrite, false),
+                     ("POST", "/api/operations/work-items/{workItemId}/reassign",
+                         RbacPermissions.OperationsWorkAssign, false),
+                     ("POST", "/api/operations/work-items/{workItemId}/complete",
+                         RbacPermissions.OperationsWorkWrite, false),
+                     ("POST", "/api/operations/work-items/{workItemId}/cancel",
+                         RbacPermissions.OperationsWorkWrite, false),
+                     ("GET", "/api/operations/work-items/{workItemId}/events",
+                         RbacPermissions.OperationsRead, false),
+                     ("GET", "/api/operations/work-items/{workItemId}/dependencies",
+                         RbacPermissions.OperationsRead, false),
+                     ("POST", "/api/operations/work-items/{workItemId}/dependencies",
+                         RbacPermissions.OperationsWorkWrite, false),
+                     ("DELETE", "/api/operations/work-items/{workItemId}/dependencies/{dependsOnWorkItemId}",
+                         RbacPermissions.OperationsWorkWrite, false),
+                     ("GET", "/api/operations/work-items/{workItemId}/decisions",
+                         RbacPermissions.OperationsRead, false),
                  })
         {
             Assert.True(
@@ -571,7 +602,7 @@ public sealed class OperationsFoundationTests
             connection.Open();
             using var command = connection.CreateCommand();
             command.CommandText = "SELECT COUNT(*) FROM schema_migrations;";
-            Assert.Equal(2L, (long)command.ExecuteScalar()!);
+            Assert.Equal(3L, (long)command.ExecuteScalar()!);
         }
 
         var existingData = Path.Combine(root.Path, "existing-host");

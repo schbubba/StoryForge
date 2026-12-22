@@ -73,7 +73,10 @@ public sealed class OperationsDomainTests
         Assert.Throws<SqliteException>(() => tamperDisabled.ExecuteNonQuery());
 
         store.Initialize();
-        Assert.Equal(2, store.AppliedMigrations().Count);
+        Assert.Equal(3, store.AppliedMigrations().Count);
+        Assert.Equal(
+            "operations_teams_queues_work_items",
+            store.AppliedMigrations()[2].Name);
     }
 
     [Fact]
@@ -710,6 +713,7 @@ public sealed class OperationsDomainTests
                      "/api/operations/{operationId}/transition",
                      "/api/operations/{operationId}/close",
                      "/api/operations/{operationId}/cancel",
+                     "/api/operations/timeline",
                      "/api/operations/{operationId}/timeline",
                      "/api/operations/{operationId}/records",
                      "/api/operations/{operationId}/records/{recordId}",
@@ -731,6 +735,22 @@ public sealed class OperationsDomainTests
                      "/api/operations/definition-samples/import",
                      "/api/operations/parties",
                      "/api/operations/parties/{partyId}",
+                     "/api/operations/teams",
+                     "/api/operations/teams/{teamId}",
+                     "/api/operations/queues",
+                     "/api/operations/queues/{queueId}",
+                     "/api/operations/work-items",
+                     "/api/operations/work-items/{workItemId}",
+                     "/api/operations/work-items/{workItemId}/transition",
+                     "/api/operations/work-items/{workItemId}/assign",
+                     "/api/operations/work-items/{workItemId}/reassign",
+                     "/api/operations/work-items/{workItemId}/complete",
+                     "/api/operations/work-items/{workItemId}/cancel",
+                     "/api/operations/work-items/{workItemId}/events",
+                     "/api/operations/work-items/{workItemId}/dependencies",
+                     "/api/operations/work-items/{workItemId}/dependencies/{dependsOnWorkItemId}",
+                     "/api/operations/work-items/{workItemId}/decisions",
+                     "/api/operations/work-items/{workItemId}/decision",
                  })
         {
             Assert.True(paths.TryGetProperty(path, out _), path);
@@ -756,6 +776,25 @@ public sealed class OperationsDomainTests
                      "Commitment",
                      "DefinitionSample",
                      "DefinitionImportResult",
+                     "Team",
+                     "TeamCreateRequest",
+                     "TeamUpdateRequest",
+                     "Queue",
+                     "QueueCreateRequest",
+                     "QueueUpdateRequest",
+                     "WorkItem",
+                     "WorkItemCreateRequest",
+                     "WorkItemUpdateRequest",
+                     "WorkItemTransitionRequest",
+                     "WorkItemAssignRequest",
+                     "WorkItemCancelRequest",
+                     "WorkItemExpectedVersionRequest",
+                     "WorkItemDependencyAddRequest",
+                     "WorkItemDependency",
+                     "WorkItemEvent",
+                     "WorkItemDecision",
+                     "WorkItemDecisionRequest",
+                     "WorkItemDecisionResponse",
                  })
         {
             Assert.True(schemas.TryGetProperty(schema, out _), schema);

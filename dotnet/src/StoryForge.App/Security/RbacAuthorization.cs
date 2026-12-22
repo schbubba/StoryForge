@@ -288,6 +288,7 @@ internal static class RbacRoutePolicy
             RbacPermissions.OperationsWrite);
         Any("POST", "/api/operations/{operationId}/cancel",
             RbacPermissions.OperationsWrite);
+        Any("GET", "/api/operations/timeline", RbacPermissions.OperationsRead);
         Any("GET", "/api/operations/{operationId}/timeline",
             RbacPermissions.OperationsRead);
         Any("GET", "/api/operations/{operationId}/records",
@@ -344,6 +345,15 @@ internal static class RbacRoutePolicy
             RbacPermissions.OperationsDefinitionsManage, humanOnly: true);
         Any("POST", "/api/operations/record-types/{typeKey}/disable",
             RbacPermissions.OperationsDefinitionsManage, humanOnly: true);
+        Any("GET", "/api/operations/teams", RbacPermissions.OperationsRead);
+        Any("POST", "/api/operations/teams",
+            RbacPermissions.OperationsWorkAssign);
+        Any("GET", "/api/operations/teams/{teamId}",
+            RbacPermissions.OperationsRead);
+        Any("PATCH", "/api/operations/teams/{teamId}",
+            RbacPermissions.OperationsWorkAssign);
+        Any("DELETE", "/api/operations/teams/{teamId}",
+            RbacPermissions.OperationsWorkAssign);
         Any("GET", "/api/operations/work-items", RbacPermissions.OperationsRead);
         Any("POST", "/api/operations/work-items",
             RbacPermissions.OperationsWorkWrite);
@@ -351,6 +361,20 @@ internal static class RbacRoutePolicy
             RbacPermissions.OperationsRead);
         Any("PATCH", "/api/operations/work-items/{workItemId}",
             RbacPermissions.OperationsWorkWrite);
+        Any("POST", "/api/operations/work-items/{workItemId}/transition",
+            RbacPermissions.OperationsWorkWrite);
+        Any("GET", "/api/operations/work-items/{workItemId}/events",
+            RbacPermissions.OperationsRead);
+        Any("GET", "/api/operations/work-items/{workItemId}/dependencies",
+            RbacPermissions.OperationsRead);
+        Any("POST", "/api/operations/work-items/{workItemId}/dependencies",
+            RbacPermissions.OperationsWorkWrite);
+        Any("DELETE", "/api/operations/work-items/{workItemId}/dependencies/{dependsOnWorkItemId}",
+            RbacPermissions.OperationsWorkWrite);
+        Any("GET", "/api/operations/work-items/{workItemId}/decisions",
+            RbacPermissions.OperationsRead);
+        Any("GET", "/api/operations/work-items/{workItemId}/decision",
+            RbacPermissions.OperationsRead);
         Any("POST", "/api/operations/work-items/{workItemId}/assign",
             RbacPermissions.OperationsWorkAssign);
         Any("POST", "/api/operations/work-items/{workItemId}/reassign",

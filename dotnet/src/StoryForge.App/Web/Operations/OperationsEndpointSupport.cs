@@ -293,6 +293,9 @@ internal static class OperationsEndpointSupport
     public static string Etag(string id, DateTimeOffset updatedAt) =>
         $"\"{id}-{updatedAt.UtcTicks}\"";
 
+    public static string WorkItemEtag(string id, int version) =>
+        $"\"{id}-v{version}\"";
+
     public static IResult? CheckIfMatch(
         HttpContext context,
         string id,
@@ -321,7 +324,10 @@ internal static class OperationsEndpointSupport
         return null;
     }
 
-    public static IResult Execute(HttpContext context, Func<IResult> action)
+    public static IResult Execute(
+        HttpContext context,
+        Func<IResult> action,
+        Func<Exception, IResult?>? mapStoreFailure = null)
     {
         ArgumentNullException.ThrowIfNull(action);
         try
@@ -334,13 +340,23 @@ internal static class OperationsEndpointSupport
         }
         catch (OperationsConflictException exception)
         {
+            if (mapStoreFailure?.Invoke(exception) is { } mapped)
+            {
+                return mapped;
+            }
+
             return OperationsProblems.Conflict(
                 context,
                 "operations.conflict",
                 exception.Message);
         }
-        catch (OperationsPreconditionFailedException)
+        catch (OperationsPreconditionFailedException exception)
         {
+            if (mapStoreFailure?.Invoke(exception) is { } mapped)
+            {
+                return mapped;
+            }
+
             return OperationsProblems.PreconditionFailed(context);
         }
         catch (ArgumentException exception)

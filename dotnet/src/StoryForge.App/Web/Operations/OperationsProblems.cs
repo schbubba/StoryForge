@@ -13,6 +13,15 @@ internal sealed record OperationsProblemDetails(
     string Detail,
     string TraceId);
 
+internal sealed record OperationsProblemWithCurrentDetails(
+    string Type,
+    string Title,
+    int Status,
+    string Code,
+    string Detail,
+    string TraceId,
+    object Current);
+
 /// <summary>Shared error shape for operations route handlers.</summary>
 internal static class OperationsProblems
 {
@@ -91,6 +100,54 @@ internal static class OperationsProblems
             "operations.precondition-failed",
             "Precondition failed",
             "The resource changed since it was read. Reload and try again.");
+
+    public static IResult ConflictWithCurrent(
+        HttpContext context,
+        string detail,
+        object current) =>
+        WithCurrent(
+            context,
+            StatusCodes.Status409Conflict,
+            "operations.conflict",
+            "Conflict",
+            detail,
+            current);
+
+    public static IResult PreconditionFailedWithCurrent(
+        HttpContext context,
+        object current) =>
+        WithCurrent(
+            context,
+            StatusCodes.Status412PreconditionFailed,
+            "operations.precondition-failed",
+            "Precondition failed",
+            "The resource changed since it was read. Reload and try again.",
+            current);
+
+    private static IResult WithCurrent(
+        HttpContext context,
+        int status,
+        string code,
+        string title,
+        string detail,
+        object current)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+        var type = "https://storyforge.local/problems/"
+            + code.Replace('.', '-').Replace('_', '-');
+        return Results.Json(
+            new OperationsProblemWithCurrentDetails(
+                type,
+                title,
+                status,
+                code,
+                detail,
+                HostTraceContext.Current ?? context.TraceIdentifier,
+                current),
+            Json,
+            "application/problem+json; charset=utf-8",
+            status);
+    }
 
     public static IResult Validation(HttpContext context, string detail) =>
         BadRequest(context, "operations.validation", detail);
