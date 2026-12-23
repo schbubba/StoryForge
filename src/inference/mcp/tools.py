@@ -93,8 +93,7 @@ def _write_annotations(
     )
 
 
-def build_tool_definitions() -> list[Tool]:
-    """Build the deterministic read/write tool catalog."""
+def _workflow_tools() -> list[Tool]:
     return [
         Tool(
             name="list_workflows",
@@ -124,6 +123,11 @@ def build_tool_definitions() -> list[Tool]:
                 openWorldHint=False,
             ),
         ),
+    ]
+
+
+def _project_tools() -> list[Tool]:
+    return [
         Tool(
             name="list_projects",
             description="List StoryForge projects visible to the caller.",
@@ -158,6 +162,11 @@ def build_tool_definitions() -> list[Tool]:
                 openWorldHint=False,
             ),
         ),
+    ]
+
+
+def _run_tools() -> list[Tool]:
+    return [
         Tool(
             name="list_runs",
             description="List workflow runs, optionally filtered.",
@@ -254,6 +263,11 @@ def build_tool_definitions() -> list[Tool]:
                 openWorldHint=False,
             ),
         ),
+    ]
+
+
+def _artifact_tools() -> list[Tool]:
+    return [
         Tool(
             name="list_run_artifacts",
             description="List artifact metadata for a run's project.",
@@ -290,6 +304,11 @@ def build_tool_definitions() -> list[Tool]:
                 openWorldHint=False,
             ),
         ),
+    ]
+
+
+def _operations_read_tools() -> list[Tool]:
+    return [
         Tool(
             name="list_operations",
             description="List operations in the active organization, optionally filtered.",
@@ -347,6 +366,11 @@ def build_tool_definitions() -> list[Tool]:
             ),
             annotations=_read_annotations(),
         ),
+    ]
+
+
+def _queue_tools() -> list[Tool]:
+    return [
         Tool(
             name="list_queues",
             description="List queues in the active organization.",
@@ -376,6 +400,11 @@ def build_tool_definitions() -> list[Tool]:
             inputSchema=_object_schema({}),
             annotations=_read_annotations(),
         ),
+    ]
+
+
+def _event_resource_tools() -> list[Tool]:
+    return [
         Tool(
             name="get_resource_availability",
             description="Get computed availability for one resource in a bounded time range.",
@@ -413,6 +442,11 @@ def build_tool_definitions() -> list[Tool]:
             ),
             annotations=_read_annotations(),
         ),
+    ]
+
+
+def _operations_write_tools() -> list[Tool]:
+    return [
         Tool(
             name="create_work_item",
             description=(
@@ -494,4 +528,18 @@ def build_tool_definitions() -> list[Tool]:
             ),
             annotations=_write_annotations(),
         ),
+    ]
+
+
+def build_tool_definitions() -> list[Tool]:
+    """Build the deterministic read/write tool catalog."""
+    return [
+        *_workflow_tools(),
+        *_project_tools(),
+        *_run_tools(),
+        *_artifact_tools(),
+        *_operations_read_tools(),
+        *_queue_tools(),
+        *_event_resource_tools(),
+        *_operations_write_tools(),
     ]

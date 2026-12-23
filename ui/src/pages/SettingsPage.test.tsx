@@ -96,6 +96,25 @@ function settingsFetch(
     if (url === '/api/settings/backups') {
       return Promise.resolve(reply({ backups: [] }));
     }
+    if (url === '/api/settings/full-instance-backups') {
+      return Promise.resolve(
+        reply({
+          status: {
+            scheduleEnabled: false,
+            intervalHours: 24,
+            retentionCount: 7,
+            lastAttemptAt: null,
+            lastSuccessAt: null,
+            lastFailureAt: null,
+            lastBackupId: null,
+            lastSizeBytes: null,
+            lastError: null,
+            nextScheduledAt: null,
+          },
+          backups: [],
+        }),
+      );
+    }
     if (url === '/api/auth/tokens') {
       return Promise.resolve(reply([]));
     }
@@ -637,7 +656,8 @@ describe('SettingsPage', () => {
         ['Connections', 'connections-heading'],
         ['Preferences', 'preferences-heading'],
         ['TLS and certificates', 'host-tls-heading'],
-        ['Backups', 'host-backups-heading'],
+        ['Partial host backups', 'host-backups-heading'],
+        ['Full-instance backups', 'full-instance-backups-heading'],
         ['Diagnostics', 'host-diagnostics-heading'],
         ['Errors and warnings', 'diagnostics-occurrences-heading'],
         ['Change password', 'settings-password'],

@@ -699,6 +699,7 @@ public sealed class NetworkSecurityTests
             "/api/settings",
             "/api/settings/tls",
             "/api/settings/backups",
+            "/api/settings/full-instance-backups",
             "/api/settings/models",
             "/api/diagnostics/occurrences",
         };

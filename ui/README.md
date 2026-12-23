@@ -271,7 +271,9 @@ back to `index.html`. An unmatched `/api` path stays a 404.
   create/edit, enable/disable, credential set/rotate/remove and verify;
   preferences for safe keys only (`locale`, `timezone`, `theme`, default
   provider/model/reviewer); TLS status with certificate generate, PEM import and
-  CA download; host backup list/create; diagnostics bundle create/download;
+  CA download; partial host backup list/create; read-only full-instance backup
+  schedule/status/archive list with restore-is-CLI-only help; diagnostics bundle
+  create/download;
   queryable errors and warnings with filters, fingerprint groups and run/step
   links; password change; API token list/create with one-time reveal, dismissal
   and confirmed revoke; devices with confirmed revoke and pairing; application

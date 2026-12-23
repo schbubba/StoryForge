@@ -64,11 +64,13 @@ export function HostBackupsPanel() {
   return (
     <section className="card" aria-labelledby="host-backups-heading">
       <h2 id="host-backups-heading" tabIndex={-1}>
-        Backups
+        Partial host backups
       </h2>
       <p className="muted small">
-        Host backups include the databases, host settings, project files,
-        workflow packages, and builder drafts. They are stored on the host.
+        These partial host backups include the databases, host settings,
+        project files, workflow packages, and builder drafts. They omit
+        inference, audit and rate-limit databases, certificates, logs and vault
+        files. They are stored on the host and are not full-instance backups.
       </p>
       {!canRead && (
         <p className="muted small">

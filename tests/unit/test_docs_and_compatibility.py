@@ -147,7 +147,11 @@ def test_compatibility_policy_matches_package_and_storage_versions() -> None:
     assert f"`config_version` `{config_match.group(1)}`" in compat
     assert f"`user_version` `{RUNTIME_DATABASE_SCHEMA_VERSION}`" in compat
 
-    operations = _read("dotnet/src/StoryForge.Operations/OperationsStore.cs")
+    operations = (
+        _read("dotnet/src/StoryForge.Operations/OperationsStore.cs")
+        + "\n"
+        + _read("dotnet/src/StoryForge.Operations/OperationsStore.Schema.cs")
+    )
     migrations = [int(version) for version in re.findall(r"new\(\s+(\d+),\s*\n\s+\"", operations)]
     assert migrations == list(range(1, 15))
     assert f"through version `{migrations[-1]}`" in compat

@@ -7,7 +7,6 @@ import {
 } from '../../api/client';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import {
-  BusyButton,
   EmptyState,
   ErrorNotice,
   LoadingState,
@@ -16,10 +15,10 @@ import {
   messageError,
   type ErrorState,
 } from '../../components/Feedback';
-import { when } from '../../lib/format';
 import { permissionRequiredText } from '../../lib/permissions';
+import { AgentCreateForm } from './AgentCreateForm';
+import { AgentDetails } from './AgentDetails';
 import { OneTimeTokenPanel } from './OneTimeTokenPanel';
-import { RoleSelector } from './RoleSelector';
 
 type IssuedToken = {
   agentName: string;
@@ -427,243 +426,41 @@ export function AgentsCard({
               )}
 
               {selectedAgent !== null && (
-                <div className="agent-details">
-                  <h3>Agent details</h3>
-                  <dl className="facts">
-                    <dt>Agent ID</dt>
-                    <dd>
-                      <code>{selectedAgent.agentId}</code>
-                    </dd>
-                    <dt>Status</dt>
-                    <dd>{selectedAgent.status}</dd>
-                    <dt>Description</dt>
-                    <dd>{selectedAgent.description || '—'}</dd>
-                    <dt>Service identity</dt>
-                    <dd>
-                      <code>{selectedAgent.serviceIdentityId}</code>
-                    </dd>
-                    <dt>Organization roles</dt>
-                    <dd>
-                      {selectedAgent.organizationRoles.length > 0
-                        ? selectedAgent.organizationRoles.join(', ')
-                        : 'None'}
-                    </dd>
-                    <dt>Project roles</dt>
-                    <dd>
-                      {selectedAgent.projectRoles.length > 0 ? (
-                        <ul className="list">
-                          {selectedAgent.projectRoles.map((projectRole) => (
-                            <li key={projectRole.projectId}>
-                              <code>{projectRole.projectId}</code>:{' '}
-                              {projectRole.roles.join(', ')}
-                            </li>
-                          ))}
-                        </ul>
-                      ) : (
-                        'None'
-                      )}
-                    </dd>
-                    <dt>Current revision</dt>
-                    <dd>{selectedAgent.currentInstructionRevision}</dd>
-                    <dt>Instructions SHA-256</dt>
-                    <dd>
-                      <code>{selectedAgent.instructionsSha256}</code>
-                    </dd>
-                    <dt>Created</dt>
-                    <dd>{when(selectedAgent.createdAt)}</dd>
-                    <dt>Updated</dt>
-                    <dd>{when(selectedAgent.updatedAt)}</dd>
-                  </dl>
-
-                  <h4>Current instructions</h4>
-                  <pre className="agent-instructions">
-                    {selectedAgent.instructions}
-                  </pre>
-
-                  <h4>Token scopes and metadata</h4>
-                  {selectedAgent.tokens.length === 0 ? (
-                    <p className="muted">No tokens issued.</p>
-                  ) : (
-                    <ul className="list" aria-label="Agent tokens">
-                      {selectedAgent.tokens.map((token) => (
-                        <li key={token.tokenId} className="list-item">
-                          <div>
-                            <strong>{token.name}</strong>
-                            <p className="muted">
-                              Prefix <code>{token.prefix}</code> — scopes{' '}
-                              {token.scopes.join(', ')}
-                            </p>
-                            <p className="muted small">
-                              Created {when(token.createdAt)} ·{' '}
-                              {token.expiresAt
-                                ? `Expires ${when(token.expiresAt)}`
-                                : 'Never expires'}{' '}
-                              ·{' '}
-                              {token.lastUsedAt
-                                ? `Last used ${when(token.lastUsedAt)}`
-                                : 'Never used'}{' '}
-                              ·{' '}
-                              {token.revokedAt
-                                ? `Revoked ${when(token.revokedAt)}`
-                                : 'Active'}
-                            </p>
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-
-                  {canManage && selectedAgent.status !== 'revoked' && (
-                    <form noValidate onSubmit={saveAgent}>
-                      <h4>Update agent</h4>
-                      <label className="field">
-                        <span>Agent name</span>
-                        <input
-                          required
-                          maxLength={120}
-                          value={editName}
-                          onChange={(event) => setEditName(event.target.value)}
-                        />
-                      </label>
-                      <label className="field">
-                        <span>Agent description</span>
-                        <textarea
-                          rows={2}
-                          maxLength={500}
-                          value={editDescription}
-                          onChange={(event) =>
-                            setEditDescription(event.target.value)
-                          }
-                        />
-                      </label>
-                      <label className="field">
-                        <span>Agent instructions</span>
-                        <textarea
-                          rows={6}
-                          value={editInstructions}
-                          onChange={(event) =>
-                            setEditInstructions(event.target.value)
-                          }
-                        />
-                      </label>
-                      <RoleSelector
-                        legend="Agent organization roles"
-                        roles={editRoles}
-                        onChange={setEditRoles}
-                      />
-                      <BusyButton
-                        type="submit"
-                        className="primary"
-                        busy={busy === `update:${selectedAgent.agentId}`}
-                        busyLabel="Saving…"
-                      >
-                        Save agent
-                      </BusyButton>
-                    </form>
-                  )}
-
-                  {canManage && (
-                    <div className="actions">
-                      {selectedAgent.status === 'active' && (
-                        <BusyButton
-                          busy={busy === `rotate:${selectedAgent.agentId}`}
-                          busyLabel="Rotating…"
-                          onClick={() => rotateToken(selectedAgent)}
-                        >
-                          Rotate token
-                        </BusyButton>
-                      )}
-                      {selectedAgent.status === 'active' && (
-                        <BusyButton
-                          busy={busy === `disable:${selectedAgent.agentId}`}
-                          busyLabel="Disabling…"
-                          onClick={() =>
-                            changeStatus(selectedAgent, 'disable')
-                          }
-                        >
-                          Disable agent
-                        </BusyButton>
-                      )}
-                      {selectedAgent.status === 'disabled' && (
-                        <BusyButton
-                          busy={busy === `enable:${selectedAgent.agentId}`}
-                          busyLabel="Enabling…"
-                          onClick={() => changeStatus(selectedAgent, 'enable')}
-                        >
-                          Enable agent
-                        </BusyButton>
-                      )}
-                      {selectedAgent.status !== 'revoked' && (
-                        <BusyButton
-                          className="danger"
-                          busy={busy === `revoke:${selectedAgent.agentId}`}
-                          busyLabel="Revoking…"
-                          onClick={() => setRevokeTarget(selectedAgent)}
-                        >
-                          Revoke agent
-                        </BusyButton>
-                      )}
-                    </div>
-                  )}
-                  {!canManage && (
-                    <PermissionDenied>
-                      {permissionRequiredText(
-                        'Managing agents',
-                        'organization.agents.manage',
-                        organization.permissions,
-                      ) ?? 'You cannot manage the agents of this organization.'}
-                    </PermissionDenied>
-                  )}
-                </div>
+                <AgentDetails
+                  selectedAgent={selectedAgent}
+                  organization={organization}
+                  canManage={canManage}
+                  busy={busy}
+                  editName={editName}
+                  editDescription={editDescription}
+                  editInstructions={editInstructions}
+                  editRoles={editRoles}
+                  onEditNameChange={setEditName}
+                  onEditDescriptionChange={setEditDescription}
+                  onEditInstructionsChange={setEditInstructions}
+                  onEditRolesChange={setEditRoles}
+                  onSave={saveAgent}
+                  onRotateToken={rotateToken}
+                  onChangeStatus={changeStatus}
+                  onRevoke={setRevokeTarget}
+                />
               )}
             </>
           )}
 
           {canManage && (
-            <form noValidate onSubmit={createAgent}>
-              <h3>Create agent</h3>
-              <label className="field">
-                <span>New agent name</span>
-                <input
-                  required
-                  maxLength={120}
-                  value={createName}
-                  onChange={(event) => setCreateName(event.target.value)}
-                />
-              </label>
-              <label className="field">
-                <span>New agent description</span>
-                <textarea
-                  rows={2}
-                  maxLength={500}
-                  value={createDescription}
-                  onChange={(event) => setCreateDescription(event.target.value)}
-                />
-              </label>
-              <label className="field">
-                <span>New agent instructions</span>
-                <textarea
-                  rows={6}
-                  value={createInstructions}
-                  onChange={(event) =>
-                    setCreateInstructions(event.target.value)
-                  }
-                />
-              </label>
-              <RoleSelector
-                legend="New agent organization roles"
-                roles={createRoles}
-                onChange={setCreateRoles}
-              />
-              <BusyButton
-                type="submit"
-                className="primary"
-                busy={busy === 'create'}
-                busyLabel="Creating…"
-              >
-                Create agent
-              </BusyButton>
-            </form>
+            <AgentCreateForm
+              createName={createName}
+              createDescription={createDescription}
+              createInstructions={createInstructions}
+              createRoles={createRoles}
+              busy={busy}
+              onCreateNameChange={setCreateName}
+              onCreateDescriptionChange={setCreateDescription}
+              onCreateInstructionsChange={setCreateInstructions}
+              onCreateRolesChange={setCreateRoles}
+              onSubmit={createAgent}
+            />
           )}
 
           <ConfirmDialog

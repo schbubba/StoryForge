@@ -11,6 +11,11 @@ public sealed record FullBackupEntryDto(
 public sealed record FullBackupListDto(
     IReadOnlyList<FullBackupEntryDto> Backups);
 
+/// <summary>Read-only overview of full-instance backup schedule, status and archives.</summary>
+public sealed record FullInstanceBackupOverviewDto(
+    FullBackupStatusDto Status,
+    IReadOnlyList<FullBackupEntryDto> Backups);
+
 /// <summary>
 /// Sanitized full-instance backup status. It never carries a passphrase, key
 /// material or an absolute path.

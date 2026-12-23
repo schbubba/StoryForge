@@ -252,8 +252,8 @@ and keeps project and run data. See the
 The following planned work is not complete; do not rely on it yet:
 
 - Full-instance backup scheduling and retention are configured through host
-  configuration/environment variables, not the UI. Settings > Backups remains a
-  partial on-demand host backup. See
+  configuration/environment variables, not the UI. Settings > Partial host
+  backups remains a partial on-demand host backup. See
   [Full-instance backup and restore](install-and-upgrade.md#full-instance-backup-and-restore).
 - Release signing hooks and a manual verified update-check CLI exist, but there
   is no production code-signing certificate, no background update check and no

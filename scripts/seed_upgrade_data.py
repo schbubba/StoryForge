@@ -1,7 +1,9 @@
 """Seed, verify and probe a host for the upgrade/rollback acceptance test.
 
 The helper uses only the standard library and talks to the real host HTTP API
-in LocalOwner mode. It never prints passwords, tokens or absolute host paths.
+in LocalOwner mode. It seeds non-secret connection metadata and a project
+connection grant, and verifies them after each upgrade or rollback transition.
+It never prints passwords, tokens or absolute host paths.
 It also serves a tiny loopback runtime health stub so the acceptance scripts do
 not need a model provider or the Python inference runtime. The stub is only a
 health responder: a run queued by the seeding step may fail after it starts,
@@ -33,6 +35,12 @@ from typing import Any
 
 SEED_PASSWORD = "Upgrade acceptance password 2026"
 OPERATION_TYPE_KEY = "upgrade_check"
+CONNECTION_SERVICE_KIND = "inference:openai"
+CONNECTION_PUBLIC_CONFIG = {
+    "organization": "upgrade-acceptance",
+    "service_tier": "flex",
+}
+CONNECTION_GRANT_OPERATIONS = ["chat"]
 MISMATCH_CONTRACT = "9.9.9"
 
 
@@ -101,73 +109,7 @@ def safe_marker() -> str:
     return f"{stamp}-{suffix}-{os.getpid()}"
 
 
-def seed(api: Api, marker: str, state_file: Path) -> None:
-    org_name = f"Upgrade acceptance org {marker}"
-    project_name = f"Upgrade project {marker}"
-    operation_title = f"Upgrade operation {marker}"
-    draft_name = f"Upgrade draft {marker}"
-    login_name = f"upgrade-{marker}"
-    display_name = f"Upgrade member {marker}"
-
-    _, info = api.request("GET", "/api/info")
-    if not isinstance(info, dict) or not info.get("version"):
-        raise ProbeFailure("host /api/info did not report a version")
-
-    _, organization = api.request(
-        "POST",
-        "/api/organizations",
-        {"name": org_name, "description": "Upgrade and rollback acceptance data."},
-    )
-    organization_id = require_key(organization, "organizationId")
-
-    api.request(
-        "PUT",
-        "/api/organizations/active",
-        {"organizationId": organization_id},
-    )
-    _, member = api.request(
-        "POST",
-        f"/api/organizations/{organization_id}/users",
-        {
-            "displayName": display_name,
-            "loginName": login_name,
-            "password": SEED_PASSWORD,
-            "roles": ["viewer"],
-        },
-    )
-    user_id = require_key(member, "userId")
-
-    _, project = api.request(
-        "POST",
-        "/api/projects",
-        {
-            "name": project_name,
-            "description": "Project seeded before an upgrade.",
-            "organizationId": organization_id,
-        },
-    )
-    project_id = require_key(project, "projectId")
-
-    _, draft = api.request(
-        "POST",
-        "/api/workflow-builder/drafts",
-        {"template": "text-generation"},
-    )
-    draft_id = require_key(draft, "draftId")
-
-    _, run = api.request(
-        "POST",
-        "/api/runs",
-        {
-            "projectId": project_id,
-            "workflowId": "example-story",
-            "version": "1.0.0",
-            "inputs": {},
-            "requestKey": f"upgrade-{marker}",
-        },
-    )
-    run_id = require_key(run, "runId")
-
+def _seed_operation(api: Api, marker: str, operation_title: str) -> str:
     _, operation_type = api.request(
         "POST",
         "/api/operations/operation-types",
@@ -223,7 +165,104 @@ def seed(api: Api, marker: str, state_file: Path) -> None:
         headers={"Idempotency-Key": f"seed-operation-{marker}"},
         expected=(201,),
     )
-    operation_id = require_key(operation, "operationId")
+    return str(require_key(operation, "operationId"))
+
+
+def _seed_connection(
+    api: Api, marker: str, project_id: str
+) -> tuple[str, str, str, str]:
+    connection_label = f"Upgrade connection {marker}"
+    connection_account_label = f"upgrade-{marker}"
+    _, connection = api.request(
+        "POST",
+        "/api/connections",
+        {
+            "serviceKind": CONNECTION_SERVICE_KIND,
+            "label": connection_label,
+            "accountLabel": connection_account_label,
+            "publicConfig": CONNECTION_PUBLIC_CONFIG,
+        },
+        expected=(201,),
+    )
+    connection_id = require_key(connection, "connectionId")
+    if not isinstance(connection, dict) or (
+        connection.get("serviceKind") != CONNECTION_SERVICE_KIND
+        or connection.get("label") != connection_label
+        or connection.get("accountLabel") != connection_account_label
+        or connection.get("status") != "active"
+    ):
+        raise ProbeFailure("the created connection metadata does not match the seed request")
+    _, grant = api.request(
+        "PUT",
+        f"/api/projects/{project_id}/connections/{connection_id}",
+        {"operations": CONNECTION_GRANT_OPERATIONS, "default": True},
+        expected=(200,),
+    )
+    grant_id = require_key(grant, "grantId")
+    return connection_id, connection_label, connection_account_label, grant_id
+
+
+def seed(api: Api, marker: str, state_file: Path) -> None:
+    org_name = f"Upgrade acceptance org {marker}"
+    project_name = f"Upgrade project {marker}"
+    operation_title = f"Upgrade operation {marker}"
+    draft_name = f"Upgrade draft {marker}"
+    login_name = f"upgrade-{marker}"
+    display_name = f"Upgrade member {marker}"
+
+    _, info = api.request("GET", "/api/info")
+    if not isinstance(info, dict) or not info.get("version"):
+        raise ProbeFailure("host /api/info did not report a version")
+    _, organization = api.request(
+        "POST",
+        "/api/organizations",
+        {"name": org_name, "description": "Upgrade and rollback acceptance data."},
+    )
+    organization_id = require_key(organization, "organizationId")
+    api.request("PUT", "/api/organizations/active", {"organizationId": organization_id})
+    _, member = api.request(
+        "POST",
+        f"/api/organizations/{organization_id}/users",
+        {
+            "displayName": display_name,
+            "loginName": login_name,
+            "password": SEED_PASSWORD,
+            "roles": ["viewer"],
+        },
+    )
+    user_id = require_key(member, "userId")
+    _, project = api.request(
+        "POST",
+        "/api/projects",
+        {
+            "name": project_name,
+            "description": "Project seeded before an upgrade.",
+            "organizationId": organization_id,
+        },
+    )
+    project_id = require_key(project, "projectId")
+    _, draft = api.request(
+        "POST",
+        "/api/workflow-builder/drafts",
+        {"template": "text-generation"},
+    )
+    draft_id = require_key(draft, "draftId")
+    _, run = api.request(
+        "POST",
+        "/api/runs",
+        {
+            "projectId": project_id,
+            "workflowId": "example-story",
+            "version": "1.0.0",
+            "inputs": {},
+            "requestKey": f"upgrade-{marker}",
+        },
+    )
+    run_id = require_key(run, "runId")
+    operation_id = _seed_operation(api, marker, operation_title)
+    connection_id, connection_label, connection_account_label, grant_id = (
+        _seed_connection(api, marker, str(project_id))
+    )
 
     state = {
         "marker": marker,
@@ -239,21 +278,23 @@ def seed(api: Api, marker: str, state_file: Path) -> None:
         "operationId": operation_id,
         "operationTitle": operation_title,
         "operationTypeKey": OPERATION_TYPE_KEY,
+        "connectionId": connection_id,
+        "connectionServiceKind": CONNECTION_SERVICE_KIND,
+        "connectionLabel": connection_label,
+        "connectionAccountLabel": connection_account_label,
+        "connectionGrantId": grant_id,
+        "connectionGrantOperations": CONNECTION_GRANT_OPERATIONS,
     }
     state_file.parent.mkdir(parents=True, exist_ok=True)
     state_file.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
     print(
-        "seed: created organization, member role, project, draft, run and "
-        f"operations data ({len(state)} fields)"
+        "seed: created organization, member role, project, draft, run, "
+        f"operations data, connection metadata and project grant ({len(state)} fields)"
     )
 
 
-def verify(api: Api, state_file: Path) -> None:
-    if not state_file.is_file():
-        raise ProbeFailure("the acceptance state file does not exist")
-    state = json.loads(state_file.read_text(encoding="utf-8"))
+def _verify_organization_and_member(api: Api, state: dict[str, Any]) -> None:
     organization_id = state["organizationId"]
-
     _, organizations = api.request("GET", "/api/organizations")
     organization = next(
         (
@@ -265,7 +306,6 @@ def verify(api: Api, state_file: Path) -> None:
     )
     if organization is None or organization.get("name") != state["organizationName"]:
         raise ProbeFailure("the seeded organization is missing after the transition")
-
     _, members = api.request("GET", f"/api/organizations/{organization_id}/members")
     member = next(
         (
@@ -282,17 +322,21 @@ def verify(api: Api, state_file: Path) -> None:
     if "viewer" not in (member.get("roles") or []):
         raise ProbeFailure("the seeded organization member role is missing")
 
+
+def _verify_project_and_records(api: Api, state: dict[str, Any]) -> None:
     _, project = api.request("GET", f"/api/projects/{state['projectId']}")
     if not isinstance(project, dict) or project.get("name") != state["projectName"]:
         raise ProbeFailure("the seeded project is missing after the transition")
-
     _, run = api.request("GET", f"/api/runs/{state['runId']}")
     if not isinstance(run, dict) or run.get("runId") != state["runId"]:
         raise ProbeFailure("the seeded run is missing after the transition")
     if run.get("projectId") != state["projectId"]:
         raise ProbeFailure("the seeded run is linked to a different project")
-
-    api.request("PUT", "/api/organizations/active", {"organizationId": organization_id})
+    api.request(
+        "PUT",
+        "/api/organizations/active",
+        {"organizationId": state["organizationId"]},
+    )
     _, drafts = api.request("GET", "/api/workflow-builder/drafts")
     draft = next(
         (
@@ -304,12 +348,67 @@ def verify(api: Api, state_file: Path) -> None:
     )
     if draft is None:
         raise ProbeFailure("the seeded workflow-builder draft is missing after the transition")
-
     _, operation = api.request("GET", f"/api/operations/{state['operationId']}")
     if not isinstance(operation, dict) or operation.get("title") != state["operationTitle"]:
         raise ProbeFailure("the seeded operations record is missing after the transition")
 
-    print("verify: organization, role, project, run, draft and operations data survived")
+
+def _verify_connection_and_grant(api: Api, state: dict[str, Any]) -> None:
+    _, connections = api.request("GET", "/api/connections")
+    connection = next(
+        (
+            item
+            for item in connections.get("connections", [])
+            if isinstance(item, dict) and item.get("connectionId") == state["connectionId"]
+        ),
+        None,
+    )
+    if connection is None:
+        raise ProbeFailure("the seeded connection metadata is missing after the transition")
+    if connection.get("serviceKind") != state["connectionServiceKind"]:
+        raise ProbeFailure("the seeded connection service kind changed")
+    if connection.get("label") != state["connectionLabel"]:
+        raise ProbeFailure("the seeded connection label changed")
+    if connection.get("accountLabel") != state["connectionAccountLabel"]:
+        raise ProbeFailure("the seeded connection account label changed")
+    if connection.get("status") != "active":
+        raise ProbeFailure("the seeded connection is not active after the transition")
+    _, grants = api.request("GET", f"/api/projects/{state['projectId']}/connections")
+    grant = next(
+        (
+            item
+            for item in grants.get("grants", [])
+            if isinstance(item, dict) and item.get("connectionId") == state["connectionId"]
+        ),
+        None,
+    )
+    if grant is None:
+        raise ProbeFailure("the seeded project connection grant is missing after the transition")
+    if grant.get("grantId") != state["connectionGrantId"]:
+        raise ProbeFailure("the seeded project connection grant id changed")
+    if grant.get("serviceKind") != state["connectionServiceKind"]:
+        raise ProbeFailure("the seeded project connection grant service kind changed")
+    if grant.get("label") != state["connectionLabel"]:
+        raise ProbeFailure("the seeded project connection grant label changed")
+    if grant.get("connectionStatus") != "active":
+        raise ProbeFailure("the seeded project connection grant connection is not active")
+    if "chat" not in (grant.get("operations") or []):
+        raise ProbeFailure("the seeded project connection grant operations changed")
+    if grant.get("isDefault") is not True:
+        raise ProbeFailure("the seeded project connection grant is no longer the default")
+
+
+def verify(api: Api, state_file: Path) -> None:
+    if not state_file.is_file():
+        raise ProbeFailure("the acceptance state file does not exist")
+    state = json.loads(state_file.read_text(encoding="utf-8"))
+    _verify_organization_and_member(api, state)
+    _verify_project_and_records(api, state)
+    _verify_connection_and_grant(api, state)
+    print(
+        "verify: organization, role, project, run, draft, operations data "
+        "and connection metadata with project grant survived"
+    )
 
 
 def wait_host(api: Api, timeout: float) -> None:
@@ -374,12 +473,49 @@ def check_readiness(api: Api, expect: str, timeout: float) -> None:
     )
 
 
+def runtime_config_payload() -> dict[str, Any]:
+    """Minimal runtime config accepted by the host connection defaults sync."""
+    return {
+        "integrations": [
+            {
+                "definition_id": "openai",
+                "display_name": "OpenAI",
+                "enabled": True,
+                "accepts_api_key": True,
+                "api_key_set": False,
+                "public_config": [
+                    {"name": "organization", "type": "string", "allowed": None},
+                    {"name": "project", "type": "string", "allowed": None},
+                    {
+                        "name": "service_tier",
+                        "type": "string",
+                        "allowed": ["auto", "default", "flex", "priority"],
+                    },
+                ],
+            }
+        ],
+        "media_integrations": [],
+        "redacted_fields": [],
+        "restart_required": False,
+    }
+
+
 class RuntimeStubHandler(BaseHTTPRequestHandler):
     step_contract = "1.1.0"
 
+    def _send_json(self, status: int, payload: Any) -> None:
+        body = json.dumps(payload).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self) -> None:  # noqa: N802 - http.server API
-        if self.path.split("?", 1)[0] == "/v1/health":
-            payload = json.dumps(
+        path = self.path.split("?", 1)[0]
+        if path == "/v1/health":
+            self._send_json(
+                200,
                 {
                     "status": "ok",
                     "version": "1.0.0",
@@ -388,20 +524,31 @@ class RuntimeStubHandler(BaseHTTPRequestHandler):
                     "details": {
                         "workflow_step_contract_version": self.step_contract,
                     },
-                }
-            ).encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(payload)))
-            self.end_headers()
-            self.wfile.write(payload)
+                },
+            )
             return
-        body = b'{"error":"not found in the upgrade acceptance stub"}'
-        self.send_response(404)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        if path == "/v1/admin/config":
+            self._send_json(200, runtime_config_payload())
+            return
+        parts = path.strip("/").split("/")
+        if (
+            len(parts) == 5
+            and parts[:3] == ["v1", "admin", "connections"]
+            and parts[4] == "credential"
+        ):
+            self._send_json(
+                200,
+                {
+                    "api_key_set": False,
+                    "api_key_source": "unset",
+                    "warning": None,
+                    "restart_required": False,
+                },
+            )
+            return
+        self._send_json(
+            404, {"error": "not found in the upgrade acceptance stub"}
+        )
 
     def do_POST(self) -> None:  # noqa: N802 - http.server API
         self.do_GET()
@@ -410,7 +557,7 @@ class RuntimeStubHandler(BaseHTTPRequestHandler):
         return
 
 
-def serve_runtime_stub(port: int, step_contract: str, ready_file: Path | None) -> None:
+def create_runtime_stub_server(port: int, step_contract: str) -> ThreadingHTTPServer:
     handler = type(
         "BoundRuntimeStubHandler",
         (RuntimeStubHandler,),
@@ -418,9 +565,16 @@ def serve_runtime_stub(port: int, step_contract: str, ready_file: Path | None) -
     )
     server = ThreadingHTTPServer(("127.0.0.1", port), handler)
     server.daemon_threads = True
+    return server
+
+
+def serve_runtime_stub(port: int, step_contract: str, ready_file: Path | None) -> None:
+    server = create_runtime_stub_server(port, step_contract)
     if ready_file is not None:
         ready_file.parent.mkdir(parents=True, exist_ok=True)
-        ready_file.write_text(f"{port}\n{step_contract}\n", encoding="utf-8")
+        ready_file.write_text(
+            f"{server.server_address[1]}\n{step_contract}\n", encoding="utf-8"
+        )
     try:
         server.serve_forever(poll_interval=0.2)
     except KeyboardInterrupt:

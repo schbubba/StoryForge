@@ -5,12 +5,13 @@
 #   scripts/upgrade-rollback.sh --python-runtime <dir> [--port 5209] [--keep]
 #
 # Builds two real package versions (A and B), installs A with the packaged
-# installer, seeds representative organization, role, project, run, draft and
-# operations data through the real host API, upgrades to B, checks data,
-# readiness and legacy-workflow preservation, tests failed upgrades, rolls back
+# installer, seeds representative organization, role, project, run, draft,
+# operations data and connection metadata through the real host API, upgrades
+# to B, checks data, readiness and legacy-workflow preservation, tests failed
+# upgrades, rolls back
 # to A, checks data and startup again, and checks the host reports a runtime
 # step-contract mismatch as a clear degraded state. Uses loopback ports,
-# isolated temporary roots and a tiny health-only runtime stub. No model
+# isolated temporary roots and a tiny loopback runtime stub. No model
 # provider, inference runtime, secret or credential is needed.
 set -euo pipefail
 
