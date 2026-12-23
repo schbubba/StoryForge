@@ -1247,6 +1247,391 @@ public sealed class OperationsApiTests
         }
     }
 
+    [Fact]
+    public async Task Host_operations_api_supports_resources_availability_reservations_and_audit()
+    {
+        using var data = new TempDirectory();
+        await using var server = await StartLocalAsync(data.Path);
+        using var client = server.CreateClient();
+
+        string resourceTypeId;
+        string resourceTypeEtag;
+        var resourceTypeBody = new
+        {
+            key = "room",
+            name = "Room",
+            capacityShape = "calendar_time",
+            maxCapacity = 1,
+            defaultCapacity = 1,
+            allowSameOperationOverlap = false,
+            defaultSetupBufferSeconds = 0,
+            defaultTeardownBufferSeconds = 0,
+            defaultMinGapSeconds = 0,
+        };
+        using (var created = await SendAsync(client, HttpMethod.Post,
+                   "/api/operations/resource-types", resourceTypeBody, idempotencyKey: "rt-1"))
+        {
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+            resourceTypeEtag = created.Headers.ETag?.Tag ?? string.Empty;
+            Assert.False(string.IsNullOrWhiteSpace(resourceTypeEtag));
+            using var body = JsonDocument.Parse(await created.Content.ReadAsStringAsync());
+            resourceTypeId = body.RootElement.GetProperty("resourceTypeId").GetString()!;
+        }
+
+        using (var replay = await SendAsync(client, HttpMethod.Post,
+                   "/api/operations/resource-types", resourceTypeBody, idempotencyKey: "rt-1"))
+        {
+            Assert.Equal(HttpStatusCode.Created, replay.StatusCode);
+            Assert.True(replay.Headers.TryGetValues("Idempotency-Replayed", out var values));
+            Assert.Equal("true", values!.Single());
+        }
+
+        using (var listTypes = await client.GetAsync("/api/operations/resource-types"))
+        {
+            Assert.Equal(HttpStatusCode.OK, listTypes.StatusCode);
+            using var body = JsonDocument.Parse(await listTypes.Content.ReadAsStringAsync());
+            Assert.Equal(1, body.RootElement.GetProperty("items").GetArrayLength());
+        }
+
+        string resourceId;
+        var resourceEtagHolder = new List<string>();
+        using (var created = await SendAsync(client, HttpMethod.Post,
+                   "/api/operations/resources", new
+                   {
+                       resourceTypeId,
+                       name = "Room A",
+                       timeZone = "UTC",
+                       status = "active",
+                       capacity = 1,
+                   }, idempotencyKey: "res-1"))
+        {
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+            var etag = created.Headers.ETag?.Tag ?? string.Empty;
+            Assert.False(string.IsNullOrWhiteSpace(etag));
+            resourceEtagHolder.Add(etag);
+            using var body = JsonDocument.Parse(await created.Content.ReadAsStringAsync());
+            resourceId = body.RootElement.GetProperty("resourceId").GetString()!;
+        }
+
+        using (var listResources = await client.GetAsync("/api/operations/resources?status=active"))
+        {
+            Assert.Equal(HttpStatusCode.OK, listResources.StatusCode);
+            using var body = JsonDocument.Parse(await listResources.Content.ReadAsStringAsync());
+            Assert.Equal(1, body.RootElement.GetProperty("items").GetArrayLength());
+        }
+
+        using (var stalePatch = await SendAsync(client, HttpMethod.Patch,
+                   $"/api/operations/resources/{resourceId}", new { description = "Stale" },
+                   idempotencyKey: "res-patch-stale", ifMatch: "\"stale\""))
+        {
+            Assert.Equal(HttpStatusCode.PreconditionFailed, stalePatch.StatusCode);
+        }
+
+        using (var patch = await SendAsync(client, HttpMethod.Patch,
+                   $"/api/operations/resources/{resourceId}", new { description = "Room A description" },
+                   idempotencyKey: "res-patch-1", ifMatch: resourceEtagHolder[0]))
+        {
+            Assert.Equal(HttpStatusCode.OK, patch.StatusCode);
+            resourceEtagHolder[0] = patch.Headers.ETag?.Tag ?? string.Empty;
+            using var body = JsonDocument.Parse(await patch.Content.ReadAsStringAsync());
+            Assert.Equal("Room A description", body.RootElement.GetProperty("description").GetString());
+            Assert.Equal(2, body.RootElement.GetProperty("version").GetInt32());
+        }
+
+        var start = "2027-01-05T10:00:00Z";
+        var end = "2027-01-05T11:00:00Z";
+        string reservationSetId;
+        string reservationItemId;
+        string reservationEtag;
+        using (var hold = await SendAsync(client, HttpMethod.Post,
+                   "/api/operations/reservations", new
+                   {
+                       resourceId,
+                       startAt = start,
+                       endAt = end,
+                       holdMinutes = 15,
+                   }, idempotencyKey: "rsv-1"))
+        {
+            Assert.Equal(HttpStatusCode.Created, hold.StatusCode);
+            reservationEtag = hold.Headers.ETag?.Tag ?? string.Empty;
+            Assert.False(string.IsNullOrWhiteSpace(reservationEtag));
+            using var body = JsonDocument.Parse(await hold.Content.ReadAsStringAsync());
+            reservationSetId = body.RootElement.GetProperty("reservationSetId").GetString()!;
+            Assert.StartsWith("rset_", reservationSetId);
+            Assert.Equal("held", body.RootElement.GetProperty("status").GetString());
+            reservationItemId = body.RootElement.GetProperty("items")[0]
+                .GetProperty("reservationId").GetString()!;
+            Assert.StartsWith("rsv_", reservationItemId);
+        }
+
+        using (var replayHold = await SendAsync(client, HttpMethod.Post,
+                   "/api/operations/reservations", new
+                   {
+                       resourceId,
+                       startAt = start,
+                       endAt = end,
+                       holdMinutes = 15,
+                   }, idempotencyKey: "rsv-1"))
+        {
+            Assert.Equal(HttpStatusCode.Created, replayHold.StatusCode);
+            Assert.True(replayHold.Headers.TryGetValues("Idempotency-Replayed", out var values));
+            Assert.Equal("true", values!.Single());
+        }
+
+        using (var conflict = await SendAsync(client, HttpMethod.Post,
+                   "/api/operations/reservations", new
+                   {
+                       resourceId,
+                       startAt = start,
+                       endAt = end,
+                       holdMinutes = 15,
+                   }, idempotencyKey: "rsv-2"))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
+            Assert.Equal("application/problem+json", conflict.Content.Headers.ContentType?.MediaType);
+            using var body = JsonDocument.Parse(await conflict.Content.ReadAsStringAsync());
+            Assert.Equal("operations.reservation-conflict", body.RootElement.GetProperty("code").GetString());
+            Assert.Equal(resourceId, body.RootElement.GetProperty("failingResourceId").GetString());
+            Assert.Contains(
+                reservationItemId,
+                body.RootElement.GetProperty("competingReservationIds")
+                    .EnumerateArray().Select(item => item.GetString()!).ToArray());
+        }
+
+        using (var availability = await client.GetAsync(
+                   $"/api/operations/resources/{resourceId}/availability?from=2027-01-05T09:00:00Z&to=2027-01-05T12:00:00Z"))
+        {
+            Assert.Equal(HttpStatusCode.OK, availability.StatusCode);
+            using var body = JsonDocument.Parse(await availability.Content.ReadAsStringAsync());
+            Assert.Equal(resourceId, body.RootElement.GetProperty("resourceId").GetString());
+            Assert.Equal(1, body.RootElement.GetProperty("conflicts").GetArrayLength());
+            Assert.Equal(
+                reservationItemId,
+                body.RootElement.GetProperty("conflicts")[0].GetProperty("reservationId").GetString());
+        }
+
+        using (var alternatives = await client.GetAsync(
+                   $"/api/operations/resources/{resourceId}/alternatives?from={start}&to={end}&quantity=1&limit=2"))
+        {
+            Assert.Equal(HttpStatusCode.OK, alternatives.StatusCode);
+            using var body = JsonDocument.Parse(await alternatives.Content.ReadAsStringAsync());
+            var items = body.RootElement.GetProperty("alternatives");
+            Assert.True(items.GetArrayLength() >= 1);
+            Assert.Equal(resourceId, items[0].GetProperty("resourceId").GetString());
+            Assert.NotEqual(
+                DateTimeOffset.Parse(start, System.Globalization.CultureInfo.InvariantCulture),
+                DateTimeOffset.Parse(items[0].GetProperty("startAt").GetString()!, System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        string confirmedEtag;
+        using (var confirm = await SendAsync(client, HttpMethod.Post,
+                   $"/api/operations/reservations/{reservationSetId}/confirm", new { },
+                   idempotencyKey: "confirm-1", ifMatch: reservationEtag))
+        {
+            Assert.Equal(HttpStatusCode.OK, confirm.StatusCode);
+            confirmedEtag = confirm.Headers.ETag?.Tag ?? string.Empty;
+            using var body = JsonDocument.Parse(await confirm.Content.ReadAsStringAsync());
+            Assert.Equal("confirmed", body.RootElement.GetProperty("status").GetString());
+            Assert.True(
+                !body.RootElement.TryGetProperty("holdExpiresAt", out var hold)
+                || hold.ValueKind == JsonValueKind.Null);
+            Assert.Equal(2, body.RootElement.GetProperty("version").GetInt32());
+        }
+
+        using (var staleConfirm = await SendAsync(client, HttpMethod.Post,
+                   $"/api/operations/reservations/{reservationSetId}/confirm", new { },
+                   idempotencyKey: "confirm-stale", ifMatch: reservationEtag))
+        {
+            Assert.Equal(HttpStatusCode.PreconditionFailed, staleConfirm.StatusCode);
+        }
+
+        string movedEtag;
+        using (var move = await SendAsync(client, HttpMethod.Post,
+                   $"/api/operations/reservations/{reservationSetId}/move", new
+                   {
+                       startAt = "2027-01-05T12:00:00Z",
+                       endAt = "2027-01-05T13:00:00Z",
+                   }, idempotencyKey: "move-1", ifMatch: confirmedEtag))
+        {
+            Assert.Equal(HttpStatusCode.OK, move.StatusCode);
+            movedEtag = move.Headers.ETag?.Tag ?? string.Empty;
+            using var body = JsonDocument.Parse(await move.Content.ReadAsStringAsync());
+            Assert.Equal("confirmed", body.RootElement.GetProperty("status").GetString());
+            Assert.Equal(3, body.RootElement.GetProperty("version").GetInt32());
+            Assert.Equal(
+                new DateTimeOffset(2027, 1, 5, 12, 0, 0, TimeSpan.Zero),
+                DateTimeOffset.Parse(
+                    body.RootElement.GetProperty("items")[0].GetProperty("startAt").GetString()!,
+                    System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        using (var oldSlot = await SendAsync(client, HttpMethod.Post,
+                   "/api/operations/reservations", new
+                   {
+                       resourceId,
+                       startAt = start,
+                       endAt = end,
+                       holdMinutes = 15,
+                   }, idempotencyKey: "rsv-old-slot"))
+        {
+            Assert.Equal(HttpStatusCode.Created, oldSlot.StatusCode);
+        }
+
+        using (var newSlotConflict = await SendAsync(client, HttpMethod.Post,
+                   "/api/operations/reservations", new
+                   {
+                       resourceId,
+                       startAt = "2027-01-05T12:00:00Z",
+                       endAt = "2027-01-05T13:00:00Z",
+                       holdMinutes = 15,
+                   }, idempotencyKey: "rsv-new-slot"))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, newSlotConflict.StatusCode);
+            using var body = JsonDocument.Parse(await newSlotConflict.Content.ReadAsStringAsync());
+            Assert.Equal("operations.reservation-conflict", body.RootElement.GetProperty("code").GetString());
+        }
+
+        using (var cancel = await SendAsync(client, HttpMethod.Post,
+                   $"/api/operations/reservations/{reservationSetId}/cancel",
+                   new { reasonCode = "customer_request" },
+                   idempotencyKey: "cancel-1", ifMatch: movedEtag))
+        {
+            Assert.Equal(HttpStatusCode.OK, cancel.StatusCode);
+            using var body = JsonDocument.Parse(await cancel.Content.ReadAsStringAsync());
+            Assert.Equal("cancelled", body.RootElement.GetProperty("status").GetString());
+        }
+
+        string secondResourceId;
+        string secondResourceEtag;
+        using (var second = await SendAsync(client, HttpMethod.Post,
+                   "/api/operations/resources", new
+                   {
+                       resourceTypeId,
+                       name = "Room B",
+                       timeZone = "UTC",
+                       status = "active",
+                       capacity = 1,
+                   }, idempotencyKey: "res-2"))
+        {
+            Assert.Equal(HttpStatusCode.Created, second.StatusCode);
+            secondResourceEtag = second.Headers.ETag?.Tag ?? string.Empty;
+            using var body = JsonDocument.Parse(await second.Content.ReadAsStringAsync());
+            secondResourceId = body.RootElement.GetProperty("resourceId").GetString()!;
+        }
+
+        string expiringSetId;
+        using (var expiring = await SendAsync(client, HttpMethod.Post,
+                   "/api/operations/reservations", new
+                   {
+                       resourceId = secondResourceId,
+                       startAt = "2027-01-05T14:00:00Z",
+                       endAt = "2027-01-05T15:00:00Z",
+                       holdMinutes = 15,
+                   }, idempotencyKey: "rsv-expire"))
+        {
+            Assert.Equal(HttpStatusCode.Created, expiring.StatusCode);
+            using var body = JsonDocument.Parse(await expiring.Content.ReadAsStringAsync());
+            expiringSetId = body.RootElement.GetProperty("reservationSetId").GetString()!;
+        }
+
+        using (var connection = new SqliteConnection(
+                   $"Data Source={Path.Combine(data.Path, "operations.db")}"))
+        {
+            connection.Open();
+            using var expire = connection.CreateCommand();
+            expire.CommandText = """
+                UPDATE reservation_sets
+                SET hold_expires_at = '2000-01-01T00:00:00.0000000Z'
+                WHERE reservation_set_id = $set;
+                """;
+            expire.Parameters.AddWithValue("$set", expiringSetId);
+            Assert.Equal(1, expire.ExecuteNonQuery());
+        }
+
+        using (var expired = await client.GetAsync(
+                   $"/api/operations/reservations/{expiringSetId}"))
+        {
+            Assert.Equal(HttpStatusCode.OK, expired.StatusCode);
+            using var body = JsonDocument.Parse(await expired.Content.ReadAsStringAsync());
+            Assert.Equal("expired", body.RootElement.GetProperty("status").GetString());
+            Assert.Equal(2, body.RootElement.GetProperty("version").GetInt32());
+        }
+
+        using (var listReservations = await client.GetAsync(
+                   $"/api/operations/reservations?resourceId={secondResourceId}&status=expired"))
+        {
+            Assert.Equal(HttpStatusCode.OK, listReservations.StatusCode);
+            using var body = JsonDocument.Parse(await listReservations.Content.ReadAsStringAsync());
+            Assert.Equal(1, body.RootElement.GetProperty("items").GetArrayLength());
+        }
+
+        using (var deleteWithHistory = await SendAsync(client, HttpMethod.Delete,
+                   $"/api/operations/resources/{resourceId}", null,
+                   idempotencyKey: "res-delete-used", ifMatch: resourceEtagHolder[0]))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, deleteWithHistory.StatusCode);
+        }
+
+        using (var deleteTypeInUse = await SendAsync(client, HttpMethod.Delete,
+                   $"/api/operations/resource-types/{resourceTypeId}", null,
+                   idempotencyKey: "rt-delete-used", ifMatch: resourceTypeEtag))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, deleteTypeInUse.StatusCode);
+        }
+
+        using (var disposable = await SendAsync(client, HttpMethod.Post,
+                   "/api/operations/resources", new
+                   {
+                       resourceTypeId,
+                       name = "Room C",
+                       timeZone = "UTC",
+                       status = "active",
+                       capacity = 1,
+                   }, idempotencyKey: "res-3"))
+        {
+            Assert.Equal(HttpStatusCode.Created, disposable.StatusCode);
+            var disposableEtag = disposable.Headers.ETag?.Tag ?? string.Empty;
+            string disposableId;
+            using (var body = JsonDocument.Parse(await disposable.Content.ReadAsStringAsync()))
+            {
+                disposableId = body.RootElement.GetProperty("resourceId").GetString()!;
+            }
+
+            using (var delete = await SendAsync(client, HttpMethod.Delete,
+                       $"/api/operations/resources/{disposableId}", null,
+                       idempotencyKey: "res-delete-disposable", ifMatch: disposableEtag))
+            {
+                Assert.Equal(HttpStatusCode.OK, delete.StatusCode);
+            }
+
+            using (var missing = await client.GetAsync(
+                       $"/api/operations/resources/{disposableId}"))
+            {
+                Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+            }
+        }
+
+        using (var audit = await client.GetAsync("/api/audit/events?limit=200"))
+        {
+            Assert.Equal(HttpStatusCode.OK, audit.StatusCode);
+            using var body = JsonDocument.Parse(await audit.Content.ReadAsStringAsync());
+            var eventTypes = body.RootElement.GetProperty("items").EnumerateArray()
+                .Where(item => item.GetProperty("category").GetString() == "operations")
+                .Select(item => item.GetProperty("eventType").GetString()!)
+                .ToList();
+            foreach (var expected in new[]
+                     {
+                         "resource.changed",
+                         "reservation.created",
+                         "reservation.changed",
+                         "reservation.cancelled",
+                     })
+            {
+                Assert.Contains(expected, eventTypes);
+            }
+        }
+    }
+
     private static async Task SetupOwnerAsync(string data)
     {
         await using var local = await new WebCommand().StartAsync(new WebCommandOptions

@@ -27,7 +27,7 @@ public static class RuleNotificationValues
         Array.AsReadOnly(new[] { "low", "normal", "high", "urgent" });
 
     public static readonly IReadOnlyCollection<string> SubjectTypes =
-        Array.AsReadOnly(new[] { "operation", "work_item", "commitment", "run", "record" });
+        Array.AsReadOnly(new[] { "operation", "work_item", "commitment", "run", "record", "reservation" });
 
     public static bool IsValidSeverity(string? value) =>
         value is not null && Severities.Contains(value, StringComparer.Ordinal);
@@ -77,6 +77,7 @@ public static class RuleCatalogue
         "commitment.cancel",
         "event.emit",
         "workflow.run.request",
+        "reservation.request",
     ];
 
     public static readonly IReadOnlyList<string> TimeReferences =
@@ -324,6 +325,10 @@ public static class RuleDefinitionValidator
         "dependsOnWorkItemId", "dependsOnWorkItemIds", "criteriaKinds",
         "deciderUserId", "linkedRunIds", "artifactReferences", "artifactId",
         "memberCount", "recordTypeVersion",
+        "reservationId", "reservationIds", "reservationSetId", "resourceId",
+        "resourceIds", "quantity", "startAt", "endAt", "holdExpiresAt",
+        "failingResourceId", "competingReservationIds", "changeType",
+        "priorStatus", "newStatus", "resourceCount",
     };
 
     private static readonly IReadOnlyDictionary<string, RulePathType> FixedPaths =
@@ -369,6 +374,17 @@ public static class RuleDefinitionValidator
             ["record.typeVersion"] = RulePathType.Number,
             ["record.state"] = RulePathType.String,
             ["record.ownerUserId"] = RulePathType.String,
+            ["reservation.id"] = RulePathType.String,
+            ["reservation.setId"] = RulePathType.String,
+            ["reservation.resourceId"] = RulePathType.String,
+            ["reservation.status"] = RulePathType.String,
+            ["reservation.operationId"] = RulePathType.String,
+            ["reservation.commitmentId"] = RulePathType.String,
+            ["reservation.workItemId"] = RulePathType.String,
+            ["reservation.quantity"] = RulePathType.Number,
+            ["reservation.startAt"] = RulePathType.Timestamp,
+            ["reservation.endAt"] = RulePathType.Timestamp,
+            ["reservation.holdExpiresAt"] = RulePathType.Timestamp,
         };
 
     public static RuleDraft Normalize(
@@ -570,8 +586,7 @@ public static class RuleDefinitionValidator
             return FieldType(metadata.Type);
         }
 
-        if (clean.StartsWith("reservation.", StringComparison.Ordinal)
-            || clean.StartsWith("calendar.", StringComparison.Ordinal))
+        if (clean.StartsWith("calendar.", StringComparison.Ordinal))
         {
             error =
                 $"Path '{clean}' is not available until its later phase gate.";
@@ -1104,6 +1119,9 @@ public static class RuleDefinitionValidator
                 ["type", "subjectType", "subjectId", "conditionKey", "attentionType", "severity"]),
             "workflow.run.request" => (["projectId"], ["projectId"], ["workflowId", "workflowVersion"],
                 ["workflowId", "workflowVersion"]),
+            "reservation.request" => (["resourceId", "operationId", "commitmentId", "workItemId"],
+                ["resourceId"], ["startAt", "endAt", "quantity", "holdMinutes"],
+                ["startAt", "endAt"]),
             _ => throw Invalid($"Action kind '{kind}' is not supported."),
         };
 
@@ -1143,7 +1161,7 @@ public static class RuleDefinitionValidator
         foreach (var key in new[]
                  {
                      "operationId", "workItemId", "recordId", "commitmentId", "queueId",
-                     "projectId",
+                     "projectId", "resourceId",
                  })
         {
             Check(target, key, RulePathType.String, $"actions[{index}].target");
@@ -1162,6 +1180,10 @@ public static class RuleDefinitionValidator
         }
 
         Check(fields, "dueAt", RulePathType.Timestamp, $"actions[{index}].fields");
+        Check(fields, "startAt", RulePathType.Timestamp, $"actions[{index}].fields");
+        Check(fields, "endAt", RulePathType.Timestamp, $"actions[{index}].fields");
+        Check(fields, "quantity", RulePathType.Number, $"actions[{index}].fields");
+        Check(fields, "holdMinutes", RulePathType.Number, $"actions[{index}].fields");
     }
 
     private static void RequireLiteral(
@@ -1268,7 +1290,17 @@ public static class RuleDefinitionValidator
                     RequireLiteralToken(value, $"actions[{index}].fields.{key}", 64);
                     break;
                 case "dueAt":
+                case "startAt":
+                case "endAt":
                     RequireLiteralTimestamp(value, $"actions[{index}].fields.{key}");
+                    break;
+                case "quantity":
+                    RequireLiteralIntegerRange(
+                        value, $"actions[{index}].fields.{key}", 1, 100000);
+                    break;
+                case "holdMinutes":
+                    RequireLiteralIntegerRange(
+                        value, $"actions[{index}].fields.{key}", 1, 10080);
                     break;
                 case "timeZone":
                     var zone = LiteralString(value, $"actions[{index}].fields.{key}");
@@ -1491,6 +1523,22 @@ public static class RuleDefinitionValidator
         }
 
         RequireSafeLiteralString(text, label);
+    }
+
+    private static void RequireLiteralIntegerRange(
+        JsonElement value,
+        string label,
+        int minimum,
+        int maximum)
+    {
+        if (value.ValueKind != JsonValueKind.Number
+            || !value.TryGetInt32(out var number)
+            || number < minimum
+            || number > maximum)
+        {
+            throw Invalid(
+                $"{label} must be an integer between {minimum} and {maximum}.");
+        }
     }
 
     private static void RequireLiteralId(JsonElement value, string label)

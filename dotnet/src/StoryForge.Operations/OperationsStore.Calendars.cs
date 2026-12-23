@@ -388,6 +388,12 @@ public sealed partial class OperationsStore
             }
 
             EnsureExpectedUpdatedAt(current.UpdatedAt, expectedUpdatedAt);
+            if (ResourceReferencesCalendar(connection, transaction, organizationId, calendarId))
+            {
+                throw new OperationsConflictException(
+                    "The calendar is in use by a resource and cannot be deleted.");
+            }
+
             using (var command = connection.CreateCommand())
             {
                 command.Transaction = transaction;

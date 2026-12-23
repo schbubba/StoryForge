@@ -206,6 +206,7 @@ internal static class RuleAutomationPolicy
             or "commitment.fulfill" or "commitment.cancel"
             => RbacPermissions.OperationsWrite,
         "workflow.run.request" => RbacPermissions.WorkflowExecute,
+        "reservation.request" => RbacPermissions.OperationsReservationsWrite,
         _ => null,
     };
 
@@ -303,6 +304,7 @@ internal sealed class OperationsRuleRunner
     {
         cancellationToken.ThrowIfCancellationRequested();
         var now = DateTimeOffset.UtcNow;
+        _store.ExpireReservationHolds(now);
         _store.EnqueueEventRuleRuns(now);
         _store.RecoverExpiredRuleRuns(now);
         var claimed = _store.ClaimPendingRuleRuns(
@@ -338,6 +340,7 @@ internal sealed class OperationsRuleRunner
     {
         cancellationToken.ThrowIfCancellationRequested();
         var now = (nowOverride ?? DateTimeOffset.UtcNow).ToUniversalTime();
+        _store.ExpireReservationHolds(now);
         _store.EvaluateCommitmentRisk(now);
         var claimed = _store.ClaimDueTimeTriggers(
             _leaseOwner, now + _leaseDuration, now, 20);
@@ -688,6 +691,65 @@ internal sealed class OperationsRuleRunner
                 // The action batch is committed; the run remains succeeded and
                 // the failed mandatory audit write is retried by audit tooling.
             }
+
+            if (string.Equals(outcome.ActionKind, "reservation.request", StringComparison.Ordinal)
+                && string.Equals(outcome.Status, "succeeded", StringComparison.Ordinal)
+                && !string.IsNullOrWhiteSpace(outcome.TargetId))
+            {
+                RecordRuleReservationCreated(run, rule, outcome.TargetId!);
+            }
+        }
+    }
+
+    private void RecordRuleReservationCreated(
+        RuleRunRecord run,
+        RuleRecord rule,
+        string reservationSetId)
+    {
+        try
+        {
+            var set = _store.GetReservationSet(run.OrganizationId, reservationSetId);
+            if (set is null)
+            {
+                return;
+            }
+
+            var metadata = new Dictionary<string, object?>
+            {
+                ["reservationSetId"] = set.ReservationSetId,
+                ["status"] = set.Status,
+                ["resourceCount"] = set.Items.Count,
+                ["version"] = set.Version,
+            };
+            if (set.OperationId is not null)
+            {
+                metadata["operationId"] = set.OperationId;
+            }
+            if (set.CommitmentId is not null)
+            {
+                metadata["commitmentId"] = set.CommitmentId;
+            }
+            if (set.WorkItemId is not null)
+            {
+                metadata["workItemId"] = set.WorkItemId;
+            }
+
+            _audit.RecordMandatoryBackground(
+                new OperationsAuditEvent(
+                    OperationsAuditEvents.ReservationCreated,
+                    run.OrganizationId,
+                    "create",
+                    "reservation",
+                    set.ReservationSetId,
+                    metadata),
+                rule.AutomationIdentityId,
+                run.RuleRunId,
+                Delegation(run));
+        }
+        catch (Exception)
+        {
+            // The hold is committed; the failed mandatory audit write is
+            // retried by audit tooling.
         }
     }
 
@@ -1390,6 +1452,7 @@ internal sealed class OperationsRuleRunner
             or "commitment.fulfill" or "commitment.cancel" => "commitment",
         "workflow.run.request" => "outbox",
         "event.emit" => "event",
+        "reservation.request" => "reservation",
         _ => "rule",
     };
 
@@ -1400,6 +1463,7 @@ internal sealed class OperationsRuleRunner
         "work_item.create" => null,
         "operation.transition" => ResultString(target, "operationId"),
         "workflow.run.request" => null,
+        "reservation.request" => null,
         _ => ResultString(target, "workItemId")
             ?? ResultString(target, "recordId")
             ?? ResultString(target, "commitmentId")

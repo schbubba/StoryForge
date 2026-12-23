@@ -7706,6 +7706,1331 @@
         }
       }
     },
+    "/api/operations/resource-types": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "listResourceTypes",
+        "summary": "List organization resource types",
+        "responses": {
+          "200": {
+            "description": "Resource types.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceTypeListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Not permitted."
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "createResourceType",
+        "summary": "Create a resource type",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResourceTypeWriteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Resource type created.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceType"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request."
+          },
+          "403": {
+            "description": "Not permitted; requires operations.resources.manage."
+          },
+          "503": {
+            "description": "Audit store unavailable."
+          }
+        }
+      }
+    },
+    "/api/operations/resource-types/{resourceTypeId}": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "getResourceType",
+        "summary": "Read a resource type",
+        "parameters": [
+          {
+            "name": "resourceTypeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resource type.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceType"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found."
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "updateResourceType",
+        "summary": "Update a resource type",
+        "parameters": [
+          {
+            "name": "resourceTypeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResourceTypeWriteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Resource type updated.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceType"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request."
+          },
+          "403": {
+            "description": "Not permitted; requires operations.resources.manage."
+          },
+          "404": {
+            "description": "Not found."
+          },
+          "412": {
+            "description": "The If-Match value is stale."
+          },
+          "503": {
+            "description": "Audit store unavailable."
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "deleteResourceType",
+        "summary": "Delete a resource type",
+        "parameters": [
+          {
+            "name": "resourceTypeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resource type deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceTypeDeleteResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request."
+          },
+          "403": {
+            "description": "Not permitted; requires operations.resources.manage."
+          },
+          "404": {
+            "description": "Not found."
+          },
+          "409": {
+            "description": "The resource type is in use."
+          },
+          "412": {
+            "description": "The If-Match value is stale."
+          },
+          "503": {
+            "description": "Audit store unavailable."
+          }
+        }
+      }
+    },
+    "/api/operations/resources": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "listResources",
+        "summary": "List organization resources",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "disabled"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resources.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Not permitted."
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "createResource",
+        "summary": "Create a resource",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResourceWriteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Resource created.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Resource"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request."
+          },
+          "403": {
+            "description": "Not permitted; requires operations.resources.manage."
+          },
+          "404": {
+            "description": "Referenced resource type or calendar not found."
+          },
+          "503": {
+            "description": "Audit store unavailable."
+          }
+        }
+      }
+    },
+    "/api/operations/resources/{resourceId}": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "getResource",
+        "summary": "Read a resource",
+        "parameters": [
+          {
+            "name": "resourceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resource.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Resource"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found."
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "updateResource",
+        "summary": "Update a resource",
+        "parameters": [
+          {
+            "name": "resourceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResourceWriteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Resource updated.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Resource"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request."
+          },
+          "403": {
+            "description": "Not permitted; requires operations.resources.manage."
+          },
+          "404": {
+            "description": "Not found."
+          },
+          "409": {
+            "description": "The update conflicts with existing state."
+          },
+          "412": {
+            "description": "The If-Match value is stale."
+          },
+          "503": {
+            "description": "Audit store unavailable."
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "deleteResource",
+        "summary": "Delete a resource",
+        "parameters": [
+          {
+            "name": "resourceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resource deleted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceDeleteResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request."
+          },
+          "403": {
+            "description": "Not permitted; requires operations.resources.manage."
+          },
+          "404": {
+            "description": "Not found."
+          },
+          "409": {
+            "description": "The resource has reservation history."
+          },
+          "412": {
+            "description": "The If-Match value is stale."
+          },
+          "503": {
+            "description": "Audit store unavailable."
+          }
+        }
+      }
+    },
+    "/api/operations/resources/{resourceId}/availability": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "getResourceAvailability",
+        "summary": "Read resource availability over a range",
+        "parameters": [
+          {
+            "name": "resourceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "asOf",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resource availability.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceAvailability"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Not permitted."
+          },
+          "404": {
+            "description": "Resource not found."
+          }
+        }
+      }
+    },
+    "/api/operations/resources/{resourceId}/alternatives": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "getResourceAlternatives",
+        "summary": "Find alternative availability windows",
+        "parameters": [
+          {
+            "name": "resourceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "quantity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20,
+              "default": 5
+            }
+          },
+          {
+            "name": "asOf",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resource alternatives.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceAlternatives"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Not permitted."
+          },
+          "404": {
+            "description": "Resource not found."
+          }
+        }
+      }
+    },
+    "/api/operations/reservations": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "listReservations",
+        "summary": "List reservation sets",
+        "parameters": [
+          {
+            "name": "resourceId",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "asOf",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "held",
+                "confirmed",
+                "cancelled",
+                "fulfilled",
+                "no_show",
+                "expired"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reservation sets.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReservationListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request."
+          },
+          "401": {
+            "description": "Authentication required."
+          },
+          "403": {
+            "description": "Not permitted."
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "createReservation",
+        "summary": "Hold a reservation set",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReservationSetCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Reservation set held.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReservationSet"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request."
+          },
+          "403": {
+            "description": "Not permitted; requires operations.reservations.write."
+          },
+          "404": {
+            "description": "Linked operation, commitment, work item or resource not found."
+          },
+          "409": {
+            "description": "Reservation conflict.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReservationConflictProblem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Audit store unavailable."
+          }
+        }
+      }
+    },
+    "/api/operations/reservations/{reservationSetId}": {
+      "get": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "getReservation",
+        "summary": "Read a reservation set",
+        "parameters": [
+          {
+            "name": "reservationSetId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reservation set.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReservationSet"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found."
+          }
+        }
+      }
+    },
+    "/api/operations/reservations/{reservationSetId}/confirm": {
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "confirmReservation",
+        "summary": "Confirm a held reservation set",
+        "parameters": [
+          {
+            "name": "reservationSetId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reservation set confirmed.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReservationSet"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request."
+          },
+          "403": {
+            "description": "Not permitted; requires operations.reservations.write."
+          },
+          "404": {
+            "description": "Not found."
+          },
+          "409": {
+            "description": "Reservation conflict.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReservationConflictProblem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "The If-Match value is stale."
+          },
+          "503": {
+            "description": "Audit store unavailable."
+          }
+        }
+      }
+    },
+    "/api/operations/reservations/{reservationSetId}/move": {
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "moveReservation",
+        "summary": "Move a held or confirmed reservation set",
+        "parameters": [
+          {
+            "name": "reservationSetId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReservationCommandRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Reservation set moved.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReservationSet"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request."
+          },
+          "403": {
+            "description": "Not permitted; requires operations.reservations.write."
+          },
+          "404": {
+            "description": "Not found."
+          },
+          "409": {
+            "description": "Reservation conflict.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReservationConflictProblem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "The If-Match value is stale."
+          },
+          "503": {
+            "description": "Audit store unavailable."
+          }
+        }
+      }
+    },
+    "/api/operations/reservations/{reservationSetId}/cancel": {
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "cancelReservation",
+        "summary": "Cancel a held or confirmed reservation set",
+        "parameters": [
+          {
+            "name": "reservationSetId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReservationCancelRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Reservation set cancelled.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReservationSet"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request."
+          },
+          "403": {
+            "description": "Not permitted; requires operations.reservations.write."
+          },
+          "404": {
+            "description": "Not found."
+          },
+          "409": {
+            "description": "Reservation conflict.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReservationConflictProblem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "The If-Match value is stale."
+          },
+          "503": {
+            "description": "Audit store unavailable."
+          }
+        }
+      }
+    },
+    "/api/operations/reservations/{reservationSetId}/fulfill": {
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "fulfillReservation",
+        "summary": "Fulfill a confirmed reservation set",
+        "parameters": [
+          {
+            "name": "reservationSetId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reservation set fulfilled.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReservationSet"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request."
+          },
+          "403": {
+            "description": "Not permitted; requires operations.reservations.write."
+          },
+          "404": {
+            "description": "Not found."
+          },
+          "409": {
+            "description": "Reservation conflict.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReservationConflictProblem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "The If-Match value is stale."
+          },
+          "503": {
+            "description": "Audit store unavailable."
+          }
+        }
+      }
+    },
+    "/api/operations/reservations/{reservationSetId}/mark-no-show": {
+      "post": {
+        "tags": [
+          "operations"
+        ],
+        "operationId": "markReservationNoShow",
+        "summary": "Mark a confirmed reservation set no-show",
+        "parameters": [
+          {
+            "name": "reservationSetId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Reservation set marked no-show.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReservationSet"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request."
+          },
+          "403": {
+            "description": "Not permitted; requires operations.reservations.write."
+          },
+          "404": {
+            "description": "Not found."
+          },
+          "409": {
+            "description": "Reservation conflict.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReservationConflictProblem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "The If-Match value is stale."
+          },
+          "503": {
+            "description": "Audit store unavailable."
+          }
+        }
+      }
+    },
     "/api/operations/risk-policy": {
       "get": {
         "tags": ["operations"],
@@ -23295,6 +24620,917 @@
         "overdueCommitments": {"type": "integer"},
         "openDecisions": {"type": "integer"},
         "queues": {"type": "array", "items": {"$ref": "#/components/schemas/QueueBottleneck"}}
+      }
+    },
+    "ResourceTypeWriteRequest": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string",
+          "nullable": true
+        },
+        "capacityShape": {
+          "type": "string",
+          "enum": [
+            "calendar_time",
+            "quantity",
+            "external_slot"
+          ]
+        },
+        "maxCapacity": {
+          "type": "integer"
+        },
+        "defaultCapacity": {
+          "type": "integer"
+        },
+        "allowSameOperationOverlap": {
+          "type": "boolean"
+        },
+        "defaultSetupBufferSeconds": {
+          "type": "integer"
+        },
+        "defaultTeardownBufferSeconds": {
+          "type": "integer"
+        },
+        "defaultMinGapSeconds": {
+          "type": "integer"
+        }
+      }
+    },
+    "ResourceType": {
+      "type": "object",
+      "required": [
+        "resourceTypeId",
+        "organizationId",
+        "key",
+        "name",
+        "capacityShape",
+        "maxCapacity",
+        "defaultCapacity",
+        "allowSameOperationOverlap",
+        "defaultSetupBufferSeconds",
+        "defaultTeardownBufferSeconds",
+        "defaultMinGapSeconds",
+        "version",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "resourceTypeId": {
+          "type": "string"
+        },
+        "organizationId": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string",
+          "nullable": true
+        },
+        "capacityShape": {
+          "type": "string",
+          "enum": [
+            "calendar_time",
+            "quantity",
+            "external_slot"
+          ]
+        },
+        "maxCapacity": {
+          "type": "integer"
+        },
+        "defaultCapacity": {
+          "type": "integer"
+        },
+        "allowSameOperationOverlap": {
+          "type": "boolean"
+        },
+        "defaultSetupBufferSeconds": {
+          "type": "integer"
+        },
+        "defaultTeardownBufferSeconds": {
+          "type": "integer"
+        },
+        "defaultMinGapSeconds": {
+          "type": "integer"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "ResourceTypeListResponse": {
+      "type": "object",
+      "required": [
+        "items"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ResourceType"
+          }
+        }
+      }
+    },
+    "ResourceTypeDeleteResponse": {
+      "type": "object",
+      "required": [
+        "deleted",
+        "resourceTypeId"
+      ],
+      "properties": {
+        "deleted": {
+          "type": "boolean"
+        },
+        "resourceTypeId": {
+          "type": "string"
+        }
+      }
+    },
+    "ResourceException": {
+      "type": "object",
+      "required": [
+        "startsAt",
+        "endsAt"
+      ],
+      "properties": {
+        "startsAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "endsAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "reasonCode": {
+          "type": "string",
+          "nullable": true
+        }
+      }
+    },
+    "ResourceWriteRequest": {
+      "type": "object",
+      "properties": {
+        "resourceTypeId": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string",
+          "nullable": true
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "active",
+            "disabled"
+          ]
+        },
+        "timeZone": {
+          "type": "string"
+        },
+        "calendarId": {
+          "type": "string",
+          "nullable": true
+        },
+        "referenceType": {
+          "type": "string",
+          "nullable": true
+        },
+        "referenceId": {
+          "type": "string",
+          "nullable": true
+        },
+        "capacity": {
+          "type": "integer"
+        },
+        "location": {
+          "type": "string",
+          "nullable": true
+        },
+        "weeklyWindows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/CalendarWeeklyWindow"
+          }
+        },
+        "exceptions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ResourceException"
+          }
+        },
+        "setupBufferSeconds": {
+          "type": "integer"
+        },
+        "teardownBufferSeconds": {
+          "type": "integer"
+        },
+        "minGapSeconds": {
+          "type": "integer"
+        }
+      }
+    },
+    "Resource": {
+      "type": "object",
+      "required": [
+        "resourceId",
+        "organizationId",
+        "resourceTypeId",
+        "resourceTypeKey",
+        "name",
+        "status",
+        "capacityShape",
+        "timeZone",
+        "capacity",
+        "weeklyWindows",
+        "exceptions",
+        "setupBufferSeconds",
+        "teardownBufferSeconds",
+        "minGapSeconds",
+        "allowSameOperationOverlap",
+        "version",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "resourceId": {
+          "type": "string"
+        },
+        "organizationId": {
+          "type": "string"
+        },
+        "resourceTypeId": {
+          "type": "string"
+        },
+        "resourceTypeKey": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string",
+          "nullable": true
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "active",
+            "disabled"
+          ]
+        },
+        "capacityShape": {
+          "type": "string",
+          "enum": [
+            "calendar_time",
+            "quantity",
+            "external_slot"
+          ]
+        },
+        "timeZone": {
+          "type": "string"
+        },
+        "calendarId": {
+          "type": "string",
+          "nullable": true
+        },
+        "referenceType": {
+          "type": "string",
+          "nullable": true
+        },
+        "referenceId": {
+          "type": "string",
+          "nullable": true
+        },
+        "capacity": {
+          "type": "integer"
+        },
+        "location": {
+          "type": "string",
+          "nullable": true
+        },
+        "weeklyWindows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/CalendarWeeklyWindow"
+          }
+        },
+        "exceptions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ResourceException"
+          }
+        },
+        "setupBufferSeconds": {
+          "type": "integer"
+        },
+        "teardownBufferSeconds": {
+          "type": "integer"
+        },
+        "minGapSeconds": {
+          "type": "integer"
+        },
+        "allowSameOperationOverlap": {
+          "type": "boolean"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "ResourceListResponse": {
+      "type": "object",
+      "required": [
+        "items"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/Resource"
+          }
+        }
+      }
+    },
+    "ResourceDeleteResponse": {
+      "type": "object",
+      "required": [
+        "deleted",
+        "resourceId"
+      ],
+      "properties": {
+        "deleted": {
+          "type": "boolean"
+        },
+        "resourceId": {
+          "type": "string"
+        }
+      }
+    },
+    "ResourceAvailabilityWindow": {
+      "type": "object",
+      "required": [
+        "startAt",
+        "endAt",
+        "remainingCapacity"
+      ],
+      "properties": {
+        "startAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "endAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "remainingCapacity": {
+          "type": "integer"
+        }
+      }
+    },
+    "ResourceBlockingReservation": {
+      "type": "object",
+      "required": [
+        "reservationId",
+        "reservationSetId",
+        "resourceId",
+        "status",
+        "quantity",
+        "startAt",
+        "endAt",
+        "blockedStartAt",
+        "blockedEndAt"
+      ],
+      "properties": {
+        "reservationId": {
+          "type": "string"
+        },
+        "reservationSetId": {
+          "type": "string"
+        },
+        "resourceId": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "quantity": {
+          "type": "integer"
+        },
+        "startAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "endAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "blockedStartAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "blockedEndAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "holdExpiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "nullable": true
+        }
+      }
+    },
+    "ResourceAvailability": {
+      "type": "object",
+      "required": [
+        "resourceId",
+        "resourceTypeId",
+        "capacityShape",
+        "timeZone",
+        "from",
+        "to",
+        "asOf",
+        "capacity",
+        "windows",
+        "conflicts",
+        "exceptions"
+      ],
+      "properties": {
+        "resourceId": {
+          "type": "string"
+        },
+        "resourceTypeId": {
+          "type": "string"
+        },
+        "capacityShape": {
+          "type": "string"
+        },
+        "timeZone": {
+          "type": "string"
+        },
+        "from": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "to": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "asOf": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "capacity": {
+          "type": "integer"
+        },
+        "windows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ResourceAvailabilityWindow"
+          }
+        },
+        "conflicts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ResourceBlockingReservation"
+          }
+        },
+        "exceptions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ResourceException"
+          }
+        }
+      }
+    },
+    "ResourceAlternative": {
+      "type": "object",
+      "required": [
+        "resourceId",
+        "startAt",
+        "endAt",
+        "quantity",
+        "remainingCapacity"
+      ],
+      "properties": {
+        "resourceId": {
+          "type": "string"
+        },
+        "startAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "endAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "quantity": {
+          "type": "integer"
+        },
+        "remainingCapacity": {
+          "type": "integer"
+        }
+      }
+    },
+    "ResourceAlternatives": {
+      "type": "object",
+      "required": [
+        "resourceId",
+        "from",
+        "to",
+        "asOf",
+        "quantity",
+        "alternatives"
+      ],
+      "properties": {
+        "resourceId": {
+          "type": "string"
+        },
+        "from": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "to": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "asOf": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "quantity": {
+          "type": "integer"
+        },
+        "alternatives": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ResourceAlternative"
+          }
+        }
+      }
+    },
+    "ReservationSetCreateRequest": {
+      "type": "object",
+      "properties": {
+        "resourceId": {
+          "type": "string"
+        },
+        "startAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "endAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "quantity": {
+          "type": "integer"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "resourceId"
+            ],
+            "properties": {
+              "resourceId": {
+                "type": "string"
+              },
+              "startAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "endAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "quantity": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        "operationId": {
+          "type": "string"
+        },
+        "commitmentId": {
+          "type": "string"
+        },
+        "workItemId": {
+          "type": "string"
+        },
+        "holdMinutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10080,
+          "default": 15
+        }
+      }
+    },
+    "ReservationCommandRequest": {
+      "type": "object",
+      "required": [
+        "startAt",
+        "endAt"
+      ],
+      "properties": {
+        "startAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "endAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "holdMinutes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10080
+        }
+      }
+    },
+    "ReservationCancelRequest": {
+      "type": "object",
+      "properties": {
+        "reasonCode": {
+          "type": "string"
+        }
+      }
+    },
+    "ReservationItem": {
+      "type": "object",
+      "required": [
+        "reservationId",
+        "organizationId",
+        "reservationSetId",
+        "resourceId",
+        "resourceTypeId",
+        "quantity",
+        "startAt",
+        "endAt",
+        "blockedStartAt",
+        "blockedEndAt",
+        "status",
+        "version",
+        "setupBufferSeconds",
+        "teardownBufferSeconds",
+        "minGapSeconds",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "reservationId": {
+          "type": "string"
+        },
+        "organizationId": {
+          "type": "string"
+        },
+        "reservationSetId": {
+          "type": "string"
+        },
+        "resourceId": {
+          "type": "string"
+        },
+        "resourceTypeId": {
+          "type": "string"
+        },
+        "operationId": {
+          "type": "string",
+          "nullable": true
+        },
+        "commitmentId": {
+          "type": "string",
+          "nullable": true
+        },
+        "workItemId": {
+          "type": "string",
+          "nullable": true
+        },
+        "quantity": {
+          "type": "integer"
+        },
+        "startAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "endAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "blockedStartAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "blockedEndAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "held",
+            "confirmed",
+            "cancelled",
+            "fulfilled",
+            "no_show",
+            "expired"
+          ]
+        },
+        "version": {
+          "type": "integer"
+        },
+        "holdExpiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "nullable": true
+        },
+        "setupBufferSeconds": {
+          "type": "integer"
+        },
+        "teardownBufferSeconds": {
+          "type": "integer"
+        },
+        "minGapSeconds": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "ReservationSet": {
+      "type": "object",
+      "required": [
+        "reservationSetId",
+        "organizationId",
+        "status",
+        "version",
+        "createdAt",
+        "updatedAt",
+        "items"
+      ],
+      "properties": {
+        "reservationSetId": {
+          "type": "string"
+        },
+        "organizationId": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "held",
+            "confirmed",
+            "cancelled",
+            "fulfilled",
+            "no_show",
+            "expired"
+          ]
+        },
+        "version": {
+          "type": "integer"
+        },
+        "operationId": {
+          "type": "string",
+          "nullable": true
+        },
+        "commitmentId": {
+          "type": "string",
+          "nullable": true
+        },
+        "workItemId": {
+          "type": "string",
+          "nullable": true
+        },
+        "holdExpiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "nullable": true
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "cancelledAt": {
+          "type": "string",
+          "format": "date-time",
+          "nullable": true
+        },
+        "fulfilledAt": {
+          "type": "string",
+          "format": "date-time",
+          "nullable": true
+        },
+        "noShowAt": {
+          "type": "string",
+          "format": "date-time",
+          "nullable": true
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ReservationItem"
+          }
+        }
+      }
+    },
+    "ReservationListResponse": {
+      "type": "object",
+      "required": [
+        "items"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/components/schemas/ReservationSet"
+          }
+        }
+      }
+    },
+    "ReservationConflictProblem": {
+      "type": "object",
+      "required": [
+        "type",
+        "title",
+        "status",
+        "code",
+        "detail",
+        "traceId",
+        "failingResourceId",
+        "competingReservationIds"
+      ],
+      "properties": {
+        "type": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "status": {
+          "type": "integer"
+        },
+        "code": {
+          "type": "string",
+          "enum": [
+            "operations.reservation-conflict"
+          ]
+        },
+        "detail": {
+          "type": "string"
+        },
+        "traceId": {
+          "type": "string"
+        },
+        "failingResourceId": {
+          "type": "string"
+        },
+        "competingReservationIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
       }
     }
     }

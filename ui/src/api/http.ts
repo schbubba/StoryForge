@@ -27,6 +27,10 @@ export class ApiError extends Error {
   readonly blockingRunIds: string[];
   readonly blockers: QaBlocker[];
   readonly requestId: string | null;
+  readonly code: string | null;
+  readonly detail: string | null;
+  readonly failingResourceId: string | null;
+  readonly competingReservationIds: string[];
 
   constructor(
     message: string,
@@ -35,6 +39,10 @@ export class ApiError extends Error {
     blockingRunIds: string[] = [],
     requestId: string | null = null,
     blockers: QaBlocker[] = [],
+    code: string | null = null,
+    detail: string | null = null,
+    failingResourceId: string | null = null,
+    competingReservationIds: string[] = [],
   ) {
     super(message);
     this.name = 'ApiError';
@@ -43,6 +51,10 @@ export class ApiError extends Error {
     this.blockingRunIds = blockingRunIds;
     this.blockers = blockers;
     this.requestId = requestId;
+    this.code = code;
+    this.detail = detail;
+    this.failingResourceId = failingResourceId;
+    this.competingReservationIds = competingReservationIds;
   }
 }
 
@@ -71,6 +83,11 @@ function etagFrom(response: Response): string | null {
 
 type ProblemBody = {
   error?: string;
+  title?: string;
+  detail?: string;
+  code?: string;
+  failingResourceId?: string;
+  competingReservationIds?: string[];
   diagnostics?: Diagnostic[];
   blockingRunIds?: string[];
   blockers?: QaBlocker[];
@@ -92,7 +109,11 @@ function parseProblem(text: string): ProblemBody | null {
 
 function buildApiError(path: string, response: Response, text: string): ApiError {
   const problem = parseProblem(text);
-  const message = problem?.error ?? `Request failed with status ${response.status}.`;
+  const message =
+    problem?.error ??
+    problem?.detail ??
+    problem?.title ??
+    `Request failed with status ${response.status}.`;
   if (response.status === 401 && shouldNotifySessionExpired(path, message)) {
     notifySessionExpired();
   }
@@ -103,6 +124,10 @@ function buildApiError(path: string, response: Response, text: string): ApiError
     problem?.blockingRunIds ?? [],
     requestIdFrom(response),
     problem?.blockers ?? [],
+    problem?.code ?? null,
+    problem?.detail ?? null,
+    problem?.failingResourceId ?? null,
+    problem?.competingReservationIds ?? [],
   );
 }
 

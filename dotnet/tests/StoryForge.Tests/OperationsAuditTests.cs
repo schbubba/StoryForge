@@ -69,6 +69,10 @@ public sealed class OperationsAuditTests
                 "calendar.changed",
                 "organization.time_zone.changed",
                 "commitment.risk_policy.changed",
+                "resource.changed",
+                "reservation.created",
+                "reservation.changed",
+                "reservation.cancelled",
             ],
             OperationsAuditEvents.All);
     }
@@ -773,6 +777,62 @@ public sealed class OperationsAuditTests
                     ["atRiskLeadSeconds"] = 3600,
                     ["requireIncompleteWork"] = false,
                     ["changedFields"] = new[] { "atRiskLeadSeconds" },
+                }),
+            OperationsAuditEvents.ResourceChanged => new(
+                eventType,
+                "org_a",
+                "create",
+                "resource",
+                "res_1",
+                new Dictionary<string, object?>
+                {
+                    ["resourceId"] = "res_1",
+                    ["resourceTypeId"] = "rtype_1",
+                    ["changeType"] = "created",
+                    ["capacityShape"] = "calendar_time",
+                    ["changedFields"] = new[] { "created" },
+                    ["version"] = 1,
+                }),
+            OperationsAuditEvents.ReservationCreated => new(
+                eventType,
+                "org_a",
+                "create",
+                "reservation",
+                "rset_1",
+                new Dictionary<string, object?>
+                {
+                    ["reservationSetId"] = "rset_1",
+                    ["status"] = "held",
+                    ["resourceCount"] = 1,
+                    ["version"] = 1,
+                }),
+            OperationsAuditEvents.ReservationChanged => new(
+                eventType,
+                "org_a",
+                "confirm",
+                "reservation",
+                "rset_1",
+                new Dictionary<string, object?>
+                {
+                    ["reservationSetId"] = "rset_1",
+                    ["priorStatus"] = "held",
+                    ["newStatus"] = "confirmed",
+                    ["changeType"] = "confirmed",
+                    ["version"] = 2,
+                }),
+            OperationsAuditEvents.ReservationCancelled => new(
+                eventType,
+                "org_a",
+                "cancel",
+                "reservation",
+                "rset_1",
+                new Dictionary<string, object?>
+                {
+                    ["reservationSetId"] = "rset_1",
+                    ["priorStatus"] = "confirmed",
+                    ["status"] = "cancelled",
+                    ["reasonCode"] = "customer_request",
+                    ["version"] = 3,
                 }),
             _ => throw new InvalidOperationException(
                 $"No sample event for '{eventType}'."),

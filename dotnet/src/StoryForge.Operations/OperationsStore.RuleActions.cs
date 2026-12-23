@@ -200,6 +200,7 @@ public sealed partial class OperationsStore
         string? workItemId = null;
         string? projectId = null;
         string? outboxId = null;
+        string? reservationSetId = null;
         var resultCode = "succeeded";
 
         switch (action.Kind)
@@ -887,6 +888,40 @@ public sealed partial class OperationsStore
                 targetId = outboxId;
                 break;
             }
+            case "reservation.request":
+            {
+                var resourceId = RequiredString(target, "resourceId");
+                var startAt = PlannedTimestamp(fields, "startAt")
+                    ?? throw new OperationsValidationException("action.invalid-fields");
+                var endAt = PlannedTimestamp(fields, "endAt")
+                    ?? throw new OperationsValidationException("action.invalid-fields");
+                var quantity = PlannedInteger(fields, "quantity", 1, 1, 100000);
+                var holdMinutes = PlannedInteger(fields, "holdMinutes", 15, 1, 10080);
+                var operation = OptionalIdentifier(
+                    PlannedString(target, "operationId"), "operationId");
+                var commitment = OptionalIdentifier(
+                    PlannedString(target, "commitmentId"), "commitmentId");
+                var workItem = OptionalIdentifier(
+                    PlannedString(target, "workItemId"), "workItemId");
+                var held = HoldReservationSetInTransaction(
+                    connection,
+                    transaction,
+                    org,
+                    new ReservationSetCreateInput(
+                        [new ReservationItemInput(resourceId, startAt, endAt, quantity)],
+                        operation,
+                        commitment,
+                        workItem,
+                        holdMinutes),
+                    actor,
+                    now);
+                reservationSetId = held.ReservationSetId;
+                operationId = held.OperationId;
+                workItemId = workItem;
+                targetType = "reservation";
+                targetId = held.ReservationSetId;
+                break;
+            }
             default:
                 throw new OperationsValidationException("action.unknown");
         }
@@ -899,6 +934,7 @@ public sealed partial class OperationsStore
             ["workItemId"] = workItemId,
             ["projectId"] = projectId,
             ["outboxId"] = outboxId,
+            ["reservationSetId"] = reservationSetId,
         }, OperationsJson.Options);
         return new RuleRunActionOutcomeRecord(
             action.Index,
@@ -921,6 +957,7 @@ public sealed partial class OperationsStore
             or "commitment.fulfill" or "commitment.cancel" => "commitment",
         "workflow.run.request" => "outbox",
         "event.emit" => "event",
+        "reservation.request" => "reservation",
         _ => "rule",
     };
 
@@ -947,6 +984,31 @@ public sealed partial class OperationsStore
 
     private static string? ResultString(JsonElement obj, string key) =>
         PlannedString(obj, key);
+
+    private static int PlannedInteger(
+        JsonElement obj,
+        string key,
+        int defaultValue,
+        int minimum,
+        int maximum)
+    {
+        if (obj.ValueKind != JsonValueKind.Object
+            || !obj.TryGetProperty(key, out var value)
+            || value.ValueKind == JsonValueKind.Null)
+        {
+            return defaultValue;
+        }
+
+        if (value.ValueKind != JsonValueKind.Number
+            || !value.TryGetInt32(out var number)
+            || number < minimum
+            || number > maximum)
+        {
+            throw new OperationsValidationException("action.invalid-fields");
+        }
+
+        return number;
+    }
 
     private static DateTimeOffset? PlannedTimestamp(JsonElement obj, string key)
     {

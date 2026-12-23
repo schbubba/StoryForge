@@ -348,6 +348,43 @@ internal static class RbacRoutePolicy
             RbacPermissions.OperationsResourcesManage, humanOnly: true);
         Any("DELETE", "/api/operations/calendars/{calendarId}",
             RbacPermissions.OperationsResourcesManage, humanOnly: true);
+        Any("GET", "/api/operations/resource-types", RbacPermissions.OperationsRead);
+        Any("POST", "/api/operations/resource-types",
+            RbacPermissions.OperationsResourcesManage, humanOnly: true);
+        Any("GET", "/api/operations/resource-types/{resourceTypeId}",
+            RbacPermissions.OperationsRead);
+        Any("PATCH", "/api/operations/resource-types/{resourceTypeId}",
+            RbacPermissions.OperationsResourcesManage, humanOnly: true);
+        Any("DELETE", "/api/operations/resource-types/{resourceTypeId}",
+            RbacPermissions.OperationsResourcesManage, humanOnly: true);
+        Any("GET", "/api/operations/resources", RbacPermissions.OperationsRead);
+        Any("POST", "/api/operations/resources",
+            RbacPermissions.OperationsResourcesManage, humanOnly: true);
+        Any("GET", "/api/operations/resources/{resourceId}",
+            RbacPermissions.OperationsRead);
+        Any("PATCH", "/api/operations/resources/{resourceId}",
+            RbacPermissions.OperationsResourcesManage, humanOnly: true);
+        Any("DELETE", "/api/operations/resources/{resourceId}",
+            RbacPermissions.OperationsResourcesManage, humanOnly: true);
+        Any("GET", "/api/operations/resources/{resourceId}/availability",
+            RbacPermissions.OperationsRead);
+        Any("GET", "/api/operations/resources/{resourceId}/alternatives",
+            RbacPermissions.OperationsRead);
+        Any("GET", "/api/operations/reservations", RbacPermissions.OperationsRead);
+        Any("GET", "/api/operations/reservations/{reservationSetId}",
+            RbacPermissions.OperationsRead);
+        Any("POST", "/api/operations/reservations",
+            RbacPermissions.OperationsReservationsWrite);
+        Any("POST", "/api/operations/reservations/{reservationSetId}/confirm",
+            RbacPermissions.OperationsReservationsWrite);
+        Any("POST", "/api/operations/reservations/{reservationSetId}/move",
+            RbacPermissions.OperationsReservationsWrite);
+        Any("POST", "/api/operations/reservations/{reservationSetId}/cancel",
+            RbacPermissions.OperationsReservationsWrite);
+        Any("POST", "/api/operations/reservations/{reservationSetId}/fulfill",
+            RbacPermissions.OperationsReservationsWrite);
+        Any("POST", "/api/operations/reservations/{reservationSetId}/mark-no-show",
+            RbacPermissions.OperationsReservationsWrite);
         Any("GET", "/api/operations/risk-policy", RbacPermissions.OperationsRead);
         Any("PUT", "/api/operations/risk-policy",
             RbacPermissions.OperationsRulesManage, humanOnly: true);

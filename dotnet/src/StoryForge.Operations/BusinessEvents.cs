@@ -63,6 +63,9 @@ public static class BusinessEventTypes
         "trigger.failed",
         "rule.run.failed",
         "notification.requested",
+        "reservation.created",
+        "reservation.changed",
+        "reservation.cancelled",
     };
 
     public static IReadOnlyCollection<string> All { get; } =

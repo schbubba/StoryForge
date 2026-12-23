@@ -298,6 +298,25 @@ internal static class OperationsEndpointSupport
     public static string WorkItemEtag(string id, int version) =>
         $"\"{id}-v{version}\"";
 
+    public static IResult? CheckIfMatchValue(HttpContext context, string current)
+    {
+        var header = context.Request.Headers.IfMatch.ToString();
+        if (string.IsNullOrWhiteSpace(header))
+        {
+            return null;
+        }
+
+        var candidates = header.Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Select(value => value.Trim())
+            .Select(value => value.StartsWith("W/", StringComparison.Ordinal)
+                ? value[2..].Trim()
+                : value);
+        return candidates.Any(value =>
+            value == "*" || string.Equals(value, current, StringComparison.Ordinal))
+            ? null
+            : OperationsProblems.PreconditionFailed(context);
+    }
+
     public static IResult? CheckIfMatch(
         HttpContext context,
         string id,
@@ -340,8 +359,21 @@ internal static class OperationsEndpointSupport
         {
             return OperationsProblems.Validation(context, exception.Message);
         }
+        catch (OperationsNotFoundException exception)
+        {
+            return OperationsProblems.NotFound(
+                context, exception.ResourceType, exception.ResourceId);
+        }
         catch (OperationsConflictException exception)
         {
+            if (exception is OperationsReservationConflictException reservationConflict)
+            {
+                return OperationsProblems.ReservationConflict(
+                    context,
+                    reservationConflict.FailingResourceId,
+                    reservationConflict.CompetingReservationIds);
+            }
+
             if (mapStoreFailure?.Invoke(exception) is { } mapped)
             {
                 return mapped;
