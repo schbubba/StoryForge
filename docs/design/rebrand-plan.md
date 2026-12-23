@@ -1,10 +1,10 @@
 # StoryForge rebrand research and migration plan
 
-**Status:** planning and research complete for issue #776. No replacement name is
-approved and no rename has been performed. Section 1 records the owner's
-rejection of TalcForge and ZeroForge, and Section 2.5 records the fresh
-shortlist. Do not start a broad mechanical rename until the name and migration
-strategy are approved.
+**Status (updated 2026-12-23, issue #988):** The owner retained **StoryForge**
+as the product name. No replacement name or rebrand is approved, and no rename
+is active. The candidate research, screening and staged rename plan below are
+historical planning material kept for the record. The current decision and
+legacy-identifier policy are in [brand-decision.md](brand-decision.md).
 
 **Research date:** 2026-12-18. Web, package-registry and RDAP findings are
 point-in-time observations, not legal advice or a trademark-clearance opinion.
@@ -28,29 +28,37 @@ documented in Section 2.5: **Craftweft**, **Sableweft**, **Wynvessa**,
 **Quillflint**, **Larkflint** and **Tessalin** (with the Tessalin GitHub
 namespace exception noted there).
 
-**Recommendation:** take **Craftweft** and **Sableweft** forward first for
-professional trademark clearance, with **Wynvessa** as the third choice.
-Quillflint and Larkflint carry crowded component risks; Tessalin has an exact
-non-software brand and a taken GitHub name. No candidate is approved. The
-migration strategy below does not depend on which name is chosen.
+**Historical recommendation (superseded 2026-12-23):** take **Craftweft** and
+**Sableweft** forward first for professional trademark clearance, with
+**Wynvessa** as the third choice. Quillflint and Larkflint carry crowded
+component risks; Tessalin has an exact non-software brand and a taken GitHub
+name. No candidate is approved; StoryForge is retained.
 
-**Open decisions required from the owner:**
+**Owner decision (2026-12-23, issue #988):** Retain **StoryForge**; keep
+"A StrangeWave project" in README only (the current README/About surface; no
+UI About surface exists or was added); clean user-visible legacy names while
+preserving compatibility identifiers. No new
+brand mark is added. Formal trademark/domain/handle clearance was not completed
+or claimed and remains a legal follow-up. See
+[brand-decision.md](brand-decision.md). The rebrand candidates above are
+historical and are not approved.
 
-1. Choose one or more names from the fresh shortlist for professional clearance,
-   or request another shortlist / pause the rebrand.
-2. Approve whether StrangeWave remains a visible attribution, for example
-   “A StrangeWave project” / “by StrangeWave”, or is removed from product-facing
-   surfaces.
-3. Confirm the permanent compatibility policy for data directories, vault
-   identifiers, wire contracts, mobile application ID and legacy aliases.
-4. Confirm whether internal .NET namespaces and project names are renamed in this
-   rebrand or in a separate mechanical change after product-facing surfaces.
+**Resolved owner decisions (2026-12-23):**
 
-## 2. Candidate evaluation and rejection record
+1. Retain **StoryForge**; no replacement name or rebrand.
+2. Keep **"A StrangeWave project"** in README only; no UI About surface exists
+   and none was added.
+3. Preserve data roots, environment keys, localStorage keys, wire contracts,
+   native app/package IDs, pin storage and internal legacy identifiers for
+   compatibility; clean only user-visible legacy names.
+4. Keep the current .NET names (already StoryForge); no rename.
 
-**Rejection record:** Section 1 records the owner's decision to reject TalcForge
-and ZeroForge. The findings below are retained as the rejection record and are
-not an active shortlist.
+## 2. Historical candidate evaluation and rejection record
+
+**Historical record:** Section 1 records the owner's decision to reject
+TalcForge and ZeroForge and the 2026-12-23 decision to retain StoryForge. The
+findings below are retained as the historical evaluation record and are not an
+active shortlist.
 
 ### 2.1 Method and limits
 
@@ -166,12 +174,15 @@ Names screened but not carried forward:
 
 ## 3. Brand presentation and attribution
 
-The repository currently has one StrangeWave reference: the declarative
-integrations design names the StrangeWave Conductor application as the source of
-its pattern. There is no StrangeWave logo, copyright notice, installer branding
-or product attribution in the shipped UI or CLI.
+**Current presentation (owner decision 2026-12-23):** StoryForge is the product
+name. "A StrangeWave project" appears only in README; no UI About surface
+exists. Existing StoryForge SVG marks are retained; no new mark or design project is
+added. The reference in the declarative integrations design to the StrangeWave
+Conductor application is historical design-pattern provenance, not product
+attribution. The repository URL stays `schbubba/StoryForge`.
 
-Recommended presentation once a name is approved:
+The following presentation rules were the historical recommendation for a
+future rename and are not active:
 
 - **Product name:** the approved display name in Title Case, with a stable
   lowercase CLI/package slug and a short descriptive line such as “AI workflow
@@ -189,12 +200,13 @@ Recommended presentation once a name is approved:
   repository rename should be a coordinated distribution step with redirects and
   updated clone/package metadata, not a first mechanical edit.
 
-## 4. Repository reference inventory
+## 4. Historical repository reference inventory
 
-Counts below come from `git grep -ilE 'storyforge|storivara'` over tracked files
-before this plan was added: **477 files**. The new plan adds one matching file
-after commit (478 total). The pattern covers both brand spellings and technical
-contract strings, including tests, historical docs and compatibility identifiers.
+This is the inventory snapshot taken on 2026-12-18 before the plan was added.
+Counts come from `git grep -ilE 'storyforge|storivara'` over tracked files then:
+**477 files**. The pattern covers both brand spellings and technical contract
+strings, including tests, historical docs and compatibility identifiers. The
+inventory is historical; the active compatibility rules are in Section 5.
 
 | Area | Files | Main surfaces | Notes |
 |---|---:|---|---|
@@ -209,37 +221,46 @@ contract strings, including tests, historical docs and compatibility identifiers
 | Schemas and fixtures | 4 | `schemas/audit-event.schema.json`, `diagnostics.schema.json`, `fixtures/diagnostics/*` | Contract IDs and `https://storyforge.local/...` identifiers; fixture paths such as `/opt/storyforge/...` |
 | Top-level metadata and CI | 6 | `README.md`, `.gitignore`, `openapi.app.json`, `openapi.json`, `.github/workflows/ci.yml`, `.github/nightly-review-baseline.json` | README brand and repo links, OpenAPI title/schema metadata, CI and baseline paths |
 
-The canonical compatibility rules live in Section 5. A checked-in allowlist in
-Phase 3 should list the identifiers that intentionally remain so later searches
-can distinguish compatibility from missed branding.
+The canonical compatibility rules live in Section 5. The checked-in allowlist
+is [legacy-brand-identifiers.json](legacy-brand-identifiers.json); it lists the
+identifiers that intentionally remain so later searches distinguish
+compatibility from missed branding.
 
 ## 5. Canonical compatibility and rollback rules
 
-These are the persisted, external or observable surfaces that a rename must not
-silently break. “Legacy” means the current `StoryForge` / `storivara` value;
-“new” means the approved replacement. Technical IDs are kept unless a versioned
-migration is explicitly approved.
+The canonical machine-readable list of retained legacy identifiers is
+[legacy-brand-identifiers.json](legacy-brand-identifiers.json). The table below
+records the compatibility rules and rollback expectations for each surface.
+
+These are the persisted, external or observable surfaces that must stay
+compatible with the retained StoryForge brand. The owner retained StoryForge on
+2026-12-23 (#988); the current identifiers below stay in place for compatibility.
+Clean only user-visible legacy names; technical IDs are unchanged unless a
+versioned migration is explicitly approved.
 
 | Surface | Current identifier | Read/write and rollback rule |
 |---|---|---|
-| Install roots and data | Linux `${XDG_DATA_HOME:-$HOME/.local/share}/storivaraos`; Windows `%LOCALAPPDATA%\StorivaraOS`; data under `<root>/data` (`runs.db`, `app.db`, `audit.db`, `host-settings.json`, `projects/`, logs, certificates, setup token, `auth.log`, Python `inference.db`/vault) | Keep existing roots and file names for installed users and never auto-move data. New installers detect and reuse an existing legacy root; fresh-install default changes only after explicit approval. Rollback to an old package reads the same root and files. |
-| Environment and app configuration | `STORYFORGE__INFERENCE__BASEADDRESS`, `STORYFORGE__PYTHON`, `STORYFORGE_CERT_PASSWORD`; appsettings section `StoryForge:Inference`; UI dev `STORIVARA_HOST` | New code reads both names, prefers the new name when both are set, and warns on legacy use. Where settings are serialized, new code writes the new name; old code still reads only the legacy name. Keep legacy names configured/readable through the rollback window and remove only in a documented major release. |
-| UI `localStorage` | `storivara.host`, `storivara.hostFingerprint`, `storivara.lastExport.v1.*` | New UI reads legacy and new keys, then writes new keys and dual-writes the legacy host/fingerprint keys until the legacy UI is retired. Rollback to an updated legacy UI therefore sees current values. Clear/reset removes both sets only after the rollback window. |
-| Native paired-host pin | Android SharedPreferences file `storyforge_native`, keys `pinned_origin` and `pinned_fingerprint`; iOS `UserDefaults` keys `storyforge.pinnedOrigin` and `storyforge.pinnedFingerprint` | New mobile code reads legacy and new keys, writes new pins, and keeps legacy keys in sync until old app versions are retired. Losing or ignoring these keys forces device re-pairing. Rollback to an old app reads the retained legacy pin. Keep pin data under the same Android app ID. |
-| Host identity API and pairing | `/api/info` returns `product: "StoryForge"`; UI validates equality; pairing QR carries origin, code and certificate fingerprint | New UI accepts both old and new product values. Old installed UI only accepts `"StoryForge"`, so the host keeps the legacy `product` field (and adds a new display field for new UI) during the documented client-upgrade window. Pairing fingerprints, certificates and existing trust stay unchanged. Rollback host remains compatible with new UI because it accepts the old value. |
-| MCP and OAuth | Env `STORYFORGE_MCP_HOST_URL`, `STORYFORGE_MCP_TOKEN`, `STORYFORGE_MCP_BRIDGE_SECRET`, `STORYFORGE_MCP_CA_BUNDLE`, `STORYFORGE_MCP_MAX_ARTIFACT_BYTES`, `STORYFORGE_MCP_REQUEST_TIMEOUT_SECONDS`, `STORYFORGE_MCP_ARTIFACT_TIMEOUT_SECONDS`; bridge headers `X-StoryForge-Bridge-Secret`, `X-StoryForge-Delegation`; token prefixes `sf_svc_`, `sf_mcp_`, `sf_del_`; client file `data/oauth-clients.json`; MCP resource paths `/mcp`, `/.well-known/oauth-protected-resource`, `/.well-known/oauth-protected-resource/mcp`, `/.well-known/oauth-authorization-server`; resource URI scheme `storyforge://workflows/...` and `storyforge://projects/...`; MCP server name `storyforge`; OAuth metadata `resource_name = "StoryForge MCP"` and consent copy | Keep token prefixes, resource paths, client-file field names and `storyforge://` resource URIs stable for existing clients and stored resources; a rename needs dual-read or a versioned migration. Add new `STORYFORGE_MCP_*` names with legacy fallback. Rename bridge headers and the per-start bridge secret only in lockstep between host and gateway. Update the server name, `resource_name` and consent copy in Phase 2; they are user-visible but not persisted. |
-| Mobile app and native build identity | Android `appId dev.storivara.os`; native package `dev.storivara.capacitornative`; plugin module/class names `StoryForgeNative*`, `StoryforgeCapacitorNative`, iOS error domain `StoryForgeNative` | Keep `dev.storivara.os` for existing mobile upgrades unless a separate new-app install is explicitly accepted. Native package/class/module names can rename in lockstep with UI code and lockfiles; they are build-time names, but never clear or re-key the native pin files as part of that rename. Old and new app builds use the same app ID and pin keys. |
-| Python user integrations | `%APPDATA%\StoryForge\integrations`; `~/.config/storyforge/integrations`; `INFERENCE_INTEGRATIONS_PATH` override | Explicit env override still wins. New default path reads the legacy directory as fallback when the new directory is absent; do not delete legacy files. New saves go to the new path when no override is set. Rollback to old runtime still reads the legacy directory. |
-| Persistent vault identifiers | `VAULT_FORMAT = "storyforge-secret-vault"`; `KEY_FORMAT = "storyforge-vault-key"`; `KEYCHAIN_SERVICE = "storyforge-secret-vault"` (macOS Keychain and Linux Secret Service lookup); keychain account `vault-` + first 32 hex chars of SHA-256 of resolved vault path; files `data/secrets/vault.json`, `vault.key`, `vault.lock` | Keep these identifiers and paths unchanged for existing and new vaults. They are authenticated format markers, lookup keys and AAD inputs, not branding. A future change requires dual-read/key migration with backup and rollback; until then new code must write the legacy format so rollback works. The DPAPI description `"StoryForge secret vault key"` is only a label argument and is not used for lookup or unprotect; it may stay or change without a credential migration. |
-| Wire contracts and formats | `storyforge.workflow/v1`, `/v2`, `storyforge.data-model/v1`, `storyforge.workflow-runtime/v1`, `storyforge.diagnostic/v1`, `storyforge.audit/v1`, `storyforge.vocabulary-report/1`; capability audience `storyforge-runtime`; audit producer `storyforge-host`; service `storyforge-audit`; backup formats `storyforge-host-backup`, `storyforge-project`, `storyforge-project-artifacts`; problem URI `https://storyforge.local/problems/...`; idempotency key `storyforge.run-created`; `storyforge-eval/...` | Keep existing IDs and formats; do not mass-replace them in a brand-only change. Introduce new IDs only with a new schema/contract version, dual-read/dual-write tests and documented migration. Old packages, backups and rollback binaries continue to read/write the legacy identifiers. |
-| Integration model IDs and OpenAPI metadata | Fake model IDs `storyforge-fake-*-v1`; OpenAPI title `StoryForge Application API` and generated UI schema | Keep model IDs for existing runs, catalogs and tests unless versioned aliases are added. OpenAPI title/metadata is user-visible documentation and may change in Phase 2, with generated-schema drift check and no runtime contract break. |
-| CLI, executable and archive names | `StoryForge.App` / `StoryForge.App.exe`; `storyforge-<version>-<rid>.tar.gz` / `.zip`; `dist/storyforge-*` | New packages use the approved names after Phase 2. Installer, smoke tests and update helpers accept both old and new executable/archive names and detect legacy roots during transition; keep a documented launcher alias for one release if scripts or operators depend on the old path. Rollback uses the old package against the unchanged data root. |
-| Certificates | Existing `data/certs/` files; generated CNs `CN=StoryForge` and `CN=StoryForge Local CA`; pinned fingerprints | Never auto-regenerate certificates on upgrade. Existing certs, CA trust and pinned fingerprints remain until a deliberate re-pair/rotation flow. New installs may generate certificates with approved brand CNs; explicit regeneration must document that pinned clients need a new fingerprint/re-pair. |
-| Internal context keys | `storivara.identity`, `storivara.actor` | Internal only and not persisted; rename with a focused code change and tests. No data migration or rollback handling needed. |
-| Review automation and CI paths | `storyforge-nightly-review`, `storyforge-weekly-review`, `storyforge-review-cycle`, review handoff HTML markers, CI test path and nightly baseline paths | Update if repository automation is renamed, but keep accepting legacy markers where old issue comments/state depend on them. Preserve historical GitHub issue links and redirect old repository URLs. |
-| Python distribution | Distribution `python-inference`; module package `inference` | Brand-neutral already; keep names to avoid packaging/install breakage. Update description and README wording only. |
+| Install roots and data | Linux `${XDG_DATA_HOME:-$HOME/.local/share}/storivaraos`; Windows `%LOCALAPPDATA%\StorivaraOS`; data under `<root>/data` (`runs.db`, `app.db`, `audit.db`, `host-settings.json`, `projects/`, logs, certificates, setup token, `auth.log`, Python `inference.db`/vault) | Keep these historical compatibility folders permanently for installed users and never auto-move data. They are not product branding. Rollback to an old package reads the same root and files. |
+| Environment and app configuration | `STORYFORGE__INFERENCE__BASEADDRESS`, `STORYFORGE__PYTHON`, `STORYFORGE_CERT_PASSWORD`; appsettings section `StoryForge:Inference`; UI dev `STORIVARA_HOST` | Preserve the StoryForge .NET names and the documented legacy compatibility variable `STORIVARA_HOST`. No rename is active; keep legacy names readable and configured through rollback. |
+| UI `localStorage` / `sessionStorage` | `storivara.host`, `storivara.hostFingerprint`, `storivara.lastExport.v1.*` | Preserve these legacy compatibility keys unchanged so existing browsers and rollback keep the saved host, certificate pin and export history. They are not product branding and need no migration. |
+| Native paired-host pin | Android SharedPreferences file `storyforge_native`, keys `pinned_origin` and `pinned_fingerprint`; iOS `UserDefaults` keys `storyforge.pinnedOrigin` and `storyforge.pinnedFingerprint` | Keep existing pin keys and formats unchanged for existing mobile installs and rollback. They are not product branding; never clear or re-key the native pin files. |
+| Host identity API and pairing | `/api/info` returns `product: "StoryForge"`; UI validates equality; pairing QR carries origin, code and certificate fingerprint | Keep the `StoryForge` product value stable for existing clients. Pairing fingerprints, certificates and existing trust stay unchanged. |
+| MCP and OAuth | Env `STORYFORGE_MCP_HOST_URL`, `STORYFORGE_MCP_TOKEN`, `STORYFORGE_MCP_BRIDGE_SECRET`, `STORYFORGE_MCP_CA_BUNDLE`, `STORYFORGE_MCP_MAX_ARTIFACT_BYTES`, `STORYFORGE_MCP_REQUEST_TIMEOUT_SECONDS`, `STORYFORGE_MCP_ARTIFACT_TIMEOUT_SECONDS`; bridge headers `X-StoryForge-Bridge-Secret`, `X-StoryForge-Delegation`; token prefixes `sf_svc_`, `sf_mcp_`, `sf_del_`; client file `data/oauth-clients.json`; MCP resource paths `/mcp`, `/.well-known/oauth-protected-resource`, `/.well-known/oauth-protected-resource/mcp`, `/.well-known/oauth-authorization-server`; resource URI scheme `storyforge://workflows/...` and `storyforge://projects/...`; MCP server name `storyforge`; OAuth metadata `resource_name = "StoryForge MCP"` and consent copy | Keep env names, headers, token prefixes, resource paths, client-file field names, `storyforge://` resource URIs and server/resource names stable. StoryForge is the retained product name; no rename is active. |
+| Mobile app and native build identity | Android app ID `dev.storivara.os`; native package `dev.storivara.capacitornative`; plugin module/class names `StoryForgeNative*`, `StoryforgeCapacitorNative`, iOS error domain `StoryForgeNative` | Preserve the legacy app ID and native package namespace for existing mobile upgrades and pin storage compatibility. The StoryForge plugin/class names are current. Never clear or re-key native pin files. |
+| Python user integrations | `%APPDATA%\StoryForge\integrations`; `~/.config/storyforge/integrations`; `INFERENCE_INTEGRATIONS_PATH` override | Keep existing paths, env override and fallback behavior unchanged so existing user integrations and rollback keep working. |
+| Persistent vault identifiers | `VAULT_FORMAT = "storyforge-secret-vault"`; `KEY_FORMAT = "storyforge-vault-key"`; `KEYCHAIN_SERVICE = "storyforge-secret-vault"` (macOS Keychain and Linux Secret Service lookup); keychain account `vault-` + first 32 hex chars of SHA-256 of resolved vault path; files `data/secrets/vault.json`, `vault.key`, `vault.lock` | Keep these identifiers and paths unchanged for existing and new vaults. They are authenticated format markers, lookup keys and AAD inputs, not branding. A future change requires dual-read/key migration with backup and rollback. The DPAPI description `"StoryForge secret vault key"` is only a label argument and is not used for lookup or unprotect. |
+| Wire contracts and formats | `storyforge.workflow/v1`, `/v2`, `storyforge.data-model/v1`, `storyforge.workflow-runtime/v1`, `storyforge.diagnostic/v1`, `storyforge.audit/v1`, `storyforge.vocabulary-report/1`; capability audience `storyforge-runtime`; audit producer `storyforge-host`; service `storyforge-audit`; backup formats `storyforge-host-backup`, `storyforge-project`, `storyforge-project-artifacts`; problem URI `https://storyforge.local/problems/...`; idempotency key `storyforge.run-created`; `storyforge-eval/...` | Keep existing IDs and formats; do not mass-replace them in a brand-only change. Old packages, backups and rollback binaries continue to read/write these identifiers. |
+| Integration model IDs and OpenAPI metadata | Fake model IDs `storyforge-fake-*-v1`; OpenAPI title `StoryForge Application API` and generated UI schema | Keep model IDs and the StoryForge OpenAPI title/metadata stable; the generated-schema drift check covers any future title change. No rename is active. |
+| CLI, executable and archive names | `StoryForge.App` / `StoryForge.App.exe`; `storyforge-<version>-<rid>.tar.gz` / `.zip`; `dist/storyforge-*` | Keep these StoryForge executable and archive names stable. Installers keep old root/data compatibility; rollback uses the same data root. |
+| Certificates | Existing `data/certs/` files; generated CNs `CN=StoryForge` and `CN=StoryForge Local CA`; pinned fingerprints | Never auto-regenerate certificates on upgrade. Existing certs, CA trust and pinned fingerprints remain until a deliberate re-pair/rotation flow. StoryForge CNs are current; explicit regeneration must document that pinned clients need a new fingerprint/re-pair. |
+| Internal context keys | `storivara.identity`, `storivara.actor` | Preserve as internal compatibility keys; they are not persisted and are not user-visible, so no rename is needed for #988. |
+| Review automation and CI paths | `storyforge-nightly-review`, `storyforge-weekly-review`, `storyforge-review-cycle`, review handoff HTML markers, CI test path and nightly baseline paths | Keep current StoryForge automation names and markers; preserve historical issue links when repository metadata changes. No rename is active. |
+| Python distribution | Distribution `python-inference`; module package `inference` | Brand-neutral already; keep names to avoid packaging/install breakage. Description and README wording only. |
 
-## 6. Staged rename plan
+## 6. Staged rename plan (historical; not active)
+
+This plan is retained for a future rebrand. It is not active: the owner
+retained StoryForge on 2026-12-23 (#988), and Phase 0 was not entered.
 
 ### Phase 0 — Name, clearance and decision record (gate)
 
@@ -329,15 +350,18 @@ After the name gate and compatibility seams:
   Remove dead legacy env vars, storage keys, pin keys or launcher names only in a
   major release with migration notes.
 
-## 7. Acceptance mapping and verification checklist
+## 7. Historical acceptance mapping and verification checklist
 
-| Issue #776 acceptance criterion | How the plan meets it | Status |
+This table records how the 2026-12-23 retention decision maps to the original
+#776/#988 criteria. It documents status; it is not an active rename plan.
+
+| Issue #988/#776 acceptance criterion | How the decision meets it | Status after 2026-12-23 |
 |---|---|---|
-| Replacement name explicitly approved after clearance research | Phase 0 and decision summary; Sections 2.2–2.5 record the rejected candidates and fresh shortlist | **Blocked pending owner selection and clearance** |
-| Rename impact and compatibility requirements documented before implementation | Sections 4 and 5 inventory surfaces and compatibility/rollback rules; Section 6 phases gates | Complete for planning |
-| No unintended legacy StoryForge branding remains in user-facing surfaces | Phase 2/3 checklist plus allowlist and final search | Planned |
-| Existing installations, data, workflows and integrations continue to work or have a documented migration path | Keep data/files/pins/vault/wire IDs; compatibility fallbacks and upgrade tests in Phases 1 and 4 | Planned |
-| CI and packaged-install smoke tests pass on supported platforms | Phase 4 full gates plus Linux/Windows package smoke tests | Planned |
+| Replacement name explicitly approved after clearance research | Owner decision #988 retains StoryForge; formal trademark clearance remains a legal follow-up | **Not applicable: retention chosen** |
+| Rename impact and compatibility requirements documented before implementation | Sections 4 and 5 inventory surfaces and compatibility/rollback rules; [brand-decision.md](brand-decision.md) lists preserved identifiers | Complete |
+| No unintended legacy StoryForge branding remains in user-facing surfaces | StoryForge is the retained product name; legacy `storivara` user-visible names are cleaned and remaining compatibility identifiers are documented | Complete for #988; retain historical research mentions |
+| Existing installations, data, workflows and integrations continue to work or have a documented migration path | Keep data roots, storage keys, native IDs, pin storage, vault and wire IDs unchanged; compatibility tests guard them | Local focused compatibility and installer upgrade/rollback tests added; package smoke pending PR CI |
+| CI and packaged-install smoke tests pass on supported platforms | #988 CI runs the required Python/OpenAPI/C# checks, UI, docs tests and package smoke jobs | **Pending:** PR CI and package smoke have not run yet; this plan does not claim they passed |
 
 ## 8. Sources and follow-up
 

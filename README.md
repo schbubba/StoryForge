@@ -1,5 +1,7 @@
 # StoryForge
 
+A StrangeWave project
+
 StoryForge runs declarative workflow packages. A package describes a process as
 steps, data models and prompts. The C# host discovers, validates and runs the
 package, and the Python inference service calls the model.
@@ -457,6 +459,7 @@ openapi.app.json        Checked-in application API contract
 - [UI](ui/README.md)
 - [.NET application and CLI](dotnet/README.md)
 - [Install, upgrade and roll back](docs/install-and-upgrade.md)
+- [Product brand decision](docs/design/brand-decision.md)
 - [Supply-chain evidence and licence policy](docs/supply-chain/README.md)
 - [Licence](LICENSE)
 - [Notice](NOTICE)

@@ -1,0 +1,92 @@
+{
+  "schema": "storyforge.legacy-brand-identifiers/v1",
+  "issue": 988,
+  "decisionDate": "2026-12-23",
+  "productName": "StoryForge",
+  "policy": "Preserve these identifiers for compatibility. They are technical contracts, data paths, storage keys or historical names, not current product branding.",
+  "identifiers": [
+    {
+      "value": "storivaraos",
+      "kind": "install-root",
+      "platform": "Linux",
+      "scope": "Default install and data root folder name",
+      "locations": ["scripts/install.sh", "docs/install-and-upgrade.md"]
+    },
+    {
+      "value": "StorivaraOS",
+      "kind": "install-root",
+      "platform": "Windows",
+      "scope": "Default install and data root folder name",
+      "locations": ["scripts/install.ps1", "docs/install-and-upgrade.md"]
+    },
+    {
+      "value": "STORIVARA_HOST",
+      "kind": "dev-proxy-environment-variable",
+      "scope": "UI Vite dev proxy target override",
+      "locations": ["ui/src/lib/devHost.ts", "ui/README.md"]
+    },
+    {
+      "value": "storivara.host",
+      "kind": "local-storage-key",
+      "scope": "Saved host origin in browser localStorage",
+      "locations": ["ui/src/lib/host.ts"]
+    },
+    {
+      "value": "storivara.hostFingerprint",
+      "kind": "local-storage-key",
+      "scope": "Saved host certificate fingerprint in browser localStorage",
+      "locations": ["ui/src/lib/host.ts"]
+    },
+    {
+      "value": "storivara.lastExport.v1.",
+      "kind": "session-storage-key-prefix",
+      "scope": "Project export redirect state prefix in browser sessionStorage",
+      "locations": ["ui/src/lib/exportStorage.ts"]
+    },
+    {
+      "value": "dev.storivara.os",
+      "kind": "native-app-id",
+      "scope": "Android application ID and Capacitor appId",
+      "locations": ["ui/capacitor.config.ts", "ui/README.md", "ui/AGENTS.md"]
+    },
+    {
+      "value": "dev.storivara.capacitornative",
+      "kind": "native-package-namespace",
+      "scope": "Android native plugin package and namespace",
+      "locations": [
+        "ui/native/capacitor-native/android/build.gradle",
+        "ui/native/capacitor-native/android/src/main/java/dev/storivara/capacitornative/StoryForgeNativePlugin.java"
+      ]
+    },
+    {
+      "value": "storivara.identity",
+      "kind": "internal-context-key",
+      "scope": "ASP.NET request context item for the authenticated identity; not persisted",
+      "locations": ["dotnet/src/StoryForge.App/Security/AuthEndpoints.cs"]
+    },
+    {
+      "value": "storivara.actor",
+      "kind": "internal-context-key",
+      "scope": "ASP.NET request context item for the acting identity name; not persisted",
+      "locations": ["dotnet/src/StoryForge.App/Security/AuthEndpoints.cs"]
+    },
+    {
+      "value": "storivara-ui",
+      "kind": "historical-package-name",
+      "scope": "Former UI package name replaced by storyforge-ui; historical references only",
+      "locations": ["docs/design/brand-decision.md"]
+    }
+  ],
+  "historicalReferencesAllowedIn": [
+    "docs/design/brand-decision.md",
+    "docs/design/legacy-brand-identifiers.json",
+    "docs/design/rebrand-plan.md",
+    "docs/research/rebrand.md",
+    "docs/reports/storyforge-baseline-valuation-2026-12.md",
+    "docs/reports/storyforge-baseline-valuation-2026-12-revision-1.md",
+    "docs/reports/storyforge-valuation-improvement-roadmap-2026-12.md"
+  ],
+  "scanSelfReferenceFiles": [
+    "tests/unit/test_brand_decision.py"
+  ]
+}

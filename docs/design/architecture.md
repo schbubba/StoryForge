@@ -326,7 +326,10 @@ Vite dev server -> proxy /api -> Host -> loopback -> fake or real Runtime
 ### 4.7 Native client host selection
 
 - The native shell stores one host origin and its confirmed leaf fingerprint
-  (`storivara.host` and `storivara.hostFingerprint`). A user enters a manual URL,
+  under the legacy compatibility keys `storivara.host` and
+  `storivara.hostFingerprint`. These key names are retained unchanged; they are
+  not product branding. The canonical list is
+  [legacy-brand-identifiers.json](legacy-brand-identifiers.json). A user enters a manual URL,
   a pairing link or a one-time code. No fixed or vendor-hosted endpoint is
   assumed.
 - A failed resume clears the saved pairing and returns to the connect screen.

@@ -1,4 +1,4 @@
-"""The installers keep legacy builder-published workflows across an upgrade."""
+"""The installers keep legacy workflows and data compatible across upgrades."""
 
 from __future__ import annotations
 
@@ -39,12 +39,43 @@ def _run_installer(
     return completed
 
 
-def _assert_upgrade_preserves_legacy_workflows(
+def _run_rollback(
+    script: Path, root: Path, arguments: list[str]
+) -> subprocess.CompletedProcess[str]:
+    completed = subprocess.run(
+        [*arguments, str(script),
+         "-Root" if script.suffix == ".ps1" else "--root", str(root),
+         "-NoStart" if script.suffix == ".ps1" else "--no-start",
+         "-Rollback" if script.suffix == ".ps1" else "--rollback"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    return completed
+
+
+def test_installers_preserve_legacy_default_data_roots() -> None:
+    bash = (ROOT / "scripts" / "install.sh").read_text(encoding="utf-8")
+    powershell = (ROOT / "scripts" / "install.ps1").read_text(encoding="utf-8")
+    assert "${XDG_DATA_HOME:-$HOME/.local/share}/storivaraos" in bash
+    assert r"%LOCALAPPDATA%\StorivaraOS" in powershell
+    assert "'StorivaraOS'" in powershell
+
+
+def _assert_upgrade_and_rollback_preserve_workflows_and_data(
     tmp_path: Path, script: Path, arguments: list[str]
 ) -> None:
     root = tmp_path / "install"
     first = _package(tmp_path, "1.0.0", {"shipped-v1.0.0": "first install"})
     _run_installer(script, first, root, arguments)
+
+    data = root / "data"
+    (data / "runs.db").write_text("runs-sentinel\n", encoding="utf-8")
+    project = data / "projects" / "p1"
+    project.mkdir(parents=True)
+    (project / "marker.txt").write_text("project-sentinel\n", encoding="utf-8")
 
     previous_workflows = root / "versions" / "1.0.0" / "workflows"
     legacy = previous_workflows / "legacy-builder-v1.0.0"
@@ -77,17 +108,27 @@ def _assert_upgrade_preserves_legacy_workflows(
     assert (previous_workflows / "legacy-builder-v1.0.0" / "workflow.yaml").is_file()
     assert "preserved legacy workflow: legacy-builder-v1.0.0" in completed.stdout
 
+    assert (data / "runs.db").read_text(encoding="utf-8") == "runs-sentinel\n"
+    assert (project / "marker.txt").read_text(encoding="utf-8") == "project-sentinel\n"
+    assert (root / "current" / "VERSION").read_text(encoding="utf-8").strip() == "2.0.0"
+    assert (root / "versions" / "1.0.0" / "workflows" / "shipped-v1.0.0").is_dir()
+
+    _run_rollback(script, root, arguments)
+    assert (root / "current" / "VERSION").read_text(encoding="utf-8").strip() == "1.0.0"
+    assert (data / "runs.db").read_text(encoding="utf-8") == "runs-sentinel\n"
+    assert (project / "marker.txt").read_text(encoding="utf-8") == "project-sentinel\n"
+
 
 @pytest.mark.skipif(os.name == "nt", reason="install.sh uses POSIX symbolic links and bash")
-def test_bash_installer_preserves_legacy_workflows_on_upgrade(tmp_path: Path) -> None:
+def test_bash_installer_preserves_legacy_workflows_and_data(tmp_path: Path) -> None:
     script = ROOT / "scripts" / "install.sh"
-    _assert_upgrade_preserves_legacy_workflows(tmp_path, script, ["bash"])
+    _assert_upgrade_and_rollback_preserve_workflows_and_data(tmp_path, script, ["bash"])
 
 
 @pytest.mark.skipif(os.name != "nt", reason="install.ps1 runs with Windows PowerShell")
-def test_powershell_installer_preserves_legacy_workflows_on_upgrade(tmp_path: Path) -> None:
+def test_powershell_installer_preserves_legacy_workflows_and_data(tmp_path: Path) -> None:
     script = ROOT / "scripts" / "install.ps1"
-    _assert_upgrade_preserves_legacy_workflows(
+    _assert_upgrade_and_rollback_preserve_workflows_and_data(
         tmp_path,
         script,
         ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File"],

@@ -1,8 +1,9 @@
 /// <reference types="vitest" />
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
+import { resolveDevHost } from './src/lib/devHost.ts';
 
-const host = process.env.STORIVARA_HOST ?? 'http://127.0.0.1:5180';
+const host = resolveDevHost(process.env);
 
 export default defineConfig({
   plugins: [react()],

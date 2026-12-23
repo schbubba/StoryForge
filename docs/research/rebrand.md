@@ -1,41 +1,48 @@
-# Plan and execute the StoryForge rebrand
+# Historical StoryForge rebrand research
 
-Status: planning and research complete; blocked on owner decisions. Archived
-from GitHub issue [#776](https://github.com/schbubba/StoryForge/issues/776) on
-2026-12-20. The source of truth for the full research, candidate checks, compatibility
-rules and staged migration plan is
-[StoryForge rebrand research and migration plan](../design/rebrand-plan.md).
-This archive file and that plan are the tracking place for the open decisions
-after issue #776 closes. Update both together when a decision is made. Do not
-start a broad mechanical rename until the name and migration strategy are
-approved.
+Status (updated 2026-12-23, issue #988): **StoryForge retained; no rebrand.**
+Archived from GitHub issue [#776](https://github.com/schbubba/StoryForge/issues/776)
+on 2026-12-20. The owner decision and legacy-identifier policy are in
+[brand-decision.md](../design/brand-decision.md). The full research, candidate
+checks, compatibility rules and staged migration plan are in
+[StoryForge rebrand research and migration plan](../design/rebrand-plan.md);
+they are historical planning material and are not active. Do not start a broad
+mechanical rename.
 
-## Goal
+## Historical goal (inactive)
 
-Rename StoryForge to a name that reflects the platform's evolution beyond its
-original story and short-drama focus.
+The original planning goal was to rename StoryForge to a name that reflects the
+platform's evolution beyond its original story and short-drama focus. That goal
+is superseded: on 2026-12-23 the owner retained StoryForge, and no rename is
+active.
 
 ## Current state
 
-- TalcForge and ZeroForge were rejected on 2026-12-18.
-- The fresh shortlist is Craftweft, Sableweft, Wynvessa, Quillflint, Larkflint
-  and Tessalin. Craftweft, Sableweft and Wynvessa are the recommended first
-  choices for professional trademark clearance. No candidate is approved.
-- The planning document inventories 477 tracked files and records the
-  compatibility and rollback rules for data roots, configuration, UI storage,
-  native pin keys, vault identifiers, wire contracts, certificates, mobile app
-  ID and package names.
+- **Owner decision (2026-12-23, #988):** retain StoryForge; clean user-visible
+  legacy `storivara` names; keep "A StrangeWave project" in README only (no UI
+  About surface exists or was added).
+- Preserve data roots, environment keys, localStorage/sessionStorage keys, wire
+  contracts, native app/package IDs, pin storage and internal legacy identifiers
+  for compatibility. See [brand-decision.md](../design/brand-decision.md).
+- TalcForge and ZeroForge were rejected on 2026-12-18. The fresh shortlist
+  (Craftweft, Sableweft, Wynvessa, Quillflint, Larkflint and Tessalin) is
+  historical research; no candidate is approved.
+- **Legal follow-up:** formal trademark, domain and handle clearance for
+  StoryForge was not completed or claimed. Counsel should check it before
+  external commercial launch or asset transfer.
+- **Verification status:** focused local tests cover the decision, preserved
+  identifiers, UI package metadata, `STORIVARA_HOST` behavior and installer
+  upgrade/rollback data preservation. PR CI and packaged-install smoke on Linux
+  and Windows are pending; this file does not claim they passed.
 
-## Open owner decisions
+## Owner decisions (resolved 2026-12-23)
 
-1. Choose one or more names from the shortlist for professional clearance, ask
-   for another shortlist, or pause the rebrand.
-2. Decide whether StrangeWave stays as a visible attribution, for example
-   "A StrangeWave project" or "by StrangeWave".
-3. Confirm the permanent compatibility policy for data roots, vault identifiers,
-   wire contracts, mobile app ID and legacy aliases.
-4. Confirm whether internal .NET namespaces and project names rename in this
-   rebrand or in a separate mechanical change after product-facing surfaces.
+1. Retain StoryForge; no replacement name or rebrand.
+2. Keep "A StrangeWave project" in README only; no UI About surface exists and
+   none was added.
+3. Preserve compatibility identifiers and rollback behavior; clean only
+   user-visible legacy names.
+4. Keep current .NET namespace and project names (already StoryForge).
 
 ## Original issue scope
 
@@ -56,16 +63,20 @@ original story and short-drama focus.
 - Verify builds, tests, packaged installs, upgrades, and documentation after the
   rename.
 
-## Acceptance criteria
+## Acceptance criteria (historical #776; superseded by #988)
 
-- [ ] A replacement name is explicitly approved after clearance research.
-- [x] Rename impact and compatibility requirements are documented before
-  implementation. See [rebrand-plan.md](../design/rebrand-plan.md).
-- [ ] No unintended legacy StoryForge branding remains in user-facing product
-  surfaces.
-- [ ] Existing installations, data, workflows, and integrations continue to
-  work or have a documented migration path.
-- [ ] CI and packaged-install smoke tests pass on supported platforms.
+- [x] Decision recorded 2026-12-23 (#988): retain StoryForge; no replacement
+  name. Formal trademark clearance remains a legal follow-up.
+- [x] Rename impact and compatibility requirements are documented. See
+  [rebrand-plan.md](../design/rebrand-plan.md) and
+  [brand-decision.md](../design/brand-decision.md).
+- [x] Product-facing naming uses StoryForge; legacy compatibility identifiers
+  are documented rather than removed.
+- [x] Existing installations, data, workflows, and integrations continue to
+  work without a data migration; installer upgrade/rollback tests cover local
+  data and workflow preservation.
+- [ ] PR CI and packaged-install smoke verification pending; local focused tests
+  cover the decision and compatibility.
 
 ## Notes
 

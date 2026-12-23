@@ -309,8 +309,9 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   `SessionPermissionsProvider` supplies the session actor, scopes and
   permissions, and `OrganizationProvider` supplies visible organizations,
   active organization and switching state. The only persistent UI values are
-  `storivara.host` and `storivara.hostFingerprint` in `localStorage`
-  (`src/lib/host.ts`), the native pinned host store, and the export
+  the legacy compatibility keys `storivara.host` and
+  `storivara.hostFingerprint` in `localStorage` (`src/lib/host.ts`), the native
+  pinned host store, and the export
   session-storage key in `src/lib/exportStorage.ts`. `api.me()` records the
   current scopes in `src/api/session.ts` for scope-error text;
   `src/api/session.ts` also owns the session-expiry listener set.
@@ -588,7 +589,8 @@ open list. Do not copy generic React advice or duplicate the root process rules.
 
 ## Capacitor shell
 
-- `capacitor.config.ts`: app id `dev.storivara.os`, app name `StoryForge`,
+- `capacitor.config.ts`: legacy compatibility app id `dev.storivara.os`, app
+  name `StoryForge`,
   `webDir: 'dist-connect'`, `CapacitorHttp.enabled: true`,
   `server.androidScheme: 'https'`, `server.allowNavigation: ['*']`. The wildcard
   lets the host UI receive the Capacitor bridge and `CapacitorHttp` injection;
@@ -680,7 +682,8 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   - `npm run build:shell` — connect-only build to `dist-connect/`.
   - `npm run generate` — write generated OpenAPI types; check for drift.
   - `npm run dev` — Vite on 5173, proxying `/api` and `/openapi.app.json` to
-    `STORIVARA_HOST` (default `http://127.0.0.1:5180`).
+    the legacy compatibility variable `STORIVARA_HOST` (default
+    `http://127.0.0.1:5180`).
 - Test setup: Vitest globals, jsdom, `src/test/setup.ts` (jest-dom plus an
   in-memory `localStorage` shim for Node 25 runners), `css: false`. Tests live
   beside source as `*.test.ts` or `*.test.tsx`.
