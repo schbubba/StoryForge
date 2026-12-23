@@ -134,9 +134,10 @@ def _component(
     source: str,
     *,
     direct: bool = False,
+    first_party: bool = False,
     note: str | None = None,
 ) -> dict[str, Any]:
-    return {
+    component = {
         "ecosystem": ecosystem,
         "name": name,
         "version": version,
@@ -148,6 +149,9 @@ def _component(
         "notes": {note} if note else set(),
         "depends": set(),
     }
+    if first_party:
+        component["firstParty"] = True
+    return component
 
 
 def _b64_hex(value: str) -> str:
@@ -598,15 +602,27 @@ def collect_npm(
     native = json.loads(native_path.read_text(encoding="utf-8"))
     native_name = str(native.get("name") or "@storyforge/capacitor-native")
     native_version = str(native.get("version") or "0.0.0")
+    native_raw_licence = str(native.get("license") or "NOASSERTION").strip()
+    if native_raw_licence == "UNLICENSED" or native_raw_licence.startswith("SEE LICENSE IN "):
+        native_licence = "Proprietary"
+    else:
+        raise RuntimeError(
+            "ui/native/capacitor-native/package.json must declare proprietary "
+            f"licence metadata (UNLICENSED or SEE LICENSE IN ...), not {native_raw_licence!r}"
+        )
     native_key = ("native", canonical_name(native_name), native_version)
     components[native_key] = _component(
         "native",
         native_name,
         native_version,
-        str(native.get("license") or "NOASSERTION"),
+        native_licence,
         "ui/native/capacitor-native/package.json",
         direct=True,
-        note="local Capacitor native plugin; Capacitor packages are in npm dependencies",
+        first_party=True,
+        note=(
+            "local Capacitor native plugin under the root proprietary LICENSE; "
+            "Capacitor packages are in npm dependencies"
+        ),
     )
 
     target_path = "native/capacitor-native"
@@ -901,13 +917,17 @@ def _sbom_component(component: dict[str, Any]) -> dict[str, Any]:
     name = str(component["name"])
     version = str(component["version"])
     ref = purl(ecosystem, name, version)
+    if component.get("firstParty"):
+        licenses: list[dict[str, Any]] = [{"license": {"name": "Proprietary"}}]
+    else:
+        licenses = [{"expression": component["licence"]}]
     entry: dict[str, Any] = {
         "type": "library",
         "bom-ref": ref,
         "name": name,
         "version": version,
         "purl": ref,
-        "licenses": [{"expression": component["licence"]}],
+        "licenses": licenses,
     }
     hashes = sorted(component["hashes"])
     if hashes:
@@ -939,6 +959,7 @@ def render_markdown(inventory: dict[str, Any]) -> str:
         "",
         f"- Components: **{summary['components']}**",
         f"- Licences allowed by policy: **{summary['allowed']}**",
+        f"- First-party components under the root LICENSE: **{summary['firstParty']}**",
         f"- Reviewed exceptions: **{summary['exceptions']}**",
         f"- Integration definitions: **{summary['integrationDefinitions']}**",
         f"- Native build dependency declarations: **{summary['nativeBuildDependencies']}**",
@@ -1072,6 +1093,13 @@ def generate_evidence(
     warnings: list[str] = []
     violations: list[str] = []
     for key, component in components.items():
+        if component.get("firstParty"):
+            component["licenceStatus"] = "first-party"
+            component["notes"].add(
+                "first-party local package under the root proprietary LICENSE; "
+                "not a third-party dependency"
+            )
+            continue
         if component["licence"] == "NOASSERTION" and key in fallbacks:
             fallback = fallbacks[key]
             component["licence"] = str(fallback["expression"])
@@ -1171,6 +1199,9 @@ def generate_evidence(
         "components": len(components),
         "byEcosystem": dict(sorted(counts.items())),
         "allowed": sum(1 for item in components.values() if item["licenceStatus"] == "allowed"),
+        "firstParty": sum(
+            1 for item in components.values() if item["licenceStatus"] == "first-party"
+        ),
         "exceptions": sum(
             1 for item in components.values() if item["licenceStatus"] == "exception"
         ),

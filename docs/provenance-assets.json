@@ -1,0 +1,68 @@
+{
+  "schema": "storyforge.provenance-assets/v1",
+  "issue": 981,
+  "decisionDate": "2026-12-23",
+  "description": "Machine-checked inventory of bundled asset and evidence categories. Update this file and docs/provenance.md together when a category gains, loses or replaces a file. Counts cover tracked and untracked non-ignored files so drift fails the provenance tests.",
+  "categories": [
+    {
+      "id": "ui-public",
+      "paths": ["ui/public/"],
+      "fileCount": 2,
+      "description": "StoryForge brand SVG marks"
+    },
+    {
+      "id": "ui-icons",
+      "paths": ["docs/reports/ui-icons/"],
+      "fileCount": 8,
+      "description": "Representative UI icon and sign-in/header/setup/connect screenshots"
+    },
+    {
+      "id": "ui-screenshots",
+      "paths": ["docs/reports/ui-screenshots/"],
+      "fileCount": 166,
+      "description": "UI baseline screenshots across desktop, tablet and mobile viewports and themes"
+    },
+    {
+      "id": "default-workflows",
+      "paths": ["workflows/"],
+      "fileCount": 52,
+      "description": "Five default general workflow packages, README and fictional example inputs"
+    },
+    {
+      "id": "archived-workflows",
+      "paths": ["archive/workflows/"],
+      "fileCount": 44,
+      "description": "Two archived short-drama workflow packages preserved for compatibility"
+    },
+    {
+      "id": "samples",
+      "paths": ["samples/"],
+      "fileCount": 6,
+      "description": "Professional-services operations sample manifest and schema definitions"
+    },
+    {
+      "id": "integrations",
+      "paths": ["integrations/"],
+      "fileCount": 34,
+      "description": "Provider, model and media integration definitions and documentation"
+    },
+    {
+      "id": "supply-chain-evidence",
+      "paths": ["docs/supply-chain/"],
+      "fileCount": 4,
+      "description": "Licence policy, exceptions, metadata snapshot and supply-chain documentation"
+    },
+    {
+      "id": "generated-dotnet-client",
+      "paths": ["dotnet/src/InferencePlatform.Client.Generated/"],
+      "fileCount": 165,
+      "description": "Kiota-generated C# API client from openapi.json"
+    },
+    {
+      "id": "generated-ui-schema",
+      "paths": ["ui/src/api/generated/schema.d.ts"],
+      "fileCount": 1,
+      "description": "openapi-typescript generated TypeScript API schema from openapi.app.json"
+    }
+  ]
+}

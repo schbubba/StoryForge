@@ -458,6 +458,10 @@ openapi.app.json        Checked-in application API contract
 - [.NET application and CLI](dotnet/README.md)
 - [Install, upgrade and roll back](docs/install-and-upgrade.md)
 - [Supply-chain evidence and licence policy](docs/supply-chain/README.md)
+- [Licence](LICENSE)
+- [Notice](NOTICE)
+- [Contribution and IP terms](CONTRIBUTING.md)
+- [Provenance and IP register](docs/provenance.md)
 - [Coverage baseline and reporting](docs/quality/coverage.md)
 - [Network security mode](docs/security-network-mode.md)
 - [Python inference service](docs/inference-service.md)
@@ -473,7 +477,26 @@ openapi.app.json        Checked-in application API contract
 Historical research notes, design proposals and the M3–M9 milestone summaries
 stay under `docs/` for the record.
 
+## Licence and IP
+
+StoryForge is proprietary software. Copyright (c) 2026 the StoryForge repository
+owner. All rights reserved. No open-source licence is granted. See
+[LICENSE](LICENSE) and [NOTICE](NOTICE) for the project terms and third-party
+notice. Contribution and contributor IP terms are in
+[CONTRIBUTING.md](CONTRIBUTING.md). The provenance and IP register is in
+[docs/provenance.md](docs/provenance.md); third-party supply-chain evidence is
+in [Supply-chain evidence and licence policy](docs/supply-chain/README.md).
+
+The owner approved the proprietary/all-rights-reserved policy and CLA-style
+contribution approach on 2026-12-23. Formal legal review remains a follow-up.
+These documents and the engineering inventory are not legal advice or
+clearance opinions.
+
 ## Contributing
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) for contribution and IP terms. External
+contributions require a prior written agreement, and the repository is
+proprietary; see [Licence and IP](#licence-and-ip).
 
 `main` is protected. Every change lands through a pull request, and these checks
 must pass: `Python tests`, `OpenAPI drift` and `C# client`. The same run also

@@ -125,7 +125,7 @@ def _fixture(tmp_path: Path) -> tuple[Path, dict[str, Any]]:
             {
                 "name": "@storyforge/capacitor-native",
                 "version": "0.1.0",
-                "license": "MIT",
+                "license": "UNLICENSED",
             }
         ),
     )
@@ -168,7 +168,7 @@ def _fixture(tmp_path: Path) -> tuple[Path, dict[str, Any]]:
                     "native/capacitor-native": {
                         "name": "@storyforge/capacitor-native",
                         "version": "0.1.0",
-                        "license": "MIT",
+                        "license": "UNLICENSED",
                     },
                 },
             }
@@ -264,7 +264,8 @@ def test_generates_deterministic_sbom_and_inventory_without_local_paths(tmp_path
     inventory = first["inventory"]
     assert inventory["sourceRevision"] == "0123456789abcdef"
     assert inventory["summary"] == {
-        "allowed": 11,
+        "allowed": 10,
+        "firstParty": 1,
         "byEcosystem": {"native": 1, "npm": 3, "nuget": 3, "pypi": 4},
         "components": 11,
         "exceptions": 0,
@@ -285,7 +286,11 @@ def test_generates_deterministic_sbom_and_inventory_without_local_paths(tmp_path
     assert components[("npm", "demo-ui", "1.2.3")]["direct"] is True
     assert components[("npm", "demo-ui-dep", "1.5.0")]["direct"] is False
     assert components[("npm", "demo-dev", "2.0.0")]["direct"] is True
-    assert components[("native", "@storyforge/capacitor-native", "0.1.0")]["direct"] is True
+    native_component = components[("native", "@storyforge/capacitor-native", "0.1.0")]
+    assert native_component["direct"] is True
+    assert native_component["licence"] == "Proprietary"
+    assert native_component["licenceStatus"] == "first-party"
+    assert "not a third-party dependency" in " ".join(native_component["notes"])
     integrations = {item["id"]: item for item in inventory["integrationDefinitions"]}
     assert integrations["demo"]["licence"] == "CC0-1.0"
     assert integrations["plain"]["licence"] == "Not recorded in repository"
@@ -302,6 +307,7 @@ def test_generates_deterministic_sbom_and_inventory_without_local_paths(tmp_path
         item for item in sbom["components"] if item["name"] == "@storyforge/capacitor-native"
     ]
     assert len(native_components) == 1
+    assert native_components[0]["licenses"] == [{"license": {"name": "Proprietary"}}]
     by_name = {item["name"]: item for item in sbom["components"]}
     demo_nuget = by_name["Demo.NuGet"]
     assert demo_nuget["bom-ref"] == "pkg:nuget/demo.nuget@1.0.0"
@@ -390,6 +396,8 @@ def test_real_npm_lock_has_unique_refs_and_peer_edges() -> None:
     assert len(native) == 1
     assert native[0]["ecosystem"] == "native"
     assert ("native", "@storyforge/capacitor-native", "0.1.0") in direct
+    assert native[0]["licence"] == "Proprietary"
+    assert native[0]["firstParty"] is True
     react_dom = next(
         item
         for key, item in components.items()
@@ -401,6 +409,20 @@ def test_real_npm_lock_has_unique_refs_and_peer_edges() -> None:
         if key[0] == "npm" and item["name"] == "react"
     )
     assert ("npm", "react", react_version) in react_dom["depends"]
+
+
+def test_real_native_package_declares_proprietary_metadata() -> None:
+    native = json.loads(
+        (ROOT / "ui/native/capacitor-native/package.json").read_text(encoding="utf-8")
+    )
+    lock = json.loads((ROOT / "ui/package-lock.json").read_text(encoding="utf-8"))
+    podspec = (ROOT / "ui/native/capacitor-native/StoryforgeCapacitorNative.podspec").read_text(
+        encoding="utf-8"
+    )
+    assert native["license"] == "UNLICENSED"
+    assert lock["packages"]["native/capacitor-native"]["license"] == "UNLICENSED"
+    assert "Proprietary" in podspec
+    assert "MIT" not in podspec
 
 
 def test_unresolved_npm_dependency_fails(tmp_path: Path) -> None:
@@ -428,7 +450,8 @@ def test_snapshot_round_trip_and_missing_entry(tmp_path: Path) -> None:
         nuget_cache=tmp_path / "nuget",
         pypi_snapshot_path=snapshot_path,
     )
-    assert result["inventory"]["summary"]["allowed"] == 11
+    assert result["inventory"]["summary"]["allowed"] == 10
+    assert result["inventory"]["summary"]["firstParty"] == 1
 
     snapshot = json.loads(snapshot_path.read_text(encoding="utf-8"))
     snapshot["packages"] = [

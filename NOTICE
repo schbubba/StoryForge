@@ -1,0 +1,33 @@
+StoryForge
+Copyright (c) 2026 the StoryForge repository owner. All rights reserved.
+
+This repository is proprietary. See LICENSE for the project licence. No
+open-source licence is granted for StoryForge code, documentation, workflow
+content, brand assets, sample data or other project content. The owner
+approved this proprietary/all-rights-reserved policy direction on 2026-12-23;
+legal review of the final wording and copyright-holder legal name is pending.
+
+Third-party components and services
+StoryForge depends on third-party software and integrates with third-party
+services and models. Those components and services remain under their own
+licences and terms. They are not relicensed under StoryForge's proprietary
+terms, and nothing in LICENSE limits rights granted by a third-party licence.
+
+Supply-chain evidence is generated from committed lock files in
+docs/supply-chain/README.md. Generated SBOM and licence inventory files are
+engineering evidence, not a legal opinion or licence clearance. The inventory
+has known limits: self-contained .NET runtime packs, an operator-supplied
+Python runtime, optional manual engine installs, model weights and unresolved
+native build dependency declarations are not fully covered. See
+docs/supply-chain/README.md and docs/provenance.md.
+
+Provider and model terms are declared in the integration definitions under
+integrations/ and are separate from code package licences. No model weights are
+bundled. Users and operators are responsible for provider accounts, keys and
+the terms that apply to models and services they use.
+
+Contributions and provenance
+Do not submit external contributions without a prior written CLA-style
+agreement. See CONTRIBUTING.md for contribution and IP guidance and
+docs/provenance.md for the provenance and IP register, open risks and legal
+review status.

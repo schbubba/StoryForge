@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "StoryForge native host certificate pinning for the Capacitor shell",
-  "license": "MIT",
+  "license": "UNLICENSED",
   "author": "StoryForge",
   "repository": {
     "type": "git",
