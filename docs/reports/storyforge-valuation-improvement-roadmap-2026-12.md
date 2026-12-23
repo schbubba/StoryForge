@@ -18,6 +18,11 @@
 > valuation reset is implied. The repository snapshot bullets below describe
 > the pre-decision state and are kept as historical assessment evidence. See
 > [the story-production scope decision](../design/story-production-scope.md).
+>
+> **Update (2026-12-23, #988):** The owner retained StoryForge and cleaned
+> user-visible legacy naming; compatibility identifiers remain. Formal brand
+> clearance is a legal follow-up. See [brand decision](../design/brand-decision.md).
+> The backlog table below is the dated baseline.
 
 ## 1. Executive summary
 

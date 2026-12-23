@@ -1,7 +1,7 @@
 # StoryForge UI
 
 React 19, Vite and TypeScript. The UI uses only the application API served by
-the .NET host. It never calls Python and never reads project files.
+the .NET host. The product name is StoryForge. It never calls Python and never reads project files.
 
 Use Node 24 or newer: Vite 8 requires Node 20.19+ or 22.12+, and Capacitor CLI 9
 requires Node 24.
@@ -38,8 +38,16 @@ raw Vitest output under `../coverage/raw/ui`; `coverage/` is ignored by git.
   `typescript` peer range of `^5.x`. Upgrade both together when a release
   supports TypeScript 7.
 
-`npm run dev` reads `STORIVARA_HOST` to change the proxy target. The variable
-name is historical; the default is `http://127.0.0.1:5180`.
+`npm run dev` reads `STORIVARA_HOST` through `src/lib/devHost.ts` to change the
+proxy target. The variable name is a legacy compatibility identifier; the
+default is `http://127.0.0.1:5180`. Keep it unchanged for existing setups.
+
+Other legacy compatibility identifiers are also preserved: localStorage keys
+`storivara.host` and `storivara.hostFingerprint`, the sessionStorage prefix
+`storivara.lastExport.v1.`, the Android app ID `dev.storivara.os`, and the
+native package `dev.storivara.capacitornative`. See the
+[brand decision](../docs/design/brand-decision.md) and its
+[legacy identifier allowlist](../docs/design/legacy-brand-identifiers.json).
 
 ## Icons and brand marks
 

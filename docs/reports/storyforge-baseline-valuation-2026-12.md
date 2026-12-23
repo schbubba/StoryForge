@@ -1,5 +1,7 @@
 # StoryForge baseline engineering and commercial valuation assessment
 
+> **Update (2026-12-23, #988):** The owner retained StoryForge and cleaned user-visible legacy naming. Compatibility paths and identifiers remain unchanged. Formal brand clearance is a legal follow-up. See [brand decision](../design/brand-decision.md). Brand observations below describe the earlier baseline.
+
 **Assessment date:** 23 December 2026 (revision 2; first baseline 21 December 2026)
 
 **Assessment type:** Updated formal baseline evaluation after milestone 12 completion

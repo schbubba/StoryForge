@@ -38,7 +38,7 @@ The words in this document have these meanings:
 | MCP bridge | Host starts the loopback adapter bridge | random loopback port | Host startup | Loopback only |
 | Python runtime location | Operator starts the runtime next to the host | `python/` folder in the package, `STORYFORGE__PYTHON` for the bridge | Installer and operator | Separate process; the host does not start the main runtime |
 | UI origin | UI served by the host on the same origin | host origin | Host static file hosting | No separate web server; no CORS |
-| Native client host | One saved host URL and pin | `storivara.host`, `storivara.hostFingerprint` in local storage | `ui/src/lib/host.ts` | Single host per app install; no host list |
+| Native client host | One saved host URL and pin | Legacy compatibility keys `storivara.host`, `storivara.hostFingerprint` in local storage | `ui/src/lib/host.ts` | Single host per app install; no host list; keys retained for compatibility |
 | Native client pairing | Manual URL, one-time code or QR link | HTTPS with leaf fingerprint pin | Connect shell | Supported |
 | CLI host | Local data directory commands; no remote host URL option | `--data <dir>` | `StoryForge.App` commands | Local only today |
 | MCP gateway | Calls a host URL from the environment | `STORYFORGE_MCP_HOST_URL`, default `http://127.0.0.1:5180` | `inference.mcp` | Remote HTTPS supported with CA bundle and token |
@@ -333,9 +333,12 @@ separate server.
 
 ### 4.3 Storage and host selection
 
-- Today the native shell stores one host per app install:
-  `storivara.host` (origin) and `storivara.hostFingerprint` in local storage.
-  When the app starts, it resumes this host and checks `/api/info` with the pin.
+- Today the native shell stores one host per app install under the legacy
+  compatibility keys `storivara.host` (origin) and `storivara.hostFingerprint`
+  in local storage. The key names are retained unchanged and are not product
+  branding. See the canonical
+  [legacy identifier list](legacy-brand-identifiers.json). When the app starts, it resumes this host and checks `/api/info`
+  with the pin.
 - A failed resume clears the saved host and pin and returns to the connect
   screen with guidance. The user then enters or scans a host again.
 - Multiple saved hosts and switching between them are not implemented. The

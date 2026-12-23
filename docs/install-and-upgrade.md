@@ -103,14 +103,16 @@ Windows:
 powershell -File install.ps1 -Package dist\storyforge-1.0.0-win-x64.zip
 ```
 
-The default install root is:
+The product name is StoryForge. The default install root folders use historical
+compatibility names:
 
 - Linux: `${XDG_DATA_HOME:-$HOME/.local/share}/storivaraos`
 - Windows: `%LOCALAPPDATA%\StorivaraOS`
 
 Pass `--root <dir>` or `-Root <dir>` to choose another root. These folder
-names are historical. They stay unchanged so an existing installation
-keeps its data.
+names are historical compatibility identifiers, not product branding. They stay
+unchanged so an existing installation keeps its data and rollback works. The
+legacy list is in the [brand decision](design/brand-decision.md).
 
 The installer:
 
