@@ -1,9 +1,14 @@
 # StoryForge baseline engineering and commercial valuation assessment
 
-**Assessment date:** 21 December 2026  
-**Assessment type:** Initial formal baseline evaluation  
-**Repository baseline:** `main` at commit `f51147b` (21 December 2026). Test counts come from the matching CI run on the PR #894 tree (`1eb4ec8`, 22 December 2026 UTC).  
-**Currency:** US dollars (USD), unless stated otherwise.  
+**Assessment date:** 23 December 2026 (revision 2; first baseline 21 December 2026)
+
+**Assessment type:** Updated formal baseline evaluation after milestone 12 completion
+
+**Repository baseline:** `main` at commit `a31cafb` (23 December 2026), including milestone 12 operations completion in `9b7c242`. Test counts come from the matching CI run on the PR #957 tree (`3e3cf30`, 23 December 2026 UTC).
+
+**Currency:** US dollars (USD), unless stated otherwise.
+
+**Revision note:** Revision 2 replaces the earlier design-only assumption for the business operations layer (milestone 12, Phases 0–7) with implemented and verified evidence at commit `9b7c242`. It restates repository metrics, adds subsystem 11, and updates replacement-cost, asset-value and scenario-A and scenario-B ranges while keeping the same method and labor rates as revision 1. Scenario B increases because the implemented IP base is larger, not because customer or revenue assumptions changed.
 
 **Scope and status:** This is a research and documentation report. It does not
 change application code, database schemas, configuration or behavior, and it
@@ -35,42 +40,47 @@ has no demonstrated market value today.
 
 | Measure | Estimate | Basis and confidence |
 | --- | --- | --- |
-| **Replacement cost** (independent professional team, loaded labor) | Optimistic **$0.8M–$1.0M** (central **$0.9M**); Realistic **$1.4M–$1.9M** (central **$1.6M**); Conservative **$2.7M–$4.0M** (central **$3.3M**) | Bottom-up subsystem estimate, 54 to 124 productive person-months. Excludes hardware, provider usage, legal work, certification audits and sales. **Medium confidence.** |
-| **Traditional development timeline** | **12 months** (about 5 FTE), **15 months** (about 6 FTE), or **21 months** (about 7 FTE), with ranges of roughly 10–12, 14–17 and 18–24 months | Staffed effort with onboarding, coordination and stabilization. **Medium confidence.** |
-| **Software asset value** (pre-revenue IP and technology) | **$0.3M–$1.0M**; central estimate about **$0.5M–$0.6M** | Risk-adjusted cost and market evidence. About 19%–62% of realistic replacement cost. Strategic and team-inclusive upside is possible but unproven. **Low-to-medium confidence.** |
-| **Potential commercial enterprise value** | Today as a revenue business: **effectively $0** (no customers or revenue). Scenario A technology sale: **$0.3M–$1.0M**. Scenario B early product: **$0.4M–$1.2M**. Scenario C established platform: **$18M–$55M**, central **$25M–$40M** | Scenario B assumes $0.16M–$0.45M ARR. Scenario C assumes $5M–$10M ARR with strong retention. Scenario C is a speculative projection, not a forecast. **Low confidence for projections.** |
+| **Replacement cost** (independent professional team, loaded labor) | Optimistic **$1.2M–$1.6M** (central **$1.4M**); Realistic **$2.2M–$2.9M** (central **$2.5M**); Conservative **$4.0M–$5.9M** (central **$5.0M**) | Bottom-up subsystem estimate, 86 to 188 productive person-months. Excludes hardware, provider usage, legal work, certification audits and sales. **Medium confidence.** |
+| **Traditional development timeline** | **16 months** (about 6 FTE), **20 months** (about 7 FTE), or **28 months** (about 8 FTE), with ranges of roughly 14–17, 18–22 and 24–32 months | Staffed effort with onboarding, coordination and stabilization. **Medium confidence.** |
+| **Software asset value** (pre-revenue IP and technology) | **$0.5M–$1.5M**; central estimate about **$0.8M–$0.9M** | Risk-adjusted cost and market evidence. About 20%–60% of realistic replacement cost. Strategic and team-inclusive upside is possible but unproven. **Low-to-medium confidence.** |
+| **Potential commercial enterprise value** | Today as a revenue business: **effectively $0** (no customers or revenue). Scenario A technology sale: **$0.5M–$1.5M**. Scenario B early product: **$0.6M–$1.7M**. Scenario C established platform: **$18M–$55M**, central **$25M–$40M** | Scenario B assumes $0.16M–$0.45M ARR. Scenario C assumes $5M–$10M ARR with strong retention. Scenario C is a speculative projection, not a forecast. **Low confidence for projections.** |
 
 ### 1.2 Key findings
 
-- **The implemented platform is broad and real.** It has about 142,000 lines
-  of handwritten production code across C# (67,732 lines), Python (31,542) and
-  TypeScript/TSX (42,642), plus about 100,000 lines of test code across C#,
-  Python and UI, 13,684 lines of generated client code, 102 YAML files for six
-  workflow packages, 21 integration definitions, 49 Markdown files under
-  `docs/` (19,173 lines) and 23 design documents.
+- **The implemented platform is broad and real.** It has about 190,000 lines
+  of handwritten production code across C# (118,025 lines), Python (32,105) and
+  TypeScript/TSX (40,169), plus about 125,000 lines of test code across C#,
+  Python and UI, 13,684 lines of generated client code, 23,709 lines in the
+  generated UI API schema, 84 YAML files for seven workflow packages, 21
+  integration definitions, 51 Markdown files under `docs/` (22,761 lines) and
+  24 design documents.
 - **Automated verification is strong for a project of this age and size.**
-  The matching CI run passed 1,357 Python tests (22 skipped), 740 .NET tests
-  and 427 UI tests: 2,524 passing tests across 10 CI checks. The checks include
+  The matching CI run passed 1,363 Python tests (22 skipped), 872 .NET tests
+  and 453 UI tests: 2,688 passing tests across 10 CI checks. The checks include
   dependency audits, OpenAPI and generated-client drift checks, UI builds and
   package smoke tests on Linux and Windows.
 - **Core capabilities are implemented:** declarative workflow validation and
   execution, durable runs with approvals and recovery, workflow builder and
   versioning, projects, organizations and RBAC, service identities,
-  organization agents, audit history, diagnostics, MCP gateway and a React web
-  UI with a Capacitor connect shell.
+  organization agents, audit history, diagnostics, MCP gateway, a React web
+  UI with a Capacitor connect shell, and the full milestone 12 business
+  operations layer (operations, work items, commitments, rules/triggers,
+  time/calendars, resources/reservations, integrations, saved views, exports
+  and reports).
 - **Several production paths are not fully verified.** Live model and media
   provider runs are outside the automated suites. Effect and generative video
   engines are fake implementations. Real Android and iOS device verification is
   pending. Remote-runtime audit coverage has a documented gap.
-- **Design is ahead of implementation.** The business operations layer is a
-  design document only. The target architecture still lists partial phases:
-  story-domain project routes, real media engines, mobile end-to-end
-  verification, code signing and automatic updates.
-- **The history is not a human-effort baseline.** The repository records 497
-  commits between 5 and 21 December 2026, and earlier commits carry an AI
+- **Design is ahead of implementation in several remaining areas.** Milestone 12
+  business operations are complete through Phase 7, but the target architecture
+  still lists partial phases: story-domain project routes, real media engines,
+  mobile end-to-end verification, browser E2E tests, code signing and automatic
+  updates.
+- **The history is not a human-effort baseline.** The repository records 521
+  commits between 5 and 22 December 2026, and earlier commits carry an AI
   assistant attribution. This compressed history shows rapid assisted
   development; it is not evidence that a traditional team could reproduce the
-  platform in 17 days.
+  platform in 18 days.
 - **Replacement cost is not asset value.** A buyer will compare the asset with
   building or buying an alternative. Current weaknesses include no customers, no
   recurring revenue, a crowded market, limited connector breadth, no cloud
@@ -82,12 +92,14 @@ has no demonstrated market value today.
   packages, human approvals, traceable artifacts, organization-level agents,
   scoped authorization, strong audit and self-hosted deployment for teams that
   cannot send data or credentials to a cloud service.
-- **The business operations expansion is a separate future investment.** The
-  proposal is credible but wholly unimplemented. A realistic full build is
-  about 80–130 productive person-months ($1.6M–$2.6M at realistic labor rates,
-  excluding production connectors beyond reference integrations and compliance),
-  with a smaller minimum slice (Phases 0–2) of about 25–40 person-months
-  ($0.5M–$0.8M).
+- **Milestone 12 business operations are implemented, not a future investment.**
+  Phases 0–7 are complete at commit `9b7c242` in a distinct
+  `StoryForge.Operations` module and `operations.db` (migration 14), with 12
+  operations permissions, operations UI, 12 generic operations MCP tools and
+  real host API, migration and backup proofs. The work adds about 50,000 C#
+  production lines, about 8,500 handwritten UI lines and 20,500 C# test lines. It
+  increases replacement scope, but it does not by itself create customers,
+  revenue or market proof.
 
 ### 1.3 Confidence at a glance
 
@@ -103,26 +115,26 @@ has no demonstrated market value today.
 
 ### 2.1 Repository baseline metrics
 
-Metrics are for `main` at `f51147b`. Line counts include blank lines and
+Metrics are for `main` at `a31cafb`. Line counts include blank lines and
 comments. JSON and YAML counts include contracts, lock files, schemas and
 workflow definitions, not only application logic.
 
 | Metric | Value | Notes |
 | --- | --- | --- |
-| Repository history | 497 commits, 5–21 December 2026 | Very rapid, AI-assisted build history. |
-| Handwritten C# production code | 67,732 lines in 253 `.cs` files | Core, conductor, host, client and contracts. Excludes 13,684 lines in 162 generated client files. |
-| C# test code | 47,969 lines in 97 `.cs` files | Five test projects. CI runs four offline suites. |
-| Python production code | 31,542 lines in 122 `.py` files | FastAPI inference, workflows, providers, media, MCP, storage, security. |
-| Python test and helper code | 30,257 lines in `tests/`; 4,894 lines in `scripts/` across Python, shell and PowerShell | Unit, integration and mock tests plus CI and operator scripts. |
-| UI production code | 42,642 lines in 203 TypeScript/TSX files | React 19 and Capacitor connect shell. Plus 2,525 CSS lines. |
-| UI test code | 22,041 lines in 63 test files | Vitest and Testing Library. |
-| Workflow packages and YAML | 6 packages; 102 YAML files; 4,801 lines | Six installation packages, including story, onboarding, research and evaluate examples. |
+| Repository history | 521 commits, 5–22 December 2026 | Very rapid, AI-assisted build history; 24 commits after baseline `f51147b`. |
+| Handwritten C# production code | 118,025 lines in 326 `.cs` files | Core, conductor, host, client, contracts and the new Operations module (33,281 lines in 36 files). App operations routes add 15,844 lines in 35 files. Excludes 13,684 lines in 162 generated client files. |
+| C# test code | 68,765 lines in 115 `.cs` files | Five test projects. Operations tests add 20,548 lines in 18 files. CI runs four offline suites. |
+| Python production code | 32,105 lines in 122 `.py` files | FastAPI inference, workflows, providers, media, MCP, storage, security. |
+| Python test and helper code | 30,737 lines in `tests/`; 4,894 lines in `scripts/` across Python, shell and PowerShell | Unit, integration and mock tests plus CI and operator scripts. |
+| UI production code | 40,169 lines in 220 TypeScript/TSX files | React 19, operations pages and Capacitor connect shell. Plus 2,640 CSS lines and 23,709 lines in the generated API schema. |
+| UI test code | 25,213 lines in 68 test files | Vitest and Testing Library. |
+| Workflow packages and YAML | 7 packages; 84 YAML files; 3,930 lines | Seven installation packages, including story, onboarding, research, evaluate and `statement-of-work` examples. |
 | Integration definitions | 21 YAML definitions | 11 inference providers and 10 media providers, including deterministic fakes. |
-| Application API | 132 `/api/` path entries in `openapi.app.json` | Checked-in contract; drift gate in CI. |
-| MCP tools | 11 tools | Workflow, project, run and artifact tools; plus resources and one prompt. |
-| Design documents | 23 files under `docs/design/` | Includes documents for capabilities that are not implemented. |
-| Documentation | 49 Markdown files under `docs/`, 19,173 lines | Plus the root README and component READMEs. Total Markdown in the repo: 74 files, 22,737 lines. |
-| Automated tests passed in CI | **2,524** (1,357 Python, 740 .NET, 427 UI) | 22 Python tests skipped. CI check run on PR #894 tree `1eb4ec8`. |
+| Application API | 242 `/api/` path entries in `openapi.app.json` | Checked-in contract; drift gate in CI. |
+| MCP tools | 23 tools | 11 workflow/project/run/artifact tools, 9 operations read tools and 3 confirmed operations writes; plus resources and one prompt. |
+| Design documents | 24 files under `docs/design/` | Includes implemented and unbuilt designs. |
+| Documentation | 51 Markdown files under `docs/`, 22,761 lines | Plus the root README and component READMEs. Total Markdown in the repo: 77 files, 26,532 lines. |
+| Automated tests passed in CI | **2,688** (1,363 Python, 872 .NET, 453 UI) | 22 Python tests skipped. CI check run on PR #957 tree `3e3cf30`. |
 | CI checks | **10** | Python tests, Ruff, dependency audit, Windows tests, OpenAPI drift, C# client, UI, package build, two package smoke jobs. |
 
 ### 2.2 Current architecture and boundaries
@@ -140,6 +152,7 @@ StoryForge.App (.NET 8 host, composition root)
   Web API (/api) + static UI + auth/TLS + SSE
   StoryForge.Conductor  package discovery, validation, run lifecycle
   StoryForge.Core       workflow, project, artifact contracts
+  StoryForge.Operations operations kernel, rules, resources, integrations
   InferencePlatform.Client -> Python runtime (HTTP/HTTPS)
   Security audit service (in-process, loopback /v1 API)
   Diagnostics, settings, backups, CLI (workflow, project, audit, web)
@@ -147,6 +160,7 @@ StoryForge.App (.NET 8 host, composition root)
         +--> data/runs.db   projects, runs, steps, artifacts, approvals, batches, QA
         +--> data/app.db    users, orgs, roles, agents, tokens, connections, grants
         +--> data/audit.db  append-only hash-chained security audit log
+        +--> data/operations.db  operations, work items, rules, resources, integrations
         +--> data/projects/<projectId>/  artifact files and package snapshots
         +--> data/workflows, data/workflow-builder  org packages and drafts
         |
@@ -166,7 +180,10 @@ Key boundaries observed in the code and docs:
   projects, runs, artifacts and settings belong to the host. The Python runtime
   does not store project state and is replaceable.
 - **Conductor depends only on Core.** `StoryForge.Core` does not reference the
-  conductor or host. This keeps workflow contracts reusable.
+  conductor or host. This keeps workflow contracts reusable. The host depends
+  on `StoryForge.Operations`, which depends on Core; the conductor does not
+  reference operations. Operations requests workflow runs through host services
+  and does not run steps or store artifact bytes.
 - **One data directory per host.** SQLite files and filesystem artifacts are
   local. There is no shared database over the network, cluster scheduler or
   cloud sync.
@@ -189,21 +206,24 @@ paths work; it does not prove every production path.
 
 | Capability | What exists | Evidence and limits |
 | --- | --- | --- |
-| Declarative workflow packages | Portable YAML packages with typed models, inputs, outputs, steps, dependencies, conditions and prompts. No executable package code. Package format supports schema v2. | Loader, validator and contract tests run in .NET and Python suites. Six installation packages validate. A full real-model run of `short-drama-episode` is described in the README; automated suites use fakes. |
+| Declarative workflow packages | Portable YAML packages with typed models, inputs, outputs, steps, dependencies, conditions and prompts. No executable package code. Package format supports schema v2. | Loader, validator and contract tests run in .NET and Python suites. Seven installation packages validate. A full real-model run of `short-drama-episode` is described in the README; automated suites use fakes. |
 | Validation before execution | Checks step types, ports, models, connections, capabilities, prompt placeholders, cycles and inputs. Runs store a package content-hash snapshot. | Package validator tests and run tests pass. |
 | Built-in workflow step types | 18 step types: text/plan/review/validate, foreach, template, data select/collect/merge, timeline build/render, SVG sanitize, evaluate, media generate, bundle/export package and human approval. | Step runtime contract tests pass. Media and timeline handlers use fake engines in the automated suites except where real adapters are separately implemented. |
 | Workflow builder and versioning | Templates, create/copy/import drafts, edit profile/capabilities/models/inputs/outputs/steps/dependencies/conditions, validate, export, delete, draft test, publish and version listing. Organization-scoped drafts and packages. | UI, host API and package tests pass; generated types drift gate passes. No Playwright browser end-to-end path exists yet. |
-| Durable execution and recovery | Runs, steps, events, artifacts and approvals in `runs.db`; retries, cancel, resume, approval pause/change rounds, leases, restart recovery, batches. | 658 host tests and Python runtime tests pass. Runs execute one at a time; there is no parallel scheduler. |
+| Durable execution and recovery | Runs, steps, events, artifacts and approvals in `runs.db`; retries, cancel, resume, approval pause/change rounds, leases, restart recovery, batches. | 790 host tests and Python runtime tests pass. Runs execute one at a time; there is no parallel scheduler. |
 | Artifacts, review, revisions and QA | Content-addressed immutable artifacts with lineage, versions, diffs, decisions, ratings, revisions, rollback, QA reports/judgments/calibration/gate and export gate. | Host API and UI tests pass. Browser media playback depends on codec support. |
 | Projects and deliverables | Organization-owned projects, archive/restore, uploads as artifact references and run inputs, deliverables, project connection grants/defaults, Markdown export with lineage, CLI project backup/restore. | API, UI and CLI tests pass. Archive replaces hard delete. Project backup omits several record families; host backup excludes vault, audit and runtime state. |
-| Organizations, users and RBAC | Default organization, organization create/select/disable/enable/remove, invitations, ownership transfer, local users, built-in organization and project roles, active-organization isolation, resource permission checks. | Organization and RBAC tests pass. Service-identity management is API-only; UI covers members, invitations, ownership and agents. |
-| Service identities and API tokens | Organization-owned service identities with `read`, `run` and `approve` scopes, roles, rotation and revocation. Named API tokens with scopes and expiry. | Tests cover scope narrowing, human-only routes and revocation. Plain service-identity automation has no work-item write model (relevant only to the proposed operations layer). |
+| Organizations, users and RBAC | Default organization, organization create/select/disable/enable/remove, invitations, ownership transfer, local users, built-in organization and project roles, active-organization isolation, resource permission checks and 12 operations permissions. | Organization and RBAC tests pass. Service-identity management is API-only; UI covers members, invitations, ownership and agents. |
+| Service identities and API tokens | Organization-owned service identities with `read`, `run` and `approve` scopes, roles, rotation and revocation. Named API tokens with scopes and expiry. | Tests cover scope narrowing, human-only routes and revocation. Operations automation uses human-only admin routes and rule actions; agent business-data writes remain blocked. |
 | Organization agents | Agent profile linked one-to-one to a service identity; immutable instruction revisions and hashes; management API and UI; token scopes `read` and `agent`; run/batch/draft-test attribution. | Agent authorization, attribution and management tests pass. No autonomous loop in the host; instructions are stored text and are not executed or added to prompts. Agents cannot approve or directly write project data or artifacts. |
 | Authentication and Network mode | Local owner loopback mode; Network mode with TLS, login, sessions, CSRF checks, login rate limit, API tokens, device pairing with certificate pinning, audit logging of auth events. | Host API and UI tests pass; security tests cover Host/Origin, non-loopback refusal, CSRF, pairing expiry and path escape. No general rate limit beyond login/pairing; no enterprise SSO/SAML/OIDC for the app. |
 | Python inference and media runtime | FastAPI service, provider-neutral wire contract, 11 inference definitions and 10 media definitions, capability/locality discovery, connection verification, encrypted vault, streaming, usage/cost, mock harness, timeline render with ffmpeg. | Python tests and OpenAPI drift pass. Real adapters exist for image (OpenAI, Together), speech (Kokoro, Deepgram Aura 2) and music (ACE-Step). Live provider runs are not part of automated suites; effect and generative video engines are deterministic fakes. |
 | Security audit and diagnostics | Separate append-only hash-chained `audit.db`, loopback `/v1` API, scoped tokens, query/export/verify/purge, backup/restore; host and Python producers. Structured logs, health/readiness, diagnostics bundles and fingerprinted error occurrences without secrets or home paths. | Audit and diagnostics tests pass. Documented deferred coverage: batch lifecycle, project uploads, artifact revisions and QA decisions; some Python lifecycle events; cross-store consistency window. Audit listener is loopback-only, so a remote runtime cannot reach it. |
-| MCP gateway | Optional stdio gateway and Network-mode Streamable HTTP `/mcp` with OAuth 2.1/PKCE, consent, audience-bound MCP tokens, per-request `/api` delegation and loopback bridge. 11 tools, resources and `run_workflow` prompt. | MCP tests and offline MCP package acceptance pass. Host RBAC and token scopes stay authoritative. No upload tool and no streaming content; content size cap applies. |
-| Web UI and mobile shell | React 19/Vite single-page app with catalog, builder, projects, artifacts, runs, approvals, batches, organizations, settings, login/setup; generated API types; Capacitor connect shell with QR pairing, one-time code, host check and certificate pinning. | 427 UI tests and builds pass. Real Android and iOS device acceptance is not verified. |
+| MCP gateway | Optional stdio gateway and Network-mode Streamable HTTP `/mcp` with OAuth 2.1/PKCE, consent, audience-bound MCP tokens, per-request `/api` delegation and loopback bridge. 23 tools, resources and `run_workflow` prompt. | MCP tests and offline MCP package acceptance pass. Host RBAC and token scopes stay authoritative. No upload tool, export tool or approval-decision tool; content size cap applies. |
+| Business operations: kernel and workflow linkage | Organization-scoped operations, versioned definitions, typed records, parties, commitments, teams, queues, work items, dependencies, standalone human decisions, timelines, related links, today/overdue views, workflow run outbox/observation/evidence and completion criteria. | 790 host tests pass, including migration 14, backup/restore, real host API routes and Phase 7 exit proof. Runs still execute one at a time; industry examples use the fake adapter. |
+| Business operations: rules, time and resources | Business events, closed rules and triggers, automation identity, retries, failure visibility and exception work items; organization time zone, calendars, commitment risk/breach views; resource types, resources, availability, reservation holds/confirms/moves/cancels/fulfills/no-shows and conflict detection. | Phase 3-5 host and UI tests pass. Rule actions are closed; production connectors and a general rule editor remain out of scope. |
+| Business operations: integrations, UI and reports | Connection grants and vault references; host-owned inbound endpoints with adapter verification, rate limits, replay and dedupe; action outbox and human exceptions for unknown outcomes; full operations UI, saved views, accessible reports, bounded JSON/CSV exports with mandatory audit; 12 operations permissions. | Phase 6-7 tests pass with fake adapter/secret resolver and real host route tests. Live vendor connectors, public webhooks and cloud multi-tenancy are out of scope. |
+| Web UI and mobile shell | React 19/Vite single-page app with catalog, builder, projects, artifacts, runs, approvals (workflow and standalone operation decisions), batches, organizations, business operations pages, settings and login/setup; generated API types; Capacitor connect shell with QR pairing, one-time code, host check and certificate pinning. | 453 UI tests and builds pass. Real Android and iOS device acceptance is not verified; no Playwright browser E2E path exists. |
 | Packaging, install, upgrade and rollback | Self-contained .NET package script, bundled Python runtime supplied at build time, UI build, install scripts, versioned installs, upgrade without replacing data, rollback. | Package build and smoke checks pass on Linux and Windows; archives build and install into clean environments. No code signing, notarization or automatic update check. |
 | Provider and model management | Provider settings, connection testing, enable/disable, model discovery/load/unload, capability records, integration catalog and schema, runtime admin keys, encrypted vault with environment fallback during migration. | Runtime tests and schema checks pass. Host sends one configured runtime bearer token today, so a current deployment needs an `admin` runtime key; separate `admin` and `inference` keys are target design. |
 
@@ -233,7 +253,6 @@ platform capability.
 
 | Design or proposal | Documented scope | Implementation state |
 | --- | --- | --- |
-| Business operations layer | Proposed operations kernel, work items, commitments, rules, calendars, resources, integrations and phased plan. | Design only. No `operations.db`, routes, UI or code. |
 | Target architecture gaps | Project hierarchy, context, story bible, characters, canon, review inbox, QA continuity route, per-project database and temporary workspaces, target `host` command group. | Partial phases in `docs/design/architecture.md`; listed gaps are not built. |
 | Resource-aware scheduling | Deferred work and resource limits design. | Research/design; not implemented as a general scheduler. |
 | Protected workflows and privileged steps | Package trust and privileged step access research. | Design only. |
@@ -247,7 +266,7 @@ platform capability.
   review inbox; Phase 5 mobile end-to-end verification; Phase 6 real effect and
   video engines; Phase 7 full episode production; Phase 8 code signing and
   update check.
-- Business operations expansion phases 0–7, if separately approved.
+- Future business operations expansion beyond M12: production connectors beyond reference adapters, agent business-data write scope if separately approved, and cloud/multi-tenant operations.
 - General-purpose business platform capabilities that need additional work
   beyond the current 1.0 target: cloud multi-tenancy, enterprise SSO and
   provisioning, broad third-party business connectors, marketplace, billing,
@@ -259,6 +278,9 @@ platform capability.
 
 - Clear process boundaries and dependency direction. The conductor does not
   depend on the host or Python client; the Python runtime has no project state.
+- The operations layer adds organization-scoped work management, rules, time,
+  resources, reservations, integrations, reports and exports on a separate
+  `operations.db` with its own migration, backup and isolation proofs.
 - Strong security architecture for a local-first product: RBAC, scope
   narrowing, human-only approvals, isolated hash-chained audit, encrypted
   vault, origin/host checks, TLS and device certificate pinning.
@@ -276,8 +298,9 @@ platform capability.
   multi-runtime execution. Runs execute sequentially per host.
 - No enterprise identity integration for the application (SSO/SAML/OIDC,
   SCIM), no compliance certifications, no support SLA and no billing/metering.
-- Integration breadth is narrow: inference and media providers only. There are
-  no CRM, ERP, payment, email, calendar or database connectors.
+- Integration breadth is still narrow: reference inbound/outbound adapters and
+  inference/media providers only. There are no CRM, ERP, payment, email,
+  calendar or database connectors.
 - Live engine validation is incomplete. The production media package has fake
   effect and video engines; real-device tests and live provider tests are not
   automated.
@@ -338,38 +361,39 @@ complexity; it is not derived only from lines of code.
 | Item | Optimistic | Realistic | Conservative |
 | --- | --- | --- | --- |
 | Conditions | Experienced small team, favorable conditions, limited rework, reuse of mature open-source components. | Competent professional team, normal delivery conditions, normal integration and review cycles. | Senior/specialist team, additional architecture refinement, integration problems, debugging, security rework and longer stabilization. |
-| Calendar duration (central) | **12 months** (range 10–12) | **15 months** (range 14–17) | **21 months** (range 18–24) |
-| Average staffed team | **5.0 FTE** | **6.0 FTE** | **7.0 FTE** |
-| Staffed person-months | **60 PM** | **90 PM** | **147 PM** |
-| Productive effort | **54 PM** | **80 PM** | **124 PM** |
-| Utilization (productive share of staffed time) | **90%** | **89%** | **84%** |
-| Engineering hours (productive) | **8,640** | **12,800** | **19,840** |
+| Calendar duration (central) | **16 months** (range 14–17) | **20 months** (range 18–22) | **28 months** (range 24–32) |
+| Average staffed team | **6.0 FTE** | **7.0 FTE** | **8.0 FTE** |
+| Staffed person-months | **96 PM** | **140 PM** | **224 PM** |
+| Productive effort | **86 PM** | **126 PM** | **188 PM** |
+| Utilization (productive share of staffed time) | **90%** | **90%** | **84%** |
+| Engineering hours (productive) | **13,760** | **20,160** | **30,080** |
 | Loaded cost per staffed PM | $15,000 | $18,000 | $22,500 |
-| Effective cost per productive PM | about $16,700 | about $20,250 | about $26,700 |
-| **Fully loaded labor cost** | **$900,000** | **$1,620,000** | **$3,307,500** |
-| **Rounded valuation range** | **$0.8M–$1.0M** | **$1.4M–$1.9M** | **$2.7M–$4.0M** |
+| Effective cost per productive PM | about $16,750 | **$20,000** | about $26,800 |
+| **Fully loaded labor cost** | **$1,440,000** | **$2,520,000** | **$5,040,000** |
+| **Rounded valuation range** | **$1.2M–$1.6M** | **$2.2M–$2.9M** | **$4.0M–$5.9M** |
 
-Optimistic direct engineering is scaled to 42.0 PM (about 31% below the
-realistic direct estimate); conservative direct engineering is scaled to 90.5
-PM (about 50% above), reflecting the scenario conditions in the table.
+Optimistic direct engineering is scaled to 70.0 PM (about 30% below the
+realistic direct estimate); conservative direct engineering is scaled to 147.0
+PM (about 47% above), reflecting the scenario conditions in the table.
 
 **Team composition assumptions:**
 
-- **Optimistic (5.0 FTE average):** 1 lead/architect, 1 .NET backend
-  engineer, 1 Python/runtime engineer, 1 frontend/mobile engineer, and 1 shared
-  capacity across QA, release, security review, documentation and coordination.
-  The team is senior and stays stable for the project.
-- **Realistic (6.0 FTE average over 15 months):** direct engineering averages
-  about 4.0 FTE (lead/architect, about two .NET engineers, one Python engineer,
-  and one frontend/mobile engineer with overlap across roles). The remaining
-  staffed capacity covers QA, part-time security/architecture review,
-  documentation, release engineering, onboarding and coordination. Specialists
-  join during review points rather than full time.
-- **Conservative (7.0 FTE average over 21 months):** direct engineering
-  averages about 4.3 FTE, QA about 0.5 FTE, security/architecture about 0.3 FTE,
-  documentation/release about 0.5 FTE, and the rest covers integration,
-  onboarding, leave and rework. Contract specialists may fill security, mobile
-  and media integration gaps.
+- **Optimistic (6.0 FTE average):** 1 lead/architect, 1 .NET backend
+  engineer, 1 Python/runtime engineer, 1 frontend/mobile engineer, 1 operations
+  backend engineer, and 1 shared capacity across QA, release, security review,
+  documentation and coordination. The team is senior and stays stable for the
+  project.
+- **Realistic (7.0 FTE average over 20 months):** direct engineering averages
+  about 5.0 FTE (lead/architect, about two .NET/operations engineers, one
+  Python engineer, and one frontend/mobile engineer with overlap across roles).
+  The remaining staffed capacity covers QA, part-time security/architecture
+  review, documentation, release engineering, onboarding and coordination.
+  Specialists join during review points rather than full time.
+- **Conservative (8.0 FTE average over 28 months):** direct engineering
+  averages about 5.0 FTE, QA about 0.6 FTE, security/architecture about 0.4 FTE,
+  documentation/release about 0.6 FTE, and the rest covers integration,
+  onboarding, leave and rework. Contract specialists may fill security, mobile,
+  media and integration gaps.
 
 ### 3.3 Cost categories by scenario
 
@@ -378,13 +402,13 @@ $1,000; totals may differ by up to $1,000 because of rounding.
 
 | Category | Optimistic PM | Optimistic cost | Realistic PM | Realistic cost | Conservative PM | Conservative cost |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Direct engineering (10 subsystems) | 42.0 | $700,000 | 60.5 | $1,225,000 | 90.5 | $2,414,000 |
-| Testing and quality assurance (independent verification) | 3.0 | $50,000 | 6.0 | $122,000 | 10.0 | $267,000 |
-| Security and architecture review | 1.5 | $25,000 | 3.5 | $71,000 | 6.5 | $173,000 |
-| Documentation and design assets | 2.0 | $33,000 | 3.5 | $71,000 | 6.0 | $160,000 |
-| Release engineering and CI gate development | 1.5 | $25,000 | 2.5 | $51,000 | 4.5 | $120,000 |
-| Integration, stabilization and coordination | 4.0 | $67,000 | 4.0 | $81,000 | 6.5 | $173,000 |
-| **Total productive effort and cost** | **54.0** | **$900,000** | **80.0** | **$1,620,000** | **124.0** | **$3,307,000** |
+| Direct engineering (11 subsystems) | 70.0 | $1,172,000 | 100.0 | $2,000,000 | 147.0 | $3,941,000 |
+| Testing and quality assurance (independent verification) | 4.0 | $67,000 | 8.0 | $160,000 | 12.0 | $322,000 |
+| Security and architecture review | 2.0 | $33,000 | 5.0 | $100,000 | 8.5 | $228,000 |
+| Documentation and design assets | 2.5 | $42,000 | 5.0 | $100,000 | 8.0 | $214,000 |
+| Release engineering and CI gate development | 2.0 | $33,000 | 3.0 | $60,000 | 5.0 | $134,000 |
+| Integration, stabilization and coordination | 5.5 | $92,000 | 5.0 | $100,000 | 7.5 | $201,000 |
+| **Total productive effort and cost** | **86.0** | **$1,439,000** | **126.0** | **$2,520,000** | **188.0** | **$5,040,000** |
 
 The QA and security percentages are consistent with general evidence that
 quality and security work is a material share of software cost: NIST reported
@@ -417,7 +441,7 @@ internal-load estimate even though its hourly rate looks comparable.
 ## 4. Subsystem-level engineering breakdown
 
 This breakdown is for the **realistic** scenario. Costs use the effective rate of
-about **$20,250 per productive PM** ($1.62M divided by 80 productive PM).
+**$20,000 per productive PM** ($2.52M divided by 126 productive PM).
 Subsystem estimates include the developer tests written with each subsystem.
 Shared infrastructure is counted once. Independent QA, security/architecture
 review, documentation, release engineering and coordination are listed
@@ -428,38 +452,41 @@ direct rows.
 
 | Subsystem | Existing functionality | Complexity | PM | Cost | Major technical challenges | Dependencies | Confidence |
 | --- | --- | --- | ---: | ---: | --- | --- | --- |
-| 1. Platform foundations, contracts and shared C# core | Solution structure, shared Core contracts, typed API/client generation, settings, dependency direction, build and test plumbing. | Medium-high | 4.0 | $81,000 | Stable contracts across C#, Python and TypeScript; keeping Core independent; generated-client drift. | None; foundation for all other C# work. | High-medium |
-| 2. Declarative workflow packages, validation, builder and versioning | Package schema v2, typed models, inputs/outputs, loader/validator, six packages, builder drafts, templates, import/export, publish and versions, organization scoping. | High | 7.0 | $141,750 | Safe package parsing without executable code; dependency and cycle detection; preserving package identity and snapshots; matching UI edits to YAML. | 1; host API/storage for builder; RBAC for builder writes. | High |
-| 3. Durable runs, approvals, batches, artifacts, review, QA and exports | Run store and state machine, step attempts, events, leases, restart recovery, approvals/change rounds, retries, batches, artifact versions/lineage, review, QA gate, export lineage, project backup. | High | 9.0 | $182,250 | Crash-safe run state; leases across processes; approval and change-request semantics; immutable content-addressed artifacts; backup consistency. | 1, 2; Python runtime contract; auth/RBAC; project model. | High-medium |
-| 4. Python inference and media runtime | FastAPI service, provider-neutral contracts, 11 inference and 10 media definitions, provider adapters, deterministic fakes, capability/locality discovery, vault, verification, streaming, usage/cost, timeline render. | High | 8.0 | $162,000 | Provider differences and failure modes; encrypted vault and key rotation; streaming and timeouts; real media engine integration; deterministic test fakes. | 1 for contracts; host connection grants and settings; external providers. | Medium |
-| 5. Organizations, projects, RBAC, ownership, connections and preferences | Organizations, users, members, invitations, ownership transfer, built-in roles and permissions, project ownership/members/transfer, connection metadata/grants/defaults, preferences, active-organization isolation. | High | 6.0 | $121,500 | Consistent permission model across org and project scope; avoid privilege escalation; 404 isolation; connection grants and credential references. | 1; storage in `app.db`; audit hooks. | High |
-| 6. Authentication, Network mode, TLS, pairing, tokens, service identities and agents | Local owner mode, Network login/sessions/CSRF, TLS generation/import/CA, API tokens, device pairing and certificate pinning, service identity scopes, agent profiles/immutable revisions/attribution/UI. | High | 6.5 | $131,625 | Token and session security; CSRF and Host/Origin checks; native TLS pin bridge; agent scope restrictions; keeping approvals human-only. | 1, 5; UI settings; audit; host and Capacitor shell. | Medium-high |
-| 7. Security audit, diagnostics, health and observability | Isolated `audit.db` hash chain, loopback `/v1` API, scoped tokens, query/export/verify/purge, backup/restore; structured logs, readiness, diagnostics bundles, error fingerprints. | Medium-high | 4.0 | $81,000 | Tamper-evident log and retention; secret redaction; producer coverage across host and Python; cross-store write window; remote topology limits. | 1, 5, 6; many host routes. | Medium |
-| 8. Web UI and Capacitor connect shell | React 19/Vite SPA with catalog, builder, projects, artifacts, runs, approvals, batches, organizations, settings, auth pages; generated types; mobile connect shell and native pin plugin. | High | 10.5 | $212,625 | Large stateful screens; consistent error/loading/denied states; API type drift; accessible responsive UI; native plugin and certificate pinning. | Host API and OpenAPI contract; auth; all domain routes. | Medium-high |
-| 9. MCP gateway | Stdio gateway and Network-mode Streamable HTTP `/mcp`; OAuth 2.1/PKCE, consent, audience-bound tokens, delegation, 11 tools, resources, prompt. | High | 3.0 | $60,750 | OAuth flows and audience binding; no permission bypass; per-request delegation; bounded content; safe HTTP bridge. | Host API and RBAC; auth; Python runtime; audit. | Medium |
-| 10. Packaging, installers, upgrade, rollback and package smoke | Self-contained .NET folder package, UI bundle, Python runtime integration, versioned installs, upgrade without replacing data, rollback, package smoke checks. | Medium | 2.5 | $50,625 | Cross-platform packaging; bundled runtime; preserving data and legacy workflows; isolated smoke environment; no code signing yet. | Host, UI, Python runtime, workflows; CI runners. | Medium |
-| **Direct subtotal** | | | **60.5** | **$1,225,125** | | | |
+| 1. Platform foundations, contracts and shared C# core | Solution structure, shared Core contracts, typed API/client generation, settings, dependency direction, build and test plumbing. | Medium-high | 4.0 | $80,000 | Stable contracts across C#, Python and TypeScript; keeping Core independent; generated-client drift. | None; foundation for all other C# work. | High-medium |
+| 2. Declarative workflow packages, validation, builder and versioning | Package schema v2, typed models, inputs/outputs, loader/validator, seven packages, builder drafts, templates, import/export, publish and versions, organization scoping. | High | 7.0 | $140,000 | Safe package parsing without executable code; dependency and cycle detection; preserving package identity and snapshots; matching UI edits to YAML. | 1; host API/storage for builder; RBAC for builder writes. | High |
+| 3. Durable runs, approvals, batches, artifacts, review, QA and exports | Run store and state machine, step attempts, events, leases, restart recovery, approvals/change rounds, retries, batches, artifact versions/lineage, review, QA gate, export lineage, project backup. | High | 9.0 | $180,000 | Crash-safe run state; leases across processes; approval and change-request semantics; immutable content-addressed artifacts; backup consistency. | 1, 2; Python runtime contract; auth/RBAC; project model. | High-medium |
+| 4. Python inference and media runtime | FastAPI service, provider-neutral contracts, 11 inference and 10 media definitions, provider adapters, deterministic fakes, capability/locality discovery, vault, verification, streaming, usage/cost, timeline render. | High | 8.0 | $160,000 | Provider differences and failure modes; encrypted vault and key rotation; streaming and timeouts; real media engine integration; deterministic test fakes. | 1 for contracts; host connection grants and settings; external providers. | Medium |
+| 5. Organizations, projects, RBAC, ownership, connections and preferences | Organizations, users, members, invitations, ownership transfer, built-in roles and permissions, project ownership/members/transfer, connection metadata/grants/defaults, preferences, active-organization isolation. | High | 6.0 | $120,000 | Consistent permission model across org and project scope; avoid privilege escalation; 404 isolation; connection grants and credential references. | 1; storage in `app.db`; audit hooks. | High |
+| 6. Authentication, Network mode, TLS, pairing, tokens, service identities and agents | Local owner mode, Network login/sessions/CSRF, TLS generation/import/CA, API tokens, device pairing and certificate pinning, service identity scopes, agent profiles/immutable revisions/attribution/UI. | High | 6.5 | $130,000 | Token and session security; CSRF and Host/Origin checks; native TLS pin bridge; agent scope restrictions; keeping approvals human-only. | 1, 5; UI settings; audit; host and Capacitor shell. | Medium-high |
+| 7. Security audit, diagnostics, health and observability | Isolated `audit.db` hash chain, loopback `/v1` API, scoped tokens, query/export/verify/purge, backup/restore; structured logs, readiness, diagnostics bundles, error fingerprints. | Medium-high | 4.0 | $80,000 | Tamper-evident log and retention; secret redaction; producer coverage across host and Python; cross-store write window; remote topology limits. | 1, 5, 6; many host routes. | Medium |
+| 8. Web UI and Capacitor connect shell | React 19/Vite SPA with catalog, builder, projects, artifacts, runs, approvals, batches, organizations, settings, auth pages; generated types; mobile connect shell and native pin plugin. | High | 10.5 | $210,000 | Large stateful screens; consistent error/loading/denied states; API type drift; accessible responsive UI; native plugin and certificate pinning. | Host API and OpenAPI contract; auth; all domain routes. | Medium-high |
+| 9. MCP gateway | Stdio gateway and Network-mode Streamable HTTP `/mcp`; OAuth 2.1/PKCE, consent, audience-bound tokens, delegation, 23 tools (including 12 operations tools), resources, prompt. | High | 3.0 | $60,000 | OAuth flows and audience binding; no permission bypass; per-request delegation; bounded content; safe HTTP bridge. | Host API and RBAC; auth; Python runtime; audit. | Medium |
+| 10. Packaging, installers, upgrade, rollback and package smoke | Self-contained .NET folder package, UI bundle, Python runtime integration, versioned installs, upgrade without replacing data, rollback, package smoke checks. | Medium | 2.5 | $50,000 | Cross-platform packaging; bundled runtime; preserving data and legacy workflows; isolated smoke environment; no code signing yet. | Host, UI, Python runtime, workflows; CI runners. | Medium |
+| 11. Business operations layer (M12 Phases 1-7) | `operations.db` migrations 1-14; operations, records, commitments, teams/queues, work items, decisions, links/timeline; run outbox/observation/evidence; business events, rules/triggers, automation identity and retries; calendars/time zone/risk; resources/reservations; integration connections, inbound verification, action outbox/exceptions; saved views, reports, bounded exports/audit; operations UI, 12 permissions and 12 generic MCP operations tools. | High | 39.5 | $790,000 | Cross-store workflow linkage; closed rule/action catalogue; reservation conflict atomicity; signed inbound adapters and unknown-outcome exceptions; safe export redaction and audit; migration/backup/reset proof across 14 migrations. | 1, 3, 5, 7, 8, 9; workflow engine; audit; RBAC; UI. | Medium-high |
+| **Direct subtotal** | | | **100.0** | **$2,000,000** | | | |
 
 ### 4.2 Shared assurance and delivery overhead
 
 | Shared activity | What it covers | PM | Cost | Why it is separate |
 | --- | --- | ---: | ---: | --- |
-| Independent QA and test automation | Test strategy beyond developer tests, cross-layer and cross-platform regression, mock harness maintenance, package smoke scenarios, accessibility and browser checks, defect triage. | 6.0 | $121,500 | Developer tests in subsystem estimates prove local behavior; independent verification checks integration and failure paths. |
-| Security and architecture review | Threat model, auth/RBAC review, secrets/log review, dependency and supply-chain review, architecture boundary checks, remediation review, pre-release security testing. | 3.5 | $70,875 | Security effort varies by assurance level; this covers internal review, not external certification or pen-test fees [S13]. |
-| Documentation and design assets | Architecture and design records, install/upgrade guide, API reference, user guide, UI reports, contributor process, release notes. | 3.5 | $70,875 | The repository has 19,173 lines of docs; recreating equivalent design memory takes sustained effort. |
-| Release engineering and CI gate development | Ten CI checks, lock files, dependency audits, OpenAPI/client drift checks, build and package validation, workflow scripts, Windows runner support. | 2.5 | $50,625 | The process is part of the deliverable, not a by-product of feature code. |
-| Integration, stabilization and coordination | Cross-team integration, milestone stabilization, performance and failure testing, late defect fixes, handover. | 4.0 | $81,000 | Work does not divide by subsystem cleanly; this covers coordination and rework. |
-| **Overhead subtotal** | | **19.5** | **$394,875** | |
-| **Realistic total** | | **80.0** | **$1,620,000** | |
+| Independent QA and test automation | Test strategy beyond developer tests, cross-layer and cross-platform regression, mock harness maintenance, package smoke scenarios, accessibility and browser checks, defect triage. | 8.0 | $160,000 | Developer tests in subsystem estimates prove local behavior; independent verification checks integration and failure paths. |
+| Security and architecture review | Threat model, auth/RBAC review, secrets/log review, dependency and supply-chain review, architecture boundary checks, remediation review, pre-release security testing. | 5.0 | $100,000 | Security effort varies by assurance level; this covers internal review, not external certification or pen-test fees [S13]. |
+| Documentation and design assets | Architecture and design records, install/upgrade guide, API reference, user guide, UI reports, contributor process, release notes. | 5.0 | $100,000 | The repository has 22,761 lines of docs; recreating equivalent design memory takes sustained effort. |
+| Release engineering and CI gate development | Ten CI checks, lock files, dependency audits, OpenAPI/client drift checks, build and package validation, workflow scripts, Windows runner support. | 3.0 | $60,000 | The process is part of the deliverable, not a by-product of feature code. |
+| Integration, stabilization and coordination | Cross-team integration, milestone stabilization, performance and failure testing, late defect fixes, handover. | 5.0 | $100,000 | Work does not divide by subsystem cleanly; this covers coordination and rework. |
+| **Overhead subtotal** | | **26.0** | **$520,000** | |
+| **Realistic total** | | **126.0** | **$2,520,000** | |
 
 ### 4.3 Subsystem observations
 
-- **Largest effort is the web UI (10.5 PM), the run engine (9.0 PM), the Python
-  runtime (8.0 PM) and the workflow package/builder layer (7.0 PM).** These
-  areas carry most of the user-visible behavior and most integration surface.
+- **Largest effort is the business operations layer (39.5 PM), the web UI
+  (10.5 PM), the run engine (9.0 PM), the Python runtime (8.0 PM) and the
+  workflow package/builder layer (7.0 PM).** These areas carry most of the
+  user-visible behavior and most integration surface.
 - **The host is the largest component by code.** `StoryForge.App` alone has
-  150 production files and 44,853 C# lines across API endpoints, auth, builders,
-  storage, audit and diagnostics. This is a maintainability consideration, not
+  186 production files and 61,474 C# lines across API endpoints, auth, builders,
+  operations routes, storage, audit and diagnostics. `StoryForge.Operations`
+  adds 36 files and 33,281 lines. This is a maintainability consideration, not
   a correctness failure.
 - **The security and identity subsystem is larger than a typical local app**
   because of organizations, roles, service identities, agents, TLS, pairing,
@@ -477,13 +504,18 @@ direct rows.
 
 ## 5. Development timeline reconstruction
 
-### 5.1 Realistic 15-month timeline
+### 5.1 Realistic 20-month timeline (updated baseline)
 
 The critical path runs through stable contracts, the run store, the Python step
 contract, host identity/API integration, then UI and package integration and
 finally security and release stabilization. UI, Python runtime, audit,
 documentation and parts of the domain model can proceed concurrently after the
-contracts are stable.
+contracts are stable. The diagram and M0–M6 milestone table below show the
+pre-M12 platform sequence from revision 1 (15 months). Milestone 12 adds a
+parallel business operations workstream: operations kernel and workflow linkage
+(months 8–13), rules/time/resources (months 12–16), integrations/UI/reports and
+hardening (months 15–19), then verification in months 19–20. This raises the
+realistic total to 20 months (range 18–22) at 7 FTE.
 
 ```text
 Month:          0    1    2    3    4    5    6    7    8    9   10   11   12   13   14   15
@@ -512,20 +544,29 @@ Milestones:      M0    M1         M2         M3         M4         M5         M6
 | **M5: Release candidate** | 12–13 | Security and architecture review remediation, cross-platform package smoke, OpenAPI and generated-client drift checks, backup/restore, docs complete, performance/failure testing. | M4; review findings closed. |
 | **M6: Stabilization and handover** | 14–15 | Installer upgrade/rollback exercised, late defects fixed, runbooks and handover complete, release notes approved. | M5; user acceptance. |
 
+Milestone 12 operations work runs in parallel with the M2–M6 sequence:
+
+| Operations workstream | Target months | Main scope |
+| --- | --- | --- |
+| Operations kernel and workflow linkage | 8–13 | `operations.db`, work items, commitments, teams/queues, decisions, links, run outbox/observation/evidence and approvals bridge. |
+| Rules, time and resources | 12–16 | Business events, rule/action catalogue, triggers, automation identity, calendars/time zone/risk, resources and reservations. |
+| Integrations, UI and reporting | 15–19 | Connections, inbound verification, action outbox/exceptions, operations UI, saved views, reports and bounded exports. |
+| Hardening and verification | 19–20 | Migration/backup/restore proofs, permissions/audit, performance indexes, cross-layer tests and release stabilization. |
+
 Scenario durations differ by team productivity and rework, not by adding people
 without limit. Rough limits:
 
 | Scenario | Calendar | Average FTE | Why the calendar differs |
 | --- | --- | --- | --- |
-| Optimistic | 10–12 months | 5.0 | Senior stable team, limited rework, reuse of mature components, fewer integration surprises. |
-| Realistic | 14–17 months | 6.0 | Normal onboarding, parallel work with review waits, integration fixes and one stabilization cycle. |
-| Conservative | 18–24 months | 7.0 | Architecture refinement, difficult native/media/provider integration, more security rework and longer acceptance. |
+| Optimistic | 14–17 months | 6.0 | Senior stable team, limited rework, reuse of mature components, fewer integration surprises. |
+| Realistic | 18–22 months | 7.0 | Normal onboarding, parallel work with review waits, integration fixes and one stabilization cycle. |
+| Conservative | 24–32 months | 8.0 | Architecture refinement, difficult native/media/provider integration, more security rework and longer acceptance. |
 
 ### 5.2 Parallelization limits and commonly underestimated work
 
 - **Coordination limit:** adding engineers after 6–8 people increases
   communication and merge cost faster than output on tightly coupled API and
-  contract work. The realistic team stays near six people.
+  contract work. The realistic team stays near seven people.
 - **Contract serialization:** Python step contracts, the host OpenAPI document,
   generated TypeScript types and the generated C# client create checkpoints.
   Changing them late forces rework in UI, host and runtime tests.
@@ -538,8 +579,8 @@ without limit. Rough limits:
 - **Security and audit:** RBAC, scope narrowing, secret redaction, hash-chained
   audit, TLS, pairing and MCP OAuth need design, tests and review cycles. They
   are easy to underestimate in feature-driven plans.
-- **Documentation and design memory:** the repository has 49 documentation files
-  and 23 design documents. Writing accurate operating, security, API and user
+- **Documentation and design memory:** the repository has 51 documentation files
+  and 24 design documents. Writing accurate operating, security, API and user
   documentation is a parallel workstream, not a final-day task.
 - **Stabilization:** realistic plans need 2–3 months for defect fixes,
   compatibility checks, package validation and handover. Optimistic plans often
@@ -555,17 +596,17 @@ without limit. Rough limits:
 The workflow in `.github/workflows/ci.yml` runs on pull requests and on `main`.
 `Python tests`, `OpenAPI drift` and `C# client` are the required checks. The
 other seven checks are still treated as regressions when red. On the matching
-tree (`1eb4ec8`), all ten completed successfully.
+tree (`3e3cf30`), all ten completed successfully.
 
 | # | CI check | What it verifies | Observed evidence |
 | ---: | --- | --- | --- |
-| 1 | **Python tests** | Pinned Python environment, `pip check`, full pytest suite on Ubuntu. | 1,357 passed, 22 skipped. |
+| 1 | **Python tests** | Pinned Python environment, `pip check`, full pytest suite on Ubuntu. | 1,363 passed, 22 skipped. |
 | 2 | **Python tests (Windows)** | Same suite on Windows with ffmpeg for OS-specific launcher, path and assembly tests. | Passed. |
 | 3 | **Ruff** | Lint over `src`, `tests` and `scripts`. | Passed. |
 | 4 | **Dependency audit** | High/critical advisory scan for .NET, Python lock files and npm packages. | Passed after PR #895 updated YamlDotNet to 18.1.2 for GHSA-r5w3-c3gf-w53h. |
 | 5 | **OpenAPI drift** | Re-export the app API schema and fail on a diff. | Passed. |
-| 6 | **C# client** | Regenerate Kiota client and compare; build solution; run four offline .NET suites. | 658 host tests + 69 client + 6 stub + 7 contract = 740 passed. |
-| 7 | **UI** | Regenerate TypeScript types and compare; run Vitest; build app and connect shell. | 427 tests in 63 files passed; both builds succeeded. |
+| 6 | **C# client** | Regenerate Kiota client and compare; build solution; run four offline .NET suites. | 790 host tests + 69 client + 6 stub + 7 contract = 872 passed. |
+| 7 | **UI** | Regenerate TypeScript types and compare; run Vitest; build app and connect shell. | 453 tests in 68 files passed; both builds succeeded. |
 | 8 | **Package build** | Build sdist and wheel; install into clean environment; `pip check`; import package; load shipped catalog. | Passed. |
 | 9 | **Package smoke (ubuntu-latest)** | Build UI, install runtime/MCP set, build and unpack package, start host, run offline MCP acceptance. | Passed. |
 | 10 | **Package smoke (windows-latest)** | Same packaged start-up check on Windows. | Passed. |
@@ -628,18 +669,20 @@ Additional process assets exist outside the ten pull-request checks:
 
 **Debt and concentration risks:**
 
-- `StoryForge.App` is large: 150 production C# files and 44,853 lines in one
-  project. It mixes API endpoints, auth, storage, workflow builder, audit,
-  settings and diagnostics. Future features increase the cost of changes there.
-- The UI is also large (203 production files, 42,642 lines) and has many page
-  components with detailed state handling. Component tests are extensive, but
-  browser-level flows are not covered.
+- `StoryForge.App` is large: 186 production C# files and 61,474 lines in one
+  project. It mixes API endpoints, auth, storage, workflow builder, operations
+  routes, audit, settings and diagnostics. Future features increase the cost of
+  changes there. `StoryForge.Operations` adds 36 files and 33,281 lines.
+- The UI is also large (220 handwritten production files, 40,169 lines, plus a
+  23,709-line generated API schema) and has many page components with detailed
+  state handling. Component tests are extensive, but browser-level flows are
+  not covered.
 - Several capabilities are implemented only as API routes without first-class
   UI management (for example service-identity management), which raises support
   and usability cost.
-- Document volume is high (23 design documents). Keeping design status accurate
-  is itself maintenance work; at least one document still describes historical
-  target names and gaps.
+- Document volume is high (24 design documents). Keeping design status accurate
+  is itself maintenance work; some documents still describe historical target
+  names and gaps.
 - Ownership and operational continuity appear concentrated in a single owner.
   Bus factor is a major risk for both maintenance and valuation.
 - Provider/media behavior can change outside the repository. Lock files protect
@@ -653,12 +696,12 @@ Additional process assets exist outside the ten pull-request checks:
 | Automated test architecture (independent harness, mocks, smoke) | 5.0–7.0 PM | 20%–30% of engineering capacity | Test suites, mocks, fake engines, lock files are present. | Live-provider accounts, device lab, external test data, ongoing maintenance. |
 | Security and dependency review | 2.5–3.5 PM | Continuous; external audit periodic | Audit service, RBAC tests, dependency scripts are present. | External pen test, certifications, security staffing, incident response process. |
 | Build, packaging and release gates | 2.0–2.5 PM | 10%–15% of release capacity | Package/install/upgrade/rollback scripts, smoke tests are present. | Code-signing certificates, notarization accounts, artifact storage, update service. |
-| Documentation and design records | 2.5–3.5 PM | 5%–10% of engineering capacity | 49 docs, 23 designs, README and component guides. | Review cadence, publishing, support knowledge base, user-facing training. |
+| Documentation and design records | 2.5–3.5 PM | 5%–10% of engineering capacity | 51 docs, 24 designs, README and component guides. | Review cadence, publishing, support knowledge base, user-facing training. |
 | Independent review and branch discipline | Included in coordination | 10%–20% of engineering capacity | `AGENTS.md` defines the rule; recent history shows PR and fix discipline. | Reviewers, time, escalation path, management support. |
 | **Indicative total** | **~14–20 PM initial ($280K–$405K realistic)** | **~0.8–1.5 FTE for a 6-person team** | Much of the technical machinery is reusable by a buyer. | Governance, external services and people are not in the repository. |
 
-In the replacement estimate, these costs are already included in the 19.5 PM
-shared assurance overhead (about $395,000). An organization buying the asset
+In the replacement estimate, these costs are already included in the 26.0 PM
+  shared assurance overhead (about $520,000). An organization buying the asset
 would not need to rebuild the test suites and CI scripts, but it would still
 need to recreate the surrounding repository settings, external accounts,
 security operations and review staffing.
@@ -688,7 +731,7 @@ Three standard approaches help frame the answer:
   $25,000 on broker marketplaces [S16]. Small-sample marketplace data is even
   lower; one 2026 compilation reports closed pre-revenue sales clustering from
   about $500 to $4,500 [S17]. These are directional signals of low negotiating
-  power, not direct comparables for a 142,000-line multi-stack codebase.
+  power, not direct comparables for a 190,000-line multi-stack codebase.
 - **Income approach:** discounted cash flow or relief-from-royalty. With no
   customers, pricing or validated willingness to pay, any revenue forecast would
   be speculation. WIPO notes the income method is most common for IP valuation
@@ -698,24 +741,25 @@ Three standard approaches help frame the answer:
 ### 7.2 Valuation bridge and range
 
 ```text
-Realistic replacement cost (loaded labor)                 $1.62M
+Realistic replacement cost (loaded labor)                 $2.52M
   less buyer alternative-build option / obsolescence     (20%–40%)
   less missing market proof, brand and verification gaps  (20%–50%)
   plus strategic fit of architecture, security and tests  (0%–25%)
                                                         ----------
-Asset-only orderly sale range                              $0.30M–$1.00M
-Conditional team-inclusive or strategic-buyer upside       up to ~$1.50M+
+Asset-only orderly sale range                              $0.50M–$1.50M
+Conditional team-inclusive or strategic-buyer upside       up to ~$2.0M+
 ```
 
 The bridge is illustrative; the discount ranges are not a strict formula. The
 ranges overlap because discount factors depend on the buyer. The
-**defensible base range is $0.3M–$1.0M**, with a central estimate of about
-**$0.5M–$0.6M** (about 31%–37% of realistic replacement cost). The full base
-range of $0.3M–$1.0M is about 19%–62% of that replacement cost.
-The upper end requires a buyer that values the workflow/agent/audit stack and
-can reuse most of it. A strategic buyer that also retains the founding engineer
-or team could justify **$1.0M–$1.5M or more** if the roadmap fits its product;
-that is a conditional negotiation outcome, not a market-supported base value.
+**defensible base range is $0.5M–$1.5M**, with a central estimate of about
+**$0.8M–$0.9M** (about 32%–36% of realistic replacement cost). The full base
+range of $0.5M–$1.5M is about 20%–60% of that replacement cost.
+The upper end requires a buyer that values the workflow/agent/audit and
+operations stack and can reuse most of it. A strategic buyer that also retains
+the founding engineer or team could justify **$1.5M–$2.0M or more** if the
+roadmap fits its product; that is a conditional negotiation outcome, not a
+market-supported base value.
 
 **Why not value it near replacement cost?**
 
@@ -737,10 +781,11 @@ that is a conditional negotiation outcome, not a market-supported base value.
 | --- | --- | --- |
 | Source code and architecture | Clear boundaries, three-language stack, modular core, strong contracts. | Positive for technical diligence; value limited by single-host scope and large host project. |
 | Declarative workflow system | Portable YAML packages, typed models, 18 step types, snapshots, validation, builder and versioning. | Reusable core asset; more valuable to a workflow/AI product buyer than to a generic acquirer. |
+| Business operations layer | Separate `operations.db`, 14 migrations, operations/work items/commitments, rules/triggers, calendars/risk, resources/reservations, integrations/outbox, saved views/reports/exports, full UI and generic MCP tools. | Meaningful expansion for workflow and operations buyers; value limited by reference-only adapters, single-host scope and no customer proof. |
 | Organizations, identity, agents and audit | RBAC, scopes, service identities, organization agents, human approvals, hash-chained audit, vault, MCP OAuth. | Strong differentiator for regulated or privacy-sensitive buyers; partly beyond minimum local product needs. |
-| Integration capabilities | 21 inference/media definitions, deterministic fakes, provider catalog and vault. | Useful for AI media and inference; narrow compared with business integration platforms (no CRM/ERP/payment/calendar connectors). |
-| Automated testing and CI | 2,524 passing tests, 10 CI checks, lock files, drift checks, package smoke. | Lowers buyer integration risk and cost to maintain; adds real transferable value. |
-| Documentation and design assets | 49 docs, 23 designs, architecture decisions, deployment and security docs. | Helpful onboarding asset; some designs are unbuilt, so buyer must separate roadmap from product. |
+| Integration capabilities | 21 inference/media definitions, deterministic fakes, provider catalog and vault; operations connections, inbound adapters and action outbox. | Useful for reference integrations and private workflows; still narrow compared with business platforms (no CRM/ERP/payment/calendar connectors). |
+| Automated testing and CI | 2,688 passing tests, 10 CI checks, lock files, drift checks, package smoke. | Lowers buyer integration risk and cost to maintain; adds real transferable value. |
+| Documentation and design assets | 51 docs, 24 designs, architecture decisions, deployment and security docs. | Helpful onboarding asset; some designs are unbuilt, so buyer must separate roadmap from product. |
 | Technical maturity and extensibility | Strong local security, process discipline, clear release path. | Positive, but cloud multi-tenancy, SSO/SCIM, billing, HA and connectors are absent. |
 | Market position and brand | No approved brand; historical `storivara` names remain; package/product naming inconsistency. | Negative until resolved; adds rebrand cost and legal clearance work. |
 | Commercial proof | No customers, revenue, retention or reference cases. | Main reason value is far below replacement cost. |
@@ -767,8 +812,8 @@ that is a conditional negotiation outcome, not a market-supported base value.
   outside the repository. Locked packages do not lock remote services.
 
 **Asset valuation conclusion:** the software is a credible technical asset with
-an estimated pre-revenue asset value of **$0.3M–$1.0M**, most likely near
-**$0.5M–$0.6M** in an orderly asset sale. The current value as a going concern
+an estimated pre-revenue asset value of **$0.5M–$1.5M**, most likely near
+**$0.8M–$0.9M** in an orderly asset sale. The current value as a going concern
 without customers or revenue is effectively nominal. Upside depends on finding
 a strategic buyer with matching roadmap and retaining key expertise.
 
@@ -836,7 +881,7 @@ The strongest technical differentiators are:
 Weaknesses relative to competitors include:
 
 - No broad connector ecosystem (CRM, ERP, email, calendars, databases, SaaS
-  apps), no marketplace and only six shipped workflow packages.
+  apps), no marketplace and only seven shipped workflow packages.
 - No cloud multi-tenancy, horizontal scaling, multi-runtime execution or
   high-availability design; runs are sequential per host.
 - No enterprise SSO/SAML/OIDC or SCIM for the application, no compliance
@@ -846,9 +891,10 @@ Weaknesses relative to competitors include:
 - Live media and real-device paths are not fully validated.
 - No customer case studies, pricing validation or sales channel.
 
-The business operations layer design would move StoryForge toward broader
-business process orchestration. That is a different, larger market with
-different competitors and requires a separate investment and validation plan.
+The completed business operations layer moves StoryForge toward broader business
+process orchestration. That is a larger market with different competitors; the
+layer strengthens the horizontal workflow story but still needs customer
+validation, production connectors and enterprise readiness.
 
 ### 8.4 Customer segments
 
@@ -858,7 +904,7 @@ different competitors and requires a separate investment and validation plan.
 | Privacy-sensitive teams (legal, healthcare admin, finance, internal AI operations) | **Medium-high for local deployment, RBAC and audit.** | SSO, compliance evidence, penetration test, retention policy, managed backup, support/SLA. | Procurement and certification requirements; long sales cycles. |
 | Mid-market IT and automation teams | **Medium.** | Connectors, cloud or managed deployment, SSO/SCIM, HA, observability, vendor support. | Incumbents (Microsoft, ServiceNow, n8n, Camunda, Make, Zapier) and integration breadth. |
 | Vertical software vendors and system integrators | **Medium-high for embedding the engine and builder.** | Embedding SDK/licensing terms, multi-tenant or per-tenant packaging, stable API/version policy, white-label brand, support. | Current product is a host application, not a packaged engine SDK; partner motion is unproven. |
-| General business operations buyers | **Low today.** | The proposed operations layer, workflow templates, integrations and reporting. | Product does not exist; competitors are established; high cost to build. |
+| General business operations buyers | **Low-medium today.** | The implemented operations layer, workflow templates, reference integrations and reporting. | Early product with no customers; competitors are established; production connectors and enterprise controls are incomplete. |
 
 ### 8.5 Pricing and deployment models
 
@@ -936,7 +982,7 @@ first is close to the current state; B and C are projections.
 
 | Item | A: Technology asset | B: Early commercial product | C: Established commercial platform |
 | --- | --- | --- | --- |
-| Valuation range | **$0.3M–$1.0M** (central $0.5M–$0.6M) | **$0.4M–$1.2M** (central about $0.75M) | **$18M–$55M** (central $25M–$40M) |
+| Valuation range | **$0.5M–$1.5M** (central $0.8M–$0.9M) | **$0.6M–$1.7M** (central about $1.0M) | **$18M–$55M** (central $25M–$40M) |
 | Evidence level | Cost/market evidence, buyer-dependent | Mostly speculative operating assumptions with market multiples | Highly speculative; depends on scale, retention and capital |
 | Revenue assumption | $0 | **$0.16M–$0.45M ARR** | **$5M–$10M ARR** |
 | Customer assumption | None | 20–30 paying customers, ACV $8K–$15K | 100–250+ customers or mixed enterprise base |
@@ -952,7 +998,7 @@ included.
 
 | Item | Assessment |
 | --- | --- |
-| Estimated valuation range | **$0.3M–$1.0M**; central **$0.5M–$0.6M** for an asset-only orderly sale. Strategic team-inclusive case could reach **$1.0M–$1.5M+** if a specific buyer values the roadmap and retains key expertise. |
+| Estimated valuation range | **$0.5M–$1.5M**; central **$0.8M–$0.9M** for an asset-only orderly sale. Strategic team-inclusive case could reach **$1.5M–$2.0M+** if a specific buyer values the roadmap and retains key expertise. |
 | Basis | Risk-adjusted cost approach and small pre-revenue market evidence. No revenue multiple applies. See §7. |
 | Likely buyer profiles | (1) Workflow/AI orchestration vendor adding deterministic local execution, audit and human-approval features; (2) media/AI content tooling vendor adding review, QA and lineage; (3) systems integrator or consultancy wanting a private deployment platform; (4) enterprise IT/private-cloud vendor needing an auditable AI workflow engine; (5) acqui-hire that values the engineering process and team. |
 | Required product maturity | Current codebase with a clean IP and licence review, passing tests, dependency audit, demo scripts, architecture overview, known-limitations list and a shortlist of integration gaps. An approved brand is helpful but not required if the buyer rebrands. |
@@ -972,12 +1018,12 @@ cloud billing.
 
 | Item | Assumption |
 | --- | --- |
-| Valuation range | **$0.4M–$1.2M**, central about **$0.75M** |
+| Valuation range | **$0.6M–$1.7M**, central about **$1.0M** |
 | Customer assumptions | 20–30 paying customers after 12–18 months of selling; small team and mid-market mix; 3–5 referenceable customers. |
 | Pricing and revenue | ACV **$8,000–$15,000**; at 20–30 customers, ARR is **$0.16M–$0.45M**; gross margin about 75%–80% before allocating all engineering. |
 | Operating costs | 3–5 FTE for engineering, support and sales/GTM at about **$180K–$220K fully loaded per FTE** (a lean small-company blend within the report's loaded range): roughly **$0.54M–$1.10M per year** for payroll and overhead, plus modest tools, travel and marketing. Likely cash-negative while building the product; the owner may subsidize it or take lower cash compensation. |
 | Valuation method | Small private SaaS evidence: EV/revenue for deals under $5M has a median near **2.6x** (pooled multi-year, small sample; quartiles 1.7x–5.8x) [S45]. FE International describes 2026 private SaaS broadly at 2x–7x ARR and sub-$5M businesses as usually priced on SDE/profit, with **2.5x–4x SDE** under $1M ARR [S47]. Acquire.com reports a median profit multiple near **3.9x** and typical guidance of 1x–3x revenue for small businesses [S48]. |
-| Valuation arithmetic | $0.16M–$0.45M revenue × 1.7x–2.6x ≈ **$0.27M–$1.17M**. If the business reaches positive owner earnings of $100K–$200K, a 2.5x–4x SDE range gives **$0.25M–$0.80M**. The planning range **$0.4M–$1.2M** rounds and blends these methods; the upper end assumes retention is proven and approaches the revenue-multiple high case. Stronger growth could support 3x+ revenue, but that is not the base case. |
+| Valuation arithmetic | $0.16M–$0.45M revenue × 1.7x–2.6x ≈ **$0.27M–$1.17M**. If the business reaches positive owner earnings of $100K–$200K, a 2.5x–4x SDE range gives **$0.25M–$0.80M**. The planning range **$0.6M–$1.7M** rounds and blends these methods and the larger implemented IP base; the upper half reflects an asset-only base of about $0.5M–$1.5M before customer proof, so it requires validated revenue and retention and approaches the revenue-multiple high case. Stronger growth could support 3x+ revenue, but that is not the base case. |
 | Required product maturity | Signed installers and updates; support process; license and billing; security review or penetration test; reliable real media/provider validation; onboarding docs and templates; at least one enterprise control set (SSO or audit export); clear brand and website. |
 | Major risks | Low willingness to pay; churn above 3% monthly; long sales cycles; support burden on a small team; incumbent competition and free tiers; single-founder/key-person risk; running out of cash before repeatable sales; scope creep toward the much larger operations platform. |
 | Milestones | (1) Approved brand and target segment; (2) production-hardened GA with signed package; (3) first 5 paying customers; (4) $100K ARR; (5) $250K–$400K ARR with measured retention and gross margin; (6) repeatable sales motion and support model. |
@@ -1020,19 +1066,22 @@ Scenario C range.
 
 This assessment uses the target v1 architecture in `docs/design/architecture.md`
 as the reference for intended 1.0 scope. Its phase table records Phases 0, 2, 3
-and 4 done, and Phases 1, 5, 6 and 8 partial; Phase 7 is planned. The checklist
-below maps the user-facing 1.0 categories to observed status.
+and 4 done, and Phases 1, 5, 6 and 8 partial; target-architecture Phase 7 (full episode
+production) is planned, separate from the completed milestone 12 operations
+Phase 7. The checklist below maps the user-facing 1.0 categories to observed
+status.
 
 | 1.0 area | Current status | Remaining work | Estimated effort (PM) |
 | --- | --- | --- | ---: |
 | Complete workflow builder | **Mostly complete:** templates, drafts, all sections, validation, test runs, publish, versions, import/export, org scoping, UI tests. | Browser end-to-end test, accessibility and usability polish, release documentation for edge cases. | 1.5–2.5 |
 | Organizations | **Mostly complete:** organizations, members, invitations, roles, ownership transfer, active-org isolation, agents UI, API service identities. | Service-identity management UI and admin polish, clearer onboarding and error recovery. | 1.5–2.5 |
 | Declarative workflow execution | **Complete for validated paths:** run durability, leases, approvals, retries, batches, artifacts, review and QA. | Broaden real provider/media acceptance tests; close deferred audit event families; verify failure paths under load. | 1.0–2.0 |
-| General-purpose workflows | **Engine is generic; content is narrow:** 18 step types and six packages, mostly story/media plus onboarding and research examples. | Generic workflow templates, authoring guide, example packages for other domains, validation refinements. | 2.0–3.0 |
+| General-purpose workflows | **Engine is generic; content is narrow:** 18 step types and seven packages, mostly story/media plus onboarding, research, evaluate and `statement-of-work` examples. | Generic workflow templates, authoring guide, example packages for other domains, validation refinements. | 2.0–3.0 |
 | Security and authorization | **Strong foundation:** RBAC, scopes, agents, TLS, pairing, audit, vault; dependency audits pass. | Independent security/penetration test and fixes; general rate limit; remote-runtime audit approach; broader audit coverage; document trust boundaries. | 3.0–4.0 |
 | Operational reliability | **Good core durability; partial operations:** restart recovery, leases, package smoke; manual backups; no signing/update. | Code signing and notarization, automatic update check, scheduled or guided backup, upgrade/rollback end-to-end checks, real-device mobile verification, error-budget and load testing. | 4.0–6.0 |
-| Documentation and UI quality | **Strong volume and design memory:** 49 docs, 23 designs; 427 UI tests; screenshot reports. | Browser E2E tests, accessibility pass, user onboarding and admin guides, resolve rebrand decision, align stale/historical docs. | 3.0–4.0 |
-| **Core 1.0 readiness subtotal** | | | **16.0–26.0** |
+| Documentation and UI quality | **Strong volume and design memory:** 51 docs, 24 designs; 453 UI tests; screenshot reports. | Browser E2E tests, accessibility pass, user onboarding and admin guides, resolve rebrand decision, align stale/historical docs. | 3.0–4.0 |
+| Business operations (M12) | **Complete through Phase 7:** operations kernel, work items, commitments, rules/triggers, calendars/risk, resources/reservations, integrations, saved views/reports/exports, operations UI, 12 permissions, generic MCP tools and hardening proofs. | Production connectors beyond reference adapters, live vendor acceptance, browser E2E for operations pages, cloud/multi-tenancy. Optional post-M12 hardening. | 0 for M12; 4–8 optional |
+| **Core 1.0 readiness subtotal** | | | **16.0–24.0** |
 
 **Conditional target-v1 items (only if the story-production scope stays in 1.0):**
 
@@ -1044,10 +1093,10 @@ below maps the user-facing 1.0 categories to observed status.
 
 **Total remaining 1.0 investment:**
 
-| Scope choice | Productive PM | Loaded cost at about $20,250/PM | Indicative calendar with 3–4 FTE |
+| Scope choice | Productive PM | Loaded cost at $20,000/PM | Indicative calendar with 3–4 FTE |
 | --- | ---: | ---: | --- |
-| Core 1.0 readiness only | **16–26 PM** | **$0.32M–$0.53M** | 5–8 months |
-| Full target v1 including story-domain and media items | **28–46 PM** | **$0.57M–$0.93M** | 8–12 months |
+| Core 1.0 readiness only | **16–24 PM** | **$0.32M–$0.48M** | 5–8 months |
+| Full target v1 including story-domain and media items | **28–44 PM** | **$0.56M–$0.88M** | 8–12 months |
 
 Confidence is **medium-low** because several items depend on product decisions
 (for example, whether the story-domain features are still in scope), external
@@ -1056,41 +1105,29 @@ features needed for a commercial launch (SSO/SCIM, billing, compliance audit,
 managed cloud, support organization); those belong to a commercial readiness
 program.
 
-### 10.2 Future business operations expansion
+### 10.2 Business operations milestone 12 status
 
-The proposed business operations layer is **not existing functionality**. It is
-a design document with eight proposed phases (Phases 0–7) and no code. The design explicitly
-says each phase needs separate approval, tests, review and normal repository
-process.
+Milestone 12 business operations are **implemented**, not a future expansion.
+Phases 0–7 are complete at commit `9b7c242`; the design and gate decisions are
+in `docs/design/business-operations-layer.md` and
+`docs/design/business-operations-phase0-decisions.md`.
 
-| Proposed phase | Scope | Estimated PM (build plus feature tests and docs) |
-| --- | --- | ---: |
-| 0. Decisions and thin proof | Resolve store, agent-write, automation-identity and rule-limit decisions; small proof if needed. | 1.5–2.5 |
-| 1. Operations and work items | `operations.db`, operation/record types, operations, records, commitments without automation, teams, queues, work items, assignment with conflict checks, human decisions, basic views, permissions and audit. | 12.0–18.0 |
-| 2. Workflow linkage and human approval bridge | Durable run-start outbox and key, run observation/inbox, reconciliation, completion criteria tied to runs/artifacts, operational timeline references, visibility of failed and waiting runs. | 8.0–12.0 |
-| 3. Events, rules and time triggers | Business event log/pipeline, versioned rule definitions and closed action set, automation service identity, durable triggers, timer loop with leases and catch-up, escalations, failure exceptions. | 10.0–15.0 |
-| 4. Calendars and commitment risk | Organization time zone, calendars, hours, holidays, closures, DST, service windows, at-risk and breach timers, workload/bottleneck views with `asOf`. | 8.0–11.0 |
-| 5. Resources and reservations | Resources and capacity, availability, holds and confirmations, moves/cancellations, multi-resource atomic reservation sets, conflict detection, resource calendar. | 10.0–15.0 |
-| 6. Inbound and action integrations | Inbound verified webhook/poll adapters, normalized business events, connection grants for automation, idempotent outbox actions, manual-unknown exceptions, freshness and external-id tracking. | 10.0–16.0 |
-| 7. Operational UI, MCP and hardening | Full operations UI, saved views, reporting/export, optional MCP tools, backup/restore including operations, performance indexes, migration tests, retention/reset policy. | 10.0–15.0 |
-| **Phase build subtotal** | | **69.5–104.5** |
-| Cross-cutting assurance and integration (15%–25%) | Permissions, audit, isolation, migrations, OpenAPI drift, backup/restore, UI states, docs. | 10.5–26.0 |
-| **Total realistic expansion** | | **80–130 PM** |
-| **Loaded cost at about $20,250/PM** | | **$1.62M–$2.63M** |
+| Phase | Delivered scope | Evidence and remaining limits |
+| --- | --- | --- |
+| 0. Decisions and thin proof | Gate decisions for visibility, UI, saved views, exports, MCP and hardening. | Recorded in the decision record; no separate proof code. |
+| 1. Operations and work items | `operations.db` migrations 1–4; operations, records, commitments, teams, queues, work items, decisions, links, timeline, today/overdue views and Phase 1 permissions/audit. | Host, store and UI tests pass; definitions UI is read-only with explicit sample import. |
+| 2. Workflow linkage and approval bridge | Durable run request outbox, observation/inbox, reconciliation, completion criteria, evidence links and linked-run visibility. | Tests pass with fake adapter; approval authority stays in existing workflow approvals. |
+| 3. Events, rules and time triggers | Business events, closed rule catalogue, triggers, automation identity, retries, failure visibility and exception work items. | Tests pass; rule editor is not general-purpose and production event sources are limited. |
+| 4. Calendars and commitment risk | Organization time zone, calendars, DST handling, commitment risk/breach policies and attention views with `asOf`. | Tests cover DST, calendars and risk; holiday data is manual. |
+| 5. Resources and reservations | Resource types/resources, availability, reservation sets, holds/confirm/move/cancel/fulfill/no-show and conflict detection. | Tests cover atomic sets and conflicts; external supplier booking and calendar sync are out of scope. |
+| 6. Inbound and action integrations | Connection grants/vault references, host-owned inbound verification, dedupe/rate/replay limits, action outbox, unknown-outcome exceptions and notification delivery. | Fake adapter/secret resolver and real host route tests pass; live vendor connectors and public webhooks are out of scope. |
+| 7. Operations UI, MCP and hardening | Home attention counts, expanded approvals, related links, saved views (migration 14), accessible reports, bounded JSON/CSV exports with audit, generic MCP tools, migration/backup/restore proofs. | UI 453 tests and host 790 tests pass; browser E2E and a full host inference-runtime industry run are not included. |
 
-**Sequencing and calendar:** the design recommends Phases 1 and 2 as the minimum
-coherent slice (business tasks plus workflow execution), then events/rules,
-calendars and resources. Phase 6 is the most security- and contract-sensitive
-phase. With 5–7 FTE, the full program is roughly **18–30 months**. The minimum
-slice (Phases 0–2) is about **25–40 PM** including assurance, roughly
-**$0.5M–$0.8M** and **8–12 months** with 3–4 FTE. The design itself recommends
-not committing to all phases before Phase 1 usage data shows which views and
-resource types organizations need.
-
-**Excluded from this estimate:** production connectors beyond one or two
-reference integrations, cloud multi-tenancy or SaaS hosting, SOC 2/ISO audits,
-native mobile apps, autonomous agent runtime, industry-specific modules, global
-support and sales. Those are separate programs.
+**Residual work after M12:** production connectors beyond reference adapters,
+live vendor acceptance, browser E2E for operations pages, cloud multi-tenancy
+or SaaS hosting, SOC 2/ISO audits, native mobile apps, autonomous agent runtime,
+agent business-data write scope, industry-specific modules, global support and
+sales remain out of scope. Those are separate programs.
 
 ## 11. Methodology, assumptions, risks and confidence levels
 
@@ -1100,11 +1137,11 @@ support and sales. Those are separate programs.
 | --- | --- | --- | --- |
 | Replacement cost | Bottom-up subsystem sizing in productive PM; three scenarios apply productivity, staffed/productive gap and loaded monthly rates. | Tracked code and test volume, architecture boundaries, CI and docs, plus BLS/Levels/Robert Half/Accelerance labor benchmarks. | Productivity, rework, how much target scope is included, geography and AI-assistance level. |
 | Traditional timeline | Critical path plus parallel workstreams; team size limited by coordination; staffing includes onboarding and stabilization. | Milestone dependencies from subsystem table and architecture phase dependencies. | Parallelization limits, external provider timing, integration surprises. |
-| Process cost | Process element breakdown and share of engineering capacity. | Ten CI checks, 2,524 passing tests, nightly/weekly review workflows, lock files, `AGENTS.md`. | External accounts, security operations and staffing are not in the repo. |
+| Process cost | Process element breakdown and share of engineering capacity. | Ten CI checks, 2,688 passing tests, nightly/weekly review workflows, lock files, `AGENTS.md`. | External accounts, security operations and staffing are not in the repo. |
 | Software asset value | Cost approach cross-checked with income and market reasoning; risk discounts for no revenue, verification gaps, brand and key person. | WIPO/UK cost-method guidance, pre-revenue marketplace evidence, small private SaaS multiples for context. | Buyer fit, team retention, IP/licence diligence, hidden remediation cost. |
 | Commercial platform value | External market estimates, competitor evidence, pricing and valuation multiples; explicit speculative customer and revenue assumptions. | Analyst estimates, SEC filings, company announcements, private M&A multiple reports. | Market definition, willingness to pay, churn, growth, capital, competition and multiple compression. |
 | 1.0 remaining work | Itemized gap list against target v1 phases and observed repository state. | `docs/design/architecture.md` phase table and current limits in README and code. | Product scope decisions, external engines, security findings. |
-| Business operations expansion | Phase-by-phase sizing from the proposed design, plus 15%–25% assurance. | `docs/design/business-operations-layer.md` §10 and cross-cutting requirements. | Design is untested; scope can grow substantially; integration and UI work are uncertain. |
+| Business operations layer | Bottom-up subsystem 11 sized from the implemented scope and code/test volume; adds 39.5 PM realistic direct effort and 6.5 PM extra assurance overhead. | `docs/design/business-operations-layer.md`, decision record, migration 14 and Phase 7 proof tests. | Real connectors and enterprise operations scope were excluded; maintenance and future extensions remain uncertain. |
 
 ### 11.2 Financial terms and conventions
 
@@ -1145,7 +1182,7 @@ support and sales. Those are separate programs.
 | --- | --- | --- | --- |
 | Code and test baseline | **High** | File counts, `git` history, CI check logs. | Measurement scope (generated code, tests, docs) if definitions change. |
 | Existing capability status | **High-medium** | Code, tests, CI and design gaps. | Hidden defects or production failures not covered by tests. |
-| Replacement cost | **Medium** | 80 PM realistic estimate; 142k handwritten production lines; multi-language, multi-platform scope. | AI productivity, team seniority, scope cuts, compliance additions, geography. |
+| Replacement cost | **Medium** | 126 PM realistic estimate; 190k handwritten production lines; multi-language, multi-platform scope. | AI productivity, team seniority, scope cuts, compliance additions, geography. |
 | Subsystem costs | **Medium** (low for media/MCP) | Feature scope, boundaries and test surface. | Live provider complexity, security findings, UI rewrites. |
 | Timeline | **Medium** | Critical path and staffing model. | Hiring speed, parallelization, review speed, integration failures. |
 | Process equivalent cost | **Medium** | Ten CI checks, test suites, docs, review rules. | External infrastructure, compliance requirements, team size. |
@@ -1154,7 +1191,7 @@ support and sales. Those are separate programs.
 | Scenario B early product | **Low** | Small SaaS multiple evidence plus speculative customer assumptions. | First 5–10 customers, retention, willingness to pay, support cost. |
 | Scenario C established platform | **Low** | Mature SaaS multiples and scale assumptions. | Capital, competition, NRR, growth, margin, public/private market regime. |
 | 1.0 remaining work | **Medium-low** | Explicit architecture phase gaps and limits. | Owner scope decision on story-domain and media items. |
-| Business operations expansion | **Low-medium** | Design phase scopes and cross-cutting requirements; no implementation evidence. | Phase 1 usage data, integration complexity, scope creep. |
+| Business operations layer | **Medium-high** | Implemented module, migration 14, 12 permissions, UI, MCP tools, host/UI/store tests and backup/restore proof. | Production connector work, enterprise cloud hardening, live vendor behavior. |
 
 **Material risks to this assessment:**
 
@@ -1183,19 +1220,19 @@ settings, not against memory or informal estimates.
 
 | Baseline field | December 2026 baseline value |
 | --- | --- |
-| Assessment date | 21 December 2026 |
-| Repository baseline | `main` commit `f51147b`; PR #894 tree `1eb4ec8` for CI counts |
+| Assessment date | 23 December 2026 (revision 2; first baseline 21 December 2026) |
+| Repository baseline | `main` commit `a31cafb`; milestone 12 at `9b7c242`; PR #957 tree `3e3cf30` for CI counts |
 | Evidence labels | Verified, Partially verified, Prototype/incomplete, Designed only, Planned |
-| Product status | Pre-revenue, no customers, local-first host application, 1.0 not complete |
-| Code metrics | 67,732 handwritten C# lines; 13,684 generated C# lines; 31,542 Python lines; 42,642 UI TypeScript/TSX lines; 47,969 C# test lines; 30,257 Python test lines; 22,041 UI test lines |
-| Workflow and integration assets | 6 workflow packages; 21 integration definitions (11 inference, 10 media); 18 step types; 11 MCP tools; 132 application API paths |
-| Automated verification | 2,524 passing tests (1,357 Python, 740 .NET, 427 UI); 22 Python skips; 10 CI checks green |
-| Documentation | 49 Markdown files under `docs/` (19,173 lines); 23 design documents |
-| Replacement cost | Optimistic $0.8M–$1.0M; Realistic $1.4M–$1.9M; Conservative $2.7M–$4.0M (loaded labor) |
-| Replacement timeline | 12 / 15 / 21 months at 5 / 6 / 7 average FTE |
-| Software asset value | $0.3M–$1.0M (central $0.5M–$0.6M), pre-revenue |
-| Commercial scenarios | A $0.3M–$1.0M; B $0.4M–$1.2M; C $18M–$55M central $25M–$40M (speculative) |
-| Labor model | 1 PM = 160 productive hours; $15K / $18K / $22.5K loaded monthly rate; 5 / 6 / 7 FTE |
+| Product status | Pre-revenue, no customers, local-first host application with milestone 12 operations; 1.0 not complete |
+| Code metrics | 118,025 handwritten C# lines; 13,684 generated C# lines; 32,105 Python lines; 40,169 handwritten UI TypeScript/TSX lines plus 23,709 generated schema lines; 68,765 C# test lines; 30,737 Python test lines; 25,213 UI test lines |
+| Workflow and integration assets | 7 workflow packages; 21 integration definitions (11 inference, 10 media); 18 step types; 23 MCP tools; 242 application API paths |
+| Automated verification | 2,688 passing tests (1,363 Python, 872 .NET, 453 UI); 22 Python skips; 10 CI checks green |
+| Documentation | 51 Markdown files under `docs/` (22,761 lines); 24 design documents |
+| Replacement cost | Optimistic $1.2M–$1.6M; Realistic $2.2M–$2.9M; Conservative $4.0M–$5.9M (loaded labor) |
+| Replacement timeline | 16 / 20 / 28 months at 6 / 7 / 8 average FTE |
+| Software asset value | $0.5M–$1.5M (central $0.8M–$0.9M), pre-revenue |
+| Commercial scenarios | A $0.5M–$1.5M; B $0.6M–$1.7M; C $18M–$55M central $25M–$40M (speculative) |
+| Labor model | 1 PM = 160 productive hours; $15K / $18K / $22.5K loaded monthly rate; 6 / 7 / 8 FTE |
 | Valuation benchmark snapshot | Private SaaS median around 4x–4.5x revenue; small deals under $50M around 3.3x; $5M–$10M ARR band 3.5x–5.5x ARR; late-2026 public comps 1.3x–6.2x EV/sales |
 
 ### 12.2 Reassessment interval and triggers
@@ -1207,8 +1244,8 @@ show changes from this baseline, not replace it.
 **Earlier reassessment triggers:**
 
 - A declared 1.0 release or major version milestone.
-- Completion of business operations Phase 1 or Phase 2, or approval of the full
-  expansion program.
+- Completion of a post-M12 business operations milestone, such as production
+  connectors, cloud operations or agent business-data writes.
 - First paying customer, first $100K ARR, or a meaningful revenue/retention
   dataset becoming available.
 - Major architecture change: cloud multi-tenancy, enterprise SSO/SCIM, plugin
@@ -1227,21 +1264,26 @@ show changes from this baseline, not replace it.
 
 | Metric | December 2026 baseline | New assessment | Change | Explanation |
 | --- | --- | --- | --- | --- |
-| Repository commit and date | `f51147b`, 21 Dec 2026 | | | |
-| Handwritten production lines | 141,916 (C# 67,732; Python 31,542; UI 42,642) | | | |
-| Tests passed and skipped | 2,524 passed; 22 skipped | | | |
+| Repository commit and date | `a31cafb`, 23 Dec 2026 | | | |
+| Handwritten production lines | 190,299 (C# 118,025; Python 32,105; UI 40,169; excludes generated schema) | | | |
+| Tests passed and skipped | 2,688 passed; 22 skipped | | | |
 | CI checks green | 10 of 10 | | | |
-| Docs and design documents | 49 docs; 23 designs | | | |
-| 1.0 readiness | Not complete; core remaining 16–26 PM | | | |
+| Docs and design documents | 51 docs; 24 designs | | | |
+| 1.0 readiness | Not complete; core remaining 16–24 PM | | | |
 | Customers and ARR | None; $0 | | | |
-| New functionality delivered since baseline | None (baseline) | | | List major capabilities delivered; mark verified or partial |
+| New functionality delivered since baseline | None (baseline; milestone 12 is included) | | | List major capabilities delivered; mark verified or partial |
 | Technical maturity and verification gaps | Baseline gaps listed in §2.3 | | | Live engines, mobile devices, browser E2E, security findings |
 | Commercial readiness | Pre-revenue; no customers, SSO, support or billing | | | Product, GTM, support and compliance progress |
-| Realistic replacement cost | $1.4M–$1.9M | | | |
-| Software asset value | $0.3M–$1.0M | | | |
-| Scenario B / C values | B $0.4M–$1.2M; C $18M–$55M | | | |
+| Realistic replacement cost | $2.2M–$2.9M | | | |
+| Software asset value | $0.5M–$1.5M | | | |
+| Scenario B / C values | B $0.6M–$1.7M; C $18M–$55M | | | |
 | Market multiple and valuation conditions | Private median ~4x–4.5x; small deals ~3.3x; late-2026 public comps 1.3x–6.2x | | | Dated market benchmark changes |
-| Labor rates and team composition | US remote loaded rates $15K/$18K/$22.5K per PM; 5/6/7 FTE | | | Rate benchmark, geography or team-mix changes |
+| Labor rates and team composition | US remote loaded rates $15K/$18K/$22.5K per PM; 6/7/8 FTE | | | Rate benchmark, geography or team-mix changes |
+
+Between revision 1 (21 December 2026) and revision 2 (23 December 2026),
+milestone 12 business operations were delivered in commit `9b7c242`. The
+revision 2 baseline includes that milestone; this matches the delivery recorded
+in PR #956 and the revised README in PR #957.
 
 To keep comparisons valid, future reports should keep these conventions unless
 explicitly changed and explained: 160-hour productive PM, separate staffed and
@@ -1251,7 +1293,7 @@ with the reason and restated for the baseline.
 
 ## 13. Sources and repository evidence
 
-All external sources were retrieved on 21–22 December 2026. Third-party
+All external sources were retrieved on 21–22 December 2026; repository metrics were refreshed on 23 December 2026. Third-party
 estimates, company statements and marketplace data are not audited. URLs are
 recorded so a future assessment can repeat the lookup and check for updates.
 
@@ -1325,9 +1367,7 @@ recorded so a future assessment can repeat the lookup and check for updates.
 
 ### 13.5 Repository evidence
 
-- Repository snapshot: `main` commit `f51147b`; PR #894 tree `1eb4ec8` CI
-  check run (all 10 checks passed; Python 1,357 passed/22 skipped; .NET 740;
-  UI 427).
+- Repository snapshot: `main` commit `a31cafb`; milestone 12 commit `9b7c242`; PR #957 tree `3e3cf30` CI check run (all 10 checks passed; Python 1,363 passed/22 skipped; .NET 872; UI 453).
 - [`README.md`](../../README.md): current capabilities, limitations,
   architecture, contributing and checks.
 - [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml): ten CI checks;
@@ -1335,7 +1375,9 @@ recorded so a future assessment can repeat the lookup and check for updates.
 - [`docs/design/architecture.md`](../design/architecture.md): target v1
   architecture and phase status.
 - [`docs/design/business-operations-layer.md`](../design/business-operations-layer.md):
-  proposed future expansion (design only).
+  implemented milestone 12 design and phase status.
+- [`docs/design/business-operations-phase0-decisions.md`](../design/business-operations-phase0-decisions.md):
+  Phase 0 gate decisions for the operations layer.
 - [`docs/design/security-audit.md`](../design/security-audit.md),
   [`docs/design/deployment-topologies.md`](../design/deployment-topologies.md),
   [`docs/design/organization-rbac.md`](../design/organization-rbac.md),
