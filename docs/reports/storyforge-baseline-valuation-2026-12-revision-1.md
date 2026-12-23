@@ -2,7 +2,7 @@
 
 > **Update (2026-12-23, #988):** The owner retained StoryForge and cleaned user-visible legacy naming. Compatibility paths and identifiers remain unchanged. Formal brand clearance is a legal follow-up. See [brand decision](../design/brand-decision.md). Brand observations below describe the earlier baseline.
 
-> **Archived revision 1 (21 December 2026).** This is the original report from before milestone 12 business operations were complete. It is kept for comparison only. See [revision 2](storyforge-baseline-valuation-2026-12.md) for the current baseline.
+> **Archived revision 1 (21 December 2026).** This is the original report from before milestone 12 business operations were complete. It is kept for comparison only. See [revision 3](storyforge-baseline-valuation-2026-12.md) for the current baseline.
 
 **Assessment date:** 21 December 2026
 

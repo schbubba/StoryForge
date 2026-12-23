@@ -3,11 +3,14 @@
 | Field | Value |
 | --- | --- |
 | Assessment date | 23 December 2026 |
-| Baseline report | [Revision 2 baseline valuation](storyforge-baseline-valuation-2026-12.md) (23 Dec 2026) |
+| Baseline report | [Revision 2 baseline valuation](storyforge-baseline-valuation-2026-12-revision-2.md) (23 Dec 2026) |
+| Current baseline | [Revision 3 baseline valuation](storyforge-baseline-valuation-2026-12.md) (23 Dec 2026) |
 | Repository baseline | `main` at `73950d6` (Revision 2 report baseline `a31cafb`) |
 | Scope | Assessment and backlog creation only. No application code, configuration, schema, milestone, or product behavior was changed. |
 | Independent review | The proposed backlog was reviewed independently before issue creation; findings were corrected before the issues were created. |
 
+> **Update (2026-12-23, revision 3):** The post-backlog baseline is [Revision 3 baseline valuation](storyforge-baseline-valuation-2026-12.md). Of the 27 original child issues, 20 are closed (including #989) and 7 remain open; #960 is closed, parents #961–#963 remain open, follow-ups #997 and #998 are open, and #641 remains the rolling maintainability report. The backlog and effort ranges below remain the dated Revision 2 assessment record.
+>
 > **Update 2026-12-23 (#989):** The owner selected Option 3 for story-production
 > scope. The `short-drama-episode` and `short-drama-production` packages moved
 > from `workflows/` to `archive/workflows/` and are excluded from default
@@ -26,9 +29,9 @@
 
 ## 1. Executive summary
 
-Revision 2 remains the authoritative valuation baseline. Its central conclusions have not been overtaken by repository work: the realistic engineering replacement cost is **$2.2M–$2.9M** (central **$2.5M**), the pre-revenue software asset value is **$0.5M–$1.5M** (central **$0.8M–$0.9M**), and value as a revenue business today is effectively **$0**. The Scenario B and Scenario C enterprise values are projections that require customers, revenue, retention, support, and market proof; they are not current asset values. This roadmap keeps replacement cost, software asset value, and speculative commercial enterprise value separate.
+Revision 3 is the current authoritative valuation baseline; its replacement-cost, asset-value and commercial-scenario ranges are unchanged from Revision 2. Its central conclusions have not been overtaken by repository work: the realistic engineering replacement cost is **$2.2M–$2.9M** (central **$2.5M**), the pre-revenue software asset value is **$0.5M–$1.5M** (central **$0.8M–$0.9M**), and value as a revenue business today is effectively **$0**. The Scenario B and Scenario C enterprise values are projections that require customers, revenue, retention, support, and market proof; they are not current asset values. This roadmap keeps replacement cost, software asset value, and speculative commercial enterprise value separate. The findings and backlog figures below remain the dated Revision 2 assessment record.
 
-Reassessment of the current repository and GitHub state found:
+At the time of this roadmap (Revision 2, before the 23 December backlog closure), reassessment of the repository and GitHub state found:
 
 - **33 Revision 2 gaps or requirements reassessed:** **1 completed/verified met**, **12 partially implemented**, **16 still open**, **1 conditional product-scope decision**, **2 deferred expansion areas**, and **1 deliberate non-goal**.
 - **No implementation, verification, security, or commercial-readiness work was completed after Revision 2.** The current `main` adds only the revision 2 report update (`9d42387`) and the archival of revision 1 (`73950d6`). The current tree has **no application code, test, workflow, schema, or CI changes** after the report baseline. All 10 CI checks on `73950d6` are green.
@@ -326,7 +329,7 @@ Even if all 31 issues complete with evidence, the following risks remain and lim
 
 ## 13. Recommended reassessment milestones
 
-Reassess against Revision 2 using the same definitions and delta-report structure in `docs/reports/storyforge-baseline-valuation-2026-12.md` §12. Do not count issue closure as completion unless the named evidence exists. The annual baseline refresh remains due around **December 2027**, with earlier triggers below.
+Reassess against the current baseline (Revision 3) using the same definitions and delta-report structure in `docs/reports/storyforge-baseline-valuation-2026-12.md` §12. Do not count issue closure as completion unless the named evidence exists. The annual baseline refresh remains due around **December 2027**, with earlier triggers below.
 
 | Milestone | Trigger / completion evidence | Reassessment focus |
 | --- | --- | --- |
