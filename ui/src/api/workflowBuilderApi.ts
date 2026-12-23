@@ -1,5 +1,5 @@
 import type { components } from './generated/schema';
-import { request } from './http';
+import { ifMatch, request, requestDetailed } from './http';
 
 export type BuilderTemplate = components['schemas']['WorkflowBuilderTemplate'];
 export type BuilderDraftSummary =
@@ -20,6 +20,10 @@ export type BuilderTestRunRequest =
   components['schemas']['WorkflowBuilderTestRunRequest'];
 export type BuilderCreateRequest =
   components['schemas']['WorkflowBuilderCreateRequest'];
+export type BuilderDraftWithEtag = {
+  draft: BuilderDraft;
+  etag: string | null;
+};
 
 export const workflowBuilderApi = {
   listTemplates: () =>
@@ -28,25 +32,41 @@ export const workflowBuilderApi = {
   listDrafts: () =>
     request<BuilderDraftSummary[]>('/api/workflow-builder/drafts'),
 
-  createDraft: (body: BuilderCreateRequest = {}) =>
-    request<BuilderDraft>('/api/workflow-builder/drafts', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
+  createDraft: async (
+    body: BuilderCreateRequest = {},
+  ): Promise<BuilderDraftWithEtag> => {
+    const { data, etag } = await requestDetailed<BuilderDraft>(
+      '/api/workflow-builder/drafts',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    );
+    return { draft: data, etag };
+  },
 
-  getDraft: (draftId: string) =>
-    request<BuilderDraft>(
+  getDraft: async (draftId: string): Promise<BuilderDraftWithEtag> => {
+    const { data, etag } = await requestDetailed<BuilderDraft>(
       `/api/workflow-builder/drafts/${encodeURIComponent(draftId)}`,
-    ),
+    );
+    return { draft: data, etag };
+  },
 
-  updateDraft: (draftId: string, content: BuilderDraftContent) =>
-    request<BuilderDraft>(
+  updateDraft: async (
+    draftId: string,
+    content: BuilderDraftContent,
+    etag: string | null = null,
+  ): Promise<BuilderDraftWithEtag> => {
+    const { data, etag: updatedEtag } = await requestDetailed<BuilderDraft>(
       `/api/workflow-builder/drafts/${encodeURIComponent(draftId)}`,
       {
         method: 'PUT',
         body: JSON.stringify(content),
+        headers: ifMatch(etag),
       },
-    ),
+    );
+    return { draft: data, etag: updatedEtag };
+  },
 
   deleteDraft: (draftId: string) =>
     request<void>(`/api/workflow-builder/drafts/${encodeURIComponent(draftId)}`, {
@@ -64,11 +84,18 @@ export const workflowBuilderApi = {
       `/api/workflow-builder/drafts/${encodeURIComponent(draftId)}/export`,
     ),
 
-  importDraft: (body: BuilderImportRequest) =>
-    request<BuilderDraft>('/api/workflow-builder/import', {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
+  importDraft: async (
+    body: BuilderImportRequest,
+  ): Promise<BuilderDraftWithEtag> => {
+    const { data, etag } = await requestDetailed<BuilderDraft>(
+      '/api/workflow-builder/import',
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      },
+    );
+    return { draft: data, etag };
+  },
 
   publishDraft: (draftId: string) =>
     request<BuilderPublishResponse>(

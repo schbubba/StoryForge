@@ -1,9 +1,10 @@
 # Workflow builder
 
 The workflow builder lets a user create, validate, version and publish workflow
-packages from the StoryForge app. A user does not need to edit YAML. The
-canonical workflow package stays the source of truth: the builder writes the
-same `workflow.yaml` and model files that the package loader discovers.
+packages from the StoryForge app. A user does not need to edit YAML. The canonical workflow package stays the source of truth: the builder writes the
+same `workflow.yaml` and model files that the package loader discovers. For a
+task-by-task package walkthrough, see the
+[workflow authoring guide](workflow-authoring.md).
 
 ## Access
 
@@ -91,7 +92,8 @@ The editor has these sections:
   Execution).
 - **Published versions:** lists published versions for the workflow id. A user
   can inspect and export any version.
-- **Publish lifecycle:** save, validate and publish actions.
+- **Publish lifecycle:** a reminder of the save, validate and publish order; the
+  action buttons are at the top of the draft.
 
 Step controls include:
 
@@ -155,8 +157,8 @@ on the matching model or step card. Common checks include:
 - credential-like keys in metadata, configuration or model fields
   (`builder.credential-field`);
 - missing final outputs (`builder.no-final-outputs`, warning);
-- schema `storyforge.workflow/v1` rules: inputs, models and final outputs are
-  not allowed in v1.
+- schema `storyforge.workflow/v1` rules: workflow inputs and final outputs are
+  not allowed in v1; models and steps are allowed.
 
 ## Versioning and publish
 
@@ -263,6 +265,66 @@ Builder writes also require the `admin` credential scope.
 `POST /api/workflows/validate` accepts an optional `scope` (`installation` or
 `organization`, default `installation`) to select a root in the active
 organization's visible catalog.
+
+## Edge cases and recovery
+
+- **Unsaved changes:** editing a section changes the local draft only.
+  **Save draft**, **Validate**, **Publish version**, **Start draft test run** and
+  **Export zip** save the draft first in a write session. If the draft has
+  unsaved changes, opening another draft, creating another draft or importing an
+  archive asks for confirmation first. Cancel keeps the current edits; Discard
+  and continue drops them and runs the requested action. The browser also warns
+  before a refresh or close while edits are unsaved. The overview shows an
+  **Unsaved changes** notice.
+- **Save failures:** a failed save keeps the edited draft in the form and shows
+the error and request id. Use **Save draft** again after fixing the cause; edits
+are not discarded. Draft reads and saves use strong ETags. The builder sends
+`If-Match` on each save. If another session saved the draft first, the server
+answers `412 Precondition Failed` and the builder keeps your edits in the form.
+Copy changes you want to keep, then select **Try again** to reload the latest
+saved draft. The builder does not merge the two edits.
+- **Stale version data:** switching drafts ignores late version responses from
+the previous draft. If you change the workflow id in the profile, the published
+versions panel shows which id the current list belongs to and asks you to select
+**Refresh versions** for the new id. A version detail clears when that version is
+no longer in the refreshed list.
+- **Schema v1:** selecting `storyforge.workflow/v1` while workflow inputs or
+final outputs still exist shows an immediate warning. Models and steps are
+allowed in v1. Remove those fields or change the schema to
+`storyforge.workflow/v2` before validating.
+- **Import failures:** an unreadable archive, unsafe path, unsupported file,
+size limit or invalid `workflow.yaml` shows the server error with a **Try again**
+action. The selected archive stays selected and the current draft stays open, so
+another draft is not replaced by a failed import. The sidebar lists the allowed
+archive files: `.yaml`, `.yml`, `.md`, `.markdown`, `.json` and `.txt`.
+- **Draft test prerequisites:** an active project is required. With no active
+project, the section links to the projects page; with a project list but no
+selected project, it asks you to select one. Invalid typed inputs show inline
+field errors and block the request. A failed start shows the error and refreshes
+validation diagnostics when the server returned diagnostics; an existing draft
+test run stays linked separately.
+- **Provider unavailable:** a draft test run can fail before a step completes
+  when the selected provider is unreachable, disabled, missing credentials or
+  returns an error. The draft stays open with your edits and the error and
+  request id stay visible. Check provider readiness and credentials in Settings,
+  then start the draft test again. If the failed start returned validation
+  diagnostics, fix them before you retry.
+- **Publish conflicts:** publishing a reserved installation id or an existing
+id@version returns `409` with the server message. The draft stays open with your
+edits; choose a new id or version before publishing again. Publish validation
+errors show at the top and on the matching model or step cards.
+- **Delete:** **Delete draft** opens a confirmation dialog with the draft name.
+Cancel leaves the draft and its edits untouched. If deletion fails, the dialog
+closes, the draft stays open and the error is shown; delete again to retry.
+Published versions stay unchanged after deletion.
+- **Read-only sessions:** edit controls, Create draft and Delete draft are not
+available; browse, validate and export still work without saving. The publish
+lifecycle section explains the restriction instead of showing duplicate action
+buttons.
+- **Keyboard and focus:** the builder uses one set of Save draft, Validate and
+Publish version buttons; duplicate lifecycle buttons are not rendered. Confirm
+dialogs trap focus, close with Escape when not busy, and return focus to the
+previous control. Validation results and status notices use alert/status roles.
 
 ## End-to-end check
 

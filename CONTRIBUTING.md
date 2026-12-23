@@ -103,6 +103,38 @@ and records its effect:
   historical or design-only material clearly instead of mixing it with current
   operating steps.
 
+## Browser end-to-end tests
+
+Browser tests live in `ui/e2e/` and run against a real loopback .NET host with
+the deterministic mock inference runtime. They never call a provider, the
+internet or a real user account. Run them after building the UI and host:
+
+```bash
+dotnet build dotnet/src/StoryForge.App/StoryForge.App.csproj -c Release
+cd ui
+npm ci
+npx playwright install chromium
+npm run build
+npm run typecheck:e2e
+npm run test:e2e
+```
+
+The harness starts fresh temporary data, documents the test-only owner account
+and stops every process when the worker finishes. Use `E2E_PYTHON` to select the
+Python executable, `E2E_HOST_DLL` to point at a built `StoryForge.App.dll`, and
+`E2E_KEEP_TEMP=1` to keep temporary data and logs while debugging. Tests run with
+one worker, no retries and Chromium only. Browser traces and screenshots are
+disabled so raw tokens and login credentials are not stored in failure artifacts;
+tests also redact one-time tokens and avoid raw token assertion operands. Never
+commit `ui/test-results/` or real secrets. The suite
+covers setup, sign-in/logout, organizations and service identities, workflow
+builder authoring, project runs/approvals/artifacts/export and operations,
+including failure paths. It does not prove live provider quality, media
+rendering, performance or full accessibility. The `Browser E2E` CI job runs the
+same suite on Linux and uploads any files under `ui/test-results/` on failure for
+seven days. See
+[`ui/README.md`](ui/README.md) for harness details.
+
 ## Maintainer handover and support
 
 Current ownership roles, the release ownership checklist, incident escalation,

@@ -163,9 +163,11 @@ detail, runs, run detail, approvals, batches, batch detail, artifacts,
 organizations, settings, setup, login and connect (`ui/src/pages/`). It uses the
 permissions returned by `GET /api/auth/me` to show or hide actions. Issue #797
 adds the **Organizations** page for organization creation, active organization
-switching, lifecycle, profiles, members and roles, invitations and ownership
-transfer; service-identity management uses the API. Hiding a control does not
-replace the API authorization check.
+switching, lifecycle, profiles, members and roles, invitations, ownership
+transfer, service identities and agents. Service-identity management supports
+tokens, organization roles and project roles; agent-linked identities are
+managed in the Agents section. Hiding a control does not replace the API
+authorization check.
 
 ## 3. Ownership model
 

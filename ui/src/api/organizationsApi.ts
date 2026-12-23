@@ -50,6 +50,11 @@ export const organizationsApi = {
       method: 'POST',
     }),
 
+  leaveOrganization: (organizationId: string) =>
+    request<void>(`${orgPath(organizationId)}/leave`, {
+      method: 'POST',
+    }),
+
   organizationMembers: (organizationId: string) =>
     request<{ organizationId: string; members: OrganizationMember[] }>(
       `${orgPath(organizationId)}/members`,

@@ -3,8 +3,8 @@
 These packages are archived as a result of issue #989. They are not part of the
 default distribution and are not discovered from `workflows/` in a new install.
 
-- `short-drama-episode` (`short-drama-episode@1.0.0`)
-- `short-drama-production` (`short-drama-production@1.0.0`)
+- [`short-drama-episode`](short-drama-episode/README.md) (`short-drama-episode@1.0.0`)
+- [`short-drama-production`](short-drama-production/README.md) (`short-drama-production@1.0.0`)
 
 The package identities, versions, models, steps and files are preserved. The
 default package scripts copy only `workflows/`, so they exclude this directory.
@@ -25,4 +25,5 @@ The story packages are outside core 1.0 scope. They need image, speech, music
 and effect engines for a full media run, and that run is not verified. Automated
 tests use fake media engines, which do not produce real generative video or
 effects. See [the story-production scope decision](../../docs/design/story-production-scope.md)
-and the package READMEs for details.
+and the package READMEs for details. For package layout, schema rules and
+acceptance checks, see the [workflow authoring guide](../../docs/workflow-authoring.md).

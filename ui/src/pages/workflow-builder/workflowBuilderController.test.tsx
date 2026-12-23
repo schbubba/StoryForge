@@ -75,6 +75,51 @@ describe('useBuilderVersions', () => {
       expect(result.current.versions).toEqual([summary]),
     );
     expect(result.current.versionsLoading).toBe(false);
+
+    await act(async () => {
+      await result.current.loadVersions('  ');
+    });
+    expect(result.current.versions).toEqual([]);
+    listVersions.mockRestore();
+  });
+
+  it('ignores a stale version response after a newer draft loads', async () => {
+    let resolveFirst: ((versions: WorkflowSummary[]) => void) | undefined;
+    const first = new Promise<WorkflowSummary[]>((resolve) => {
+      resolveFirst = resolve;
+    });
+    const newer = {
+      ...summary,
+      id: 'newer-workflow',
+      version: '2.0.0',
+      path: 'newer-workflow-v2.0.0',
+    } as unknown as WorkflowSummary;
+    const listVersions = vi
+      .spyOn(workflowBuilderApi, 'listVersions')
+      .mockImplementation((id) =>
+        id === 'first-workflow' ? first : Promise.resolve([newer]),
+      );
+    const setNotice = spyDispatch<Notice | null>();
+    const { result } = renderHook(() =>
+      useBuilderVersions({ current: true }, setNotice),
+    );
+
+    act(() => {
+      void result.current.loadVersions('first-workflow');
+    });
+    await act(async () => {
+      await result.current.loadVersions('newer-workflow');
+    });
+    expect(result.current.versions).toEqual([newer]);
+    expect(result.current.versionsLoading).toBe(false);
+
+    await act(async () => {
+      resolveFirst?.([summary]);
+      await first;
+    });
+
+    expect(result.current.versions).toEqual([newer]);
+    expect(result.current.versionsLoading).toBe(false);
     listVersions.mockRestore();
   });
 });

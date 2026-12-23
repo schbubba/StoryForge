@@ -121,9 +121,10 @@ acknowledgement), not to a complete fix.
 - Unsigned artifacts, no verified update check, manual backups without
   scheduling, and partial real-package upgrade/rollback evidence are known
   limits tracked by issues #976, #977, #979 and #987.
-- Service-identity management is API-only and some organization UX is planned
-  (issues #964 and #965). Point users to the
-  [administrator guide](admin-guide.md) for current API routes.
+- Project ownership transfer and some project membership actions remain
+  API-only. Organization onboarding, lifecycle, leave and service-identity
+  management are available in the Organizations page. Point users to the
+  [administrator guide](admin-guide.md) for current UI and API routes.
 - Support targets may change when maintainer capacity or project scope changes.
   Record changes in [CHANGELOG.md](../CHANGELOG.md) and this document with a
   date.

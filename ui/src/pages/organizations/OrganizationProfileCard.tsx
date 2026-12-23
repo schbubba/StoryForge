@@ -13,6 +13,8 @@ export function OrganizationProfileCard({
   onProfileDescriptionChange,
   onUpdateProfile,
   onChangeLifecycle,
+  canLeave = false,
+  onRequestLeave,
 }: {
   organization: Organization;
   busy: string | null;
@@ -23,9 +25,9 @@ export function OrganizationProfileCard({
   onProfileNameChange: (value: string) => void;
   onProfileDescriptionChange: (value: string) => void;
   onUpdateProfile: () => Promise<void>;
-  onChangeLifecycle: (
-    action: 'disable' | 'enable' | 'remove',
-  ) => Promise<void>;
+  onChangeLifecycle: (action: 'disable' | 'enable' | 'remove') => void;
+  canLeave?: boolean;
+  onRequestLeave?: () => void;
 }) {
   return (
     <section className="card" aria-labelledby="profile-heading">
@@ -36,6 +38,19 @@ export function OrganizationProfileCard({
         {organization.name} — {organization.status}
         {organization.isActive ? ' (active)' : ''}
       </p>
+      {organization.status === 'disabled' && (
+        <div className="notice notice-warning" role="status">
+          <strong className="notice-title">Organization disabled</strong>
+          <p>
+            Members cannot use this organization's projects, workflows or
+            tokens while it is disabled. Membership, projects and stored data
+            stay in place.{' '}
+            {canRemove
+              ? 'Use Enable organization to restore access.'
+              : 'Ask a member with organization.remove to enable it.'}
+          </p>
+        </div>
+      )}
       {canUpdate ? (
         <form
           onSubmit={(event) => {
@@ -81,13 +96,13 @@ export function OrganizationProfileCard({
           ) ?? 'You cannot update this organization.'}
         </PermissionDenied>
       )}
-      {canRemove && (
+      {canRemove ? (
         <div className="actions">
           {organization.status === 'active' && (
             <BusyButton
               busy={busy === 'lifecycle:disable'}
               busyLabel="Disabling…"
-              onClick={() => void onChangeLifecycle('disable')}
+              onClick={() => onChangeLifecycle('disable')}
             >
               Disable organization
             </BusyButton>
@@ -96,21 +111,39 @@ export function OrganizationProfileCard({
             <BusyButton
               busy={busy === 'lifecycle:enable'}
               busyLabel="Enabling…"
-              onClick={() => void onChangeLifecycle('enable')}
+              onClick={() => onChangeLifecycle('enable')}
             >
               Enable organization
             </BusyButton>
           )}
-          {organization.organizationId !== 'org_local' && (
-            <BusyButton
-              className="danger"
-              busy={busy === 'lifecycle:remove'}
-              busyLabel="Removing…"
-              onClick={() => void onChangeLifecycle('remove')}
-            >
-              Remove organization
-            </BusyButton>
-          )}
+          {organization.organizationId !== 'org_local' &&
+            organization.status !== 'removed' && (
+              <BusyButton
+                className="danger"
+                busy={busy === 'lifecycle:remove'}
+                busyLabel="Removing…"
+                onClick={() => onChangeLifecycle('remove')}
+              >
+                Remove organization
+              </BusyButton>
+            )}
+        </div>
+      ) : (
+        <p className="muted">
+          Changing the organization lifecycle needs the organization.remove
+          permission. Ask an owner or administrator for help.
+        </p>
+      )}
+      {canLeave && onRequestLeave && (
+        <div className="actions">
+          <BusyButton
+            className="danger"
+            busy={busy === 'lifecycle:leave'}
+            busyLabel="Leaving…"
+            onClick={onRequestLeave}
+          >
+            Leave organization
+          </BusyButton>
         </div>
       )}
     </section>

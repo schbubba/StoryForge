@@ -45,3 +45,7 @@ Thumbs.db
 /coverage/
 .coverage
 .coverage.*
+
+# Playwright browser test output
+/ui/test-results/
+/ui/playwright-report/

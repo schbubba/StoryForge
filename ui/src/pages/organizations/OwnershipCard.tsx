@@ -16,7 +16,7 @@ export function OwnershipCard({
   previousOwnerRole: string;
   onTransferUserIdChange: (value: string) => void;
   onPreviousOwnerRoleChange: (value: string) => void;
-  onTransfer: () => Promise<void>;
+  onTransfer: () => void;
   busy: string | null;
 }) {
   const nonOwnerMembers = members.filter((member) => !member.isOwner);
@@ -33,7 +33,7 @@ export function OwnershipCard({
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            void onTransfer();
+            onTransfer();
           }}
         >
           <label className="field">

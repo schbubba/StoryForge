@@ -81,9 +81,10 @@ exports, summary reports and generic operations MCP tools.
 - **Projects, uploads and deliverables:** each project belongs to one
   organization and supports archive and restore, file uploads as artifact
   references for run inputs, project connection grants and defaults, and a
-  declared-deliverables view built from run outputs. Project members,
-  service-identity project roles and project ownership transfer are available
-  through the API. Project backup and restore are available from the CLI.
+  declared-deliverables view built from run outputs. Project members and
+  project ownership transfer are available through the API; Owners and
+  Administrators assign service-identity project roles on the Organizations
+  page. Project backup and restore are available from the CLI.
 - **Artifacts, review, revisions and QA:** every successful result is stored as
   a content-addressed artifact with lineage. Users can preview and download
   content, compare versions with a deterministic diff, approve or reject a
@@ -100,10 +101,12 @@ exports, summary reports and generic operations MCP tools.
   Built-in roles (`owner`, `administrator`, `manager`, `contributor`, `viewer`)
   work at organization and project scope. Organization-owned service identities
   have limited token scopes (`read`, `run`, `approve`) and can hold organization
-  and project roles. Service identity management uses the API; the Organizations
-  page manages agents. Project and work resources are isolated to the active
-  organization, and authenticated resource calls check both role permissions
-  and credential scopes. See the
+  and project roles. The Organizations page has an onboarding checklist,
+  confirmed lifecycle and leave actions, recovery guidance, service identity
+  management and agents. Non-owner members can leave an organization after they
+  transfer organization and project ownership. Project and work resources are
+  isolated to the active organization, and authenticated resource calls check
+  both role permissions and credential scopes. See the
   [organization and RBAC model](docs/design/organization-rbac.md).
 - **Agents:** an organization agent links one to one to a service identity and
   stores a declarative profile with immutable Markdown instruction revisions and
@@ -160,7 +163,8 @@ exports, summary reports and generic operations MCP tools.
 - **Web UI and mobile shell:** the React single-page app covers the workflow
   catalog, workflow builder, projects, artifacts, runs, approvals (workflow
   approvals and standalone operations decisions in separate sections), batches,
-  organizations (members, invitations, ownership and agents), business
+  organizations (onboarding checklist, profile, lifecycle, members,
+  invitations, ownership, service identities and agents), business
   operations (home/today attention counts, operations with fields, links and
   timeline, work items, queues, rules and failures, calendars, resources and
   reservations, integrations, reports and saved views, and read-only
@@ -223,7 +227,8 @@ StoryForge.App (.NET 8 host)
   projects (uploads, deliverables, connection grants, QA review and export), the
   artifact browser, runs and agent attribution, approvals (workflow approvals
   and standalone operations decisions in separate sections), batches,
-  organizations (members, invitations and the Agents section), business
+  organizations (onboarding checklist, profile, lifecycle, members,
+  invitations, ownership, service identities and the Agents section), business
   operations (home/today counts, operations, work items, queues, rules and
   failures, calendars, resources and reservations, integrations, reports and
   saved views) and settings, and uses generated types from `openapi.app.json`.
@@ -294,7 +299,9 @@ StoryForge.App (.NET 8 host)
   [workflow organization scoping](docs/design/workflow-organization-scoping.md).
 
 User-facing workflow authoring, validation, versioning and execution in the
-app are described in the [workflow builder guide](docs/workflow-builder.md).
+app are described in the [workflow builder guide](docs/workflow-builder.md);
+authoring tasks, examples and deterministic acceptance runs are covered by the
+[workflow authoring guide](docs/workflow-authoring.md).
 MCP server support is an optional stdio gateway in the Python runtime,
 started with `python -m inference.mcp`. It exposes workflow discovery, project
 and run tools, confirmed run start and cancel, bounded artifact content, and
@@ -325,14 +332,14 @@ is described in the [UI README](ui/README.md).
 | Workflow builder | Templates; create, copy or import drafts; edit profile, capabilities, models, typed inputs and outputs, steps, dependencies, conditions and order; validate, export, delete and draft-test; publish and inspect versions; organization-scoped packages and drafts under `<data>/workflow-builder/organizations/<organizationId>/drafts/` |
 | Runs and recovery | Durable `runs.db` store; ordered steps with attempts, diagnostics, outputs and request IDs; SSE events; approval pause, change-request rounds and decisions; evaluate retries; retry step, retry run, resume and cancel; leases and restart recovery; `--out` run records and `run.json`; agent attribution on single, batch and draft test runs when the caller is an agent token |
 | Batches | CLI and API/UI multi-run batches with per-item status, failure isolation, child-run links, cancel for queued children, and `batch.json` counters and report; agent tokens can create and cancel batches under `workflow.execute` |
-| Projects and deliverables | Organization-owned projects; archive and restore with active-run conflict; project members, roles, ownership transfer and service-identity project roles via API; uploads as artifact references and run-input handoff; project connection grants and defaults; deliverables with produced versions; Markdown export with review gate and lineage; project backup and restore CLI |
+| Projects and deliverables | Organization-owned projects; archive and restore with active-run conflict; project members, roles and ownership transfer via API; service-identity project roles on the Organizations page; uploads as artifact references and run-input handoff; project connection grants and defaults; deliverables with produced versions; Markdown export with review gate and lineage; project backup and restore CLI |
 | Artifacts, review and QA | Content-addressed immutable artifact families and versions with lineage and byte-range content; text, JSON, image, audio and video preview; deterministic diff; approve/reject decisions, 1–5 ratings, revision request and accept/reject/rollback; QA reports, model judgments, status and gate, calibration and reviews; export gate |
-| Organizations and access | Default `org_local`; create, switch, disable, enable and remove organizations; members, invitations and ownership transfer; local users; built-in organization and project roles; service identities with `read`, `run` and `approve` scopes, roles, rotation and revocation, managed through the API; human-only gates; active-organization isolation; authenticated resource calls check RBAC permissions and credential scopes |
+| Organizations and access | Default `org_local`; create, switch, disable, enable and remove organizations; onboarding checklist, lifecycle confirmations, recovery and leave actions; members, invitations and ownership transfer; local users; built-in organization and project roles; service identities with `read`, `run` and `approve` scopes, roles, rotation and revocation, managed in the Organizations page and API; human-only gates; active-organization isolation; authenticated resource calls check RBAC permissions and credential scopes |
 | Business operations: kernel and workflow linkage | M12 Phases 1-2: organization-scoped operations; versioned operation and record definitions; typed records; commitments; teams; queues; work items with assignment, transitions, dependencies and completion criteria; standalone human-only decisions; timelines and related links; today and overdue views;   workflow run request outbox, observation and evidence links; twelve operations permissions through Phase 7; separate `operations.db` in host backups and `--reset-owner`; organization removal purges its operations data |
 | Business operations: rules, time and resources | M12 Phases 3-5: business events; closed rules and triggers with automation identity, retries, failure visibility and exception work items; organization time zone, calendars, commitment risk and breach views; resource types, resources, availability, reservation holds/confirm/move/cancel/fulfill/no-show and conflict detection |
 | Business operations: integrations, UI and reports | M12 Phases 6-7: connection grants and vault references; host-owned inbound endpoints with adapter verification, rate limits, replay and dedupe; action outbox and human exceptions for unknown outcomes; full operations UI with home attention counts, expanded approvals, related links, saved views, accessible summary reports and bounded JSON/CSV exports with audit; generic operations MCP tools; backup, restore, migration and hardening proof |
 | Agents | Organization profiles linked one to one to a service identity; immutable instruction revisions and hashes; management API and Organizations Agents UI; create, update, rotate, disable, enable and revoke (no hard delete); tokens with only `read` and `agent`; project-only roles allowed; can start runs, batches and draft tests under `workflow.execute`; cannot approve, export, manage the installation, or directly write project data or artifacts, but workflow runs can produce artifacts; `GET /api/agents/me`; run attribution with id, name snapshot, revision and SHA-256 recorded when the caller is an agent token; historical revision route with unavailable state after reset; approvals human-only |
-| Web UI and mobile shell | Catalog, workflow builder, projects, artifacts, runs, approvals, batches, organizations (members and agents), business operations pages and settings; generated OpenAPI types; Capacitor connect shell with QR pairing, one-time code, host check and certificate pinning |
+| Web UI and mobile shell | Catalog, workflow builder, projects, artifacts, runs, approvals, batches, organizations (onboarding, members, invitations, ownership, service identities, agents and lifecycle), business operations pages and settings; generated OpenAPI types; Capacitor connect shell with QR pairing, one-time code, host check and certificate pinning |
 | Application API and CLI | `openapi.app.json` API including operations, reports, saved views, exports, integrations, rules and reservations; local loopback owner mode or Network TLS, login, sessions, CSRF, rate limit, devices and OAuth; CLI commands for workflows, project backup/restore, diagnostics, audit and web (`--reset-owner`) |
 | Settings and operations | Host settings with restart status; inference provider enable/disable, endpoints, credentials, verification and model load/unload; user connections and preferences; TLS generate/import/CA download; host backups; diagnostics bundles; queryable error and warning occurrences and fingerprints; password change; API tokens; devices and pairing. Media integration credentials use the runtime admin integration endpoints |
 | Security audit | Separate hash-chained `audit.db` and loopback `/v1` API; host and Python producers; scoped query, export, integrity and purge; verified audit backup and restore; audit excluded from host and project backups |
@@ -462,6 +469,7 @@ guides, design records and historical material.
 - [Declarative workflow packages](docs/design/declarative-workflows.md)
 - [Workflow packages](workflows/README.md)
 - [Workflow builder](docs/workflow-builder.md)
+- [Workflow authoring guide](docs/workflow-authoring.md)
 - [Workflow organization scoping](docs/design/workflow-organization-scoping.md)
 - [Declarative integration catalog](docs/design/declarative-integrations.md)
 - [Business operations layer design](docs/design/business-operations-layer.md)

@@ -4,6 +4,7 @@ using StoryForge.App.Audit;
 using StoryForge.App.Security;
 using StoryForge.App.Web.Projects;
 using StoryForge.Core.Projects;
+using StoryForge.Core.Workflows;
 
 namespace StoryForge.App.Web.Workflows;
 
@@ -55,6 +56,9 @@ internal static class WorkflowBuilderEndpoints
                 try
                 {
                     var draft = builder.CreateDraft(organizationId, request);
+                    context.Response.Headers.ETag = WorkflowDraftEtags.For(
+                        draft.DraftId,
+                        draft.UpdatedAt);
                     return Results.Created(
                         $"/api/workflow-builder/drafts/{draft.DraftId}",
                         draft);
@@ -82,11 +86,17 @@ internal static class WorkflowBuilderEndpoints
                 try
                 {
                     var draft = builder.GetDraft(organizationId, draftId);
-                    return draft is null
-                        ? Results.NotFound(new WorkflowErrorResponseDto(
+                    if (draft is null)
+                    {
+                        return Results.NotFound(new WorkflowErrorResponseDto(
                             $"Workflow draft '{draftId}' was not found.",
-                            []))
-                        : Results.Ok(draft);
+                            []));
+                    }
+
+                    context.Response.Headers.ETag = WorkflowDraftEtags.For(
+                        draft.DraftId,
+                        draft.UpdatedAt);
+                    return Results.Ok(draft);
                 }
                 catch (ArgumentException exception)
                 {
@@ -108,13 +118,20 @@ internal static class WorkflowBuilderEndpoints
 
                 try
                 {
-                    return Results.Ok(builder.UpdateDraft(
+                    var updated = builder.UpdateDraft(
                         organizationId,
                         draftId,
-                        content));
+                        content,
+                        context.Request.Headers.IfMatch);
+                    context.Response.Headers.ETag = WorkflowDraftEtags.For(
+                        updated.DraftId,
+                        updated.UpdatedAt);
+                    return Results.Ok(updated);
                 }
                 catch (Exception exception) when (
-                    exception is ArgumentException or KeyNotFoundException)
+                    exception is ArgumentException
+                        or KeyNotFoundException
+                        or WorkflowBuilderPreconditionException)
                 {
                     return Failure(exception);
                 }
@@ -249,6 +266,9 @@ internal static class WorkflowBuilderEndpoints
                 try
                 {
                     var draft = builder.ImportDraft(organizationId, request);
+                    context.Response.Headers.ETag = WorkflowDraftEtags.For(
+                        draft.DraftId,
+                        draft.UpdatedAt);
                     return Results.Created(
                         $"/api/workflow-builder/drafts/{draft.DraftId}",
                         draft);
@@ -445,6 +465,9 @@ internal static class WorkflowBuilderEndpoints
             KeyNotFoundException => Results.NotFound(new WorkflowErrorResponseDto(
                 exception.Message,
                 [])),
+            WorkflowBuilderPreconditionException => Results.Json(
+                new WorkflowErrorResponseDto(exception.Message, []),
+                statusCode: StatusCodes.Status412PreconditionFailed),
             WorkflowBuilderConflictException => Results.Conflict(
                 new WorkflowErrorResponseDto(exception.Message, [])),
             ArgumentException => Results.BadRequest(new WorkflowErrorResponseDto(

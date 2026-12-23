@@ -32,6 +32,8 @@ export interface BuilderDraftActionsOptions {
   reloadDrafts: () => Promise<void>;
   loadVersions: (id: string) => Promise<void>;
   setDraft: Dispatch<SetStateAction<BuilderDraft | null>>;
+  rememberEtag: (etag: string | null) => void;
+  markSaved: (draft: BuilderDraft | null) => void;
   setDrafts: Dispatch<SetStateAction<BuilderDraftSummary[]>>;
   setValidation: Dispatch<SetStateAction<BuilderValidationResponse | null>>;
   setError: Dispatch<SetStateAction<ErrorState | null>>;
@@ -59,6 +61,8 @@ export function createBuilderDraftActions(options: BuilderDraftActionsOptions) {
     reloadDrafts,
     loadVersions,
     setDraft,
+    rememberEtag,
+    markSaved,
     setDrafts,
     setValidation,
     setError,
@@ -204,19 +208,26 @@ export function createBuilderDraftActions(options: BuilderDraftActionsOptions) {
     setVersionDetail(null);
     try {
       let created: BuilderDraft;
+      let etag: string | null = null;
       if (copyKey) {
         const separator = copyKey.lastIndexOf('@');
-        created = await workflowBuilderApi.createDraft({
+        const result = await workflowBuilderApi.createDraft({
           copyFromId: copyKey.slice(0, separator),
           copyFromVersion: copyKey.slice(separator + 1),
         });
+        created = result.draft;
+        etag = result.etag;
       } else {
-        created = await workflowBuilderApi.createDraft({ template: templateId });
+        const result = await workflowBuilderApi.createDraft({ template: templateId });
+        created = result.draft;
+        etag = result.etag;
       }
       if (!alive.current) {
         return;
       }
+      rememberEtag(etag);
       setDraft(created);
+      markSaved(created);
       setValidation(null);
       setTestInputs(initialTestInputText(created));
       setTestRun(null);
@@ -248,18 +259,22 @@ export function createBuilderDraftActions(options: BuilderDraftActionsOptions) {
     setNotice(null);
     try {
       const contentBase64 = await fileToBase64(importFile);
-      const imported = await workflowBuilderApi.importDraft({
+      const { draft: imported, etag } = await workflowBuilderApi.importDraft({
         fileName: importFile.name,
         contentBase64,
       });
       if (!alive.current) {
         return;
       }
+      rememberEtag(etag);
       setDraft(imported);
+      markSaved(imported);
       setValidation(null);
       setTestInputs(initialTestInputText(imported));
       setTestRun(null);
       setTestErrors({});
+      setVersions([]);
+      setVersionDetail(null);
       setImportFile(null);
       if (importInputRef.current) {
         importInputRef.current.value = '';
@@ -325,6 +340,8 @@ export function createBuilderDraftActions(options: BuilderDraftActionsOptions) {
       }
       setConfirmDelete(false);
       setDraft(null);
+      rememberEtag(null);
+      markSaved(null);
       setValidation(null);
       setVersions([]);
       setVersionDetail(null);

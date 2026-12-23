@@ -105,6 +105,7 @@ internal static class RbacRoutePolicy
             RbacPermissions.OrganizationRemove, humanOnly: true);
         Org("POST", "/api/organizations/{organizationId}/remove",
             RbacPermissions.OrganizationRemove, humanOnly: true);
+        Add("POST", "/api/organizations/{organizationId}/leave", RbacScopeKind.HumanSelf);
         Org("GET", "/api/organizations/{organizationId}/invitations",
             RbacPermissions.OrganizationMembersRead, humanOnly: true);
         Org("POST", "/api/organizations/{organizationId}/invitations",

@@ -49,6 +49,7 @@ export function useOrganizationsActions(data: OrganizationsData) {
         await refreshOrgData(created.organizationId);
       },
       'Organization created. It is now the active organization.',
+      'Check the organization name and your organization.create permission, then try again. Your entries stay in the form.',
     );
 
   const respondInvitation = (invitationId: string, accept: boolean) =>
@@ -65,6 +66,7 @@ export function useOrganizationsActions(data: OrganizationsData) {
       accept
         ? 'Invitation accepted. Select the organization to use it.'
         : 'Invitation rejected.',
+      'Refresh organizations and check that this invitation still exists for your account.',
     );
 
   const updateProfile = () =>
@@ -84,6 +86,7 @@ export function useOrganizationsActions(data: OrganizationsData) {
         await refreshOrgData(selected.organizationId);
       },
       'Organization profile saved.',
+      'Check your organization.update permission, then reload and try again. Your edits stay in the form.',
     );
 
   const changeLifecycle = (action: 'disable' | 'enable' | 'remove') => {
@@ -110,6 +113,23 @@ export function useOrganizationsActions(data: OrganizationsData) {
         );
       },
       messages[action],
+      'Check your organization.remove permission and the current lifecycle state, then reload organizations before retrying.',
+    );
+  };
+
+  const leaveOrganization = () => {
+    if (!selected) {
+      return Promise.resolve();
+    }
+    const name = selected.name;
+    return run(
+      'lifecycle:leave',
+      async () => {
+        await api.leaveOrganization(selected.organizationId);
+        await refreshOrgData(undefined);
+      },
+      `You left ${name}.`,
+      'Transfer ownership of projects you own and make sure another member owns the organization before leaving. Reload organizations to check the current state.',
     );
   };
 
@@ -133,6 +153,7 @@ export function useOrganizationsActions(data: OrganizationsData) {
         await refreshContext();
       },
       `Roles saved for ${member.displayName}.`,
+      'Check that at least one role is selected and you have organization.members.manage. Your role selection stays in the form.',
     );
 
   const removeMember = (member: OrganizationMember) =>
@@ -150,6 +171,7 @@ export function useOrganizationsActions(data: OrganizationsData) {
         await refreshContext();
       },
       `${member.displayName} was removed.`,
+      'Check your organization.members.manage permission and that the member does not own projects, then reload members.',
     );
 
   const createUser = () =>
@@ -180,6 +202,7 @@ export function useOrganizationsActions(data: OrganizationsData) {
         await loadMembers(selected.organizationId);
       },
       'User created and added to the organization.',
+      'Check the display name, login name, 12 character password and your organization.members.manage permission. Your entries stay in the form.',
     );
 
   const inviteMember = () =>
@@ -203,6 +226,7 @@ export function useOrganizationsActions(data: OrganizationsData) {
         await loadOrgInvitations(selected.organizationId);
       },
       'Invitation created.',
+      'Check the login name, at least one invitation role and your organization.members.manage permission. Your entries stay in the form.',
     );
 
   const revokeInvitation = (invitationId: string) =>
@@ -219,6 +243,7 @@ export function useOrganizationsActions(data: OrganizationsData) {
         await loadOrgInvitations(selected.organizationId);
       },
       'Invitation revoked.',
+      'Refresh invitations and check that the invitation is still pending and you have organization.members.manage.',
     );
 
   const transferOwnership = () =>
@@ -238,6 +263,7 @@ export function useOrganizationsActions(data: OrganizationsData) {
         await refreshOrgData(selected.organizationId);
       },
       'Organization ownership transferred.',
+      'Check that the selected member is active and you have organization.ownership.transfer, then reload organizations.',
     );
 
   return {
@@ -267,6 +293,7 @@ export function useOrganizationsActions(data: OrganizationsData) {
     respondInvitation,
     updateProfile,
     changeLifecycle,
+    leaveOrganization,
     saveMemberRoles,
     removeMember,
     createUser,

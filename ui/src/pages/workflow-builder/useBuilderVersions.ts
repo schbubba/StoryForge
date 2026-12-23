@@ -1,4 +1,4 @@
-import { useState, type Dispatch, type SetStateAction } from 'react';
+import { useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import {
   api,
   type WorkflowDetail,
@@ -21,28 +21,56 @@ export function useBuilderVersions(
   );
   const [versionBusy, setVersionBusy] = useState<string | null>(null);
   const [versionError, setVersionError] = useState<ErrorState | null>(null);
+  const [versionsId, setVersionsId] = useState('');
+  const versionsRequest = useRef(0);
+  const loadedId = useRef('');
 
   const loadVersions = async (id: string) => {
-    if (!id.trim()) {
+    const request = ++versionsRequest.current;
+    const trimmed = id.trim();
+    if (!trimmed) {
+      loadedId.current = '';
+      setVersionsId('');
       setVersions([]);
+      setVersionDetail(null);
+      setVersionError(null);
+      setVersionsLoading(false);
       return;
+    }
+    if (loadedId.current !== trimmed) {
+      setVersions([]);
+      setVersionDetail(null);
     }
     setVersionsLoading(true);
     setVersionError(null);
     try {
-      const list = await workflowBuilderApi.listVersions(id.trim());
-      if (alive.current) {
+      const list = await workflowBuilderApi.listVersions(trimmed);
+      if (alive.current && request === versionsRequest.current) {
+        loadedId.current = trimmed;
+        setVersionsId(trimmed);
         setVersions(list);
+        setVersionDetail((current) =>
+          current &&
+          list.some(
+            (item) =>
+              item.id === current.id && item.version === current.version,
+          )
+            ? current
+            : null,
+        );
       }
     } catch (cause) {
-      if (alive.current) {
+      if (alive.current && request === versionsRequest.current) {
+        loadedId.current = trimmed;
+        setVersionsId(trimmed);
         setVersions([]);
+        setVersionDetail(null);
         setVersionError(
-          workflowErrorState(cause, () => void loadVersions(id.trim())),
+          workflowErrorState(cause, () => void loadVersions(trimmed)),
         );
       }
     } finally {
-      if (alive.current) {
+      if (alive.current && request === versionsRequest.current) {
         setVersionsLoading(false);
       }
     }
@@ -96,6 +124,7 @@ export function useBuilderVersions(
 
   return {
     versions,
+    versionsId,
     setVersions,
     versionsLoading,
     versionDetail,

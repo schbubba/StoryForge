@@ -12,6 +12,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage --testTimeout=15000 --reporter=default --reporter=json --outputFile.json=../coverage/raw/ui/vitest-results.json",
+    "test:e2e": "playwright test",
+    "typecheck:e2e": "tsc -p e2e/tsconfig.json",
     "build:shell": "vite build --config vite.connect.config.ts && node -e \"require('fs').renameSync('dist-connect/connect.html','dist-connect/index.html')\"",
     "generate": "openapi-typescript ../openapi.app.json -o src/api/generated/schema.d.ts"
   },
@@ -28,6 +30,7 @@
     "@capacitor/android": "^9.2.0",
     "@capacitor/cli": "^9.2.0",
     "@capacitor/ios": "^9.2.0",
+    "@playwright/test": "^1.66.1",
     "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.0.0",
     "@testing-library/user-event": "^14.5.0",

@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import {
@@ -48,6 +49,7 @@ function WorkflowBuilderPageContent() {
     draft,
     validation,
     versions,
+    versionsId,
     versionsLoading,
     versionDetail,
     versionBusy,
@@ -61,6 +63,7 @@ function WorkflowBuilderPageContent() {
     notice,
     pending,
     confirmDelete,
+    hasUnsavedChanges,
     projectId,
     testInputs,
     testErrors,
@@ -95,6 +98,33 @@ function WorkflowBuilderPageContent() {
     viewVersion,
     exportVersion,
   } = useWorkflowBuilderController(canWrite);
+  const [pendingReplacement, setPendingReplacement] = useState<{
+    label: string;
+    action: () => Promise<void>;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!hasUnsavedChanges) {
+      return undefined;
+    }
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [hasUnsavedChanges]);
+
+  const guardReplacement = (
+    action: () => Promise<void>,
+    label: string,
+  ): Promise<void> => {
+    if (!hasUnsavedChanges) {
+      return action();
+    }
+    setPendingReplacement({ label, action });
+    return Promise.resolve();
+  };
 
   if (permissionsKnown && !canRead) {
     return (
@@ -173,14 +203,20 @@ function WorkflowBuilderPageContent() {
             setCopyKey={setCopyKey}
             packages={packages}
             selectedTemplate={selectedTemplate}
-            createDraft={createDraft}
+            createDraft={() =>
+              guardReplacement(createDraft, 'creating another draft')
+            }
             importInputRef={importInputRef}
             importFile={importFile}
             setImportFile={setImportFile}
-            importDraft={importDraft}
+            importDraft={() =>
+              guardReplacement(importDraft, 'importing a package as a draft')
+            }
             drafts={drafts}
             draft={draft}
-            openDraft={openDraft}
+            openDraft={(draftId) =>
+              guardReplacement(() => openDraft(draftId), 'opening another draft')
+            }
             reloadDrafts={reloadDrafts}
           />
 
@@ -205,6 +241,7 @@ function WorkflowBuilderPageContent() {
                   busy={busy}
                   disabled={disabled}
                   canWrite={canWrite}
+                  hasUnsavedChanges={hasUnsavedChanges}
                   saveDraft={saveDraft}
                   validateDraft={validateDraft}
                   publishDraft={publishDraft}
@@ -274,6 +311,7 @@ function WorkflowBuilderPageContent() {
                 <BuilderPublishedVersions
                   draft={draft}
                   versions={versions}
+                  versionsId={versionsId}
                   versionsLoading={versionsLoading}
                   versionError={versionError}
                   versionDetail={versionDetail}
@@ -283,14 +321,29 @@ function WorkflowBuilderPageContent() {
                   exportVersion={exportVersion}
                 />
 
-                <BuilderPublishLifecycle
-                  pending={pending}
-                  busy={busy}
-                  disabled={disabled}
-                  saveDraft={saveDraft}
-                  validateDraft={validateDraft}
-                  publishDraft={publishDraft}
-                />
+                <BuilderPublishLifecycle canWrite={canWrite} />
+
+                <ConfirmDialog
+                  open={pendingReplacement !== null}
+                  title="Discard unsaved changes?"
+                  confirmLabel="Discard and continue"
+                  danger
+                  onCancel={() => setPendingReplacement(null)}
+                  onConfirm={() => {
+                    const replacement = pendingReplacement;
+                    setPendingReplacement(null);
+                    if (replacement) {
+                      void replacement.action();
+                    }
+                  }}
+                >
+                  <p>
+                    You have unsaved changes in{' '}
+                    <code>{draft.name || draft.id || draft.draftId}</code>. If
+                    you continue with {pendingReplacement?.label} without
+                    saving, these edits cannot be recovered.
+                  </p>
+                </ConfirmDialog>
 
                 <ConfirmDialog
                   open={confirmDelete}

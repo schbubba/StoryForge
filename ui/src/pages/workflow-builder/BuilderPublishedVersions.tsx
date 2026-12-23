@@ -7,6 +7,7 @@ import { WorkflowPackageScopeLabel } from '../../components/WorkflowPackageScope
 interface BuilderPublishedVersionsProps {
   draft: BuilderDraft;
   versions: WorkflowSummary[];
+  versionsId?: string;
   versionsLoading: boolean;
   versionError: ErrorState | null;
   versionDetail: WorkflowDetail | null;
@@ -19,6 +20,7 @@ interface BuilderPublishedVersionsProps {
 export function BuilderPublishedVersions({
   draft,
   versions,
+  versionsId = '',
   versionsLoading,
   versionError,
   versionDetail,
@@ -48,6 +50,17 @@ export function BuilderPublishedVersions({
         any published version in the{' '}
         <Link to="/">workflow catalog</Link>.
       </p>
+      {versionsId &&
+        versions.length > 0 &&
+        draft.id.trim() !== versionsId && (
+          <div className="notice notice-warning" role="status">
+            <p>
+              Published versions below are for <code>{versionsId}</code>.
+              Select Refresh versions to load versions for{' '}
+              <code>{draft.id || '(no id)'}</code>.
+            </p>
+          </div>
+        )}
       {versionsLoading && (
         <LoadingState label="Loading published versions…" />
       )}

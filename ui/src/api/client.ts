@@ -7,6 +7,7 @@ import { diagnosticsApi } from './diagnosticsApi';
 import { operationsApi } from './operationsApi';
 import { organizationsApi } from './organizationsApi';
 import { projectsApi } from './projectsApi';
+import { serviceIdentitiesApi } from './serviceIdentitiesApi';
 import { runsApi } from './runsApi';
 import { settingsApi } from './settingsApi';
 import { workflowBuilderApi } from './workflowBuilderApi';
@@ -73,6 +74,8 @@ export type {
   OrganizationInvitationRequest,
   OrganizationMember,
   PairingGrant,
+  ProjectMember,
+  ProjectMemberRequest,
   ProjectApproval,
   ProjectConnectionGrant,
   ProjectConnectionGrantList,
@@ -95,6 +98,14 @@ export type {
   QaSummary,
   Readiness,
   ReadinessSummary,
+  ServiceIdentity,
+  ServiceIdentityCreateRequest,
+  ServiceIdentityCreated,
+  ServiceIdentityRolesRequest,
+  ServiceIdentityRotateRequest,
+  ServiceIdentityToken,
+  ServiceIdentityTokenCreated,
+  ServiceIdentityUpdateRequest,
   StartRunRequest,
   TlsImportRequest,
   TlsStatus,
@@ -121,6 +132,7 @@ export const api = {
   ...connectionsApi,
   ...operationsApi,
   ...organizationsApi,
+  ...serviceIdentitiesApi,
   ...workflowsApi,
   ...workflowBuilderApi,
   ...runsApi,

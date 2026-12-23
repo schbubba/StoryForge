@@ -36,6 +36,7 @@ export function useOrganizationsData() {
   );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<ErrorState | null>(null);
+  const [errorHelp, setErrorHelp] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [transferUserId, setTransferUserId] = useState('');
@@ -110,6 +111,7 @@ export function useOrganizationsData() {
     const generation = ++refreshGeneration.current;
     setLoading(true);
     setError(null);
+    setErrorHelp(null);
     Promise.all([api.organizations(), api.myInvitations()])
       .then(([list, invitations]) => {
         if (!active || generation !== refreshGeneration.current) {
@@ -123,6 +125,9 @@ export function useOrganizationsData() {
       .catch((cause) => {
         if (active && generation === refreshGeneration.current) {
           setError(errorState(cause));
+          setErrorHelp(
+            'Check that the host is reachable and your session is valid, then reload organizations.',
+          );
         }
       })
       .finally(() => {
@@ -169,6 +174,9 @@ export function useOrganizationsData() {
           generation === refreshGeneration.current
         ) {
           setError(errorState(cause));
+          setErrorHelp(
+            'Check that the organization is still available to your session, then reload organizations.',
+          );
         }
       });
     return () => {
@@ -245,6 +253,9 @@ export function useOrganizationsData() {
     void request.catch((cause) => {
       if (alive.current && generation === refreshGeneration.current) {
         setError(errorState(cause));
+        setErrorHelp(
+          'Check that the organization is still available to your session, then reload organizations.',
+        );
       }
     });
   }, [organizationContext.activeOrganizationId]);
@@ -253,9 +264,11 @@ export function useOrganizationsData() {
     key: string,
     action: () => Promise<void>,
     successMessage?: string,
+    failureHint?: string,
   ) => {
     setBusy(key);
     setError(null);
+    setErrorHelp(null);
     setNotice(null);
     try {
       await action();
@@ -264,6 +277,27 @@ export function useOrganizationsData() {
       }
     } catch (cause) {
       setError(errorState(cause));
+      setErrorHelp(
+        failureHint ??
+          'Reload organizations to check the current state, then try again.',
+      );
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const reloadOrganizations = async () => {
+    setBusy('reload-organizations');
+    setError(null);
+    setErrorHelp(null);
+    setNotice(null);
+    try {
+      await refreshOrgData(selectedIdRef.current ?? undefined, true);
+    } catch (cause) {
+      setError(errorState(cause));
+      setErrorHelp(
+        'Check that the host is reachable and your session is valid, then try again.',
+      );
     } finally {
       setBusy(null);
     }
@@ -286,6 +320,7 @@ export function useOrganizationsData() {
         await refreshOrgData(organization.organizationId, false);
       },
       `Active organization changed to ${organization.name}.`,
+      'Check that the organization is still active and accessible to your session, then try again. The previous active organization stays unchanged.',
     );
 
   return {
@@ -299,6 +334,7 @@ export function useOrganizationsData() {
     myInvitations,
     loading,
     error,
+    errorHelp,
     notice,
     busy,
     transferUserId,
@@ -309,6 +345,7 @@ export function useOrganizationsData() {
     loadOrgInvitations,
     refreshContext,
     refreshOrgData,
+    reloadOrganizations,
     run,
     switchOrganization,
   };

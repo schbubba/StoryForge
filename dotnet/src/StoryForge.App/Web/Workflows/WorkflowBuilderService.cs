@@ -158,39 +158,60 @@ public sealed class WorkflowBuilderService
     public WorkflowBuilderDraftDto UpdateDraft(
         string organizationId,
         string draftId,
-        WorkflowBuilderDraftContentDto content)
+        WorkflowBuilderDraftContentDto content,
+        string? ifMatch = null)
     {
         ArgumentNullException.ThrowIfNull(content);
-        var existing = ReadRecord(organizationId, draftId);
-        var now = DateTimeOffset.UtcNow;
-        var updated = new WorkflowBuilderDraftRecord(
-            existing.DraftId,
-            string.IsNullOrWhiteSpace(content.Schema)
-                ? WorkflowBuilderPackage.DefaultSchema
-                : content.Schema.Trim(),
-            content.Id?.Trim() ?? string.Empty,
-            content.Name?.Trim() ?? string.Empty,
-            content.Version?.Trim() ?? string.Empty,
-            content.Description?.Trim() ?? string.Empty,
-            WorkflowBuilderNormalization.NullIfBlank(content.Category),
-            WorkflowBuilderNormalization.NullIfBlank(content.Subcategory),
-            WorkflowBuilderNormalization.CopyDictionary(content.Metadata),
-            (content.RequiredCapabilities ?? [])
-                .Where(capability => !string.IsNullOrWhiteSpace(capability))
-                .Select(capability => capability.Trim())
-                .Distinct(StringComparer.Ordinal)
-                .ToList(),
-            WorkflowBuilderNormalization.NormalizeInputs(content.Inputs),
-            WorkflowBuilderNormalization.NormalizeOutputs(content.Outputs),
-            WorkflowBuilderNormalization.NormalizeModels(content.Models),
-            WorkflowBuilderNormalization.NormalizeSteps(content.Steps),
-            existing.CreatedAt,
-            now,
-            existing.AdditionalFiles);
-        Save(organizationId, updated);
-        return WorkflowBuilderPackage.ToDto(
-            updated,
-            VersionsFor(PublishedVersions(organizationId), updated.Id));
+        _writeGate.Wait();
+        try
+        {
+            var existing = ReadRecord(organizationId, draftId);
+            var currentEtag = WorkflowDraftEtags.For(existing.DraftId, existing.UpdatedAt);
+            if (!WorkflowDraftEtags.MatchesIfMatch(ifMatch, currentEtag))
+            {
+                throw new WorkflowBuilderPreconditionException(
+                    "The workflow draft changed since you read it. Reload the latest draft and apply your edits again.");
+            }
+
+            var now = DateTimeOffset.UtcNow;
+            if (now <= existing.UpdatedAt)
+            {
+                now = existing.UpdatedAt.AddTicks(1);
+            }
+
+            var updated = new WorkflowBuilderDraftRecord(
+                existing.DraftId,
+                string.IsNullOrWhiteSpace(content.Schema)
+                    ? WorkflowBuilderPackage.DefaultSchema
+                    : content.Schema.Trim(),
+                content.Id?.Trim() ?? string.Empty,
+                content.Name?.Trim() ?? string.Empty,
+                content.Version?.Trim() ?? string.Empty,
+                content.Description?.Trim() ?? string.Empty,
+                WorkflowBuilderNormalization.NullIfBlank(content.Category),
+                WorkflowBuilderNormalization.NullIfBlank(content.Subcategory),
+                WorkflowBuilderNormalization.CopyDictionary(content.Metadata),
+                (content.RequiredCapabilities ?? [])
+                    .Where(capability => !string.IsNullOrWhiteSpace(capability))
+                    .Select(capability => capability.Trim())
+                    .Distinct(StringComparer.Ordinal)
+                    .ToList(),
+                WorkflowBuilderNormalization.NormalizeInputs(content.Inputs),
+                WorkflowBuilderNormalization.NormalizeOutputs(content.Outputs),
+                WorkflowBuilderNormalization.NormalizeModels(content.Models),
+                WorkflowBuilderNormalization.NormalizeSteps(content.Steps),
+                existing.CreatedAt,
+                now,
+                existing.AdditionalFiles);
+            Save(organizationId, updated);
+            return WorkflowBuilderPackage.ToDto(
+                updated,
+                VersionsFor(PublishedVersions(organizationId), updated.Id));
+        }
+        finally
+        {
+            _writeGate.Release();
+        }
     }
 
     /// <summary>Deletes one draft in the active organization. Published packages are not touched.</summary>

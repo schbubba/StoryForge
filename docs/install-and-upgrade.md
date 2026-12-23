@@ -456,8 +456,8 @@ not a source checkout.
 ### Service identity and permissions
 
 Use an organization-owned service identity token bound to the organization that
-owns the work. Service identities are managed through the host API; the
-Organizations page does not create them. Use a human organization Owner or
+owns the work. Manage service identities in the Organizations page (**Service
+identities** section) or through the host API. Use a human organization Owner or
 Administrator session or API token (`admin` scope) for the setup. These
 examples use `STORYFORGE_URL` and `STORYFORGE_ADMIN_TOKEN`; keep the token
 values out of shell history, client files and logs.

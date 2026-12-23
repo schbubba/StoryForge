@@ -1,4 +1,6 @@
+import { useEffect, useState } from 'react';
 import {
+  BusyButton,
   EmptyState,
   ErrorNotice,
   LoadingState,
@@ -13,11 +15,14 @@ import {
 import { AgentsCard } from './organizations/AgentsCard';
 import { CreateOrganizationCard } from './organizations/CreateOrganizationCard';
 import { MembersCard } from './organizations/MembersCard';
+import { OnboardingChecklistCard } from './organizations/OnboardingChecklistCard';
 import { OrganizationInvitationsCard } from './organizations/OrganizationInvitationsCard';
+import { OrganizationConfirmationDialog, type OrganizationConfirmation } from './organizations/OrganizationConfirmationDialog';
 import { OrganizationProfileCard } from './organizations/OrganizationProfileCard';
 import { OrganizationsCard } from './organizations/OrganizationsCard';
 import { OwnershipCard } from './organizations/OwnershipCard';
 import { PendingInvitationsCard } from './organizations/PendingInvitationsCard';
+import { ServiceIdentitiesCard } from './organizations/ServiceIdentitiesCard';
 import { useOrganizationsActions } from './organizations/useOrganizationsActions';
 import { useOrganizationsData } from './organizations/useOrganizationsData';
 
@@ -30,7 +35,7 @@ export function OrganizationsPage() {
 }
 
 function OrganizationsPageContent() {
-  const { permissions, can } = useSessionPermissions();
+  const { identity, permissions, can } = useSessionPermissions();
   const data = useOrganizationsData();
   const actions = useOrganizationsActions(data);
   const {
@@ -44,12 +49,14 @@ function OrganizationsPageContent() {
     myInvitations,
     loading,
     error,
+    errorHelp,
     notice,
     busy,
     transferUserId,
     setTransferUserId,
     selectOrganization,
     switchOrganization,
+    reloadOrganizations,
   } = data;
   const {
     createName,
@@ -78,6 +85,7 @@ function OrganizationsPageContent() {
     respondInvitation,
     updateProfile,
     changeLifecycle,
+    leaveOrganization,
     saveMemberRoles,
     removeMember,
     createUser,
@@ -85,10 +93,48 @@ function OrganizationsPageContent() {
     revokeInvitation,
     transferOwnership,
   } = actions;
+  const [confirmation, setConfirmation] =
+    useState<OrganizationConfirmation | null>(null);
+  const [checklistRefreshSignal, setChecklistRefreshSignal] = useState(0);
+
+  useEffect(() => {
+    setConfirmation(null);
+  }, [selected?.organizationId]);
 
   const canCreateOrganization = can('organization.create', 'admin');
   const allow = (permission: string) =>
     selected?.permissions.includes(permission) ?? false;
+  const currentUserId = identity?.userId ?? null;
+  const canLeave =
+    selected !== null &&
+    currentUserId !== null &&
+    selected.ownerUserId !== currentUserId;
+  const selectedMember = members.find(
+    (member) => member.userId === transferUserId,
+  );
+  const confirmBusy =
+    confirmation?.type === 'lifecycle'
+      ? busy === `lifecycle:${confirmation.action}`
+      : confirmation?.type === 'transfer'
+        ? busy === 'transfer-ownership'
+        : confirmation?.type === 'leave'
+          ? busy === 'lifecycle:leave'
+          : false;
+
+  const confirmPending = async () => {
+    if (confirmation === null || selected === null) {
+      setConfirmation(null);
+      return;
+    }
+    if (confirmation.type === 'lifecycle') {
+      await changeLifecycle(confirmation.action);
+    } else if (confirmation.type === 'transfer') {
+      await transferOwnership();
+    } else {
+      await leaveOrganization();
+    }
+    setConfirmation(null);
+  };
 
   return (
     <section className="page">
@@ -97,7 +143,20 @@ function OrganizationsPageContent() {
         description="Create organizations, switch the active organization, and manage membership."
       />
 
-      {error !== null && <ErrorNotice error={error} />}
+      {error !== null && (
+        <ErrorNotice error={error}>
+          {errorHelp && <p>{errorHelp}</p>}
+          <div className="actions">
+            <BusyButton
+              busy={busy === 'reload-organizations'}
+              busyLabel="Reloading…"
+              onClick={() => void reloadOrganizations()}
+            >
+              Reload organizations
+            </BusyButton>
+          </div>
+        </ErrorNotice>
+      )}
       {notice && (
         <p className="notice" role="status">
           {notice}
@@ -133,20 +192,43 @@ function OrganizationsPageContent() {
             />
           ) : (
             <PermissionDenied>
-              {permissionRequiredText(
-                'Creating an organization',
-                'organization.create',
-                permissions,
-              ) ?? 'Creating an organization needs a human session.'}
+              <span>
+                {permissionRequiredText(
+                  'Creating an organization',
+                  'organization.create',
+                  permissions,
+                ) ?? 'Creating an organization needs a human session.'}{' '}
+                Accept an invitation from an organization owner or use a human
+                administrator session to create one.
+              </span>
             </PermissionDenied>
           )}
 
           {selected === null ? (
             <EmptyState>
-              Select an organization to manage its settings.
+              {organizations.length === 0
+                ? 'No organization is selected. Accept a pending invitation or create an organization to manage its settings.'
+                : 'Select an organization to manage its settings.'}
             </EmptyState>
           ) : (
             <>
+              {selected.status === 'active' && (
+                <OnboardingChecklistCard
+                  key={selected.organizationId}
+                  organization={selected}
+                  members={members}
+                  invitations={orgInvitations}
+                  canReadMembers={allow('organization.members.read')}
+                  canReadServiceIdentities={allow(
+                    'organization.service_identities.read',
+                  )}
+                  canReadProjects={can('project.read', 'read')}
+                  canUpdateProfile={allow('organization.update')}
+                  canManageMembers={allow('organization.members.manage')}
+                  refreshSignal={checklistRefreshSignal}
+                />
+              )}
+
               <OrganizationProfileCard
                 organization={selected}
                 busy={busy}
@@ -157,7 +239,11 @@ function OrganizationsPageContent() {
                 onProfileNameChange={setProfileName}
                 onProfileDescriptionChange={setProfileDescription}
                 onUpdateProfile={updateProfile}
-                onChangeLifecycle={changeLifecycle}
+                onChangeLifecycle={(action) =>
+                  setConfirmation({ type: 'lifecycle', action })
+                }
+                canLeave={canLeave}
+                onRequestLeave={() => setConfirmation({ type: 'leave' })}
               />
 
               <MembersCard
@@ -199,6 +285,15 @@ function OrganizationsPageContent() {
                 onRevoke={revokeInvitation}
               />
 
+              <ServiceIdentitiesCard
+                organizationId={selected.organizationId}
+                canRead={allow('organization.service_identities.read')}
+                canManage={allow('organization.service_identities.manage')}
+                onChanged={() =>
+                  setChecklistRefreshSignal((value) => value + 1)
+                }
+              />
+
               <AgentsCard
                 organization={selected}
                 canRead={allow('organization.agents.read')}
@@ -212,13 +307,29 @@ function OrganizationsPageContent() {
                   previousOwnerRole={previousOwnerRole}
                   onTransferUserIdChange={setTransferUserId}
                   onPreviousOwnerRoleChange={setPreviousOwnerRole}
-                  onTransfer={transferOwnership}
+                  onTransfer={() => setConfirmation({ type: 'transfer' })}
                   busy={busy}
                 />
               )}
             </>
           )}
         </>
+      )}
+
+      {confirmation !== null && selected !== null && (
+        <OrganizationConfirmationDialog
+          confirmation={confirmation}
+          organizationName={selected.name}
+          selectedMemberName={selectedMember?.displayName}
+          previousOwnerRole={previousOwnerRole}
+          busy={confirmBusy}
+          onConfirm={() => void confirmPending()}
+          onCancel={() => {
+            if (!confirmBusy) {
+              setConfirmation(null);
+            }
+          }}
+        />
       )}
     </section>
   );

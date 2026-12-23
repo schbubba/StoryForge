@@ -1,0 +1,14 @@
+schema: storyforge.data-model/v1
+id: brief
+name: Test brief
+version: 1.0.0
+kind: object
+description: Test brief for the deterministic approval workflow.
+fields:
+  - name: topic
+    type: string
+    required: true
+    description: Topic for the draft.
+    constraints:
+      min-length: 1
+      max-length: 200
