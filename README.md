@@ -30,7 +30,11 @@ suites use fake media engines. The old short-drama CLI and its review page are
 not part of the current host. The host supports organizations, local users,
 built-in roles, invitations, service identities and organization agents as
 described below. Agents can start runs, and each run records the executing agent
-id, display-name snapshot, instruction revision and instruction SHA-256.
+id, display-name snapshot, instruction revision and instruction SHA-256. The
+business operations layer (milestone 12) is complete through Phase 7:
+organization-scoped operations, work items, commitments, rules and triggers,
+calendars and resources, reservations, integrations, saved views, bounded
+exports, summary reports and generic operations MCP tools.
 
 ## What it does
 
@@ -111,6 +115,19 @@ id, display-name snapshot, instruction revision and instruction SHA-256.
   is that agent; human and plain service identity calls make no agent
   attribution. See the
   [declarative agents design](docs/design/declarative-agents.md).
+- **Business operations (milestone 12):** a distinct `StoryForge.Operations`
+  module with its own `operations.db` covers organization-scoped operations,
+  versioned definitions, typed records, commitments with risk and breach,
+  teams, queues, work items, dependencies, standalone human decisions,
+  timelines and related links. Rules and triggers run on business events and
+  timers with retries and visible failures. Organization time zones, calendars,
+  resources, availability and reservations support planning. Integration
+  connections, host-owned inbound endpoints, verification adapters and an action
+  outbox support inbound events and notifications, with unknown outcomes raised
+  as human exceptions. Phase 7 adds operations home attention counts, saved
+  views, bounded JSON/CSV exports with mandatory audit, accessible summary
+  reports and generic operations MCP tools. See the
+  [business operations design](docs/design/business-operations-layer.md).
 - **User connections and preferences:** a user can add inference or media
   connections with non-secret metadata and a write-only credential in the
   runtime vault, verify them, grant allowed operations to projects and select a
@@ -131,11 +148,13 @@ id, display-name snapshot, instruction revision and instruction SHA-256.
   with scopes and one-time reveal, device pairing and revoke, owner password
   change, and an explicit local owner security reset (`--reset-owner`).
 - **Web UI and mobile shell:** the React single-page app covers the workflow
-  catalog, workflow builder, projects, artifacts, runs, approvals, batches,
+  catalog, workflow builder, projects, artifacts, runs, approvals (workflow
+  approvals and standalone operations decisions in separate sections), batches,
   organizations (members, invitations, ownership and agents), business
-  operations (today and overdue views, operations with fields/links/timeline,
-  work items, queues, standalone decision inbox, read-only definitions with
-  explicit sample import) and settings. A
+  operations (home/today attention counts, operations with fields, links and
+  timeline, work items, queues, rules and failures, calendars, resources and
+  reservations, integrations, reports and saved views, and read-only
+  definitions with explicit sample import) and settings. A
   Capacitor connect shell pairs a mobile device with a host, verifies its
   identity and pins the certificate fingerprint before loading the same UI.
   Human users can switch the active organization from the header.
@@ -176,6 +195,7 @@ StoryForge.App (.NET 8 host)
     ├── CLI commands              workflow, project, diagnostics, audit
     ├── StoryForge.Conductor      package discovery, validation, run order
     ├── StoryForge.Core           workflow contracts, projects, artifacts
+    ├── StoryForge.Operations     operations, rules, resources and integrations
     ├── InferencePlatform.Client  transport, SSE, typed contracts, DI
     │       └── HTTP ──> Python inference service (FastAPI)
     │                       ├── workflow step runtime
@@ -183,6 +203,7 @@ StoryForge.App (.NET 8 host)
     │                       └── provider configuration and vault
     ├── audit component           isolated /v1 audit API + loopback listener
     ├── runs.db / app.db          runs, projects, accounts, organizations, roles and grants
+    ├── operations.db             operations, rules, resources, reservations and integrations
     ├── audit.db                  append-only hash-chained security audit trail
     └── workflows/ (input)        portable packages loaded by the host
 ```
@@ -190,11 +211,15 @@ StoryForge.App (.NET 8 host)
 - **Clients:** The React web client (`ui/`) is a single-page app served by the
   `web` host at the same origin. It covers the workflow catalog and builder,
   projects (uploads, deliverables, connection grants, QA review and export), the
-  artifact browser, runs and agent attribution, approvals, batches,
-  organizations (members, invitations and the Agents section) and settings, and
-  uses generated types from `openapi.app.json`. Human users can switch the
-  active organization from the header. The Capacitor connect shell pairs a
-  mobile device with a host before it loads the same UI. The CLI exposes the
+  artifact browser, runs and agent attribution, approvals (workflow approvals
+  and standalone operations decisions in separate sections), batches,
+  organizations (members, invitations and the Agents section), business
+  operations (home/today counts, operations, work items, queues, rules and
+  failures, calendars, resources and reservations, integrations, reports and
+  saved views) and settings, and uses generated types from `openapi.app.json`.
+  Human users can switch the active organization from the header. The
+  Capacitor connect shell pairs a mobile device with a host before it loads
+  the same UI. The CLI exposes the
   `workflow`, `project`, `diagnostics`, `audit` and `web` commands. API tokens
   let scripts and automation call the host API with scopes.
 - **Host:** `StoryForge.App` is the .NET 8 console host and composition root.
@@ -212,6 +237,13 @@ StoryForge.App (.NET 8 host)
   contracts, project and artifact models and the artifact graph. The host
   depends on the conductor; the conductor depends on core; core does not
   reference the conductor or the host.
+- **Operations module:** `StoryForge.Operations` owns the separate
+  `operations.db` store, rules and triggers, calendars and risk, resources and
+  reservations, integrations and saved views. The host depends on operations
+  and operations depends on core; the conductor does not reference operations.
+  Operations requests workflow runs through host services; it does not run
+  workflow steps or store artifact bytes. See the
+  [business operations design](docs/design/business-operations-layer.md).
 - **Python inference service:** The FastAPI service owns provider
   communication, inference execution, media generation and workflow step
   handlers. It has no project or story state. It runs as a separate process;
@@ -231,8 +263,11 @@ StoryForge.App (.NET 8 host)
   metadata and project grants; `audit.db` is the separate append-only,
   hash-chained security audit store; `operations.db` holds operations, versioned
   operation and record definitions, typed records, parties, commitments, teams,
-  queues, work items, work item events and decisions, operation links and the
-  operational timeline.
+  queues, work items, work item events and decisions, operation links,
+  operational timeline, business events, rules and triggers, rule runs,
+  calendars, commitment risk policies and breaches, resource types, resources,
+  reservation sets and reservations, integration connections and grants,
+  inbound endpoints and receipts, action outbox and exceptions, and saved views.
   Project artifact files and package snapshots live under
   `<data>/projects/<projectId>/`. The Python service keeps runtime
   configuration and verification state in `inference.db` and credentials in a
@@ -252,9 +287,11 @@ User-facing workflow authoring, validation, versioning and execution in the
 app are described in the [workflow builder guide](docs/workflow-builder.md).
 MCP server support is an optional stdio gateway in the Python runtime,
 started with `python -m inference.mcp`. It exposes workflow discovery, project
-and run tools, confirmed run start and cancel, and bounded artifact content
+and run tools, confirmed run start and cancel, bounded artifact content, and
+generic operations read tools plus confirmed work-item and reservation writes
 through host `/api` routes only. A linked agent token can use the read tools
-plus confirmed `start_run` and `cancel_run` under its `agent` scope. In Network
+plus confirmed `start_run` and `cancel_run` under its `agent` scope; operations
+tools follow host RBAC and token scopes. In Network
 mode the host also serves Streamable HTTP at `/mcp` with OAuth 2.1/PKCE,
 consent, audience-bound MCP tokens, per-request `/api` delegation and a
 loopback-only adapter bridge.
@@ -281,14 +318,16 @@ is described in the [UI README](ui/README.md).
 | Projects and deliverables | Organization-owned projects; archive and restore with active-run conflict; project members, roles, ownership transfer and service-identity project roles via API; uploads as artifact references and run-input handoff; project connection grants and defaults; deliverables with produced versions; Markdown export with review gate and lineage; project backup and restore CLI |
 | Artifacts, review and QA | Content-addressed immutable artifact families and versions with lineage and byte-range content; text, JSON, image, audio and video preview; deterministic diff; approve/reject decisions, 1–5 ratings, revision request and accept/reject/rollback; QA reports, model judgments, status and gate, calibration and reviews; export gate |
 | Organizations and access | Default `org_local`; create, switch, disable, enable and remove organizations; members, invitations and ownership transfer; local users; built-in organization and project roles; service identities with `read`, `run` and `approve` scopes, roles, rotation and revocation, managed through the API; human-only gates; active-organization isolation; authenticated resource calls check RBAC permissions and credential scopes |
-| Business operations (Phase 1) | Organization-scoped operations; versioned operation and record definitions managed through the API with a read-only UI and explicit sample import; typed records; manual commitments; teams; queues; work items with assignment, transition and dependencies; standalone human-only decisions; cursor-paginated organization and operation timelines with typed links; today and overdue views in the user's time zone with `asOf` override; standalone decision inbox; seven operations permissions; separate `operations.db` included in host backups and `--reset-owner`; organization removal purges its operations data |
+| Business operations: kernel and workflow linkage | M12 Phases 1-2: organization-scoped operations; versioned operation and record definitions; typed records; commitments; teams; queues; work items with assignment, transitions, dependencies and completion criteria; standalone human-only decisions; timelines and related links; today and overdue views;   workflow run request outbox, observation and evidence links; twelve operations permissions through Phase 7; separate `operations.db` in host backups and `--reset-owner`; organization removal purges its operations data |
+| Business operations: rules, time and resources | M12 Phases 3-5: business events; closed rules and triggers with automation identity, retries, failure visibility and exception work items; organization time zone, calendars, commitment risk and breach views; resource types, resources, availability, reservation holds/confirm/move/cancel/fulfill/no-show and conflict detection |
+| Business operations: integrations, UI and reports | M12 Phases 6-7: connection grants and vault references; host-owned inbound endpoints with adapter verification, rate limits, replay and dedupe; action outbox and human exceptions for unknown outcomes; full operations UI with home attention counts, expanded approvals, related links, saved views, accessible summary reports and bounded JSON/CSV exports with audit; generic operations MCP tools; backup, restore, migration and hardening proof |
 | Agents | Organization profiles linked one to one to a service identity; immutable instruction revisions and hashes; management API and Organizations Agents UI; create, update, rotate, disable, enable and revoke (no hard delete); tokens with only `read` and `agent`; project-only roles allowed; can start runs, batches and draft tests under `workflow.execute`; cannot approve, export, manage the installation, or directly write project data or artifacts, but workflow runs can produce artifacts; `GET /api/agents/me`; run attribution with id, name snapshot, revision and SHA-256 recorded when the caller is an agent token; historical revision route with unavailable state after reset; approvals human-only |
-| Web UI and mobile shell | Catalog, workflow builder, projects, artifacts, runs, approvals, batches, organizations (members and agents) and settings; generated OpenAPI types; Capacitor connect shell with QR pairing, one-time code, host check and certificate pinning |
-| Application API and CLI | `openapi.app.json` API; local loopback owner mode or Network TLS, login, sessions, CSRF, rate limit, devices and OAuth; CLI commands for workflows, project backup/restore, diagnostics, audit and web (`--reset-owner`) |
+| Web UI and mobile shell | Catalog, workflow builder, projects, artifacts, runs, approvals, batches, organizations (members and agents), business operations pages and settings; generated OpenAPI types; Capacitor connect shell with QR pairing, one-time code, host check and certificate pinning |
+| Application API and CLI | `openapi.app.json` API including operations, reports, saved views, exports, integrations, rules and reservations; local loopback owner mode or Network TLS, login, sessions, CSRF, rate limit, devices and OAuth; CLI commands for workflows, project backup/restore, diagnostics, audit and web (`--reset-owner`) |
 | Settings and operations | Host settings with restart status; inference provider enable/disable, endpoints, credentials, verification and model load/unload; user connections and preferences; TLS generate/import/CA download; host backups; diagnostics bundles; queryable error and warning occurrences and fingerprints; password change; API tokens; devices and pairing. Media integration credentials use the runtime admin integration endpoints |
 | Security audit | Separate hash-chained `audit.db` and loopback `/v1` API; host and Python producers; scoped query, export, integrity and purge; verified audit backup and restore; audit excluded from host and project backups |
 | MCP gateway | Optional stdio gateway (`python -m inference.mcp`) and Network-mode Streamable HTTP `/mcp` with OAuth 2.1/PKCE and per-request API delegation; host `/api`, RBAC and audit stay authoritative; no database, catalog, execution engine or approval tools |
-| MCP surface | Tools `list_workflows`, `get_workflow`, `list_projects`, `get_project`, `list_runs`, `get_run`, `create_project`, `start_run`, `cancel_run`, `list_run_artifacts` and `get_artifact`; workflow, project, run and run-artifact resources; `run_workflow` prompt; the catalog lists the full surface and does not grant every tool to every identity (host RBAC and token scopes decide; `create_project` needs `run` and is denied to agent tokens); linked agent tokens can use read tools and confirmed `start_run` and `cancel_run` under the `agent` scope |
+| MCP surface | Workflow, project, run and artifact tools (`list_workflows`, `get_workflow`, `list_projects`, `get_project`, `list_runs`, `get_run`, `create_project`, `start_run`, `cancel_run`, `list_run_artifacts`, `get_artifact`); generic operations read tools (`list_operations`, `get_operation`, `list_work_items`, `get_work_item`, `list_queues`, `get_queue`, `list_calendars`, `get_resource_availability`, `list_events`) and confirmed writes (`create_work_item`, `update_work_item`, `request_reservation`); workflow, project, run and run-artifact resources; `run_workflow` prompt; the catalog lists the full surface and does not grant every tool to every identity (host RBAC and token scopes decide; `create_project` needs `run` and is denied to agent tokens); linked agent tokens can use read tools and confirmed `start_run` and `cancel_run` under the `agent` scope |
 | Inference and media | Mock test harness (`scripts/serve_mock_inference.py`); declarative integration catalog with 11 inference and 10 media definitions; capability and locality discovery; connection verification and managed encrypted vault; opt-in runtime Bearer keys with scopes; streaming SSE; reasoning and log probabilities; token usage and estimated cost; deterministic fake media engines; real OpenAI/Together image, Kokoro/Deepgram speech and ACE-Step music adapters; ffmpeg timeline render |
 
 ## Getting started
@@ -404,6 +443,8 @@ openapi.app.json        Checked-in application API contract
 - [Workflow builder](docs/workflow-builder.md)
 - [Workflow organization scoping](docs/design/workflow-organization-scoping.md)
 - [Declarative integration catalog](docs/design/declarative-integrations.md)
+- [Business operations layer design](docs/design/business-operations-layer.md)
+- [Business operations decision record](docs/design/business-operations-phase0-decisions.md)
 - [UI](ui/README.md)
 - [.NET application and CLI](dotnet/README.md)
 - [Install, upgrade and roll back](docs/install-and-upgrade.md)
@@ -467,6 +508,11 @@ branch workflow is in the
   MCP. Agent instructions are stored text; the host never executes them or adds
   them to step prompts. Agent approval decisions are human-only, and agent
   profile export and import are not defined in this phase.
+- Business operations stay on one host with SQLite. Outbound public webhooks,
+  custom roles, field-level permissions, autonomous agent loops, industry
+  modules, a general rule editor, a second analytics store and agent
+  business-data writes are out of scope. The two industry examples run with the
+  fake adapter.
 - Projects use archive and restore; there is no hard-delete route. Project
   export renders one Markdown file. Project backup covers one project at a time
   with project rows, artifacts, runs and approval data; it is not encrypted and
