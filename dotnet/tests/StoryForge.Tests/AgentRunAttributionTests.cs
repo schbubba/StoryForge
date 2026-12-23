@@ -324,7 +324,7 @@ public sealed class AgentRunAttributionTests
             Host = "127.0.0.1",
             Port = 0,
             DataDirectory = data.Path,
-            WorkflowsDirectory = RepositoryPath("workflows"),
+            WorkflowsDirectory = TestWorkflowPackages.AllDirectory,
             UiDirectory = Path.Combine(data.Path, "no-ui"),
         });
         using var client = local.CreateClient();
@@ -765,7 +765,7 @@ public sealed class AgentRunAttributionTests
             Host = "127.0.0.1",
             Port = 0,
             DataDirectory = data,
-            WorkflowsDirectory = RepositoryPath("workflows"),
+            WorkflowsDirectory = TestWorkflowPackages.AllDirectory,
             UiDirectory = Path.Combine(data, "no-ui"),
         });
         using var client = local.CreateClient();
@@ -788,7 +788,7 @@ public sealed class AgentRunAttributionTests
             Mode = SecurityMode.Network,
             CreateCertificate = true,
             DataDirectory = data,
-            WorkflowsDirectory = RepositoryPath("workflows"),
+            WorkflowsDirectory = TestWorkflowPackages.AllDirectory,
             UiDirectory = Path.Combine(data, "no-ui"),
         });
 

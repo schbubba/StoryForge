@@ -1,6 +1,12 @@
-# Short-drama episode package
+# Short-drama episode package (archived)
 
-This package expresses one existing short-drama production sequence as a
+> **Archived (issue #989, 2026-12-23).** This package is not part of the
+default distribution. It is preserved under `archive/workflows/` with the same
+identity and version for compatibility. See the
+[archive README](../README.md) and the
+[story-production scope decision](../../../docs/design/story-production-scope.md).
+
+This package expresses one historical short-drama production sequence as a
 declarative workflow. It is an example domain package, not part of the platform
 contract.
 
@@ -55,10 +61,11 @@ The workflow declares two named inputs: `brief` (`episode-brief`) and `context`
 (`story-context`). Every step reads them with `from: inputs.brief` or
 `from: inputs.context`. A run supplies each value once.
 
-Run the package from the console host:
+Run the archived package from the repository root with the console host:
 
 ```bash
 dotnet run --project dotnet/src/StoryForge.App -- workflow run \
+   --workflows archive/workflows \
    --id short-drama-episode --version 1.0.0 \
    --inputs inputs.json --project <projectId> --out out
 ```
@@ -74,4 +81,4 @@ All references are relative to this directory. Copy or move the directory and
 the package still loads. The package contains only YAML and documentation.
 
 The package format and validation rules are documented in
-[`docs/design/declarative-workflows.md`](../../docs/design/declarative-workflows.md).
+[`docs/design/declarative-workflows.md`](../../../docs/design/declarative-workflows.md).

@@ -49,7 +49,7 @@ public sealed class WorkflowCommandRunTests
             var exit = await command.ExecuteAsync(
                 new WorkflowCommandArguments(
                     WorkflowAction.Run,
-                    Path.Combine(RepositoryRoot(), "workflows"),
+                    TestWorkflowPackages.AllDirectory,
                     PackageId: "short-drama-episode",
                     PackageVersion: "1.0.0",
                     InputsPath: inputs,
@@ -146,7 +146,7 @@ public sealed class WorkflowCommandRunTests
             var exit = await command.ExecuteAsync(
                 new WorkflowCommandArguments(
                     WorkflowAction.Run,
-                    Path.Combine(RepositoryRoot(), "workflows"),
+                    TestWorkflowPackages.AllDirectory,
                     PackageId: "statement-of-work",
                     PackageVersion: "1.0.0",
                     InputsPath: inputs,
@@ -439,7 +439,7 @@ public sealed class WorkflowCommandRunTests
             var exit = await command.ExecuteAsync(
                 new WorkflowCommandArguments(
                     WorkflowAction.Run,
-                    Path.Combine(RepositoryRoot(), "workflows"),
+                    TestWorkflowPackages.AllDirectory,
                     PackageId: "short-drama-episode",
                     PackageVersion: "1.0.0",
                     InputsPath: inputs,
@@ -524,7 +524,7 @@ public sealed class WorkflowCommandRunTests
             var exit = await command.ExecuteAsync(
                 new WorkflowCommandArguments(
                     WorkflowAction.Batch,
-                    Path.Combine(RepositoryRoot(), "workflows"),
+                    TestWorkflowPackages.AllDirectory,
                     InputsPath: inputs,
                     OutPath: output,
                     Provider: "local",
@@ -619,7 +619,7 @@ public sealed class WorkflowCommandRunTests
             var exit = await command.ExecuteAsync(
                 new WorkflowCommandArguments(
                     WorkflowAction.Batch,
-                    Path.Combine(RepositoryRoot(), "workflows"),
+                    TestWorkflowPackages.AllDirectory,
                     InputsPath: inputs,
                     OutPath: output,
                     DataDirectory: Path.Combine(directory, "data"),
@@ -688,7 +688,7 @@ public sealed class WorkflowCommandRunTests
             var exit = await command.ExecuteAsync(
                 new WorkflowCommandArguments(
                     WorkflowAction.Batch,
-                    Path.Combine(RepositoryRoot(), "workflows"),
+                    TestWorkflowPackages.AllDirectory,
                     InputsPath: inputs,
                     DataDirectory: Path.Combine(directory, "data"),
                     ProjectId: projectId),
@@ -748,7 +748,7 @@ public sealed class WorkflowCommandRunTests
             var exit = await command.ExecuteAsync(
                 new WorkflowCommandArguments(
                     WorkflowAction.Batch,
-                    Path.Combine(RepositoryRoot(), "workflows"),
+                    TestWorkflowPackages.AllDirectory,
                     InputsPath: inputs,
                     DataDirectory: Path.Combine(directory, "data"),
                     ProjectId: projectId),
@@ -810,7 +810,7 @@ public sealed class WorkflowCommandRunTests
             var exit = await command.ExecuteAsync(
                 new WorkflowCommandArguments(
                     WorkflowAction.Batch,
-                    Path.Combine(RepositoryRoot(), "workflows"),
+                    TestWorkflowPackages.AllDirectory,
                     InputsPath: inputs,
                     DataDirectory: Path.Combine(directory, "data"),
                     ProjectId: projectId),
@@ -882,7 +882,7 @@ public sealed class WorkflowCommandRunTests
             var (command, projectId) = Command(directory, runtime);
             var loader = new WorkflowPackageLoader(WorkflowStepTypeCatalog.Platform);
             var second = loader.Load(
-                Path.Combine(RepositoryRoot(), "workflows", "short-drama-episode"));
+                Path.Combine(RepositoryRoot(), "archive", "workflows", "short-drama-episode"));
             Assert.True(second.IsValid);
             Assert.NotNull(second.Package);
             var hash = PackageContentHash.Compute(second.Package.RootDirectory);
@@ -897,7 +897,7 @@ public sealed class WorkflowCommandRunTests
             var exit = await command.ExecuteAsync(
                 new WorkflowCommandArguments(
                     WorkflowAction.Batch,
-                    Path.Combine(RepositoryRoot(), "workflows"),
+                    TestWorkflowPackages.AllDirectory,
                     InputsPath: inputs,
                     DataDirectory: Path.Combine(directory, "data"),
                     ProjectId: projectId),
@@ -953,7 +953,7 @@ public sealed class WorkflowCommandRunTests
             var exit = await command.ExecuteAsync(
                 new WorkflowCommandArguments(
                     WorkflowAction.Batch,
-                    Path.Combine(RepositoryRoot(), "workflows"),
+                    TestWorkflowPackages.AllDirectory,
                     InputsPath: inputs,
                     OutPath: Path.Combine(directory, "out"),
                     DataDirectory: Path.Combine(directory, "data"),
@@ -1036,7 +1036,7 @@ public sealed class WorkflowCommandRunTests
             var exit = await command.ExecuteAsync(
                 new WorkflowCommandArguments(
                     WorkflowAction.Batch,
-                    Path.Combine(RepositoryRoot(), "workflows"),
+                    TestWorkflowPackages.AllDirectory,
                     InputsPath: inputs,
                     OutPath: Path.Combine(directory, "out"),
                     DataDirectory: Path.Combine(directory, "data"),
@@ -1089,7 +1089,7 @@ public sealed class WorkflowCommandRunTests
             var exit = await command.ExecuteAsync(
                 new WorkflowCommandArguments(
                     WorkflowAction.Batch,
-                    Path.Combine(RepositoryRoot(), "workflows"),
+                    TestWorkflowPackages.AllDirectory,
                     InputsPath: inputs,
                     OutPath: Path.Combine(directory, "out"),
                     DataDirectory: Path.Combine(directory, "data"),
@@ -1309,7 +1309,7 @@ public sealed class WorkflowCommandRunTests
             var exit = await command.ExecuteAsync(
                 new WorkflowCommandArguments(
                     WorkflowAction.Batch,
-                    Path.Combine(RepositoryRoot(), "workflows"),
+                    TestWorkflowPackages.AllDirectory,
                     InputsPath: inputs,
                     DataDirectory: Path.Combine(directory, "data"),
                     ProjectId: projectId),
@@ -1468,7 +1468,7 @@ public sealed class WorkflowCommandRunTests
                     .ExecuteAsync(
                         new WorkflowCommandArguments(
                             WorkflowAction.Run,
-                            Path.Combine(RepositoryRoot(), "workflows"),
+                            TestWorkflowPackages.AllDirectory,
                             PackageId: "short-drama-episode",
                             PackageVersion: "1.0.0",
                             InputsPath: "missing.json",

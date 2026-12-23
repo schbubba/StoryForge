@@ -8,6 +8,17 @@
 | Scope | Assessment and backlog creation only. No application code, configuration, schema, milestone, or product behavior was changed. |
 | Independent review | The proposed backlog was reviewed independently before issue creation; findings were corrected before the issues were created. |
 
+> **Update 2026-12-23 (#989):** The owner selected Option 3 for story-production
+> scope. The `short-drama-episode` and `short-drama-production` packages moved
+> from `workflows/` to `archive/workflows/` and are excluded from default
+> distributions; their identities, versions and compatibility notes are
+> preserved. The default distribution now has five general packages. Core 1.0
+> remains the workflow builder, organizations and general workflows. No story
+> routes, real effect/video engines or full episode run were added, and no
+> valuation reset is implied. The repository snapshot bullets below describe
+> the pre-decision state and are kept as historical assessment evidence. See
+> [the story-production scope decision](../design/story-production-scope.md).
+
 ## 1. Executive summary
 
 Revision 2 remains the authoritative valuation baseline. Its central conclusions have not been overtaken by repository work: the realistic engineering replacement cost is **$2.2M–$2.9M** (central **$2.5M**), the pre-revenue software asset value is **$0.5M–$1.5M** (central **$0.8M–$0.9M**), and value as a revenue business today is effectively **$0**. The Scenario B and Scenario C enterprise values are projections that require customers, revenue, retention, support, and market proof; they are not current asset values. This roadmap keeps replacement cost, software asset value, and speculative commercial enterprise value separate.
@@ -16,7 +27,7 @@ Reassessment of the current repository and GitHub state found:
 
 - **33 Revision 2 gaps or requirements reassessed:** **1 completed/verified met**, **12 partially implemented**, **16 still open**, **1 conditional product-scope decision**, **2 deferred expansion areas**, and **1 deliberate non-goal**.
 - **No implementation, verification, security, or commercial-readiness work was completed after Revision 2.** The current `main` adds only the revision 2 report update (`9d42387`) and the archival of revision 1 (`73950d6`). The current tree has **no application code, test, workflow, schema, or CI changes** after the report baseline. All 10 CI checks on `73950d6` are green.
-- **One requirement is already met:** the 5–10 distinct declarative workflow requirement is satisfied by **seven** packages under `workflows/`. The root `README.md` still says six and omits `statement-of-work`; that is a documentation defect, not a workflow-count failure.
+- **One requirement is already met:** the 5–10 distinct declarative workflow requirement was satisfied at baseline by **seven** packages under `workflows/`. After #989, **five** general packages remain under `workflows/` and the two short-drama packages are archived under `archive/workflows/`; the default count is still within 5–10.
 - **Backlog created:** **4 parent program issues** and **27 independently actionable child issues** (31 new issues). Priority is **9 P1** and **18 P2**; there are no P0 release-blocking findings. No existing open issue was reused; open issue **#641** remains the rolling maintainability report and is referenced. Archived issues **#674** and **#776** are replaced for active scheduling by the new physical-device and brand issues.
 - **Remaining productive effort:** **36.0–58.5 PM** (midpoint about **47.25 PM**), split as **28.0–44.5 PM** core 1.0 quality/hardening (19 issues), **7.5–13.0 PM** commercial readiness (7 issues), and **0.5–1.0 PM** optional story-scope decision (1 issue). At the Revision 2 realistic effective rate of **$20,000 per productive PM**, that is about **$0.72M–$1.17M** of loaded engineering effort, excluding external legal, penetration-test, code-signing, device, provider, and certification costs.
 
@@ -51,7 +62,7 @@ Key baseline metrics at Revision 2 (`a31cafb`): 118,025 handwritten C# lines, 32
 
 - **Current `main`:** `73950d6`. Between the report baseline `a31cafb` and `73950d6`, only `#958` (revision 2 report update, `9d42387`) and `#959` (archive revision 1, `73950d6`) changed files; both are documentation-only commits. No application code, tests, CI workflows, schemas, or configuration changed.
 - **CI:** the 10 checks on `73950d6` completed successfully: C# client, OpenAPI drift, Python tests, Package build, Python tests (Windows), UI, Package smoke on Windows and Ubuntu, Dependency audit, and Ruff. Test counts were not re-run for this report because no application or test files changed; the Revision 2 test counts remain the latest recorded CI evidence.
-- **Workflow packages:** seven directories exist under `workflows/` — `evaluate-retry-example`, `example-story`, `freelancer-onboarding-kit`, `short-drama-episode`, `short-drama-production`, `statement-of-work`, and `workflow-idea-research`. `README.md` line 7 says "six packages" and omits `statement-of-work`.
+- **Workflow packages:** at the pre-decision snapshot, seven directories existed under `workflows/` — `evaluate-retry-example`, `example-story`, `freelancer-onboarding-kit`, `short-drama-episode`, `short-drama-production`, `statement-of-work`, and `workflow-idea-research`. After #989, the default set is the five general packages (`evaluate-retry-example`, `example-story`, `freelancer-onboarding-kit`, `statement-of-work`, `workflow-idea-research`); the two short-drama packages are archived under `archive/workflows/`. README now documents the five default packages.
 - **Existing issues:** before this backlog, the only open issue was **#641**, the nightly rolling maintainability report. Its 22 Dec 2026 snapshot at `0247731` records **27 active findings**, **25 baselined findings**, and **0 expired suppressions**. No open pull requests existed. Archived #674 (mobile device verification) and #776 (rebrand) remain historical references.
 - **Code/doc discrepancies verified:** `docs/design/architecture.md` says service-identity management stays on the API, there is no general rate limit, Playwright is not built, and signing/automatic updates are missing. `docs/design/security-audit.md` line 314 still says "No agent capability exists yet" although `AgentService.cs` emits agent lifecycle events. `docs/install-and-upgrade.md` confirms unsigned artifacts, separate partial backups, and no automatic update check. `docs/integration-responsibility-model.md` §8 records provider verification discrepancies; the verification/acceptance issues cover those limits.
 
@@ -83,9 +94,9 @@ One requirement in the assessment was verified as already met rather than newly 
 
 | Requirement | Current status | Evidence | Handling |
 | --- | --- | --- | --- |
-| 5–10 distinct declarative workflows | **Completed at baseline** | Seven packages exist under `workflows/`: `evaluate-retry-example`, `example-story`, `freelancer-onboarding-kit`, `short-drama-episode`, `short-drama-production`, `statement-of-work`, `workflow-idea-research`. Revision 2 §2.1 and §10.1 already record seven. | No new count issue. Documentation accuracy and general-purpose examples are handled by #967 and #985; README package count by #985. |
+| 5–10 distinct declarative workflows | **Completed at baseline** | At the Revision 2 baseline seven packages existed under `workflows/`: `evaluate-retry-example`, `example-story`, `freelancer-onboarding-kit`, `short-drama-episode`, `short-drama-production`, `statement-of-work`, `workflow-idea-research`. After #989, five general packages remain under `workflows/` and the two short-drama packages are archived under `archive/workflows/`. | No new count issue. Documentation accuracy and general-purpose examples are handled by #967 and #985; README package count is now five default packages. |
 
-`short-drama-production` validates and runs using fake effect/video engines; it does not close the conditional story-production scope. The former story domain and real effect/video engines remain conditional (12–20 PM in Revision 2) and are evaluated separately by #989.
+`short-drama-production` validates and runs using fake effect/video engines; it does not close the conditional story-production scope. The former story domain and real effect/video engines remain conditional (12–20 PM in Revision 2). Issue #989 decided Option 3 on 2026-12-23: the story packages are archived and out of scope unless separately funded.
 
 ## 5. Remaining gaps and evidence
 
@@ -100,9 +111,9 @@ Status definitions: **Completed** = requirement verified met; **Partial** = impl
 | 3 | Workflow-builder authoring docs and edge-case coverage | Partial | Builder features and design docs exist; edge-case/release guidance and browser authoring journey are incomplete; authoring guide is absent. | #966, #967, #973 |
 | 4 | Service-identity management UI | Partial | Host API/RBAC supports service identities; architecture says management stays on the API; Organizations page has no surface. | #964 |
 | 5 | Organization onboarding and lifecycle recovery UX | Partial | Organization create/switch, members, invitations, roles, ownership transfer, lifecycle and agents UI exist; onboarding/error-recovery flow is thin. | #965 |
-| 6 | General-purpose workflow examples and templates | Partial | Seven packages exist, mostly story/media plus onboarding, research, evaluate and statement-of-work; no general-purpose authoring guide and uneven package docs. | #967 |
-| 7 | 5–10 distinct declarative workflows | Completed | Seven packages exist under `workflows/`; README's "six" statement is stale, not a count failure. | None (README correction in #985) |
-| 8 | Story-production scope (story routes/UI, real effect/video engines) | Conditional | Story-domain routes/UI are not built; effect/video engines are fake; Revision 2 estimates 12–20 PM conditional scope; not core 1.0. | #989 decision |
+| 6 | General-purpose workflow examples and templates | Partial | Five default packages exist under `workflows/`, plus two archived story examples under `archive/workflows/`; no general-purpose authoring guide and uneven package docs. | #967 |
+| 7 | 5–10 distinct declarative workflows | Completed | Five general packages exist under `workflows/`; README documents five default packages. Two archived story packages preserve compatibility. | None |
+| 8 | Story-production scope (story routes/UI, real effect/video engines) | Decided (out of scope) | Story-domain routes/UI are not built; effect/video engines are fake; Revision 2 estimates 12–20 PM conditional scope. #989 selected Option 3: story packages archived under `archive/workflows/`, not shipped by default, no valuation reset. | #989 (decision recorded 2026-12-23) |
 | 9 | Independent penetration test and remediation | Open | No external penetration test, SOC 2, or ISO report; internal tests and design security exist. Revision 2 §7.4/§8.6 flag unverified claims. | #971 |
 | 10 | Security trust-boundary overview and disclosure policy | Open | No root disclosure policy or consolidated trust-boundary document; security-audit design has deferred rows and stale agent text. | #972, #969 |
 | 11 | General host API rate limiting and abuse controls | Open | `docs/design/architecture.md` says there is no general rate limit; login/pairing, MCP and operations inbound limits exist only. | #968 |
@@ -255,20 +266,20 @@ Estimates use the Revision 2 definition of one productive PM = 160 useful engine
 
 ## 10. Core 1.0 versus commercial-readiness scope
 
-**Core 1.0 requirement:** StoryForge 1.0 requires a **workflow builder and organizations**, with **5–10 distinct declarative workflows**. Both pillars exist but are not fully complete as a product surface, and the workflow-count requirement is met by seven packages. The former short-drama production scope is **not** restored to core 1.0.
+**Core 1.0 requirement:** StoryForge 1.0 requires a **workflow builder and organizations**, with **5–10 distinct declarative workflows**. Both pillars exist but are not fully complete as a product surface, and the workflow-count requirement is met by five default general packages after #989 archived the two story packages. The former short-drama production scope is **not** restored to core 1.0.
 
 | Classification | Count | Items |
 | --- | ---: | --- |
 | Core 1.0 quality or hardening | 19 | W1: #964, #965, #966, #967. W2: #968, #969, #970, #972. W3: #973, #974, #975, #976, #977, #978, #980. W4: #983, #985, #987, #990. |
 | Commercial readiness | 7 | #971 (independent penetration test), #979 (signed releases/update check), #981 (licence/provenance), #982 (SBOM/licence inventory), #984 (compatibility policy), #986 (handover/support), #988 (brand). |
-| Optional future enhancement | 1 | #989 (separate story-production scope decision). |
+| Optional future enhancement | 1 | #989 decided Option 3 on 2026-12-23: story packages archived under `archive/workflows/`, out of default distribution. |
 | Enterprise/SaaS expansion — deferred | — | SSO/SAML/OIDC + SCIM, cloud multi-tenancy/SaaS, horizontal scale/HA, SOC 2/ISO certifications, billing/metering, support organization/SLA, production connectors and live vendor acceptance, native mobile apps, autonomous agent runtime/agent business-data writes. |
 
 **Remaining core 1.0 blockers (P1):** #964 (service-identity UI), #968 (general API rate limiting), #969 (audit coverage), #970 (remote-runtime audit/key roles), #973 (browser E2E), #975 (provider verification/live acceptance), #976 (full backup/restore/key lifecycle). The remaining 12 core issues are P2 hardening required to finish 1.0 quality, not release-blocking P0 items.
 
 **Commercial-readiness gaps:** the seven commercial issues above plus deferred enterprise/SaaS capabilities. Commercial features such as SSO/SCIM, billing, compliance certifications, a support organization/SLA, and cloud SaaS are **not** classified as 1.0 blockers. They are expansion choices that should be justified by actual buyer requirements and funded separately. Existing milestones M10/M11/M12 were not changed or assigned.
 
-**Story-production scope:** #989 records an owner decision with three options: keep story packages as optional examples with fake-engine limits documented; fund a separate optional story-production program; or archive/remove them with compatibility notes. No story-domain routes, real effect/video engines, or full episode run are created by this backlog.
+**Story-production scope:** #989 recorded an owner decision on 2026-12-23. The owner selected Option 3: archive the two story packages under `archive/workflows/` with compatibility notes, exclude them from default distributions, and keep story production out of core 1.0. No story-domain routes, real effect/video engines, or full episode run are created by this backlog.
 
 ## 11. Valuation drivers and buyer-confidence improvements
 
@@ -298,7 +309,7 @@ Even if all 31 issues complete with evidence, the following risks remain and lim
 
 - **No commercial proof.** StoryForge still has no customers, revenue, retention, reference cases, pricing validation, or sales channel. Software asset value remains pre-revenue and Scenario B/C values remain speculative until commercial evidence exists.
 - **Enterprise/SaaS gaps.** SSO/SAML/OIDC + SCIM, cloud multi-tenancy/SaaS, horizontal scaling and HA, SOC 2/ISO certification, billing/metering, support organization/SLA, production connectors and live vendor acceptance, native mobile apps, and an autonomous agent runtime are deferred. A buyer needing those capabilities must fund a separate program.
-- **Story-production scope remains undecided.** #989 records a decision, not implementation. If an owner later selects a funded story program, Revision 2 estimates another 12–20 PM (story-domain routes/UI plus real effect/video engines); until then, effect/video engines remain fake and full episode runs are unsupported.
+- **Story-production scope is decided and out of scope.** #989 selected Option 3 on 2026-12-23: the story packages are archived under `archive/workflows/`, the default distribution ships five general packages, and no valuation reset is implied. If an owner later funds a story program, Revision 2 estimates another 12–20 PM (story-domain routes/UI plus real effect/video engines); until then, effect/video engines remain fake and full episode runs are unsupported.
 - **Key-person concentration is reduced, not eliminated.** Role guides, handover materials, and maintainability work reduce transfer risk, but a buyer may still require founder transition support, team retention, or a longer handover period.
 - **External API and model drift.** Live provider/media acceptance captures a point-in-time result. Provider contracts, model outputs, pricing, and availability can change outside the repository; ongoing monitoring and maintenance are still required.
 - **Credential, hardware, and external lead-time dependencies.** #975 needs real provider/media credentials; #979 needs signing keys/certificates; #980 needs physical Android/iOS devices; #971 needs an external tester; #981/#988 need owner/legal/trademark decisions. Missing inputs leave the relevant issue open and blocked, not complete.
@@ -321,4 +332,4 @@ Reassess against Revision 2 using the same definitions and delta-report structur
 | **R5 — Commercial-proof trigger** | First paying customer, first $100K ARR, retention dataset, or a funded enterprise expansion decision | Only here can Scenario B/C commercial values be revisited credibly. The engineering backlog does not substitute for revenue evidence. |
 | **Event-driven reassessment** | Declared 1.0/major release, pentest/signing release, security incident, critical advisory, major architecture change, funding/acquisition/partnership, or market multiple movement >25% (Revision 2 §12.2) | Produce a delta report against the stored baseline; restate the changed method or assumption explicitly. |
 
-If #989 chooses a funded story-production option, create a separate scoped milestone and estimate (Revision 2 conditional 12–20 PM) rather than attaching it to this backlog. If enterprise/SaaS features are requested by validated buyers, create a separate program with its own business case; do not restore them to core 1.0 by default.
+After #989 selected Option 3 (2026-12-23), story production is outside core 1.0 and the story packages are archived under `archive/workflows/`, not shipped by default. If story production is funded later, create a separate scoped milestone and estimate (Revision 2 conditional 12–20 PM) rather than attaching it to this backlog. If enterprise/SaaS features are requested by validated buyers, create a separate program with its own business case; do not restore them to core 1.0 by default.

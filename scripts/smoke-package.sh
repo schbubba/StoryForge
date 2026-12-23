@@ -102,6 +102,10 @@ tar -xzf "$archive" -C "$tmp"
 [ -f "$tmp/ui/index.html" ] || fail "the package has no ui/index.html."
 [ -f "$tmp/VERSION" ] || fail "the package has no VERSION file."
 [ -x "$tmp/python/bin/python3" ] || fail "the package has no python/bin/python3 runtime."
+for archived in short-drama-episode short-drama-production; do
+  [ ! -e "$tmp/workflows/$archived" ] ||
+    fail "the default package must not include archived story package '$archived'."
+done
 
 echo "smoke: diagnostics"
 # Point diagnostics at the bundled runtime so the check proves the copied

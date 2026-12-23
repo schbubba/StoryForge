@@ -18,7 +18,25 @@ public sealed class WorkflowCommandTests
         Assert.Equal(0, exitCode);
         Assert.Contains("example-story 1.0.0", output.ToString());
         Assert.Contains("statement-of-work 1.0.0", output.ToString());
+        Assert.DoesNotContain("short-drama-episode", output.ToString());
+        Assert.DoesNotContain("short-drama-production", output.ToString());
+        Assert.Equal(string.Empty, error.ToString());
+    }
+
+    [Fact]
+    public async Task Validate_accepts_the_archived_story_packages()
+    {
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+
+        var exitCode = await Application.RunAsync(
+            ["workflow", "validate", "--workflows", Path.Combine(RepositoryRoot(), "archive", "workflows")],
+            output,
+            error);
+
+        Assert.Equal(0, exitCode);
         Assert.Contains("short-drama-episode 1.0.0", output.ToString());
+        Assert.Contains("short-drama-production 1.0.0", output.ToString());
         Assert.Equal(string.Empty, error.ToString());
     }
 
@@ -96,7 +114,7 @@ public sealed class WorkflowCommandTests
         var parsed = WorkflowCommandArguments.Parse(
         [
             "workflow", "run",
-            "--id", "short-drama-episode",
+            "--id", "example-story",
             "--version", "1.0.0",
             "--inputs", "inputs.json",
             "--provider", "local",
@@ -107,7 +125,7 @@ public sealed class WorkflowCommandTests
 
         Assert.Equal(WorkflowAction.Run, parsed.Action);
         Assert.Equal("project_test", parsed.ProjectId);
-        Assert.Equal("short-drama-episode", parsed.PackageId);
+        Assert.Equal("example-story", parsed.PackageId);
         Assert.Equal("1.0.0", parsed.PackageVersion);
         Assert.Equal("inputs.json", parsed.InputsPath);
         Assert.Equal("local", parsed.Provider);

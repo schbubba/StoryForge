@@ -2360,7 +2360,7 @@ public sealed class OrganizationRbacTests
             Host = "127.0.0.1",
             Port = 0,
             DataDirectory = data,
-            WorkflowsDirectory = RepositoryPath("workflows"),
+            WorkflowsDirectory = TestWorkflowPackages.AllDirectory,
             UiDirectory = Path.Combine(data, "no-ui"),
         });
 
@@ -2372,7 +2372,7 @@ public sealed class OrganizationRbacTests
             Mode = SecurityMode.Network,
             CreateCertificate = true,
             DataDirectory = data,
-            WorkflowsDirectory = RepositoryPath("workflows"),
+            WorkflowsDirectory = TestWorkflowPackages.AllDirectory,
             UiDirectory = Path.Combine(data, "no-ui"),
         });
 

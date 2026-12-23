@@ -132,6 +132,11 @@ try {
     if (-not (Test-Path -LiteralPath (Join-Path $temp 'python/python.exe') -PathType Leaf)) {
         Stop-Smoke 'the package has no python\python.exe runtime.'
     }
+    foreach ($archived in @('short-drama-episode', 'short-drama-production')) {
+        if (Test-Path -LiteralPath (Join-Path $temp "workflows/$archived")) {
+            Stop-Smoke "the default package must not include archived story package '$archived'."
+        }
+    }
 
     Write-Host 'smoke: diagnostics'
     # Point diagnostics at the bundled runtime so the check proves the copied

@@ -40,7 +40,7 @@ unpacked folder. The layout is:
 ```
 app/          self-contained host
 ui/           built UI
-workflows/    workflow packages
+workflows/    default workflow packages (archived story packages are not shipped)
 python/       Python runtime from the operator
 supply-chain/ SBOM and licence inventory when dist/supply-chain exists before packaging
 VERSION
@@ -139,11 +139,24 @@ into the new version's `workflows/`. This preserves legacy builder-published
 packages under the new version as installation packages and never overwrites a
 directory shipped in the new package. The previous version keeps its copies,
 so rollback still works. Legacy packages are not classified into an
-organization automatically. To make one organization-owned, stop the host,
-move its package directory from the installation root (for example
+organization automatically.
+
+To make one organization-owned, stop the host, move its package directory from
+the installation root (for example
 `<root>/versions/<version>/workflows/<id>-v<version>/`) to
 `<root>/data/workflows/<organizationId>/`, and start the host. Existing run
 snapshots stay unchanged.
+
+New default distributions do not include the archived `short-drama-episode` or
+`short-drama-production` packages (issue #989). If a previous version installed
+either package under its `workflows/` directory, the upgrade preserves that
+copy in the new version's `workflows/` directory as described above. New
+installations do not receive the archived packages. Package identities,
+existing run snapshots and user data are unchanged, so no data migration is
+needed. The source archive is under `archive/workflows/`; see the
+[story-production scope decision](design/story-production-scope.md) and the
+[archive README](../archive/workflows/README.md) for manual loading and
+compatibility notes.
 
 The host and the Python inference runtime must be paired. This host requires
 wire contract `1.0.0` and workflow step contract `1.1.0` (a compatible `1.x`

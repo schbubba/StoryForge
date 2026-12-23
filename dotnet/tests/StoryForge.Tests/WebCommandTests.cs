@@ -61,7 +61,7 @@ public sealed class WebCommandTests : IDisposable
 
         using var foreign = new HttpRequestMessage(HttpMethod.Post, validate)
         {
-            Content = JsonContent.Create(new { path = "short-drama-episode" }),
+            Content = JsonContent.Create(new { path = "example-story" }),
         };
         foreign.Headers.Add("Origin", "http://attacker.example");
         Assert.Equal(
@@ -70,7 +70,7 @@ public sealed class WebCommandTests : IDisposable
 
         using var same = new HttpRequestMessage(HttpMethod.Post, validate)
         {
-            Content = JsonContent.Create(new { path = "short-drama-episode" }),
+            Content = JsonContent.Create(new { path = "example-story" }),
         };
         same.Headers.Add("Origin", server.BaseAddress.ToString().TrimEnd('/'));
         Assert.Equal(

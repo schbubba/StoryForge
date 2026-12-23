@@ -3,7 +3,7 @@
 # The package is:
 #   app/        self-contained .NET host (no .NET install needed)
 #   ui/         built React UI
-#   workflows/  workflow packages
+#   workflows/  default workflow packages (archive/ is intentionally excluded)
 #   python/     Python runtime supplied by the caller
 #   supply-chain/ generated SBOM and licence evidence, when dist/supply-chain exists
 #   VERSION
@@ -118,6 +118,8 @@ if ($publishCode -ne 0) {
 }
 
 Copy-Item -Path (Join-Path $repoRoot 'ui/dist/*') -Destination (Join-Path $stage 'ui') -Recurse -Force
+# Copy only default packages. Archived packages under archive/workflows/ are
+# excluded from the default distribution (issue #989).
 Copy-Item -Path (Join-Path $workflows '*') -Destination (Join-Path $stage 'workflows') -Recurse -Force
 Copy-Item -Path (Join-Path $PythonRuntime '*') -Destination (Join-Path $stage 'python') -Recurse -Force
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'install.ps1') -Destination $stage

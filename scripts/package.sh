@@ -4,7 +4,7 @@
 # The package is:
 #   app/        self-contained .NET host (no .NET install needed)
 #   ui/         built React UI
-#   workflows/  workflow packages
+#   workflows/  default workflow packages (archive/ is intentionally excluded)
 #   python/     Python runtime supplied by the caller
 #   supply-chain/ generated SBOM and licence evidence, when dist/supply-chain exists
 #   VERSION
@@ -138,6 +138,8 @@ mkdir -p "$stage/app" "$stage/ui" "$stage/workflows" "$stage/python" \
 )
 
 cp -R "$repo_root/ui/dist/." "$stage/ui/"
+# Copy only default packages. Archived packages under archive/workflows/ are
+# excluded from the default distribution (issue #989).
 cp -R "$repo_root/workflows/." "$stage/workflows/"
 cp -R "$python_runtime/." "$stage/python/"
 cp "$script_dir/install.sh" "$script_dir/install.ps1" "$stage/"

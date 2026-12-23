@@ -45,10 +45,17 @@ The words in this document have these meanings:
 
 ## 1. Goal
 
-StoryForge is a local-first story production studio for one local installation.
+StoryForge is a local-first workflow application for one local installation.
 It runs on the owner's computer. It keeps the project, the workflow definitions
 and the artifacts under the owner's control. It uses a model provider only when
 a step needs one.
+
+Core 1.0 scope is the workflow builder, organizations and general workflows.
+Story production is separate and out of scope. The short-drama packages are
+archived under `archive/workflows/` and are not part of the default distribution
+(see [story-production scope](story-production-scope.md)). The representative
+contracts and package examples below that use `short-drama-episode` are
+historical package-format examples, not default installation packages.
 
 The design must meet these goals:
 
@@ -1743,7 +1750,7 @@ the Python runtime were needed to test the app API.
 | 4 | #408 | 3 | Done | A browser runs a project, views its artifacts and approvals, and records artifact decisions and revisions. |
 | 5 | #407 | 4 | Partial | Network mode, login and pairing exist. End-to-end tablet review is not verified. |
 | 6 | #409 | 3, 4 | Partial | The CLI and the UI share run state. Real image, speech and music engine definitions exist; effect and video engines are missing. |
-| 7 | #410 | 6 | Planned | A full episode can be produced from a package. |
+| 7 | #410 | 6 | Out of scope (archived) | Story packages archived under `archive/workflows/` (#989); no full episode run is shipped. |
 | 8 | #405 | 7 | Partial | Package and install scripts support upgrade and rollback. Code signing and an automatic update check are missing. |
 
 ### Decision points

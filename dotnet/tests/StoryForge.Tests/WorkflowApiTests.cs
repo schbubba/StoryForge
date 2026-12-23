@@ -42,20 +42,28 @@ public sealed class WorkflowApiTests
         var list = service.List(Org);
 
         Assert.Empty(list.Diagnostics);
-        Assert.Equal(7, list.Packages.Count);
+        Assert.Equal(5, list.Packages.Count);
         Assert.Contains(list.Packages, package => package.Id == "example-story");
         Assert.Contains(list.Packages, package => package.Id == "statement-of-work");
         Assert.Contains(list.Packages, package => package.Id == "workflow-idea-research");
-        var summary = list.Packages.Single(package => package.Id == "short-drama-episode");
+        Assert.DoesNotContain(
+            list.Packages,
+            package => package.Id is "short-drama-episode" or "short-drama-production");
+
+        var archived = new WorkflowApiService(ArchiveWorkflowsDirectory());
+        var archivedList = archived.List(Org);
+        Assert.Empty(archivedList.Diagnostics);
+        Assert.Equal(2, archivedList.Packages.Count);
+        var summary = archivedList.Packages.Single(package => package.Id == "short-drama-episode");
         Assert.Equal("short-drama-episode", summary.Path);
         Assert.Equal("video", summary.Category);
         Assert.Equal("short-drama", summary.Subcategory);
 
-        var validation = service.Validate(Org, summary.Path);
+        var validation = archived.Validate(Org, summary.Path);
         Assert.True(validation.Valid);
         Assert.Equal("short-drama-episode", validation.Id);
 
-        var detail = service.Find(Org, "short-drama-episode", "1.0.0").Package;
+        var detail = archived.Find(Org, "short-drama-episode", "1.0.0").Package;
 
         Assert.NotNull(detail);
         Assert.Equal("short-drama-episode", detail.Path);
@@ -462,22 +470,26 @@ public sealed class WorkflowApiTests
             using var client = server.CreateClient();
 
             using var list = await GetJsonAsync(client, "/api/workflows");
-            Assert.Equal(7, list.RootElement.GetProperty("packages").GetArrayLength());
+            Assert.Equal(5, list.RootElement.GetProperty("packages").GetArrayLength());
             Assert.Equal(0, list.RootElement.GetProperty("diagnostics").GetArrayLength());
+            Assert.DoesNotContain(
+                list.RootElement.GetProperty("packages").ToString(),
+                "short-drama",
+                StringComparison.Ordinal);
             var summary = list.RootElement.GetProperty("packages")
                 .EnumerateArray()
                 .Single(package =>
-                    package.GetProperty("id").GetString() == "short-drama-episode");
+                    package.GetProperty("id").GetString() == "example-story");
             var path = summary.GetProperty("path").GetString();
-            Assert.Equal("short-drama-episode", path);
-            Assert.Equal("video", summary.GetProperty("category").GetString());
-            Assert.Equal("short-drama", summary.GetProperty("subcategory").GetString());
+            Assert.Equal("example-story", path);
+            Assert.Equal("example", summary.GetProperty("category").GetString());
+            Assert.Equal("story", summary.GetProperty("subcategory").GetString());
 
             using var detail = await GetJsonAsync(
                 client,
-                "/api/workflows/short-drama-episode/1.0.0");
+                "/api/workflows/example-story/1.0.0");
             Assert.Equal(
-                "short-drama-episode",
+                "example-story",
                 detail.RootElement.GetProperty("id").GetString());
             Assert.Equal(path, detail.RootElement.GetProperty("path").GetString());
             Assert.False(
@@ -504,7 +516,7 @@ public sealed class WorkflowApiTests
                 await validate.Content.ReadAsStringAsync());
             Assert.True(validation.RootElement.GetProperty("valid").GetBoolean());
             Assert.Equal(
-                "short-drama-episode",
+                "example-story",
                 validation.RootElement.GetProperty("id").GetString());
 
             using var outside = await client.PostAsJsonAsync(
@@ -514,7 +526,7 @@ public sealed class WorkflowApiTests
 
             using var inner = await client.PostAsJsonAsync(
                 "/api/workflows/validate",
-                new { path = "short-drama-episode/../example-story" });
+                new { path = "example-story/../statement-of-work" });
             Assert.Equal(HttpStatusCode.BadRequest, inner.StatusCode);
 
             using var missing = await client.GetAsync("/api/workflows/missing/1.0.0");
@@ -528,7 +540,7 @@ public sealed class WorkflowApiTests
 
             using var badInputs = await client.PostAsJsonAsync(
                 "/api/runs",
-                new { workflowId = "short-drama-episode", version = "1.0.0", inputs = "text" });
+                new { workflowId = "example-story", version = "1.0.0", inputs = "text" });
             Assert.Equal(HttpStatusCode.BadRequest, badInputs.StatusCode);
 
             using var missingProject = await client.PostAsJsonAsync(
@@ -875,6 +887,8 @@ public sealed class WorkflowApiTests
 
     private static string WorkflowsDirectory() =>
         Path.Combine(RepositoryRoot(), "workflows");
+
+    private static string ArchiveWorkflowsDirectory() => TestWorkflowPackages.ArchiveDirectory;
 
     private static string TemporaryDirectory()
     {
