@@ -13,6 +13,14 @@ public static class OperationsIds
 
     public static string NewCalendar() => New("cal");
 
+    public static string NewResourceType() => New("rty");
+
+    public static string NewResource() => New("res");
+
+    public static string NewReservationSet() => New("rset");
+
+    public static string NewReservation() => New("rsv");
+
     public static string NewLink() => New("lnk");
 
     public static string NewTimelineEntry() => New("tl");

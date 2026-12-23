@@ -13,6 +13,16 @@ internal sealed record OperationsProblemDetails(
     string Detail,
     string TraceId);
 
+internal sealed record OperationsReservationConflictDetails(
+    string Type,
+    string Title,
+    int Status,
+    string Code,
+    string Detail,
+    string TraceId,
+    string FailingResourceId,
+    IReadOnlyList<string> CompetingReservationIds);
+
 internal sealed record OperationsProblemWithCurrentDetails(
     string Type,
     string Title,
@@ -92,6 +102,24 @@ internal static class OperationsProblems
             code,
             "Conflict",
             detail);
+
+    public static IResult ReservationConflict(
+        HttpContext context,
+        string failingResourceId,
+        IReadOnlyList<string> competingReservationIds) =>
+        Results.Json(
+            new OperationsReservationConflictDetails(
+                "https://storyforge.local/problems/operations-reservation-conflict",
+                "Reservation conflict",
+                StatusCodes.Status409Conflict,
+                "operations.reservation-conflict",
+                "The requested reservation conflicts with another reservation or availability rule.",
+                HostTraceContext.Current ?? context.TraceIdentifier,
+                failingResourceId,
+                competingReservationIds),
+            Json,
+            "application/problem+json; charset=utf-8",
+            StatusCodes.Status409Conflict);
 
     public static IResult PreconditionFailed(HttpContext context) =>
         Create(

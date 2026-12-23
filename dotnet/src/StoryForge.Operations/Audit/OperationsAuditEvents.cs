@@ -46,6 +46,10 @@ public static class OperationsAuditEvents
     public const string CalendarChanged = "calendar.changed";
     public const string OrganizationTimeZoneChanged = "organization.time_zone.changed";
     public const string CommitmentRiskPolicyChanged = "commitment.risk_policy.changed";
+    public const string ResourceChanged = "resource.changed";
+    public const string ReservationCreated = "reservation.created";
+    public const string ReservationChanged = "reservation.changed";
+    public const string ReservationCancelled = "reservation.cancelled";
 
     public static readonly IReadOnlyList<string> All =
     [
@@ -77,6 +81,10 @@ public static class OperationsAuditEvents
         CalendarChanged,
         OrganizationTimeZoneChanged,
         CommitmentRiskPolicyChanged,
+        ResourceChanged,
+        ReservationCreated,
+        ReservationChanged,
+        ReservationCancelled,
     ];
 
     public static readonly IReadOnlyDictionary<string, OperationsAuditEventDefinition> Definitions =
@@ -227,6 +235,26 @@ public static class OperationsAuditEvents
                 ["operationTypeKey", "atRiskLeadSeconds", "requireIncompleteWork"],
                 ["changedFields"],
                 ["changedFields"]),
+            new OperationsAuditEventDefinition(
+                ResourceChanged,
+                ["changeType"],
+                ["resourceId", "resourceTypeId", "capacityShape", "changedFields", "version"],
+                ["changedFields"]),
+            new OperationsAuditEventDefinition(
+                ReservationCreated,
+                ["reservationSetId", "status", "resourceCount"],
+                ["operationId", "commitmentId", "workItemId", "version"],
+                []),
+            new OperationsAuditEventDefinition(
+                ReservationChanged,
+                ["reservationSetId", "priorStatus", "newStatus"],
+                ["changeType", "version", "operationId", "commitmentId", "workItemId"],
+                []),
+            new OperationsAuditEventDefinition(
+                ReservationCancelled,
+                ["reservationSetId", "priorStatus", "status"],
+                ["reasonCode", "version", "operationId", "commitmentId", "workItemId"],
+                []),
         };
 
         return definitions.ToDictionary(

@@ -15,8 +15,8 @@ behavior and later-phase proposals.
 
 - **Existing:** already implemented by StoryForge today.
 - **Approved:** accepted as an architectural direction for implementation.
-  Phase 3 is approved by the Phase 3 gate below and is implemented by P3.1-P3.5.
-  Approval is not permission to implement Phases 4–7 in M12.
+  Phases 3, 4 and 5 are approved by their phase gates below and are implemented.
+  Approval is not permission to implement Phases 6-7 in M12.
 - **Proposed later-phase:** described in the design for a later phase, not built
   and not approved for immediate implementation.
 - **Phase-gate review:** the direction is accepted, but implementation must be
@@ -40,9 +40,9 @@ behavior and later-phase proposals.
 | 12 | Teams and queues | Teams are organization-owned groups of human users for routing and assignment. Queues are organization-owned routing destinations and shared work views. Work items may be assigned to a person, team or queue. Membership never grants RBAC authority. | Phase 1 |
 | 13 | Definitions and sample data | API writes and lifecycle; read-only UI. Keep professional-services samples in a versioned repository sample location, explicitly importable, with no automatic seeding of new organizations. | Phase 1 |
 | 14 | Pilot | Professional-services client intake with operation type `engagement` and record types `client`, `engagement`, `engagement_intake`, `statement_of_work`. Phase 1 and Phase 2 exit proofs are listed below. | Phase 1 and Phase 2 |
-| 15 | Later-phase directions | Accept the listed directions with review before each respective phase. Phase 3 decisions are settled in the Phase 3 gate below; Phases 4–7 still require gate review. | Phase 3 gate complete; phase-gate review before Phases 4–7 and later |
+| 15 | Later-phase directions | Accept the listed directions with review before each respective phase. Phases 3, 4 and 5 decisions are settled in their gate sections below; Phases 6–7 still require gate review. | Phase 3, Phase 4 and Phase 5 gates complete; phase-gate review before Phases 6–7 and later |
 
-The [Phase 3 gate decisions](#phase-3-gate-decisions-approved-2026-12-22) and [Phase 4 gate decisions](#phase-4-gate-decisions-approved-2026-12-22) at the end of this record settle the review points for those phases from decision 15 and open item 8. They do not change decisions 1-15 or approve Phases 5-7.
+The [Phase 3 gate decisions](#phase-3-gate-decisions-approved-2026-12-22), [Phase 4 gate decisions](#phase-4-gate-decisions-approved-2026-12-22) and [Phase 5 gate decisions](#phase-5-gate-decisions-approved-2026-12-22) at the end of this record settle the review points for those phases from decision 15 and open item 8. They do not change decisions 1-15 or approve Phases 6-7.
 
 ## 1. Subsystem boundary
 
@@ -265,10 +265,10 @@ integrations or resource scheduling. Those belong to later phases.
 ## 15. Later-phase architectural directions
 
 **Approved with phase-gate reviews.** Record these directions now and require
-review before implementation in each respective phase. The Phase 3 decisions
-are settled in the phase-gate section below; Phases 4–7 still require their
-gate reviews. These are architectural directions, not authorization to
-implement Phases 4–7 in M12.
+review before implementation in each respective phase. The Phase 3, Phase 4 and
+Phase 5 decisions are settled in their phase-gate sections below; Phases 6-7
+still require their gate reviews. These are architectural directions, not
+authorization to implement Phases 6-7 in M12.
 
 | Direction | Approved direction | Review before implementation |
 | --- | --- | --- |
@@ -1004,3 +1004,280 @@ added as a business event in Phase 4.
   facts; P4.3 (#928) implements shared at-risk, today, overdue and bottleneck
   views, the minimal time-zone/calendar/attention UI and the Phase 4 exit
   proof. Phase 4 is complete after these slices.
+
+## Phase 5 gate decisions (approved 2026-12-22)
+
+**Status:** approved Phase 5 gate decisions for M12 issue #932. They settle the
+Phase 5 review points from decision 15 and the decision-record open items, and
+are implemented by P5.1 (#931), P5.2 (#933), P5.3 (#936) and P5.4 (#935). They
+do not approve external supplier booking, external calendar synchronization,
+an advanced optimization or solver, notification delivery or the full Phase 7
+operations UI.
+
+### Phase 5 boundary
+
+Phase 5 adds organization resource types and resources, availability rules and
+computation, reservation sets with hold/confirm/move/cancel/fulfill/no-show and
+expiry, transactional conflict detection, the `reservation.request` rule action,
+a minimal resource calendar UI and the Phase 5 exit proof. All Phase 5 state is
+in `operations.db` (migration 12, `operations_resources_and_reservations`).
+Reservation events feed the Phase 3 rule pipeline. They never grant permission
+or start work by themselves. Reservation move or update rule actions are
+deferred; only the `reservation.request` hold action is in Phase 5.
+
+### 1. Resource types, capacity shapes and resources
+
+- **Three base capacity shapes.** `calendar_time` covers people, rooms,
+equipment and vehicles; `quantity` covers inventory; `external_slot` covers an
+external provider's slots. External slot availability is entered manually in
+Phase 5; imported availability remains a later integration. There is no
+separate reservation system per industry and no hardcoded business hours,
+holidays or industry logic.
+- **Configurable organization resource types.** Each organization owns resource
+types with an opaque `rty_` id, a secret-free unique key, name, description,
+capacity shape, maximum capacity (1 to 1,000,000), default capacity,
+default same-operation overlap flag, default setup and teardown buffers (0 to
+86,400 seconds each) and default minimum gap (0 to 604,800 seconds). Resource
+types are created, read, updated and deleted under `/api/operations/resource-types`.
+A type in use by a resource cannot be deleted; disabling resources or changing
+configuration is used instead. Resource type changes are audited.
+- **Resources.** Each organization resource has an opaque `res_` id, a resource
+type reference, name, optional description and location code, status
+(`active` or `disabled`), optional reference to an organization user, team,
+agent, equipment item, room, vehicle, inventory item or external provider,
+optional IANA time zone (default: the organization default time zone), optional
+P4.1 calendar reference, optional recurring weekly windows, explicit
+unavailable exceptions, capacity, setup and teardown buffers, and minimum gap.
+Resources inherit type defaults for capacity, same-operation overlap, buffers
+and minimum gap; capacity and buffers/gap can be overridden per resource within
+the type bounds. A resource does not have to be created for a small
+organization. A resource reference never grants permission.
+- **Availability rules.** Base opening windows come from the referenced P4.1
+calendar (with its IANA zone, weekly windows, date overrides, dated exceptions
+and closures), from recurring weekly windows in the resource's IANA zone, or
+from both intersected when both are configured. A resource with neither
+configured is open at all times except for explicit exceptions. Explicit
+resource exceptions are bounded UTC intervals with a bounded reason code
+(`vacation`, `maintenance`, `closure` or `unavailable`); they subtract from open
+windows. No derived availability is stored as a source of truth; reads
+recompute it from current rules and reservations.
+- **Routes and permissions.** `GET /api/operations/resources`,
+`GET /api/operations/resources/{resourceId}` and the matching resource-type
+reads require `operations.read`. Create, update and delete for resources and
+resource types require the existing human-only
+`operations.resources.manage` permission (Manager, Administrator, Owner),
+`Idempotency-Key`, optional `If-Match` with `ETag`, Problem Details and
+organization scope. Cross-organization ids return 404. No agent or service
+identity writes resources or resource types. Creating, updating or deleting a
+resource or resource type writes the mandatory `resource.changed` audit event
+with safe metadata. A resource with reservation history cannot be deleted;
+set it to `disabled` instead.
+
+### 2. Capacity and conflict rules
+
+- **Capacity units.** Capacity is the number of concurrent units or seats for
+`calendar_time` and `external_slot` resources (normally 1; greater than 1
+models bounded overlap or shared seats), or on-hand quantity for `quantity`
+resources (it is not an accounting ledger). Every reservation consumes a
+quantity and must fit the remaining capacity over its interval.
+- **Blocking states.** Only `held` reservations whose hold expiry is after the
+evaluation instant and `confirmed` reservations block capacity or availability.
+`cancelled`, `fulfilled`, `no_show` and `expired` reservations do not block.
+- **Same-operation flag.** The resource type `allowSameOperationOverlap` flag is
+stored as policy metadata and copied to its resources. In Phase 5 it records the
+policy and does not relax conflict acceptance: every blocking reservation
+counts toward resource capacity, and every reservation must fit calendar and
+availability limits. The flag cannot bypass calendar limits or the resource
+capacity.
+- **Buffers and minimum gap.** A reservation stores a snapshot of the resource's
+setup buffer, teardown buffer and minimum gap at creation or move time. Its
+blocked interval is `[startAt - setupBuffer, endAt + teardownBuffer)`. A new or
+moved interval must fit in open availability including its blocked interval,
+and existing blocking reservations also reserve their minimum gap around their
+blocked interval. Changing resource rules affects new or moved reservations;
+existing reservations keep their snapshots.
+- **Fixed-slot decision.** No fixed-slot unique key is added in Phase 5. There is
+no measurement that requires it, so the open item from the Phase 0 decision
+record is resolved by measurement: interval safety uses an immediate SQLite
+transaction plus an index-backed conflict query with indexes on
+`(organization_id, resource_id, status, start_at, end_at)` and the blocked
+interval, not SQLite exclusion constraints. A fixed-slot uniqueness
+optimization remains possible only in a later measured change.
+- **Conflict detection.** On create or move, `OperationsStore` opens a
+`BEGIN IMMEDIATE` transaction, expires due holds for the organization in that
+transaction, checks the linked organization ids, checks calendar/availability
+coverage and exceptions, runs the conflict query for the same resource and
+quantity over the blocked interval (excluding the current set on a move,
+including candidate and stored minimum gaps), and writes nothing on conflict.
+Capacity sums include every overlapping blocking reservation, regardless of
+operation. A conflict throws a typed conflict result with the failing resource
+id and competing reservation ids.
+
+### 3. Reservations, sets and commands
+
+- **Reservation sets and items.** A reservation set has an opaque `rset_` id,
+organization, status, version, optional operation, commitment and work-item
+links, optional hold expiry and timestamps. Each item has an opaque `rsv_` id,
+reservation set id, resource id, quantity, UTC start and end, blocked interval,
+status, version, buffer/gap snapshots and timestamps. Multi-resource sets contain
+1 to 16 distinct resources; all items are checked and inserted in one
+transaction, so either every item is reserved or none is. A conflict names the
+failing resource and the competing `rsv_` ids. Commands address the set id;
+competing conflict ids are item ids.
+- **Commands and states.** `POST /api/operations/reservations` creates a held
+set with `holdMinutes` default 15 (range 1 to 10,080) and `holdExpiresAt`.
+`POST /api/operations/reservations/{reservationSetId}/confirm` moves `held` to
+`confirmed` and clears the hold expiry. `/move` applies a new UTC start and end
+to a held or confirmed set in one immediate transaction; it excludes the
+current set from the conflict check, so the move releases the old interval and
+claims the new interval atomically. `/cancel` moves `held` or `confirmed` to
+`cancelled`. `/fulfill` moves `confirmed` to `fulfilled`.
+`/mark-no-show` moves `confirmed` to `no_show`. Other transitions return a
+state conflict and write nothing. Every command checks
+`operations.reservations.write`, organization scope, expected version via
+`If-Match` (ETag `"<reservationSetId>-v<version>"`), and a required
+`Idempotency-Key`. Replaying the same key and body returns the stored response;
+the same key with a different body returns 409 `operations.idempotency-conflict`.
+- **Hold expiry.** A held reservation whose `holdExpiresAt` is at or before the
+evaluation instant stops blocking availability and conflicts. Expiry runs
+lazily when an organization reservation read, command or conflict check runs
+and on each Phase 3 timer tick before commitment risk and time triggers. Expiry
+moves `held` to `expired`, increments the version, and writes a
+`reservation.changed` event and timeline entry in the same transaction. The
+reservation shows status `expired`; it does not write a host audit event.
+- **Links.** Optional operation, commitment and work-item ids are verified
+within the caller's organization; missing or cross-organization ids return
+404. A reservation never grants permission and never starts work by itself.
+
+### 4. Reservation-request rule action
+
+- Add one action, `reservation.request`, to the closed Phase 3 rule catalogue
+(version unchanged). Target keys are `resourceId` (required) and optional
+`operationId`, `commitmentId` and `workItemId`. Field keys are `startAt` and
+`endAt` (required UTC timestamps), optional `quantity` (default 1) and optional
+`holdMinutes` (default 15). Literal and mapped values are validated by the rule
+validator, including approved paths and payload keys.
+- The action creates one hold through the same in-transaction store path and
+conflict check as a human command, using the designated automation identity's
+`operations.reservations.write` permission. Permission pre-check runs before any
+action side effect, and a conflict fails the rule run batch atomically with no
+partial reservation. The action never bypasses conflict rules, expected
+versions, organization scope or permissions. It cannot confirm or move a
+reservation; update and move actions are deferred.
+- Reservation business events may trigger Phase 3 rules. Events do not grant
+permissions; a linked rule automation identity performs any action under its
+own permissions. Notification delivery and external side effects remain out of
+Phase 5.
+
+### 5. Phase 5 permissions and role placement
+
+Add only `operations.reservations.write` in Phase 5 to the central RBAC policy,
+permission catalog and default-deny route map. Credential scopes remain a
+separate narrowing gate and no existing scope family grants it.
+
+| Permission | Meaning | Built-in roles | Scope and constraints |
+| --- | --- | --- | --- |
+| `operations.reservations.write` | Create holds and run confirm, move, cancel, fulfill and mark-no-show commands. | Manager, Administrator, Owner | Organization scope. Not granted to Viewer or Contributor. Credential-scoped service tokens do not gain it; the reservation-request rule action runs as the designated service identity with its role permission in the rule runner. |
+| `operations.resources.manage` | Existing Phase 4 permission; also manages resources and resource types (and calendars/closures/time zone as before). | Manager, Administrator, Owner | Organization scope, human-only. Not granted to Viewer or Contributor, agents or service tokens. |
+
+Resource, resource-type, availability and reservation reads use
+`operations.read`. Resource and resource-type writes use
+`operations.resources.manage` with `humanOnly: true`; reservation HTTP commands
+require an active principal with `operations.reservations.write`. Route entries
+for `/api/operations/resource-types`, `/api/operations/resources`,
+`/api/operations/resources/{resourceId}/availability`,
+`/api/operations/resources/{resourceId}/alternatives` and
+`/api/operations/reservations` are in the default-deny map. Cross-organization
+ids return 404.
+
+### 6. Phase 5 audit and event contract
+
+Phase 5 uses the existing `storyforge.audit/v1` `operations` category, hash
+chain, preflight and rollback behavior. Mandatory audit events fail closed when
+audit is unavailable; safe metadata rejects unknown keys and free text. No
+personal fields, free-text notes, secrets or artifact content are recorded.
+
+| Event | Requirement | Safe metadata |
+| --- | --- | --- |
+| `reservation.created` | Mandatory when a reservation set is created. | `reservationSetId`, `status`, `resourceCount`; optional `operationId`, `commitmentId`, `workItemId`, `version`. |
+| `reservation.changed` | Mandatory when a held reservation is confirmed or moved, or a confirmed reservation is fulfilled or marked no-show. | `reservationSetId`, `priorStatus`, `newStatus`; optional `changeType`, `version`, `operationId`, `commitmentId`, `workItemId`. |
+| `reservation.cancelled` | Mandatory when a reservation set is cancelled. | `reservationSetId`, `priorStatus`, `status`; optional `reasonCode`, `version`, `operationId`, `commitmentId`, `workItemId`. |
+| `resource.changed` | Mandatory when a resource or resource type is created, updated or deleted. | `resourceId` or `resourceTypeId` and `changeType` (`created`, `updated` or `deleted`); optional `resourceTypeId`, `capacityShape`, `changedFields`, `version`. Target type is `resource` or `resource_type`. |
+| `calendar.changed` | Existing Phase 4 event; unchanged. | `calendarId`, `changeType`; optional `timeZone`, `changedFields`. |
+
+Business events written in the same store transaction as mutation, timeline and
+outbox-free event log are `reservation.created`, `reservation.changed` and
+`reservation.cancelled`. They use safe payload keys `reservationSetId`,
+`reservationIds` (up to 16), `resourceIds` (up to 16), `status`, `priorStatus`,
+`changeType`, `version`, optional `quantity`, optional single-item `startAt`,
+`endAt`, `holdExpiresAt`, and optional `operationId`, `commitmentId`,
+`workItemId`. Subject type is `reservation` and subject id is the set id. Hold
+expiry writes `reservation.changed` with `changeType: "expired"` and no audit
+event. `resource.changed` and `calendar.changed` are audit names, not business
+events. Rules can read declared reservation paths `reservation.id`,
+`reservation.setId`, `reservation.resourceId`, `reservation.status`,
+`reservation.operationId`, `reservation.commitmentId`,
+`reservation.workItemId`, `reservation.quantity`, `reservation.startAt`,
+`reservation.endAt` and `reservation.holdExpiresAt`, plus approved
+`event.payload.*` keys for the reservation payload keys above. Unknown paths
+and free text remain rejected.
+
+### 7. Availability, conflict, alternatives and UI contracts
+
+- **Availability.** `GET /api/operations/resources/{resourceId}/availability?from=&to=&asOf=`
+  requires UTC `from` and `to` with `to > from` and a range no longer than
+  93 days; `asOf` defaults to current UTC. It returns `resourceId`,
+  `resourceTypeId`, `capacityShape`, `timeZone`, `from`, `to`, `asOf`,
+  `capacity`, `windows` (`startAt`, `endAt`, `remainingCapacity`), `conflicts`
+  (`reservationId`, `reservationSetId`, `resourceId`, `status`, `quantity`,
+  `startAt`, `endAt`, `blockedStartAt`, `blockedEndAt`, `holdExpiresAt`) and
+  `exceptions` (`startsAt`, `endsAt`, `reasonCode`). Windows are computed from
+  current calendar/recurring rules, exceptions, buffers, minimum gap and
+  blocking reservations at `asOf`; no derived availability is stored. The read
+  exposes no personal fields or free text and uses `operations.read`.
+- **Conflict response.** Create and move return `409` `application/problem+json`
+  with `code: "operations.reservation-conflict"`, `failingResourceId` and
+  `competingReservationIds` (item `rsv_` ids), plus the standard Problem Details
+  fields. No partial reservation is written. The response stays small; it does
+  not include alternatives.
+- **Alternatives.** The separate read
+  `GET /api/operations/resources/{resourceId}/alternatives?from=&to=&quantity=&limit=&asOf=`
+  accepts the requested interval, quantity, limit (default 5, maximum 20) and
+  `asOf`, searches availability over up to 7 days from `from`, and returns
+  `resourceId`, `from`, `to`, `asOf`, `quantity` and `alternatives`
+  (`resourceId`, `startAt`, `endAt`, `quantity`, `remainingCapacity`). It
+  excludes the exact requested interval, respects allowed roles and
+  organization scope, and exposes no personal fields or free text.
+- **Minimal resource calendar UI.** `/operations/resources` shows resources,
+  resource types, calendars, availability and reservations over a range with
+  `asOf` where useful. It applies only commands allowed by returned session
+  permissions and hides controls the caller cannot use; the API remains
+  authoritative. A conflict shows the problem code, competing reservation ids
+  and failing resource, with alternatives shown separately from the conflict
+  response. Linked operation and work-item ids navigate to their existing
+  operation/work-item pages. The page does not show personal fields or hidden
+  free text. It is not the full Phase 7 UI.
+
+### 8. Gate resolution and issue alignment
+
+- Resolved here: resource shapes and configurable types, capacity and conflict
+  rules, fixed-slot decision by measurement, reservation commands/states,
+  expiry, idempotency and atomic multi-resource sets, `reservation.request`
+  scope and automation identity checks, Phase 5 permissions and role placement,
+  audit names and safe metadata, business event names and payloads, availability
+  and alternatives contracts, conflict response, minimal UI scope and the
+  Phase 5 out-of-scope boundary. No Phase 5 blocker remains.
+- Still out of Phase 5: external supplier booking, external calendar
+  synchronization, advanced optimization or solver, notification delivery,
+  reservation move/update rule actions and the full Phase 7 operations UI.
+  Fixed-slot uniqueness remains a possible later measured optimization, not a
+  Phase 5 requirement. Phase 6 inbound integrations, organization-scoped
+  connection details and notification delivery remain later work.
+- Alignment with build slices: P5.0 (#932) records these decisions only. P5.1
+  (#931) implements migration 12 resource types, resources, availability rules,
+  permissions and `resource.changed` audit. P5.2 (#933) implements availability
+  computation, alternatives, conflict detection and indexes. P5.3 (#936)
+  implements reservation sets, commands, expiry, events/timeline/audit,
+  `operations.reservations.write` and the `reservation.request` rule action.
+  P5.4 (#935) implements the minimal `/operations/resources` UI and the Phase 5
+  exit proof. Phase 5 is complete after these slices.

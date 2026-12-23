@@ -154,7 +154,8 @@ public static partial class OperationsAuditContract
                 continue;
             }
 
-            if (string.Equals(pair.Key, "atRiskLeadSeconds", StringComparison.Ordinal))
+            if (string.Equals(pair.Key, "atRiskLeadSeconds", StringComparison.Ordinal)
+                || string.Equals(pair.Key, "resourceCount", StringComparison.Ordinal))
             {
                 normalized[pair.Key] = ValidateNonNegativeInt(pair.Key, pair.Value);
                 continue;
@@ -274,6 +275,62 @@ public static partial class OperationsAuditContract
         {
             throw new OperationsAuditValidationException(
                 "calendar.changed changeType must be created, updated or deleted.");
+        }
+
+        if (string.Equals(
+                eventType,
+                OperationsAuditEvents.ResourceChanged,
+                StringComparison.Ordinal))
+        {
+            if (metadata.TryGetValue("changeType", out var resourceChange)
+                && resourceChange is string resourceChangeText
+                && resourceChangeText is not ("created" or "updated" or "deleted"))
+            {
+                throw new OperationsAuditValidationException(
+                    "resource.changed changeType must be created, updated or deleted.");
+            }
+
+            if (!metadata.ContainsKey("resourceId")
+                && !metadata.ContainsKey("resourceTypeId"))
+            {
+                throw new OperationsAuditValidationException(
+                    "resource.changed requires resourceId or resourceTypeId.");
+            }
+        }
+
+        if (string.Equals(
+                eventType,
+                OperationsAuditEvents.ReservationCreated,
+                StringComparison.Ordinal)
+            || string.Equals(
+                eventType,
+                OperationsAuditEvents.ReservationChanged,
+                StringComparison.Ordinal)
+            || string.Equals(
+                eventType,
+                OperationsAuditEvents.ReservationCancelled,
+                StringComparison.Ordinal))
+        {
+            foreach (var key in new[] { "status", "priorStatus", "newStatus" })
+            {
+                if (metadata.TryGetValue(key, out var statusValue)
+                    && statusValue is string status
+                    && status is not ("held" or "confirmed" or "cancelled" or "fulfilled"
+                        or "no_show" or "expired"))
+                {
+                    throw new OperationsAuditValidationException(
+                        $"{key} must be a reservation status.");
+                }
+            }
+
+            if (metadata.TryGetValue("changeType", out var reservationChange)
+                && reservationChange is string reservationChangeText
+                && reservationChangeText is not ("confirmed" or "moved" or "fulfilled" or "no_show"
+                    or "expired"))
+            {
+                throw new OperationsAuditValidationException(
+                    "reservation.changed changeType is not approved.");
+            }
         }
 
         if (string.Equals(

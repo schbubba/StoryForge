@@ -230,7 +230,7 @@ public sealed class OperationsPhase1Tests
         using var root = new TempDirectory();
         var path = Path.Combine(root.Path, "operations.db");
         var store = new OperationsStore(path);
-        Assert.Equal(11, store.SchemaVersion);
+        Assert.Equal(12, store.SchemaVersion);
         ImportSample(store, "org_a");
         var operation = store.CreateOperation(
             "org_a", "engagement", null, "Upgrade engagement", null, null, null, null,
@@ -291,16 +291,20 @@ public sealed class OperationsPhase1Tests
                 ALTER TABLE commitments DROP COLUMN deadline_anchor_at;
                 DROP TABLE IF EXISTS commitment_breaches;
                 DROP TABLE IF EXISTS commitment_risk_policies;
+                DROP TABLE IF EXISTS reservations;
+                DROP TABLE IF EXISTS reservation_sets;
+                DROP TABLE IF EXISTS resources;
+                DROP TABLE IF EXISTS resource_types;
                 DROP TABLE IF EXISTS calendars;
                 DROP TABLE IF EXISTS organization_time_zones;
-                DELETE FROM schema_migrations WHERE version >= 4 AND version <= 11;
+                DELETE FROM schema_migrations WHERE version >= 4 AND version <= 12;
                 """;
             downgrade.ExecuteNonQuery();
         }
 
         var upgraded = new OperationsStore(path);
-        Assert.Equal(11, upgraded.SchemaVersion);
-        Assert.Equal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], upgraded.AppliedMigrations().Select(item => item.Version));
+        Assert.Equal(12, upgraded.SchemaVersion);
+        Assert.Equal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], upgraded.AppliedMigrations().Select(item => item.Version));
         Assert.NotNull(upgraded.GetOperation("org_a", operation.OperationId));
         Assert.Single(upgraded.ListWorkItems("org_a"));
         Assert.Single(upgraded.ListOperationTypes("org_a", "published"));

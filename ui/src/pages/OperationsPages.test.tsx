@@ -20,6 +20,7 @@ import { DecisionsPage } from './DecisionsPage';
 import { DefinitionsPage } from './DefinitionsPage';
 import { OperationDetailPage } from './OperationDetailPage';
 import { OperationsCalendarsPage } from './OperationsCalendarsPage';
+import { OperationsResourcesPage } from './OperationsResourcesPage';
 import { OperationsTodayPage } from './OperationsTodayPage';
 import { QueueDetailPage } from './QueueDetailPage';
 import { QueuesPage } from './QueuesPage';
@@ -1643,5 +1644,371 @@ describe('Operations pages', () => {
     expect(calendarPosts[0].timeZone).toBe('UTC');
     expect(calendarPosts[0].weeklyWindows).toHaveLength(5);
     expect(calendarPosts[0].closures).toEqual([]);
+  });
+
+  describe('Operations resources page', () => {
+    const resourceManagerIdentity = {
+      ...adminIdentity,
+      permissions: [
+        ...adminIdentity.permissions,
+        'operations.resources.manage',
+        'operations.reservations.write',
+      ],
+    };
+    const calendarFixture = {
+      calendarId: 'cal_room',
+      organizationId: 'org_1',
+      name: 'Room hours',
+      description: null,
+      timeZone: 'UTC',
+      weeklyWindows: [{ dayOfWeek: 'mon', start: '09:00', end: '17:00' }],
+      dateOverrides: [],
+      datedExceptions: [],
+      closures: [],
+      version: 1,
+      createdAt: '2026-12-22T09:00:00Z',
+      updatedAt: '2026-12-22T09:00:00Z',
+    };
+    const resourceTypeFixture = {
+      resourceTypeId: 'rty_room',
+      organizationId: 'org_1',
+      key: 'room',
+      name: 'Room',
+      description: null,
+      capacityShape: 'calendar_time',
+      maxCapacity: 2,
+      defaultCapacity: 1,
+      allowSameOperationOverlap: false,
+      defaultSetupBufferSeconds: 0,
+      defaultTeardownBufferSeconds: 0,
+      defaultMinGapSeconds: 0,
+      version: 1,
+      createdAt: '2026-12-22T09:00:00Z',
+      updatedAt: '2026-12-22T09:00:00Z',
+    };
+    const resourceFixture = {
+      resourceId: 'res_room',
+      organizationId: 'org_1',
+      resourceTypeId: 'rty_room',
+      resourceTypeKey: 'room',
+      name: 'Room B',
+      description: null,
+      status: 'active',
+      capacityShape: 'calendar_time',
+      timeZone: 'UTC',
+      calendarId: 'cal_room',
+      referenceType: null,
+      referenceId: null,
+      capacity: 1,
+      location: 'Floor 2',
+      weeklyWindows: [],
+      exceptions: [],
+      setupBufferSeconds: 0,
+      teardownBufferSeconds: 0,
+      minGapSeconds: 0,
+      allowSameOperationOverlap: false,
+      version: 1,
+      createdAt: '2026-12-22T09:00:00Z',
+      updatedAt: '2026-12-22T09:00:00Z',
+    };
+    const availabilityFixture = {
+      resourceId: 'res_room',
+      resourceTypeId: 'rty_room',
+      capacityShape: 'calendar_time',
+      timeZone: 'UTC',
+      from: '2026-12-22T09:00:00Z',
+      to: '2026-12-22T10:00:00Z',
+      asOf: '2026-12-22T08:00:00Z',
+      capacity: 1,
+      windows: [
+        {
+          startAt: '2026-12-22T09:00:00Z',
+          endAt: '2026-12-22T10:00:00Z',
+          remainingCapacity: 1,
+        },
+      ],
+      conflicts: [],
+      exceptions: [],
+    };
+    const reservationFixture = {
+      reservationSetId: 'rsv_set_1',
+      organizationId: 'org_1',
+      status: 'held',
+      version: 1,
+      operationId: 'op_1',
+      commitmentId: null,
+      workItemId: 'wi_1',
+      holdExpiresAt: '2026-12-22T08:15:00Z',
+      createdAt: '2026-12-22T08:00:00Z',
+      updatedAt: '2026-12-22T08:00:00Z',
+      cancelledAt: null,
+      fulfilledAt: null,
+      noShowAt: null,
+      items: [
+        {
+          reservationId: 'rsv_1',
+          organizationId: 'org_1',
+          reservationSetId: 'rsv_set_1',
+          resourceId: 'res_room',
+          resourceTypeId: 'rty_room',
+          operationId: 'op_1',
+          commitmentId: null,
+          workItemId: 'wi_1',
+          quantity: 1,
+          startAt: '2026-12-22T09:00:00Z',
+          endAt: '2026-12-22T10:00:00Z',
+          blockedStartAt: '2026-12-22T09:00:00Z',
+          blockedEndAt: '2026-12-22T10:00:00Z',
+          status: 'held',
+          version: 1,
+          holdExpiresAt: '2026-12-22T08:15:00Z',
+          setupBufferSeconds: 0,
+          teardownBufferSeconds: 0,
+          minGapSeconds: 0,
+          createdAt: '2026-12-22T08:00:00Z',
+          updatedAt: '2026-12-22T08:00:00Z',
+        },
+      ],
+    };
+
+    it('shows resources, availability, reservations and operation or work item links', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((input: RequestInfo | URL) => {
+          const url = String(input);
+          if (url === '/api/auth/me') {
+            return Promise.resolve(reply(resourceManagerIdentity));
+          }
+          if (url === '/api/operations/resource-types') {
+            return Promise.resolve(reply({ items: [resourceTypeFixture] }));
+          }
+          if ((url === '/api/operations/resources' || url.startsWith('/api/operations/resources?'))) {
+            return Promise.resolve(reply({ items: [resourceFixture] }));
+          }
+          if (url.startsWith('/api/operations/resources/res_room/availability')) {
+            return Promise.resolve(reply(availabilityFixture));
+          }
+          if (url === '/api/operations/calendars') {
+            return Promise.resolve(reply({ items: [calendarFixture] }));
+          }
+          if (url.startsWith('/api/operations/reservations?')) {
+            return Promise.resolve(reply({ items: [reservationFixture] }));
+          }
+          return Promise.resolve(reply({ error: 'not found' }, 404));
+        }),
+      );
+
+      render(
+        <MemoryRouter>
+          <OperationsResourcesPage />
+        </MemoryRouter>,
+      );
+
+      expect(
+        await screen.findByRole('heading', { name: 'Resources & reservations' }),
+      ).toBeInTheDocument();
+      expect(await screen.findByText('Room B')).toBeInTheDocument();
+      expect(await screen.findByText(/remaining capacity 1/)).toBeInTheDocument();
+      expect(screen.getByText(/rsv_set_1/)).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'Operation op_1' })).toHaveAttribute(
+        'href',
+        '/operations/op_1',
+      );
+      expect(
+        screen.getByRole('link', { name: 'Work item wi_1' }),
+      ).toHaveAttribute('href', '/operations/work-items/wi_1');
+    });
+
+    it('hides management and reservation controls without permissions', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((input: RequestInfo | URL) => {
+          const url = String(input);
+          if (url === '/api/auth/me') {
+            return Promise.resolve(
+              reply({ ...adminIdentity, scopes: ['read'], permissions: ['operations.read'] }),
+            );
+          }
+          if (url === '/api/operations/resource-types') {
+            return Promise.resolve(reply({ items: [] }));
+          }
+          if (url.startsWith('/api/operations/resources')) {
+            return Promise.resolve(reply({ items: [] }));
+          }
+          if (url === '/api/operations/calendars') {
+            return Promise.resolve(reply({ items: [] }));
+          }
+          if (url.startsWith('/api/operations/reservations?')) {
+            return Promise.resolve(reply({ items: [] }));
+          }
+          return Promise.resolve(reply({ error: 'not found' }, 404));
+        }),
+      );
+
+      render(
+        <MemoryRouter>
+          <OperationsResourcesPage />
+        </MemoryRouter>,
+      );
+
+      expect(await screen.findByText('No resources yet.')).toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: 'Create resource type' }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('button', { name: 'Hold reservation' }),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByText(/operations.reservations.write permission/),
+      ).toBeInTheDocument();
+    });
+
+    it('shows conflict details and separate alternative slots', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+          const url = String(input);
+          if (url === '/api/auth/me') {
+            return Promise.resolve(reply(resourceManagerIdentity));
+          }
+          if (url === '/api/operations/resource-types') {
+            return Promise.resolve(reply({ items: [resourceTypeFixture] }));
+          }
+          if ((url === '/api/operations/resources' || url.startsWith('/api/operations/resources?'))) {
+            return Promise.resolve(reply({ items: [resourceFixture] }));
+          }
+          if (url.startsWith('/api/operations/resources/res_room/availability')) {
+            return Promise.resolve(
+              reply({ ...availabilityFixture, windows: [] }),
+            );
+          }
+          if (url.startsWith('/api/operations/resources/res_room/alternatives')) {
+            return Promise.resolve(
+              reply({
+                resourceId: 'res_room',
+                from: '2026-12-22T09:00:00Z',
+                to: '2026-12-22T10:00:00Z',
+                asOf: '2026-12-22T08:00:00Z',
+                quantity: 1,
+                alternatives: [
+                  {
+                    resourceId: 'res_room',
+                    startAt: '2026-12-22T10:00:00Z',
+                    endAt: '2026-12-22T11:00:00Z',
+                    quantity: 1,
+                    remainingCapacity: 1,
+                  },
+                ],
+              }),
+            );
+          }
+          if (url === '/api/operations/calendars') {
+            return Promise.resolve(reply({ items: [calendarFixture] }));
+          }
+          if (url.startsWith('/api/operations/reservations?')) {
+            return Promise.resolve(reply({ items: [] }));
+          }
+          if (url === '/api/operations/reservations' && init?.method === 'POST') {
+            return Promise.resolve(
+              reply(
+                {
+                  type: 'https://storyforge.local/problems/operations-reservation-conflict',
+                  title: 'Conflict',
+                  status: 409,
+                  code: 'operations.reservation-conflict',
+                  detail: 'Room B is already reserved.',
+                  failingResourceId: 'res_room',
+                  competingReservationIds: ['rsv_competing'],
+                },
+                409,
+              ),
+            );
+          }
+          return Promise.resolve(reply({ error: 'not found' }, 404));
+        }),
+      );
+
+      render(
+        <MemoryRouter>
+          <OperationsResourcesPage />
+        </MemoryRouter>,
+      );
+
+      expect(await screen.findByText('Room B')).toBeInTheDocument();
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Hold reservation' }),
+      );
+      expect(
+        await screen.findByRole('heading', { name: 'Reservation conflict' }),
+      ).toBeInTheDocument();
+      expect(screen.getByText('operations.reservation-conflict')).toBeInTheDocument();
+      expect(screen.getByText(/rsv_competing/)).toBeInTheDocument();
+      expect(screen.getByText(/Failing resource:/)).toHaveTextContent('res_room');
+      expect(
+        await screen.findByRole('heading', { name: 'Alternative slots' }),
+      ).toBeInTheDocument();
+      expect(await screen.findByText(/remaining capacity 1/)).toBeInTheDocument();
+    });
+
+    it('holds a reservation and refreshes the reservation list', async () => {
+      const reservations: Array<Record<string, unknown>> = [];
+      const created = {
+        ...reservationFixture,
+        reservationSetId: 'rsv_set_created',
+        operationId: null,
+        workItemId: null,
+        items: [
+          {
+            ...reservationFixture.items[0],
+            reservationId: 'rsv_created',
+            reservationSetId: 'rsv_set_created',
+            operationId: null,
+            workItemId: null,
+          },
+        ],
+      };
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+          const url = String(input);
+          if (url === '/api/auth/me') {
+            return Promise.resolve(reply(resourceManagerIdentity));
+          }
+          if (url === '/api/operations/resource-types') {
+            return Promise.resolve(reply({ items: [resourceTypeFixture] }));
+          }
+          if ((url === '/api/operations/resources' || url.startsWith('/api/operations/resources?'))) {
+            return Promise.resolve(reply({ items: [resourceFixture] }));
+          }
+          if (url.startsWith('/api/operations/resources/res_room/availability')) {
+            return Promise.resolve(reply(availabilityFixture));
+          }
+          if (url === '/api/operations/calendars') {
+            return Promise.resolve(reply({ items: [calendarFixture] }));
+          }
+          if (url === '/api/operations/reservations' && init?.method === 'POST') {
+            reservations.push(created);
+            return Promise.resolve(reply(created, 201, { ETag: '"rsv_set_created-v1"' }));
+          }
+          if (url.startsWith('/api/operations/reservations?')) {
+            return Promise.resolve(reply({ items: reservations }));
+          }
+          return Promise.resolve(reply({ error: 'not found' }, 404));
+        }),
+      );
+
+      render(
+        <MemoryRouter>
+          <OperationsResourcesPage />
+        </MemoryRouter>,
+      );
+
+      expect(await screen.findByText('Room B')).toBeInTheDocument();
+      await userEvent.click(
+        screen.getByRole('button', { name: 'Hold reservation' }),
+      );
+      expect(await screen.findByText('Reservation held.')).toBeInTheDocument();
+      expect(await screen.findByText(/rsv_set_created/)).toBeInTheDocument();
+    });
   });
 });

@@ -33,6 +33,7 @@ public sealed class OperationsFoundationTests
         "operations.rules.read",
         "operations.rules.manage",
         "operations.resources.manage",
+        "operations.reservations.write",
     ];
 
     [Fact]
@@ -93,7 +94,7 @@ public sealed class OperationsFoundationTests
         reopened.Initialize();
 
         var migrations = reopened.AppliedMigrations();
-        Assert.Equal(11, migrations.Count);
+        Assert.Equal(12, migrations.Count);
         Assert.Equal(1, migrations[0].Version);
         Assert.Equal("operations_foundation", migrations[0].Name);
         Assert.Equal(2, migrations[1].Version);
@@ -116,12 +117,14 @@ public sealed class OperationsFoundationTests
         Assert.Equal("operations_time_triggers", migrations[9].Name);
         Assert.Equal(11, migrations[10].Version);
         Assert.Equal("operations_calendars_and_risk", migrations[10].Name);
+        Assert.Equal(12, migrations[11].Version);
+        Assert.Equal("operations_resources_and_reservations", migrations[11].Name);
         using (var connection = new SqliteConnection($"Data Source={database}"))
         {
             connection.Open();
             using var command = connection.CreateCommand();
             command.CommandText = "SELECT COUNT(*) FROM schema_migrations;";
-            Assert.Equal(11L, (long)command.ExecuteScalar()!);
+            Assert.Equal(12L, (long)command.ExecuteScalar()!);
         }
 
         Assert.True(reopened.TryGetIdempotency("org_a", "key-1", out var record));
@@ -188,7 +191,6 @@ public sealed class OperationsFoundationTests
 
         foreach (var deferred in new[]
                  {
-                     "operations.reservations.write",
                      "operations.integrations.manage",
                  })
         {
@@ -210,6 +212,7 @@ public sealed class OperationsFoundationTests
                      RbacPermissions.OperationsRulesRead,
                      RbacPermissions.OperationsRulesManage,
                      RbacPermissions.OperationsResourcesManage,
+                     RbacPermissions.OperationsReservationsWrite,
                  })
         {
             Assert.Contains(organizationScoped, RbacPermissions.OrganizationScoped);
@@ -240,6 +243,8 @@ public sealed class OperationsFoundationTests
             Assert.Contains(RbacPermissions.OperationsWorkAssign, permissions);
             Assert.Contains(RbacPermissions.OperationsDecisionReview, permissions);
             Assert.Contains(RbacPermissions.OperationsDefinitionsRead, permissions);
+            Assert.Contains(RbacPermissions.OperationsResourcesManage, permissions);
+            Assert.Contains(RbacPermissions.OperationsReservationsWrite, permissions);
         }
 
         foreach (var role in new[] { RbacRoles.Owner, RbacRoles.Administrator })
@@ -266,6 +271,8 @@ public sealed class OperationsFoundationTests
                      RbacPermissions.OperationsDecisionReview,
                      RbacPermissions.OperationsDefinitionsRead,
                      RbacPermissions.OperationsDefinitionsManage,
+                     RbacPermissions.OperationsResourcesManage,
+                     RbacPermissions.OperationsReservationsWrite,
                  })
         {
             Assert.DoesNotContain(denied, contributor);
@@ -281,6 +288,8 @@ public sealed class OperationsFoundationTests
                      RbacPermissions.OperationsDecisionReview,
                      RbacPermissions.OperationsDefinitionsRead,
                      RbacPermissions.OperationsDefinitionsManage,
+                     RbacPermissions.OperationsResourcesManage,
+                     RbacPermissions.OperationsReservationsWrite,
                  })
         {
             Assert.DoesNotContain(denied, viewer);
@@ -347,6 +356,7 @@ public sealed class OperationsFoundationTests
                      RbacPermissions.OperationsRulesRead,
                      RbacPermissions.OperationsRulesManage,
                      RbacPermissions.OperationsResourcesManage,
+                     RbacPermissions.OperationsReservationsWrite,
                  })
         {
             foreach (var scope in new[] { "run", "agent", "approve" })
@@ -395,6 +405,46 @@ public sealed class OperationsFoundationTests
                          RbacPermissions.OperationsResourcesManage, true),
                      ("DELETE", "/api/operations/calendars/{calendarId}",
                          RbacPermissions.OperationsResourcesManage, true),
+                     ("GET", "/api/operations/resource-types",
+                         RbacPermissions.OperationsRead, false),
+                     ("POST", "/api/operations/resource-types",
+                         RbacPermissions.OperationsResourcesManage, true),
+                     ("GET", "/api/operations/resource-types/{resourceTypeId}",
+                         RbacPermissions.OperationsRead, false),
+                     ("PATCH", "/api/operations/resource-types/{resourceTypeId}",
+                         RbacPermissions.OperationsResourcesManage, true),
+                     ("DELETE", "/api/operations/resource-types/{resourceTypeId}",
+                         RbacPermissions.OperationsResourcesManage, true),
+                     ("GET", "/api/operations/resources",
+                         RbacPermissions.OperationsRead, false),
+                     ("POST", "/api/operations/resources",
+                         RbacPermissions.OperationsResourcesManage, true),
+                     ("GET", "/api/operations/resources/{resourceId}",
+                         RbacPermissions.OperationsRead, false),
+                     ("PATCH", "/api/operations/resources/{resourceId}",
+                         RbacPermissions.OperationsResourcesManage, true),
+                     ("DELETE", "/api/operations/resources/{resourceId}",
+                         RbacPermissions.OperationsResourcesManage, true),
+                     ("GET", "/api/operations/resources/{resourceId}/availability",
+                         RbacPermissions.OperationsRead, false),
+                     ("GET", "/api/operations/resources/{resourceId}/alternatives",
+                         RbacPermissions.OperationsRead, false),
+                     ("GET", "/api/operations/reservations",
+                         RbacPermissions.OperationsRead, false),
+                     ("GET", "/api/operations/reservations/{reservationSetId}",
+                         RbacPermissions.OperationsRead, false),
+                     ("POST", "/api/operations/reservations",
+                         RbacPermissions.OperationsReservationsWrite, false),
+                     ("POST", "/api/operations/reservations/{reservationSetId}/confirm",
+                         RbacPermissions.OperationsReservationsWrite, false),
+                     ("POST", "/api/operations/reservations/{reservationSetId}/move",
+                         RbacPermissions.OperationsReservationsWrite, false),
+                     ("POST", "/api/operations/reservations/{reservationSetId}/cancel",
+                         RbacPermissions.OperationsReservationsWrite, false),
+                     ("POST", "/api/operations/reservations/{reservationSetId}/fulfill",
+                         RbacPermissions.OperationsReservationsWrite, false),
+                     ("POST", "/api/operations/reservations/{reservationSetId}/mark-no-show",
+                         RbacPermissions.OperationsReservationsWrite, false),
                      ("GET", "/api/operations/risk-policy",
                          RbacPermissions.OperationsRead, false),
                      ("PUT", "/api/operations/risk-policy",
@@ -667,7 +717,7 @@ public sealed class OperationsFoundationTests
             connection.Open();
             using var command = connection.CreateCommand();
             command.CommandText = "SELECT COUNT(*) FROM schema_migrations;";
-            Assert.Equal(11L, (long)command.ExecuteScalar()!);
+            Assert.Equal(12L, (long)command.ExecuteScalar()!);
         }
 
         var existingData = Path.Combine(root.Path, "existing-host");

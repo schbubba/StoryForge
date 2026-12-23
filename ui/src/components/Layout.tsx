@@ -28,7 +28,7 @@ function organizationDetailBasePath(pathname: string): string | null {
   const operation = /^\/operations\/([^/]+)$/.exec(pathname);
   if (
     operation &&
-    !['work-items', 'queues', 'decisions', 'definitions'].includes(
+    !['work-items', 'queues', 'decisions', 'definitions', 'calendars', 'resources'].includes(
       operation[1],
     )
   ) {
