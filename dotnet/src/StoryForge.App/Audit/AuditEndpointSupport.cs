@@ -307,11 +307,49 @@ internal static class AuditEndpointSupport
         return (Actor(identity), Source(context, identity));
     }
 
+    public static void RecordServiceLifecycle(
+        AuditTrail? audit,
+        bool started,
+        string? mode = null)
+    {
+        if (audit is null)
+        {
+            return;
+        }
+
+        var metadata = JsonSerializer.SerializeToElement(
+            new { mode = string.IsNullOrWhiteSpace(mode) ? "unknown" : mode },
+            AuditContract.Json);
+        audit.RecordBestEffort(new AuditEventSubmission(
+            AuditContract.SchemaVersion,
+            null,
+            started ? "service.started" : "service.stopped",
+            "system",
+            DateTimeOffset.UtcNow,
+            "success",
+            "info",
+            new AuditActorRef("system", AuditService.HostProducer, "host"),
+            null,
+            new AuditTargetRef("service", AuditService.HostProducer),
+            started ? "start" : "stop",
+            null,
+            metadata,
+            new AuditSourceRef(AuditService.HostProducer)));
+    }
+
     private static AuditActorRef Actor(AuthIdentity? identity, string? actorType = null)
     {
         if (identity is null)
         {
             return new AuditActorRef("anonymous", null, "anonymous");
+        }
+
+        if (actorType is null && !string.IsNullOrWhiteSpace(identity.AgentId))
+        {
+            return new AuditActorRef(
+                "agent",
+                Bound(identity.AgentId, 128),
+                Bound(identity.Actor, 128) ?? "agent");
         }
 
         var type = actorType ?? identity.Kind switch

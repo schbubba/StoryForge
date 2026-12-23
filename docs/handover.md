@@ -75,7 +75,7 @@ the other roles and record a backup for each before a handover completes.
 | Python runtime maintainer | Not named in repository; repository owner acts | `src/inference/`, providers, vault, media adapters, MCP gateway, runtime upgrades. |
 | UI maintainer | Not named in repository; repository owner acts | `ui/`, routes, accessibility, generated types and screenshot reports. |
 | Operations maintainer | Not named in repository; repository owner acts | `StoryForge.Operations`, rules/resources/integrations and operations UI. |
-| Security contact / escalation | Repository owner via the private channel in [CONTRIBUTING.md](../CONTRIBUTING.md) | Security reports and coordinated disclosure. Root `SECURITY.md` is owned by issue #972 and not yet published. |
+| Security contact / escalation | Repository owner via [SECURITY.md](../SECURITY.md) and [CONTRIBUTING.md](../CONTRIBUTING.md) | Security reports and coordinated disclosure. GitHub private vulnerability reporting is enabled (verified 2026-12-23); reports use the private advisory form in [SECURITY.md](../SECURITY.md). |
 | Support triage | Repository owner; named maintainers when recorded | Issue labels, severity, response targets and escalation per [support model](support.md). |
 
 Continuity gap: there is currently one recorded owner account and no second
@@ -163,16 +163,18 @@ response targets are in [support model](support.md). Summary:
   backup, and keep secrets out of issues. Restore/recovery steps are in the
   [operator guide](operator-guide.md#backups-and-restore).
 - **Security incident or vulnerability:** do not post details in a public
-  issue. The repository's GitHub private vulnerability reporting is disabled
-  and a root `SECURITY.md` is not yet published (checked 2026-12-23). Until
-  issue #972 publishes the disclosure policy, contact the repository owner
-  privately through GitHub account `schbubba` (the only recorded owner account)
-  as required by [CONTRIBUTING.md](../CONTRIBUTING.md).
-  Use [Network security mode](security-network-mode.md),
+  issue. Follow [SECURITY.md](../SECURITY.md): GitHub private vulnerability
+  reporting is enabled (verified 2026-12-23), so submit reports through the
+  repository's private advisory form. If the form is unavailable, contact the
+  repository owner through GitHub account `schbubba` (the only recorded owner
+  account) without sending technical details, as required by
+  [CONTRIBUTING.md](../CONTRIBUTING.md). Use
+  [Security overview](security-overview.md),
+  [Network security mode](security-network-mode.md),
   [security audit](design/security-audit.md) and
   [deployment topologies](design/deployment-topologies.md#6-threat-model-and-trust-boundaries)
-  for boundaries and residual risk. If private reporting is enabled later,
-  update `SECURITY.md` and this section together.
+  for boundaries and residual risk. If reporting settings change, update
+  `SECURITY.md` and this section together.
 - **Third-party vulnerability reporting:** follow the vendor's coordinated
   disclosure process; do not include provider keys or customer data in a
   report.
@@ -192,7 +194,7 @@ does not contain secret values or account recovery data.
 | Domain and DNS | Public product web address, email or provider callbacks | None recorded in the repository. Product name is StoryForge with "A StrangeWave project" attribution in README only; no domain is configured in code. | Repository owner | If a domain is added, record registrar, DNS provider, renewal date, 2FA recovery and owner outside the repo. The owner must confirm whether any brand/domain assets exist outside the repository. |
 | Inference and media provider accounts (for example OpenAI, Anthropic, Together, Kokoro, Deepgram, ACE-Step, local LM Studio, LocalAI and llama.cpp) | Optional model, speech, image, music and effect calls | No project-owned accounts, keys or billing in the repository. Operators and users configure their own connections; keys are stored in the runtime vault or user connections. | Installation operator / end user | Rotate or revoke keys at the provider; keep credentials out of backups, tickets and the repository. Provider definitions are in `integrations/`; provider terms are the operator's responsibility. |
 | Runtime vault and encryption key | Managed provider and connection credentials on a runtime | Created per runtime installation under the runtime `secrets/` directory; excluded from host backups. | Installation operator | Back up the vault and key separately with strong protection. Losing the key means managed credentials must be re-entered. |
-| GitHub repository security settings | Secret scanning, push protection, Dependabot updates, private vulnerability reporting | Secret scanning, push protection and Dependabot security updates are disabled; private vulnerability reporting is disabled (checked 2026-12-23). | Repository owner | Evaluate enabling these controls. Issue #972 owns the `SECURITY.md` disclosure policy; this handover does not change repository settings. |
+| GitHub repository security settings | Secret scanning, push protection, Dependabot updates, private vulnerability reporting | Secret scanning, push protection and Dependabot security updates are disabled; private vulnerability reporting is enabled (verified 2026-12-23). | Repository owner | Keep private vulnerability reporting enabled and monitor advisory notifications; evaluate the remaining controls. Issue #972 published [SECURITY.md](../SECURITY.md) with the private advisory link. |
 
 No credentials, private account recovery data or personal contact details are
 recorded in this handover package. Keep them in the owner's private password
@@ -207,8 +209,9 @@ items:
   administrator (currently only `schbubba` is recorded).
 - Any external domain, DNS, brand assets or accounts outside the repository.
 - The internal support targets and release cadence in [support.md](support.md).
-- A concrete security disclosure channel and root `SECURITY.md` (issue #972);
-  GitHub private vulnerability reporting is disabled on 2026-12-23.
+- Keep GitHub private vulnerability reporting enabled and monitor advisory
+  notifications; if repository settings change, update
+  [SECURITY.md](../SECURITY.md). It was enabled and verified on 2026-12-23.
 - Final legal/provenance confirmations (issue #997) and the signing-key and
   update-check decision (issue #979).
 
@@ -231,11 +234,15 @@ items:
   backup.
 - **Unsigned artifacts and no update check:** issues #979 and #987 track
   signing, verified updates, deployment portability and preflight checks.
-- **Security documentation and disclosure:** no root `SECURITY.md` yet (issue
-  #972); private vulnerability reporting is disabled; remote runtime audit is
-  limited because the audit listener is loopback-only (issue #970). Residual
-  risks are in [deployment topologies](design/deployment-topologies.md#6-threat-model-and-trust-boundaries)
-  and [security audit](design/security-audit.md).
+- **Security documentation and disclosure:** [SECURITY.md](../SECURITY.md) and
+  the [security overview](security-overview.md) are published; private
+  vulnerability reporting is enabled (verified 2026-12-23) and reports use the
+  private advisory form. Remote
+  runtime audit uses the optional authenticated TLS audit listener, but that
+  listener still runs in the host process/OS account. Residual risks are in the
+  [deployment](design/deployment-topologies.md#6-threat-model-and-trust-boundaries)
+  and [audit](design/security-audit.md#6-threat-model-and-risk-register)
+  risk registers.
 - **Licence and legal status:** owner approved the proprietary policy
   direction on 2026-12-23, but formal legal review, final copyright-holder
   wording and some package metadata confirmations remain open (issue #997).
@@ -265,10 +272,12 @@ items:
   - No clean-environment host/UI install, run or browser walkthrough; no real
     package build, upgrade, rollback or restore test (issue #977 and the #985
     clean-environment requirement).
-  - Security disclosure is incomplete: no root `SECURITY.md` (issue #972),
-    GitHub private vulnerability reporting is disabled, and naming the owner
-    GitHub account `schbubba` identifies an owner but not a concrete private
-    reporting mechanism.
+  - At the time of the #986 draft review, security disclosure was incomplete:
+    no root `SECURITY.md`, GitHub private vulnerability reporting disabled, and
+    only the owner GitHub account `schbubba` recorded. Later #972 work publishes
+    `SECURITY.md` and the security overview and enabled GitHub private
+    vulnerability reporting (verified 2026-12-23); see the ownership table
+    above.
   - No named subsystem owners, backup maintainers or second repository
     administrator; only `schbubba` is recorded.
   - No owner confirmation for external domain/DNS/brand assets/accounts or for

@@ -11,7 +11,12 @@ from typing import Any, TypeVar
 
 from fastapi import HTTPException, Request
 
-from ..audit import actor_for_principal, build_event, request_source
+from ..audit import (
+    actor_for_principal,
+    build_event,
+    delegation_from_request,
+    request_source,
+)
 from ..contracts.exceptions import InvalidRequestError
 from ..integrations import IntegrationCatalog, IntegrationDefinition
 from ..media.credentials import media_credential_status
@@ -121,6 +126,7 @@ def credential_audit_event(
         target_id=target_id,
         metadata=metadata,
         source=request_source(http_request),
+        delegation=delegation_from_request(http_request),
     )
 
 

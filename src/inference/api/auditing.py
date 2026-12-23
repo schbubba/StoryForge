@@ -7,7 +7,12 @@ from typing import Any
 
 from fastapi import Request
 
-from ..audit import actor_for_principal, build_event, request_source
+from ..audit import (
+    actor_for_principal,
+    build_event,
+    delegation_from_request,
+    request_source,
+)
 from ..contracts.exceptions import AuditUnavailableError, InferenceError
 from ..monitoring.diagnostics import attach_occurrence, build_error_occurrence
 from ..security import Principal
@@ -78,6 +83,7 @@ async def audit_verification(
             severity=severity,
             metadata=metadata,
             source=request_source(http_request),
+            delegation=delegation_from_request(http_request),
         ),
     )
 

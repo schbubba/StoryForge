@@ -56,7 +56,6 @@ def test_docs_describe_the_authentication_that_exists() -> None:
     assert stale == []
     # Pin the exceptions by location so the allowlist cannot quietly grow.
     assert [entry.split(":")[0] for entry in allowed] == [
-        "README.md",
         "dotnet/README.md",
         "dotnet/README.md",
         "docs/inference-service.md",

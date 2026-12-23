@@ -26,8 +26,12 @@ administration see the [administrator guide](admin-guide.md).
   Python runtime; the installer starts the host only.
 
 See [Install, upgrade and roll back](install-and-upgrade.md) for the packaging
-details and [Deployment topologies](design/deployment-topologies.md) for the
-supported placements (T1 to T5).
+details, [Self-hosted deployment guide](deployment-guide.md) for service,
+firewall, proxy, preflight and acceptance steps, and
+[Deployment topologies](design/deployment-topologies.md) for the supported
+placements (T1 to T5). For the trust boundaries, disclosure policy and
+hardening checklist see [Security overview](security-overview.md) and
+[SECURITY.md](../SECURITY.md).
 
 ## Install the package
 
@@ -169,10 +173,18 @@ LAN or private network. It is not for public internet exposure.
    boundary. Public internet exposure is out of scope.
 
 `0.0.0.0` and `::` are accepted as bind addresses and listen on every
-interface; use them only when every network on the machine is trusted. The
-login limiter is in memory: a host restart clears lockouts, while the
-authentication log keeps earlier failures. Certificate rotation needs a new
-pairing for paired devices.
+interface; the host prints a startup warning and preflight warns for them. Use
+them only when every network on the machine is trusted. Login and pairing
+counters are stored as hashed keys in `data/rate-limits.db` and survive a host
+restart; `web --reset-owner` clears them while the authentication log keeps
+earlier failures. General `/api` rate limits default to 600 ordinary and 60
+expensive requests per 60 seconds per authenticated principal or accepted
+socket address, return 429 Problem Details with `Retry-After`, and ignore
+`X-Forwarded-For`. See
+[Rate limits and abuse controls](security-network-mode.md#rate-limits-and-abuse-controls)
+for tuning and exemptions. Certificate rotation needs a new pairing for paired
+devices; follow the
+[deployment guide](deployment-guide.md#certificate-rotation-and-re-pairing).
 
 Safety notes:
 
@@ -182,8 +194,9 @@ Safety notes:
   audit, TLS, backup and token-management authority.
 - Never expose `audit-runtime-token.json` or copy secrets into issues or logs.
 
-See [Network security mode](security-network-mode.md) and the
-[deployment threat model and risk register](design/deployment-topologies.md#6-threat-model-and-trust-boundaries).
+See [Network security mode](security-network-mode.md), the
+[deployment threat model and risk register](design/deployment-topologies.md#6-threat-model-and-trust-boundaries)
+and the [operator hardening checklist](security-overview.md#operator-hardening-checklist).
 
 ## Remote runtime
 
@@ -194,23 +207,42 @@ runtime:
    `INFERENCE_DATABASE_PATH`. The managed vault is the sibling `secrets/`
    directory of that database. Keep runtime state, the vault and the artifact
    root out of host backups and back them up separately.
-2. Set `INFERENCE_AUTH_ENABLED=true` and seed the first key with
+2. Set `INFERENCE_AUTH_ENABLED=true` and seed the first admin key with
    `INFERENCE_AUTH_BOOTSTRAP_TOKEN` (at least 16 characters) on first start.
-   Create a runtime key for the host. The host sends one configured bearer
-   token on every runtime call today, so use an `admin` key. A separate
-   `inference`/`admin` key split is target design, not built.
+   Create two scoped runtime keys through the runtime admin API: an
+   `inference` key for steps and reads, and an `admin` key for provider
+   settings, model lifecycle and connection verification. The runtime accepts
+   only keys in its key store and returns 403 when an inference key calls an
+   admin route.
 3. Set `INFERENCE_TLS_CERTFILE` and `INFERENCE_TLS_KEYFILE`, or put a TLS proxy
    in front and set `INFERENCE_TRUST_PROXY_TLS=true` with
    `--forwarded-allow-ips` left unset.
 4. Copy `<data>/capabilities/public-keys.json` from the host to the runtime
    machine and set `INFERENCE_CAPABILITY_PUBLIC_KEY_FILE` to that path. Both
    processes must use the same key.
-5. On the host set `STORYFORGE__INFERENCE__BASEADDRESS=https://runtime.example:8443`
-   and `STORYFORGE__INFERENCE__BEARERTOKEN=<runtime admin key>`. A remote runtime
-   must use HTTPS with a certificate the host trusts; add a private CA to the
-   host trust store instead of disabling validation.
-6. Open only the runtime port to the host in the firewall. Check
-   `GET /api/health/ready` and `diagnostics`.
+5. On the host set `STORYFORGE__INFERENCE__BASEADDRESS=https://runtime.example:8443`,
+   `STORYFORGE__INFERENCE__BEARERTOKEN=<inference key>` and
+   `STORYFORGE__INFERENCE__ADMINBEARERTOKEN=<admin key>`. If the admin variable
+   is unset the host falls back to the bearer token for older single-key
+   deployments. A remote runtime must use HTTPS with a certificate the host
+   trusts; add a private CA to the host trust store instead of disabling
+   validation.
+6. For runtime audit delivery, set `STORYFORGE__AUDIT__REMOTEURL` on a Network
+   mode host to an HTTPS URL on a port different from the web port, for example
+   `https://host.example:5443/v1/`. The listener binds the host bind address,
+   reuses the host TLS certificate and requires the runtime producer token.
+   On the runtime set `INFERENCE_AUDIT_SERVICE_URL` to that URL,
+   `INFERENCE_AUDIT_SERVICE_TOKEN` to the token in
+   `data/audit-runtime-token.json`, and `INFERENCE_AUDIT_SERVICE_CA_FILE` to a
+   copy of `data/certs/ca.crt`. Runtime admin events then record the delegated
+   operator subject when the host proxies the action. Without the remote URL,
+   audit stays loopback-only and remote runtime admin changes are not
+   delivered to the host audit store.
+7. Open only the runtime port to the host and the host audit port to the
+   runtime host in the firewall. Check `GET /api/health/ready` and `diagnostics`.
+   Run `python scripts/preflight.py` and see the
+   [deployment guide](deployment-guide.md) for firewall, service and
+   certificate-rotation details.
 
 The host requires inference wire contract `1.0.0` and workflow step contract
 `1.1.0` (compatible `1.x`). If the runtime is older, readiness reports
@@ -220,11 +252,12 @@ back the host and runtime together. For a remote runtime, install the new
 runtime, update host configuration if needed, restart the host, check readiness
 and diagnostics, then stop the old runtime.
 
-A remote runtime cannot reach the host's loopback-only audit listener. Keep the
-runtime on the host machine when runtime audit events are required, or leave
-`INFERENCE_AUDIT_SERVICE_URL` and `INFERENCE_AUDIT_SERVICE_TOKEN` unset and
-accept unaudited runtime admin changes until the separate audit process is
-available.
+The repeatable acceptance test is
+`dotnet test dotnet/tests/StoryForge.Tests/StoryForge.Tests.csproj -c Release --filter FullyQualifiedName~RemoteRuntimeAcceptanceTests`.
+It covers the HTTPS runtime and audit boundary, separate keys, contract
+readiness, one signed step with host-issued capability verification and
+delegated audit metadata. The audit listener still runs in the host process; a
+separate process/OS account remains deferred.
 
 The endpoint is static configuration, not a Settings field. A step timeout or
 unreachable runtime fails the step and run; retry the step or run when the
@@ -428,8 +461,10 @@ Use this checklist for a Network-mode or shared private-network deployment:
   headers in v1.
 - [ ] Enable runtime authentication for any non-loopback runtime
   (`INFERENCE_AUTH_ENABLED=true`), use HTTPS and a host-trusted certificate.
-  Today the host uses one runtime `admin` key; restrict the runtime port to
-  the host.
+  Create separate `inference` and `admin` keys, set
+  `STORYFORGE__INFERENCE__BEARERTOKEN` to the inference key and
+  `STORYFORGE__INFERENCE__ADMINBEARERTOKEN` to the admin key, and restrict the
+  runtime port to the host.
 - [ ] Use least-privilege organization and project roles, scoped service
   identities (`read`, `run`, `approve`) and short token expiry. Rotate or
   revoke tokens when access changes. Do not give automation `admin` or audit
@@ -448,15 +483,21 @@ Use this checklist for a Network-mode or shared private-network deployment:
 - [ ] Monitor host logs, **Settings > Diagnostics** and readiness. Diagnostics
   bundles and host backups contain sensitive operational data; handle them as
   private.
-- [ ] Remember the current security gaps: unsigned packages, no update check, a
-  remote runtime cannot reach the loopback audit listener, and a root
-  `SECURITY.md` disclosure policy is not yet published (tracked by issue #972).
+- [ ] For runtime audit delivery, configure `STORYFORGE__AUDIT__REMOTEURL` on
+  the host and `INFERENCE_AUDIT_SERVICE_URL`, `INFERENCE_AUDIT_SERVICE_TOKEN`
+  and `INFERENCE_AUDIT_SERVICE_CA_FILE` on the runtime; restrict the audit port
+  to the runtime host. Without it, remote runtime admin actions are not
+  delivered to the host audit store.
+- [ ] Remember the current security gaps: unsigned packages, no signed update
+  check, no independent penetration test yet, the audit listener shares the
+  host process/OS account, and general `/api` limiter buckets are per process.
   Report suspected vulnerabilities privately as described in
-  [CONTRIBUTING.md](../CONTRIBUTING.md) and do not put details in public issues.
+  [SECURITY.md](../SECURITY.md) and do not put details in public issues.
 
-See [Network security mode](security-network-mode.md) and
-[Deployment topologies](design/deployment-topologies.md) for controls and
-residual risk.
+See [Network security mode](security-network-mode.md),
+[Deployment topologies](design/deployment-topologies.md),
+[Security overview](security-overview.md) and
+[SECURITY.md](../SECURITY.md) for controls and residual risk.
 
 ## Known limits
 
@@ -464,8 +505,9 @@ residual risk.
   and offline MCP scenario on Linux and Windows CI runners. It does not test a
   physical clean machine, a Windows service, a model provider or a Network-mode
   certificate. It does not upgrade or roll back a real package yet (#977).
-- No preflight/doctor command exists yet (#987). Use `diagnostics`,
-  `--help`, readiness endpoints and the checks above.
+- Preflight is the standalone `scripts/preflight.py` script, not a host
+  subcommand. Run it before start and after changes; see the
+  [deployment guide](deployment-guide.md#preflight-before-start-or-upgrade).
 - Host backup is on-demand and excludes runtime state, vault, certificates and
   audit; automatic schedules and retention are not built (#976). Project backup
   is one project at a time and excludes many review and operation tables.

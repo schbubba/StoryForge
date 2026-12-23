@@ -172,6 +172,18 @@ public sealed class BatchApiTests
 
             using var missing = await client.GetAsync("/api/batches/batch-missing");
             Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+
+            using var createdAudit = JsonDocument.Parse(
+                await client.GetStringAsync(
+                    "/api/audit/events?eventType=batch.created&limit=200"));
+            Assert.True(createdAudit.RootElement.GetProperty("count").GetInt32() >= 1);
+            var batchEvent = createdAudit.RootElement.GetProperty("items")
+                .EnumerateArray()
+                .Single(item => item.GetProperty("target").GetProperty("id").GetString() == batchId);
+            Assert.Equal(
+                2,
+                batchEvent.GetProperty("metadata")
+                    .GetProperty("runCount").GetInt32());
         }
         finally
         {

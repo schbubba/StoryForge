@@ -263,6 +263,13 @@ public sealed class ConnectionApiTests
                 .ToDictionary(entry => entry.GetProperty("connectionId").GetString()!);
             Assert.False(remaining[connectionId].GetProperty("secretSet").GetBoolean());
             Assert.True(remaining[secondId!].GetProperty("secretSet").GetBoolean());
+            var audit = await AuditEventsAsync(
+                client,
+                "connection.created",
+                "connection.updated",
+                "connection.credential.updated");
+            Assert.DoesNotContain(secret, audit, StringComparison.Ordinal);
+            Assert.DoesNotContain(secondSecret, audit, StringComparison.Ordinal);
         }
         finally
         {
@@ -403,6 +410,12 @@ public sealed class ConnectionApiTests
             using var reader = command.ExecuteReader();
             Assert.True(reader.Read());
             Assert.False(reader.IsDBNull(0));
+            var audit = await AuditEventsAsync(
+                client,
+                "project.connection.granted",
+                "project.connection.revoked",
+                "connection.disabled");
+            Assert.DoesNotContain("sk-grant-secret", audit, StringComparison.Ordinal);
         }
         finally
         {
@@ -969,11 +982,32 @@ public sealed class ConnectionApiTests
                 secret,
                 await ReadFileSharedAsync(Path.Combine(data, "app.db")),
                 StringComparison.Ordinal);
+            var audit = await AuditEventsAsync(client, "connection.verified");
+            Assert.DoesNotContain(secret, audit, StringComparison.Ordinal);
         }
         finally
         {
             Delete(data);
         }
+    }
+
+    private static async Task<string> AuditEventsAsync(
+        HttpClient client,
+        params string[] expectedEventTypes)
+    {
+        using var response = await client.GetAsync("/api/audit/events?limit=200");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var text = await response.Content.ReadAsStringAsync();
+        using var document = JsonDocument.Parse(text);
+        var types = document.RootElement.GetProperty("items")
+            .EnumerateArray()
+            .Select(item => item.GetProperty("eventType").GetString()!)
+            .ToHashSet(StringComparer.Ordinal);
+        foreach (var expected in expectedEventTypes)
+        {
+            Assert.Contains(expected, types);
+        }
+        return text;
     }
 
     private static async Task<string> CreateProjectAsync(HttpClient client, string name)

@@ -53,10 +53,55 @@ Network mode is stricter:
   `sf_csrf` cookie and the session.
 - JSON request bodies are limited to 1 MiB by default. File uploads are
   limited to 25 MiB.
-- A failed login locks that client address for a short time.
+- Failed login and pairing attempts are limited per client address. Five failures in one minute lock that key for one minute; successful login clears its login failures. Counters are stored in `data/rate-limits.db` and survive a host restart (see [Rate limits and abuse controls](#rate-limits-and-abuse-controls)).
 - Responses carry HSTS, and HTML also carries `X-Content-Type-Options: nosniff`,
   `X-Frame-Options: DENY` and a CSP that blocks framing, objects and foreign
   scripts.
+
+## Rate limits and abuse controls
+
+The host applies a general fixed-window limiter to `/api` requests. The
+limiter uses the authenticated principal when one exists and the accepted
+socket address otherwise. It never trusts `X-Forwarded-For` or other forwarded
+headers. Exact defaults and settings:
+
+| Setting | Default | Rule |
+|---|---|---|
+| `StoryForge:RateLimiting:Enabled` (`STORYFORGE__RATELIMITING__ENABLED`) | `true` | Turns the general limiter on or off. |
+| `RequestsPerMinute` (`STORYFORGE__RATELIMITING__REQUESTSPERMINUTE`) | `600` | Ordinary API requests per window for one key. Between 1 and 100000. |
+| `ExpensiveRequestsPerMinute` (`STORYFORGE__RATELIMITING__EXPENSIVEREQUESTSPERMINUTE`) | `60` | Requests per window for expensive and streaming routes. Between 1 and 100000. |
+| `WindowSeconds` (`STORYFORGE__RATELIMITING__WINDOWSECONDS`) | `60` | Fixed window length in seconds. Between 1 and 3600. |
+| `AuditAfterRejections` (`STORYFORGE__RATELIMITING__AUDITAFTERREJECTIONS`) | `5` | Rejected requests in one key window before a safe warning log and optional `rate_limit.exceeded` audit event are written. Between 1 and 1000. |
+
+The general and expensive budgets are separate buckets per key. Expensive
+routes include `POST /api/runs`, `POST /api/batches`, upload and export
+creation, run retry/resume/cancel, run SSE events, artifact content reads,
+export downloads and project upload downloads. A rejected request returns
+HTTP 429 with `Content-Type: application/problem+json`, code `rate_limited`
+and a `Retry-After` header in seconds. The response uses RFC 9457 Problem
+Details fields (`type`, `title`, `status`, `detail`, `code`, `traceId`).
+
+Exemptions keep their existing explicit policies:
+
+- Static UI files and routes outside `/api`.
+- `/openapi.app.json`, `/api/health` and `/api/health/ready*`.
+- `/api/auth/login`, which uses the persistent login limiter.
+- `/pair` routes, which use the persistent pairing limiter.
+- `/api/operations/integrations/inbound/*`, which has per-endpoint limits.
+- `/mcp`, which has its own limiter and request limits.
+
+General limiter buckets live in host memory for one host process. A restart
+resets them. Each host process has its own buckets, so with multiple workers
+the effective general limit scales with the worker count; the login and
+pairing state is shared through SQLite across processes using the same data
+directory. Rate limiting is defense in depth: it does not replace login, RBAC,
+audit, a firewall or a reverse proxy.
+
+Sustained general throttling records an optional safe audit event
+(`rate_limit.exceeded`) and a warning log. The event and log contain only the
+policy name, limit, window, retry delay, rejection count, method, route group
+and principal kind; they never contain tokens, request bodies, query strings,
+raw addresses or forwarded headers.
 
 ## First setup
 
@@ -325,6 +370,43 @@ return 401 with `WWW-Authenticate` protected-resource metadata. Requests,
 denials, and token events are recorded in the security audit trail without
 credentials.
 
+## Remote runtime credentials and audit
+
+A remote Python runtime is a separate trust boundary. It must use HTTPS with a
+certificate the host trusts, `INFERENCE_AUTH_ENABLED=true`, TLS files and the
+host's `capabilities/public-keys.json` as
+`INFERENCE_CAPABILITY_PUBLIC_KEY_FILE`. The host sends two scoped bearer keys:
+
+- `STORYFORGE__INFERENCE__BEARERTOKEN` (`inference` scope) for workflow steps,
+  artifact reads, readiness and other inference/read calls.
+- `STORYFORGE__INFERENCE__ADMINBEARERTOKEN` (`admin` scope) for proxied provider
+  settings, model load/unload, connection verification, credentials and
+  diagnostics. When unset, the host falls back to the bearer token for older
+  single-key deployments.
+
+The runtime rejects an inference key on `/v1/admin/*` with HTTP 403. Both
+runtime clients refuse automatic HTTP redirects so a redirect cannot re-send a
+key or prompt body. Keep both keys in an owner-only environment file or service
+account environment, rotate one key at a time and revoke the old key after the
+host restart.
+
+To deliver runtime security and admin audit events over the network, enable
+the host's authenticated audit TLS listener with `STORYFORGE__AUDIT__REMOTEURL`
+(or `StoryForge:Audit:RemoteUrl`) as an HTTPS URL on a Network mode port that
+differs from the host web port. It binds the host bind address, reuses the host
+TLS certificate, requires the runtime producer token and accepts only the
+configured Host; browser Origin headers are refused. On the runtime set
+`INFERENCE_AUDIT_SERVICE_URL`, `INFERENCE_AUDIT_SERVICE_TOKEN` and
+`INFERENCE_AUDIT_SERVICE_CA_FILE` (a copy of `data/certs/ca.crt` or a CA that
+signed the host certificate). Runtime admin events record the runtime service
+actor and, when the host proxies the action, the authenticated human, agent or
+service caller in `delegation`. Without the remote URL, keep runtime audit
+unset and accept that remote runtime admin changes are not delivered to the
+host audit store. Never expose `audit-runtime-token.json` or copy it to logs or
+clients. See [Platform security audit service](design/security-audit.md),
+[Install, upgrade and roll back](install-and-upgrade.md#remote-runtime-and-host-access)
+and the [self-hosted deployment guide](deployment-guide.md#remote-runtime).
+
 ## Trust boundary
 
 The host is meant for a trusted local network such as a home or studio LAN. It
@@ -340,26 +422,32 @@ is not a public service:
   organization and project roles. Organizations, membership, roles, invitations,
   lifecycle, service identities and agents are managed in the **Organizations**
   page. There is no real-time shared editing or cloud sharing.
-- The login limiter is in memory. A host restart clears every lockout; the
-  authentication log keeps the earlier failures.
+- Login and pairing counters are shared through `data/rate-limits.db` and
+  survive a host restart. The file stores only a SHA-256 hash of each key, not
+  the raw address. `web --reset-owner` clears the stored counters; a normal
+  restart does not. The authentication log keeps the earlier failures.
 - Network mode accepts `0.0.0.0` and `::` as a bind address. That listens on
-  every interface on the machine. Prefer one explicit LAN or private-network
-  address and use an all-interface bind only when every network on the machine
-  is trusted.
+  every interface on the machine. The host logs a warning at startup for this
+  configuration and `scripts/preflight.py` warns about it. Prefer one explicit
+  LAN or private-network address and use an all-interface bind only when every
+  network on the machine is trusted.
 - Network mode is meant for a trusted LAN or a private network or VPN. A
   self-hosted host on a reachable private network is supported when the user
   turns on Network mode on purpose. Cloud access, a public CA, a reverse proxy
   that forwards plain HTTP, and opening the host to the public internet are out
   of scope for this release. A reverse proxy must forward HTTPS to the host,
-  because the host does not accept `X-Forwarded-*` headers in v1. Do not add a
+  because the host does not accept `X-Forwarded-*` headers in v1. Anonymous
+  and login/pairing rate-limit keys use the accepted socket address, so all
+  clients behind a proxy share those buckets and failure locks. Do not add a
   router port forward for the host or runtime. See the threat model and risk
   register in
   [`design/deployment-topologies.md`](design/deployment-topologies.md).
 - The `data` directory holds the owner and user password hashes, roles,
   service identities, sessions, tokens, OAuth client configuration
   (`oauth-clients.json`), OAuth authorization codes, MCP tokens and delegations,
-  the certificate password file and the security audit data (`audit.db`,
-  `audit-runtime-token.json`, `audit-service.json`). Treat it as private data.
+  the certificate password file and the security audit data (`audit.db`, `audit-runtime-token.json`,
+  `audit-service.json`) and the persistent login/pairing limiter state
+  (`rate-limits.db`). Treat it as private data.
 
 To reset the owner account and start setup again, stop the host and run:
 
@@ -378,6 +466,7 @@ preferences; the next setup links to `user_local_owner`. Project records owned
 by removed users or organizations stay stored but are not visible to the new
 owner. Secrets in a separate runtime vault and the separate audit service,
 including its credentials and `audit.db`, are not changed by this command. The
+persistent login and pairing counters in `rate-limits.db` are cleared. The
 command prints a new setup token and exits. Start the host normally to complete
 setup.
 Remove `data/certs` only when the certificate must change. When stdout is

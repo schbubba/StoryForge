@@ -15,11 +15,14 @@ Status: index checked against the documentation tree on 2026-12-23. See
 | [Getting started: end-user guide](getting-started.md) | First setup, projects, running workflows, approvals, artifacts, QA and export. |
 | [Administrator guide](admin-guide.md) | Organizations, onboarding and lifecycle, members, invitations, roles, agents, service identities, projects and operations. |
 | [Operator guide](operator-guide.md) | Install, run, Network mode, remote runtime, providers, backups, upgrades, rollback, diagnostics, TLS, signing and hardening. |
+| [Self-hosted deployment guide](deployment-guide.md) | Supported topologies, preflight checks, systemd/Windows supervision, firewall, HTTPS reverse proxy, remote runtime, backup/upgrade hooks, certificate rotation and acceptance. |
+| [Security overview](security-overview.md) | Assets, actors, trust boundaries, implemented controls, residual risks, independent testing status and operator hardening checklist. |
+| [Security policy and disclosure](../SECURITY.md) | Private vulnerability reporting path, supported versions, response expectations, safe-harbor intent and out-of-scope conditions. |
 | [Compatibility, deprecation and release notes](compatibility.md) | Contract versions, API v1 freeze trigger, deprecation window, package migration path and changelog process. |
 | [Maintainer handover](handover.md) | Ownership map, release checklist, incident escalation, external accounts, known risks and decision index. |
 | [Support model](support.md) | Support channel, severity definitions, internal response targets, triage and escalation. |
 | [Install, upgrade and roll back](install-and-upgrade.md) | Packaging, installation, runtime setup, MCP gateway, upgrade, rollback, signing and test limits. |
-| [Network security mode](security-network-mode.md) | Local and Network access modes, first setup, pairing, users, MCP OAuth and trust boundary. |
+| [Network security mode](security-network-mode.md) | Local and Network access modes, first setup, pairing, users, MCP OAuth, rate limits and trust boundary. |
 | [Workflow builder](workflow-builder.md) | Creating, editing, validating, testing and publishing workflow packages in the app. |
 | [Workflow authoring guide](workflow-authoring.md) | Package layout, schema rules, step and model authoring, examples, validation and acceptance runs. |
 | [Python inference service](inference-service.md) | Runtime configuration, providers, wire contract, API, authentication and branch workflow. |

@@ -15,6 +15,7 @@ from inference.audit import (
     SCHEMA_VERSION,
     AuditEmitter,
     build_event,
+    delegation_from_request,
 )
 from inference.configuration.runtime import runtime_document, with_config_version
 from inference.configuration.settings import ServiceSettings, check_environment
@@ -85,6 +86,54 @@ def test_audit_settings_are_infrastructure_only_and_need_both_values():
             audit_service_url="http://audit.example.test/v1",
             audit_service_token="runtime-secret",
         )
+
+
+def test_audit_tls_ca_file_is_validated_and_infrastructure_only(tmp_path):
+    ca_file = tmp_path / "ca.crt"
+    ca_file.write_text("test-ca", encoding="utf-8")
+    settings = make_settings(
+        audit_service_url="https://audit.example.test/v1/",
+        audit_service_token="runtime-secret",
+        audit_service_ca_file=str(ca_file),
+    )
+    assert settings.audit_service_ca_file == str(ca_file)
+    document = runtime_document(settings)
+    assert "audit_service_ca_file" not in document
+    with pytest.raises(ValidationError):
+        ServiceSettings(
+            _env_file=None,
+            audit_service_url="https://audit.example.test/v1",
+            audit_service_token="runtime-secret",
+            audit_service_ca_file=str(tmp_path / "missing.crt"),
+        )
+
+
+def test_delegated_actor_header_becomes_safe_audit_delegation():
+    import base64
+
+    payload = json.dumps(
+        {"type": "human", "id": "u_owner", "name": "Owner"}
+    ).encode("utf-8")
+    header = base64.urlsafe_b64encode(payload).decode("ascii").rstrip("=")
+
+    class Request:
+        headers = {"x-storyforge-delegated-actor": header}
+
+    delegation = delegation_from_request(Request())
+    event = build_event(
+        "config.updated",
+        "administration",
+        "update",
+        delegation=delegation,
+    )
+
+    assert delegation == [{"type": "human", "id": "u_owner", "name": "Owner"}]
+    assert event["delegation"] == delegation
+
+    class Spoofed:
+        headers = {"x-storyforge-delegated-actor": "not-base64!"}
+
+    assert delegation_from_request(Spoofed()) == []
 
 
 @pytest.mark.asyncio
@@ -237,6 +286,26 @@ def _audited_app(tmp_path: Path):
         audit_emitter=emitter,
     )
     return app, admin, reader, config, keys, events, mode
+
+
+def test_runtime_service_lifecycle_events_are_optional_and_safe(tmp_path: Path):
+    app, _, _, _, _, events, _ = _audited_app(tmp_path)
+    with TestClient(app) as client:
+        assert client.get("/v1/health").status_code == 200
+    _wait_for(
+        lambda: {"service.started", "service.stopped"}
+        <= {event["eventType"] for event in events}
+    )
+    by_type = {event["eventType"]: event for event in events}
+    for event_type in ("service.started", "service.stopped"):
+        event = by_type[event_type]
+        assert event["category"] == "system"
+        assert event["actor"]["type"] == "service"
+        assert event["target"] == {
+            "type": "service",
+            "id": CONTRACT_SERVICE,
+        }
+        assert event["metadata"] == {"service": CONTRACT_SERVICE}
 
 
 def test_route_mutations_are_audited_without_secrets(tmp_path: Path):

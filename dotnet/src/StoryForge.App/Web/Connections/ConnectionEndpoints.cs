@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using StoryForge.App.Audit;
 using StoryForge.App.Security;
 using StoryForge.App.Web.Workflows;
 
@@ -12,7 +13,10 @@ namespace StoryForge.App.Web.Connections;
 /// </summary>
 internal static class ConnectionEndpoints
 {
-    public static void Map(WebApplication app, ConnectionService service)
+    public static void Map(
+        WebApplication app,
+        ConnectionService service,
+        AuditTrail? audit = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(service);
@@ -52,6 +56,12 @@ internal static class ConnectionEndpoints
                         return unknown;
                     }
 
+                    if (audit is not null
+                        && AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
+                    {
+                        return unavailable;
+                    }
+
                     try
                     {
                         var created = await service.CreateAsync(
@@ -59,6 +69,23 @@ internal static class ConnectionEndpoints
                                 cancellationToken,
                                 RbacEndpointSupport.UserId(context))
                             .ConfigureAwait(false);
+                        AuditEndpointSupport.Record(
+                            context,
+                            audit,
+                            "connection.created",
+                            "credentials",
+                            "create",
+                            "success",
+                            "info",
+                            "connection",
+                            created.ConnectionId,
+                            new
+                            {
+                                connectionId = created.ConnectionId,
+                                serviceKind = created.ServiceKind,
+                                status = created.Status,
+                                secretSet = created.SecretSet,
+                            });
                         return Results.Created("/api/connections", created);
                     }
                     catch (ConnectionException exception)
@@ -94,13 +121,39 @@ internal static class ConnectionEndpoints
                         return SecretOrUnknownField(extra);
                     }
 
+                    if (audit is not null
+                        && AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
+                    {
+                        return unavailable;
+                    }
+
                     try
                     {
-                        return Results.Ok(await service.UpdateAsync(
+                        var updated = await service.UpdateAsync(
                             connectionId,
                             request,
                             cancellationToken,
-                            RbacEndpointSupport.UserId(context)));
+                            RbacEndpointSupport.UserId(context));
+                        AuditEndpointSupport.Record(
+                            context,
+                            audit,
+                            "connection.updated",
+                            "credentials",
+                            "update",
+                            "success",
+                            "info",
+                            "connection",
+                            updated.ConnectionId,
+                            new
+                            {
+                                connectionId = updated.ConnectionId,
+                                serviceKind = updated.ServiceKind,
+                                status = updated.Status,
+                                labelChanged = request.Label is not null,
+                                accountLabelChanged = request.AccountLabel is not null,
+                                publicConfigChanged = request.PublicConfig is not null,
+                            });
+                        return Results.Ok(updated);
                     }
                     catch (ConnectionException exception)
                     {
@@ -118,12 +171,29 @@ internal static class ConnectionEndpoints
                         return BadId();
                     }
 
+                    if (audit is not null
+                        && AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
+                    {
+                        return unavailable;
+                    }
+
                     try
                     {
                         await service.DisableAsync(
                             connectionId,
                             cancellationToken,
                             RbacEndpointSupport.UserId(context));
+                        AuditEndpointSupport.Record(
+                            context,
+                            audit,
+                            "connection.disabled",
+                            "credentials",
+                            "disable",
+                            "success",
+                            "info",
+                            "connection",
+                            connectionId,
+                            new { connectionId });
                         return Results.NoContent();
                     }
                     catch (ConnectionException exception)
@@ -154,13 +224,37 @@ internal static class ConnectionEndpoints
                         return error;
                     }
 
+                    if (audit is not null
+                        && AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
+                    {
+                        return unavailable;
+                    }
+
                     try
                     {
-                        return Results.Ok(await service.UpdateCredentialAsync(
+                        using var delegation = HostDelegationContext.Use(context);
+                        var credential = await service.UpdateCredentialAsync(
                             connectionId,
                             apiKey,
                             cancellationToken,
-                            RbacEndpointSupport.UserId(context)));
+                            RbacEndpointSupport.UserId(context));
+                        AuditEndpointSupport.Record(
+                            context,
+                            audit,
+                            "connection.credential.updated",
+                            "credentials",
+                            "update_credential",
+                            "success",
+                            "info",
+                            "connection",
+                            connectionId,
+                            new
+                            {
+                                connectionId,
+                                apiKeySet = credential.ApiKeySet,
+                                cleared = apiKey is null,
+                            });
+                        return Results.Ok(credential);
                     }
                     catch (ConnectionException exception)
                     {
@@ -178,12 +272,39 @@ internal static class ConnectionEndpoints
                         return BadId();
                     }
 
+                    if (audit is not null
+                        && AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
+                    {
+                        return unavailable;
+                    }
+
                     try
                     {
-                        return Results.Ok(await service.VerifyAsync(
+                        using var delegation = HostDelegationContext.Use(context);
+                        var verified = await service.VerifyAsync(
                             connectionId,
                             cancellationToken,
-                            RbacEndpointSupport.UserId(context)));
+                            RbacEndpointSupport.UserId(context));
+                        AuditEndpointSupport.Record(
+                            context,
+                            audit,
+                            "connection.verified",
+                            "credentials",
+                            "verify",
+                            verified.Verification?.Passed == true
+                                ? "success"
+                                : "failure",
+                            "info",
+                            "connection",
+                            connectionId,
+                            new
+                            {
+                                connectionId,
+                                serviceKind = verified.ServiceKind,
+                                passed = verified.Verification?.Passed,
+                                statusCode = verified.Verification?.StatusCode,
+                            });
+                        return Results.Ok(verified);
                     }
                     catch (ConnectionException exception)
                     {
@@ -236,14 +357,41 @@ internal static class ConnectionEndpoints
                         return unknown;
                     }
 
+                    if (audit is not null
+                        && AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
+                    {
+                        return unavailable;
+                    }
+
                     try
                     {
-                        return Results.Ok(await service.PutGrantAsync(
+                        var grant = await service.PutGrantAsync(
                             projectId,
                             connectionId,
                             request,
                             cancellationToken,
-                            RbacEndpointSupport.UserId(context)));
+                            RbacEndpointSupport.UserId(context));
+                        AuditEndpointSupport.Record(
+                            context,
+                            audit,
+                            "project.connection.granted",
+                            "authorization",
+                            "grant",
+                            "success",
+                            "info",
+                            "project",
+                            projectId,
+                            new
+                            {
+                                grantId = grant.GrantId,
+                                projectId,
+                                connectionId,
+                                serviceKind = grant.ServiceKind,
+                                operations = grant.Operations,
+                                isDefault = grant.IsDefault,
+                                connectionStatus = grant.ConnectionStatus,
+                            });
+                        return Results.Ok(grant);
                     }
                     catch (ConnectionException exception)
                     {
@@ -261,12 +409,29 @@ internal static class ConnectionEndpoints
                         return BadId();
                     }
 
+                    if (audit is not null
+                        && AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
+                    {
+                        return unavailable;
+                    }
+
                     try
                     {
                         service.RevokeGrant(
                             projectId,
                             connectionId,
                             RbacEndpointSupport.UserId(context));
+                        AuditEndpointSupport.Record(
+                            context,
+                            audit,
+                            "project.connection.revoked",
+                            "authorization",
+                            "revoke_grant",
+                            "success",
+                            "info",
+                            "project",
+                            projectId,
+                            new { projectId, connectionId });
                         return Results.NoContent();
                     }
                     catch (ConnectionException exception)

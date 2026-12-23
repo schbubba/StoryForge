@@ -1,0 +1,26 @@
+# Example launcher for the StoryForge host Scheduled Task on Windows.
+# Copy to C:\ProgramData\StoryForge\host-start.ps1 and edit the host address
+# and paths. The task account needs read access to host.env; keep that file
+# restricted to Administrators and the service account.
+
+$ErrorActionPreference = 'Stop'
+$HostRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
+$EnvironmentFile = Join-Path $HostRoot 'host.env'
+
+if (Test-Path -LiteralPath $EnvironmentFile) {
+    Get-Content -LiteralPath $EnvironmentFile | ForEach-Object {
+        $line = $_.Trim()
+        if (-not $line -or $line.StartsWith('#')) { return }
+        $index = $line.IndexOf('=')
+        if ($index -lt 1) { return }
+        $name = $line.Substring(0, $index).Trim()
+        $value = $line.Substring($index + 1).Trim()
+        [Environment]::SetEnvironmentVariable($name, $value, 'Process')
+    }
+}
+
+$Executable = Join-Path $HostRoot 'current\app\StoryForge.App.exe'
+$DataDirectory = Join-Path $HostRoot 'data'
+$UiDirectory = Join-Path $HostRoot 'current\ui'
+& $Executable web --data $DataDirectory --ui $UiDirectory --mode network --host 192.168.1.20 --port 5180
+exit $LASTEXITCODE

@@ -825,6 +825,21 @@ def test_loopback_bind_keeps_anonymous_access_without_auth():
         assert client.get("/v1/providers").status_code == 200
 
 
+def test_an_inference_key_cannot_call_runtime_admin_routes(tmp_path):
+    client, inference_token, keys, config = _admin_client(
+        tmp_path, scopes=(ApiScope.INFERENCE,)
+    )
+    _, admin_token = keys.create(name="separate-admin", scopes=(ApiScope.ADMIN,))
+
+    with client:
+        denied = client.get("/v1/admin/config", headers=_auth(inference_token))
+        assert denied.status_code == 403
+        assert denied.json()["error"]["code"] == "forbidden"
+
+        allowed = client.get("/v1/admin/config", headers=_auth(admin_token))
+        assert allowed.status_code == 200
+
+
 def test_health_stays_public_when_auth_is_enabled(tmp_path):
     client, _, _, _ = _admin_client(tmp_path)
     with client:

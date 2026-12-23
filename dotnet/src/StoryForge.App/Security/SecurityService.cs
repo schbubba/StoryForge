@@ -68,7 +68,7 @@ internal sealed class SecurityService
         "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".ToCharArray();
 
     private readonly SecurityStore _store;
-    private readonly LoginLimiter _limiter = new();
+    private readonly LoginLimiter _limiter;
     private string? _setupToken;
     private string? _setupTokenFile;
 
@@ -82,14 +82,16 @@ internal sealed class SecurityService
         AuditTrail? audit = null)
     {
         Mode = mode;
-        _store = new SecurityStore(Path.Combine(dataDirectory, "app.db"));
+        DataDirectory = Path.GetFullPath(dataDirectory);
+        _store = new SecurityStore(Path.Combine(DataDirectory, "app.db"));
+        _limiter = new LoginLimiter(DataDirectory, "login");
         Audit = audit;
-        Events = new AuthEventLog(dataDirectory, audit: audit);
+        Events = new AuthEventLog(DataDirectory, audit: audit);
 
         if (mode == SecurityMode.Network)
         {
             Certificate = TlsCertificate.Ensure(
-                dataDirectory,
+                DataDirectory,
                 bindAddress,
                 certificatePath,
                 certificatePassword,
@@ -110,6 +112,8 @@ internal sealed class SecurityService
     }
 
     public SecurityMode Mode { get; }
+
+    public string DataDirectory { get; }
 
     public X509Certificate2? Certificate { get; }
 
@@ -307,6 +311,7 @@ internal sealed class SecurityService
         }
 
         _store.ResetSecurity();
+        _limiter.Reset();
         _setupToken = NewSecret();
         SetupTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(15);
         Events.Write(
@@ -778,48 +783,4 @@ internal sealed class SecurityService
         CryptographicOperations.FixedTimeEquals(
             System.Text.Encoding.UTF8.GetBytes(left),
             System.Text.Encoding.UTF8.GetBytes(right));
-}
-
-/// <summary>Five failed logins per minute per address, then a one-minute lock.</summary>
-internal sealed class LoginLimiter
-{
-    private readonly ConcurrentDictionary<string, Queue<DateTimeOffset>> _failures = new();
-    private readonly ConcurrentDictionary<string, DateTimeOffset> _locked = new();
-
-    public bool IsLocked(string key)
-    {
-        if (_locked.TryGetValue(key, out var until))
-        {
-            if (until > DateTimeOffset.UtcNow)
-            {
-                return true;
-            }
-
-            _locked.TryRemove(key, out _);
-        }
-
-        return false;
-    }
-
-    public void Fail(string key)
-    {
-        var queue = _failures.GetOrAdd(key, _ => new Queue<DateTimeOffset>());
-        var now = DateTimeOffset.UtcNow;
-        lock (queue)
-        {
-            queue.Enqueue(now);
-            while (queue.Count > 0 && queue.Peek() < now.AddMinutes(-1))
-            {
-                queue.Dequeue();
-            }
-
-            if (queue.Count >= 5)
-            {
-                _locked[key] = now.AddMinutes(1);
-                queue.Clear();
-            }
-        }
-    }
-
-    public void Succeed(string key) => _failures.TryRemove(key, out _);
 }

@@ -9,7 +9,9 @@ queues operational events on a bounded background queue with retries.
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
+import json
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -63,6 +65,38 @@ def request_source(request: Any) -> dict[str, Any]:
     return source
 
 
+def delegation_from_request(request: Any) -> list[dict[str, Any]]:
+    """Read advisory delegated actor metadata from a host-proxied request."""
+    headers = getattr(request, "headers", None)
+    if headers is None:
+        return []
+    raw = headers.get("x-storyforge-delegated-actor")
+    if not isinstance(raw, str) or not raw:
+        return []
+    try:
+        padding = "=" * (-len(raw) % 4)
+        decoded = json.loads(
+            base64.urlsafe_b64decode(raw + padding).decode("utf-8")
+        )
+    except (ValueError, json.JSONDecodeError, UnicodeDecodeError):
+        return []
+    if not isinstance(decoded, dict):
+        return []
+    actor_type = decoded.get("type")
+    name = decoded.get("name")
+    actor_id = decoded.get("id")
+    if (
+        actor_type not in {"human", "agent", "service"}
+        or not isinstance(name, str)
+        or not name.strip()
+    ):
+        return []
+    actor: dict[str, Any] = {"type": actor_type, "name": name.strip()[:128]}
+    if isinstance(actor_id, str) and actor_id.strip():
+        actor["id"] = actor_id.strip()[:128]
+    return [actor]
+
+
 def build_event(
     event_type: str,
     category: str,
@@ -76,6 +110,7 @@ def build_event(
     reason: str | None = None,
     metadata: dict[str, Any] | None = None,
     source: dict[str, Any] | None = None,
+    delegation: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Build one versioned audit event without secrets or prompt content."""
     event: dict[str, Any] = {
@@ -87,7 +122,7 @@ def build_event(
         "outcome": outcome,
         "severity": severity,
         "actor": actor or {"type": "service", "id": None, "name": CONTRACT_SERVICE},
-        "delegation": [],
+        "delegation": delegation or [],
         "action": action,
         "metadata": metadata or {},
         "source": source or {"service": CONTRACT_SERVICE},
@@ -110,6 +145,7 @@ class AuditEmitter:
         transport: httpx.AsyncBaseTransport | None = None,
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
         queue_limit: int = QUEUE_LIMIT,
+        verify: bool | str = True,
     ) -> None:
         base = base_url.strip().rstrip("/")
         if not base:
@@ -122,6 +158,8 @@ class AuditEmitter:
         self._client = httpx.AsyncClient(
             transport=transport,
             timeout=httpx.Timeout(timeout),
+            follow_redirects=False,
+            verify=verify,
         )
         self._queue: asyncio.Queue[dict[str, Any]] | None = None
         self._worker: asyncio.Task[None] | None = None
@@ -134,7 +172,8 @@ class AuditEmitter:
         if not url or token is None:
             return None
         value = token.get_secret_value() if hasattr(token, "get_secret_value") else str(token)
-        return cls(url, value)
+        ca_file = getattr(settings, "audit_service_ca_file", None)
+        return cls(url, value, verify=ca_file or True)
 
     async def start(self) -> None:
         if self._closed or self._worker is not None:

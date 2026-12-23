@@ -21,7 +21,7 @@ from .api.cors import RuntimeCORSMiddleware
 from .api.limits import BodySizeLimitMiddleware
 from .api.openapi import normalise_openapi
 from .api.routes import router
-from .audit import AuditEmitter
+from .audit import CONTRACT_SERVICE, AuditEmitter, build_event
 from .configuration.settings import ServiceSettings, check_environment
 from .contracts.diagnostics import DiagnosticEvent, ErrorOccurrence, occurrence_to_event
 from .contracts.exceptions import InferenceError
@@ -217,6 +217,15 @@ def create_app(
             audit=resolved_audit,
         )
         app.state.container = container
+        if resolved_audit is not None:
+            await resolved_audit.enqueue(build_event(
+                "service.started",
+                "system",
+                "start",
+                target_type="service",
+                target_id=CONTRACT_SERVICE,
+                metadata={"service": CONTRACT_SERVICE},
+            ))
         logger.info(
             "Inference service started",
             extra={
@@ -230,6 +239,15 @@ def create_app(
         finally:
             await container.aclose()
             if resolved_audit is not None:
+                await resolved_audit.enqueue(build_event(
+                    "service.stopped",
+                    "system",
+                    "stop",
+                    target_type="service",
+                    target_id=CONTRACT_SERVICE,
+                    metadata={"service": CONTRACT_SERVICE},
+                ))
+                await resolved_audit.flush()
                 await resolved_audit.aclose()
             logger.info("Inference service stopped")
 

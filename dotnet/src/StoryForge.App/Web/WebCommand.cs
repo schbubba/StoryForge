@@ -90,8 +90,23 @@ public sealed record WebCommandOptions
     /// <summary>Base address of the Python workflow runtime.</summary>
     public Uri InferenceBaseAddress { get; init; } = new("http://127.0.0.1:8080");
 
-    /// <summary>Bearer token for the runtime, when the service requires one.</summary>
+    /// <summary>Least-privilege inference/step bearer token for the runtime.</summary>
     public string? BearerToken { get; init; }
+
+    /// <summary>
+    /// Optional admin bearer token for runtime settings, diagnostics and connection
+    /// verification routes. Unset falls back to <see cref="BearerToken"/>.
+    /// </summary>
+    public string? AdminBearerToken { get; init; }
+
+    /// <summary>
+    /// Optional public HTTPS audit base URL for remote runtimes, for example
+    /// <c>https://host.example:5181/v1/</c>. Unset keeps the audit API loopback-only.
+    /// </summary>
+    public string? AuditRemoteUrl { get; init; }
+
+    internal string? RuntimeAdminToken =>
+        string.IsNullOrWhiteSpace(AdminBearerToken) ? BearerToken : AdminBearerToken;
 
     /// <summary>
     /// Upper bound for one step execution. A QA judgment runs to a deadline
@@ -119,6 +134,9 @@ public sealed record WebCommandOptions
     internal long McpMaxRequestBodyBytes { get; init; } = 1024 * 1024;
 
     internal int McpRateLimitPerMinute { get; init; } = 120;
+
+    /// <summary>General host API rate limit settings for this server.</summary>
+    public HostRateLimitOptions RateLimit { get; init; } = new();
 
     internal TimeSpan McpRequestTimeout { get; init; } = TimeSpan.FromSeconds(60);
 
@@ -252,7 +270,8 @@ public sealed class WebServerHandle : IAsyncDisposable
         string? fingerprint,
         SecurityMode mode,
         AuditServerHandle? audit = null,
-        McpBridgeRuntime? mcpBridge = null)
+        McpBridgeRuntime? mcpBridge = null,
+        bool bindsAllInterfaces = false)
     {
         _app = app;
         _audit = audit;
@@ -263,6 +282,7 @@ public sealed class WebServerHandle : IAsyncDisposable
         SetupTokenFile = setupTokenFile;
         Fingerprint = fingerprint;
         Mode = mode;
+        BindsAllInterfaces = bindsAllInterfaces;
     }
 
     internal WebApplication App => _app;
@@ -273,6 +293,12 @@ public sealed class WebServerHandle : IAsyncDisposable
 
     /// <summary>Loopback address of the isolated audit API, when it runs.</summary>
     public Uri? AuditBaseAddress => _audit?.BaseAddress;
+
+    /// <summary>Public HTTPS audit base URL when the remote audit listener is enabled.</summary>
+    public Uri? AuditRemoteBaseAddress => _audit?.RemoteBaseAddress;
+
+    /// <summary>True when Network mode listens on every interface.</summary>
+    public bool BindsAllInterfaces { get; }
 
     /// <summary>Absolute UI directory served at the root, or null when no build is present.</summary>
     public string? UiRoot { get; }
@@ -364,6 +390,14 @@ public sealed class WebCommand
                 + $"workflows: {options.WorkflowsDirectory}, "
                 + $"data: {options.DataDirectory}, ui: {uiStatus})")
             .ConfigureAwait(false);
+        var bindWarning = AllInterfacesBindWarning(
+            server.Mode,
+            server.BindsAllInterfaces);
+        if (bindWarning is not null)
+        {
+            await output.WriteLineAsync(bindWarning).ConfigureAwait(false);
+        }
+
         if (server.SetupToken is not null)
         {
             await output
@@ -504,6 +538,12 @@ public sealed class WebCommand
             ResolveCertificatePassword(options),
             options.CreateCertificate,
             auditTrail);
+        var auditRemote = ResolveAuditRemoteListener(
+            options.AuditRemoteUrl,
+            security.Mode,
+            address,
+            port,
+            security.Certificate);
         HostPermissions.RestrictFile(security.Store.DatabasePath);
 
         // A redirected stdout is a log file. Never put the setup token there.
@@ -544,6 +584,10 @@ public sealed class WebCommand
         WorkflowDraftMigration.MigrateLegacyDrafts(
             options.DataDirectory,
             app.Services.GetService<ILoggerFactory>()?.CreateLogger("WorkflowDraftMigration"));
+        var rateLimiter = new HostApiRateLimiter(
+            options.RateLimit,
+            auditTrail,
+            app.Services.GetService<ILoggerFactory>()?.CreateLogger("StoryForge.Host.RateLimit"));
         SystemEndpoints.UseRequestId(app);
         app.Use(async (context, next) =>
         {
@@ -640,7 +684,7 @@ public sealed class WebCommand
 
             await next(context).ConfigureAwait(false);
         });
-        AuthEndpoints.UseNetworkGate(app, security);
+        AuthEndpoints.UseNetworkGate(app, security, rateLimiter);
         SystemEndpoints.UseIdempotency(app, new IdempotencyStore());
 
         var uiRoot = UiHosting.Resolve(options.UiDirectory);
@@ -695,7 +739,7 @@ public sealed class WebCommand
             options.RuntimeHttpClient);
         var runtimeSettingsTransport = new ProviderSettingsTransport(
             options.InferenceBaseAddress,
-            options.BearerToken,
+            options.RuntimeAdminToken,
             options.ProviderTimeout,
             options.RuntimeHttpClient);
         var connectionService = new ConnectionService(
@@ -731,7 +775,8 @@ public sealed class WebCommand
                 options.WorkflowsDirectory,
                 options.DataDirectory,
                 loader),
-            rbac);
+            rbac,
+            auditTrail);
         ProjectEndpoints.Map(
             app,
             new ProjectApi(projects, store.ListPendingApprovals),
@@ -743,14 +788,14 @@ public sealed class WebCommand
             store.DatabasePath,
             uploads,
             maxUploadBytes);
-        UploadEndpoints.Map(app, uploadService);
+        UploadEndpoints.Map(app, uploadService, auditTrail);
         exportService = new ExportService(
             projects,
             new ArtifactApi(store, projects, uploads),
             new QaStore(store.DatabasePath),
             uploads,
             options.DataDirectory);
-        ExportEndpoints.Map(app, exportService);
+        ExportEndpoints.Map(app, exportService, auditTrail);
         var hostSettings = new HostSettingsService(
             options.DataDirectory,
             security.Mode,
@@ -761,11 +806,14 @@ public sealed class WebCommand
             maxUploadBytes);
         SettingsEndpoints.Map(app, hostSettings, auditTrail);
         AuditEndpoints.Map(app, auditTrail);
-        HostBackupEndpoints.Map(app, new HostBackupService(options.DataDirectory));
+        HostBackupEndpoints.Map(
+            app,
+            new HostBackupService(options.DataDirectory),
+            auditTrail);
         var diagnosticOccurrences = new DiagnosticsOccurrenceReader(
             store,
             options.InferenceBaseAddress,
-            options.BearerToken,
+            options.RuntimeAdminToken,
             options.RuntimeHttpClient);
         app.Lifetime.ApplicationStopped.Register(diagnosticOccurrences.Dispose);
         var diagnostics = new DiagnosticsBundleService(
@@ -774,9 +822,13 @@ public sealed class WebCommand
             host,
             port,
             options.InferenceBaseAddress,
-            options.BearerToken,
+            options.RuntimeAdminToken,
             diagnosticOccurrences);
-        DiagnosticsEndpoints.Map(app, diagnostics, diagnosticOccurrences);
+        DiagnosticsEndpoints.Map(
+            app,
+            diagnostics,
+            diagnosticOccurrences,
+            auditTrail);
         TlsSettingsEndpoints.Map(
             app,
             new TlsSettingsService(
@@ -787,8 +839,8 @@ public sealed class WebCommand
             auditTrail);
         var providers = new ProviderSettingsService(runtimeSettingsTransport);
         app.Lifetime.ApplicationStopped.Register(providers.Dispose);
-        ProviderSettingsEndpoints.Map(app, providers);
-        ConnectionEndpoints.Map(app, connectionService);
+        ProviderSettingsEndpoints.Map(app, providers, auditTrail);
+        ConnectionEndpoints.Map(app, connectionService, auditTrail);
         ArtifactEndpoints.Map(
             app,
             new ArtifactApi(store, projects, uploads),
@@ -807,7 +859,8 @@ public sealed class WebCommand
                 new QaStore(store.DatabasePath),
                 projects,
                 new RuntimeQaJudge(runtime),
-                options.InferenceTimeout));
+                options.InferenceTimeout),
+            auditTrail);
         var runApi = new WorkflowRunApi(
             runs,
             loader,
@@ -962,10 +1015,22 @@ public sealed class WebCommand
         AuditServerHandle? auditHandle = null;
         try
         {
-            auditHandle = await AuditServer.StartAsync(options.DataDirectory, cancellationToken)
+            auditHandle = await AuditServer.StartAsync(
+                    options.DataDirectory,
+                    auditRemote,
+                    cancellationToken)
                 .ConfigureAwait(false);
             auditTrail.Attach(auditHandle.Service);
             await app.StartAsync(cancellationToken).ConfigureAwait(false);
+            AuditEndpointSupport.RecordServiceLifecycle(
+                auditTrail,
+                started: true,
+                mode: security.Mode.ToString());
+            app.Lifetime.ApplicationStopped.Register(() =>
+                AuditEndpointSupport.RecordServiceLifecycle(
+                    auditTrail,
+                    started: false,
+                    mode: security.Mode.ToString()));
         }
         catch
         {
@@ -1027,6 +1092,16 @@ public sealed class WebCommand
         hostSettings.SetBoundPort(port);
         diagnostics.SetBoundPort(port);
         var loggerFactory = app.Services.GetService<ILoggerFactory>();
+        var bindsAllInterfaces = IsAllInterfacesHost(host);
+        if (security.Mode == SecurityMode.Network && bindsAllInterfaces)
+        {
+            loggerFactory?.CreateLogger("StoryForge.Host.Network").LogWarning(
+                "Network mode binds all interfaces ({Host}); clients on every "
+                + "reachable network can access the login and API endpoints. "
+                + "Restrict the bind address or use a firewall.",
+                host);
+        }
+
         if (security.Mode == SecurityMode.Network
             && mcpBridge.Bridge is null
             && !string.IsNullOrWhiteSpace(options.McpBridgeBaseAddress)
@@ -1093,7 +1168,8 @@ public sealed class WebCommand
             security.Fingerprint,
             security.Mode,
             auditHandle,
-            mcpBridge);
+            mcpBridge,
+            bindsAllInterfaces);
     }
 
     /// <summary>
@@ -1218,6 +1294,74 @@ public sealed class WebCommand
                 error = $"A JSON body can have at most {maxJsonBodyBytes} bytes.",
             })
             .ConfigureAwait(false);
+    }
+
+    internal static bool IsAllInterfacesHost(string? host) =>
+        host is "0.0.0.0" or "::" or "[::]";
+
+    internal static string? AllInterfacesBindWarning(
+        SecurityMode mode,
+        bool bindsAllInterfaces) =>
+        mode == SecurityMode.Network && bindsAllInterfaces
+            ? "warning: Network mode binds all interfaces. Clients on every "
+                + "network that can reach this machine can access the login and "
+                + "API endpoints. Restrict --host or use a firewall."
+            : null;
+
+    internal static AuditRemoteListener? ResolveAuditRemoteListener(
+        string? value,
+        SecurityMode mode,
+        IPAddress bindAddress,
+        int hostPort,
+        X509Certificate2? certificate)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return null;
+        }
+
+        if (mode != SecurityMode.Network || certificate is null)
+        {
+            throw new InvalidOperationException(
+                "An audit remote URL requires Network mode with a TLS certificate.");
+        }
+
+        if (!Uri.TryCreate(value.Trim(), UriKind.Absolute, out var configured)
+            || configured.Scheme != Uri.UriSchemeHttps
+            || string.IsNullOrWhiteSpace(configured.Host)
+            || !string.IsNullOrEmpty(configured.UserInfo)
+            || !string.IsNullOrEmpty(configured.Query)
+            || !string.IsNullOrEmpty(configured.Fragment))
+        {
+            throw new ArgumentException(
+                "The audit remote URL must be an absolute https URL without user info, query or fragment.");
+        }
+
+        var path = configured.AbsolutePath.TrimEnd('/');
+        if (path is not "" and not "/v1")
+        {
+            throw new ArgumentException(
+                "The audit remote URL path must be /v1/.");
+        }
+
+        var remotePort = configured.Port;
+        if (remotePort == hostPort)
+        {
+            throw new ArgumentException(
+                "The audit remote port must differ from the host web port.");
+        }
+
+        var normalized = new UriBuilder(configured)
+        {
+            Path = "/v1/",
+            Query = string.Empty,
+            Fragment = string.Empty,
+        }.Uri;
+        return new AuditRemoteListener(
+            normalized,
+            bindAddress,
+            remotePort,
+            certificate);
     }
 
     public static bool IsLoopback(string? host) => WebRequestGuard.IsLoopbackHost(host);

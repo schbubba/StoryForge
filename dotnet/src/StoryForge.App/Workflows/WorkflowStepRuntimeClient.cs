@@ -21,6 +21,7 @@ public sealed class WorkflowStepRuntimeClient
 {
     private readonly HttpClient _http;
     private readonly bool _ownsClient;
+    private readonly string? _bearerToken;
 
     public WorkflowStepRuntimeClient(
         Uri baseAddress,
@@ -30,15 +31,15 @@ public sealed class WorkflowStepRuntimeClient
     {
         ArgumentNullException.ThrowIfNull(baseAddress);
 
-        _http = httpClient ?? new HttpClient();
+        _http = httpClient ?? new HttpClient(new HttpClientHandler
+        {
+            // Redirects could re-send the bearer token or prompt body to another host.
+            AllowAutoRedirect = false,
+        });
         _ownsClient = httpClient is null;
         _http.BaseAddress = baseAddress;
         _http.Timeout = timeout ?? TimeSpan.FromMinutes(20);
-        if (!string.IsNullOrWhiteSpace(bearerToken))
-        {
-            _http.DefaultRequestHeaders.Authorization =
-                new AuthenticationHeaderValue("Bearer", bearerToken);
-        }
+        _bearerToken = string.IsNullOrWhiteSpace(bearerToken) ? null : bearerToken;
     }
 
     public async Task<WorkflowRuntimeCompatibilityResult> CheckCompatibilityAsync(
@@ -152,6 +153,7 @@ public sealed class WorkflowStepRuntimeClient
                 Content = JsonContent.Create(body),
             };
             message.Headers.TryAddWithoutValidation("X-Request-Id", traceId);
+            ApplyAuth(message);
             response = await _http
                 .SendAsync(message, cancellationToken)
                 .ConfigureAwait(false);
@@ -280,8 +282,13 @@ public sealed class WorkflowStepRuntimeClient
         HttpResponseMessage response;
         try
         {
+            using var message = new HttpRequestMessage(HttpMethod.Post, path)
+            {
+                Content = body,
+            };
+            ApplyAuth(message);
             response = await _http
-                .PostAsync(path, body, cancellationToken)
+                .SendAsync(message, cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (TaskCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -408,9 +415,13 @@ public sealed class WorkflowStepRuntimeClient
         HttpResponseMessage response;
         try
         {
+            using var message = new HttpRequestMessage(
+                HttpMethod.Get,
+                $"/v1/workflow/artifacts/{artifactId}");
+            ApplyAuth(message);
             response = await _http
-                .GetAsync(
-                    $"/v1/workflow/artifacts/{artifactId}",
+                .SendAsync(
+                    message,
                     HttpCompletionOption.ResponseHeadersRead,
                     cancellationToken)
                 .ConfigureAwait(false);
@@ -466,6 +477,16 @@ public sealed class WorkflowStepRuntimeClient
         if (_ownsClient)
         {
             _http.Dispose();
+        }
+    }
+
+    private void ApplyAuth(HttpRequestMessage request)
+    {
+        if (_bearerToken is not null)
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue(
+                "Bearer",
+                _bearerToken);
         }
     }
 

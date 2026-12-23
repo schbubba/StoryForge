@@ -418,7 +418,13 @@ internal sealed class DiagnosticsRuntimeClient : IDisposable
             return null;
         }
 
-        _http = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
+        _http = new HttpClient(new HttpClientHandler
+        {
+            AllowAutoRedirect = false,
+        })
+        {
+            Timeout = TimeSpan.FromSeconds(3),
+        };
         return _http;
     }
 

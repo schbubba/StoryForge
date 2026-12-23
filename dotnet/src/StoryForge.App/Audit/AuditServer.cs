@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
@@ -7,6 +8,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Server.Kestrel.Https;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -23,6 +25,17 @@ internal sealed record AuditServerTokenSet(
     string RuntimeTokenFile,
     string DiscoveryFile);
 
+/// <summary>
+/// Optional authenticated HTTPS listener for remote runtimes. It reuses the
+/// host TLS certificate, requires the runtime producer token and rejects
+/// browser-origin or unexpected Host headers.
+/// </summary>
+internal sealed record AuditRemoteListener(
+    Uri PublicBaseAddress,
+    IPAddress BindAddress,
+    int Port,
+    X509Certificate2 Certificate);
+
 internal sealed class AuditServerHandle : IAsyncDisposable
 {
     private readonly WebApplication _app;
@@ -31,15 +44,20 @@ internal sealed class AuditServerHandle : IAsyncDisposable
         WebApplication app,
         Uri baseAddress,
         AuditService service,
-        AuditServerTokenSet tokens)
+        AuditServerTokenSet tokens,
+        Uri? remoteBaseAddress = null)
     {
         _app = app;
         BaseAddress = baseAddress;
         Service = service;
         Tokens = tokens;
+        RemoteBaseAddress = remoteBaseAddress;
     }
 
     public Uri BaseAddress { get; }
+
+    /// <summary>Public HTTPS audit base URL when the remote listener is enabled.</summary>
+    public Uri? RemoteBaseAddress { get; }
 
     internal AuditService Service { get; }
 
@@ -61,11 +79,36 @@ internal static class AuditServer
 {
     private static readonly JsonSerializerOptions Json = AuditContract.Json;
 
+    public static Task<AuditServerHandle> StartAsync(
+        string dataDirectory,
+        CancellationToken cancellationToken = default) =>
+        StartAsync(dataDirectory, remote: null, cancellationToken);
+
     public static async Task<AuditServerHandle> StartAsync(
         string dataDirectory,
+        AuditRemoteListener? remote,
         CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
+        if (remote is not null)
+        {
+            ArgumentNullException.ThrowIfNull(remote.PublicBaseAddress);
+            ArgumentNullException.ThrowIfNull(remote.Certificate);
+            if (remote.PublicBaseAddress.Scheme != Uri.UriSchemeHttps)
+            {
+                throw new ArgumentException(
+                    "The remote audit URL must use https.",
+                    nameof(remote));
+            }
+
+            if (remote.Port is < 1 or > 65535)
+            {
+                throw new ArgumentException(
+                    "The remote audit listener port must be between 1 and 65535.",
+                    nameof(remote));
+            }
+        }
+
         Directory.CreateDirectory(dataDirectory);
         var databasePath = Path.Combine(dataDirectory, "audit.db");
         var store = new AuditStore(databasePath);
@@ -101,18 +144,34 @@ internal static class AuditServer
         {
             kestrel.Limits.MaxRequestBodySize = 1024 * 1024;
             kestrel.Listen(IPAddress.Loopback, 0);
+            if (remote is not null)
+            {
+                kestrel.Listen(
+                    remote.BindAddress,
+                    remote.Port,
+                    listen => listen.UseHttps(remote.Certificate));
+            }
         });
         var app = builder.Build();
 
         app.Use(async (context, next) =>
         {
-            if (!IsLoopbackHost(context.Request.Host.Value))
+            var remoteRequest = remote is not null
+                && context.Connection.LocalPort == remote.Port;
+            var hostAllowed = remoteRequest
+                ? IsConfiguredRemoteHost(
+                    context.Request.Host.Value,
+                    remote!.PublicBaseAddress)
+                : IsLoopbackHost(context.Request.Host.Value);
+            if (!hostAllowed)
             {
                 await WriteError(
                         context,
                         400,
                         "invalid_host",
-                        "The audit API accepts only a loopback Host header.")
+                        remoteRequest
+                            ? "The audit API accepts only the configured remote Host header."
+                            : "The audit API accepts only a loopback Host header.")
                     .ConfigureAwait(false);
                 return;
             }
@@ -124,6 +183,17 @@ internal static class AuditServer
                         403,
                         "cross_origin",
                         "The audit API does not accept browser cross-origin requests.")
+                    .ConfigureAwait(false);
+                return;
+            }
+
+            if (remoteRequest && !IsRemoteRouteAllowed(context.Request))
+            {
+                await WriteError(
+                        context,
+                        404,
+                        "not_found",
+                        "The remote audit listener accepts only event submission and health checks.")
                     .ConfigureAwait(false);
                 return;
             }
@@ -464,7 +534,11 @@ internal static class AuditServer
         {
             var address = BoundAddress(app);
             var tokenFile = WriteRuntimeTokenFile(dataDirectory, runtime);
-            var discovery = WriteDiscoveryFile(dataDirectory, address, tokenFile);
+            var discovery = WriteDiscoveryFile(
+                dataDirectory,
+                address,
+                tokenFile,
+                remote?.PublicBaseAddress);
             return new AuditServerHandle(
                 app,
                 address,
@@ -476,7 +550,8 @@ internal static class AuditServer
                     admin.Token,
                     runtime.Token,
                     tokenFile,
-                    discovery));
+                    discovery),
+                remote?.PublicBaseAddress);
         }
         catch
         {
@@ -551,16 +626,20 @@ internal static class AuditServer
     private static string WriteDiscoveryFile(
         string dataDirectory,
         Uri address,
-        string tokenFile)
+        string tokenFile,
+        Uri? remoteBaseAddress = null)
     {
         var path = Path.Combine(dataDirectory, "audit-service.json");
         var temporary = path + ".tmp";
+        var remote = remoteBaseAddress is null
+            ? null
+            : (Uri?)NormalizeBaseAddress(remoteBaseAddress);
         File.WriteAllText(
             temporary,
             JsonSerializer.Serialize(
                 new
                 {
-                    url = new Uri(address, "v1/").ToString(),
+                    url = (remote ?? new Uri(address, "v1/")).ToString(),
                     contract = AuditContract.Contract,
                     schemaVersion = AuditContract.SchemaVersion,
                     tokenFile = Path.GetFileName(tokenFile),
@@ -618,6 +697,23 @@ internal static class AuditServer
     }
 
     private sealed record AuthCheck(AuditTokenIdentity? Identity, IResult? Error);
+
+    private static bool IsRemoteRouteAllowed(HttpRequest request)
+    {
+        var path = request.Path.Value;
+        if (HttpMethods.IsGet(request.Method))
+        {
+            return string.Equals(path, "/v1/health", StringComparison.Ordinal);
+        }
+
+        if (HttpMethods.IsPost(request.Method))
+        {
+            return string.Equals(path, "/v1/events", StringComparison.Ordinal)
+                || string.Equals(path, "/v1/events/preflight", StringComparison.Ordinal);
+        }
+
+        return false;
+    }
 
     private static bool RoleAllows(string actual, string[] allowed) =>
         allowed.Contains(actual, StringComparer.Ordinal)
@@ -786,6 +882,40 @@ internal static class AuditServer
                     new { error = new { code, message } },
                     Json))
             .ConfigureAwait(false);
+    }
+
+    private static Uri NormalizeBaseAddress(Uri value)
+    {
+        var builder = new UriBuilder(value)
+        {
+            Path = "/v1/",
+            Query = string.Empty,
+            Fragment = string.Empty,
+        };
+        return builder.Uri;
+    }
+
+    private static bool IsConfiguredRemoteHost(string? value, Uri publicBaseAddress)
+    {
+        if (string.IsNullOrWhiteSpace(value)
+            || value.Contains('@')
+            || value.Contains('/')
+            || value.Contains('?')
+            || value.Contains('#'))
+        {
+            return false;
+        }
+
+        return string.Equals(
+            value,
+            publicBaseAddress.Authority,
+            StringComparison.OrdinalIgnoreCase)
+            || string.Equals(
+                value,
+                publicBaseAddress.Host,
+                StringComparison.OrdinalIgnoreCase)
+                && publicBaseAddress.IsDefaultPort
+                && !value.Contains(':');
     }
 
     private static bool IsLoopbackHost(string? value)

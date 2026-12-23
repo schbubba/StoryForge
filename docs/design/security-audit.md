@@ -1,8 +1,9 @@
 # Platform security audit service
 
-**Status:** implemented for issue #760. The initial deployment runs the audit
-service as an independently isolated component inside the .NET host process,
-with its own loopback listener, its own `/v1` API, its own bearer tokens and a
+**Status:** implemented for issue #760 and extended for #968, #969 and #970.
+The deployment runs the audit service as an independently isolated component
+inside the .NET host process, with its own loopback listener, optional
+authenticated HTTPS listener for remote runtimes, `/v1` API, bearer tokens and
 separate SQLite database (`<data>/audit.db`).
 
 **Scope:** security-relevant platform activity across the .NET host, Python
@@ -36,7 +37,9 @@ Isolated audit component (same host process, loopback Kestrel listener)
     └── data/audit-service.json, data/audit-runtime-token.json
 
 Python inference / workflow runtime
-    └── POST /v1/events       bearer producer token, source.service=workflow-runtime
+    ├── POST /v1/events       loopback HTTP or optional HTTPS remote listener,
+    │                         bearer producer token, source.service=workflow-runtime
+    └── header X-StoryForge-Delegated-Actor (advisory host-proxied subject)
 ```
 
 Trust boundaries and rules:
@@ -50,31 +53,44 @@ Trust boundaries and rules:
 - **Host components call the audit boundary, not `audit.db`.** Host producers
   use `AuditTrail` / `AuditService`, which validates, redacts, chains and stores
   an event. No general endpoint or service opens the audit database for writes.
-- **The Python runtime is a separate process.** It submits over HTTP to the
-  loopback audit listener with a producer token bound to the service name
-  `workflow-runtime`. The host writes `data/audit-runtime-token.json` with the
-  producer token-id and token, and `data/audit-service.json` with the API URL,
-  contract name, schema version and token file name. Both are owner-only
-  (`0600` on Unix) and contain no path outside the data directory. Reusing a
-  valid existing runtime token keeps runtime submissions working across host
-  restarts; a damaged token file is replaced.
+- **The Python runtime is a separate process.** It submits over HTTP (loopback
+  only) or HTTPS (remote listener) to the audit listener with a producer token
+  bound to the service name `workflow-runtime`. The host writes
+  `data/audit-runtime-token.json` with the producer token-id and token, and
+  `data/audit-service.json` with the API URL, contract name, schema version and
+  token file name. Both are owner-only (`0600` on Unix) and contain no path
+  outside the data directory. Reusing a valid existing runtime token keeps
+  runtime submissions working across host restarts; a damaged token file is
+  replaced.
+- **Remote audit transport.** By default the audit listener binds loopback on
+  an OS-chosen port. In Network mode the operator can set
+  `StoryForge:Audit:RemoteUrl` (`STORYFORGE__AUDIT__REMOTEURL`) to an HTTPS URL
+  on a port different from the host web port. That adds a second Kestrel
+  listener on the host bind address with the host TLS certificate, updates
+  `data/audit-service.json` to the public URL, and requires the runtime
+  producer bearer token. It accepts only the configured Host authority and
+  rejects any browser `Origin` header. On the runtime set
+  `INFERENCE_AUDIT_SERVICE_URL`, `INFERENCE_AUDIT_SERVICE_TOKEN` and
+  `INFERENCE_AUDIT_SERVICE_CA_FILE` (or the system trust store). The Python
+  emitter verifies TLS, refuses HTTP redirects, and sends the token only in the
+  `Authorization` header. Without the remote URL, keep runtime audit unset for a
+  remote runtime; the loopback listener remains local-only. Never copy
+  `audit-runtime-token.json` to logs, URLs or clients.
 - **The host service tokens are short-lived per start.** The host token store
   revokes and recreates the internal `storyforge-host` producer and the
   `host-reader`, `host-exporter` and `host-admin` role tokens when the host
   starts. Tokens are stored as SHA-256 hashes in `audit.db`.
-- **The audit listener is loopback only.** It binds `IPAddress.Loopback` on an
-  OS-chosen port, rejects a non-loopback `Host` header (400) and rejects any
-  browser `Origin` header (403). There is no CORS and no unauthenticated
-  submission route. Only `/v1/health` is unauthenticated.
+- **The audit listener is loopback only by default.** It binds
+  `IPAddress.Loopback` on an OS-chosen port, rejects a non-loopback `Host`
+  header (400) and rejects any browser `Origin` header (403). There is no CORS
+  and no unauthenticated submission route. Only `/v1/health` is unauthenticated.
 - **Remote topology.** Remote browser/native clients already work because they
   talk to the host API over Network TLS; the host remains the producer. A remote
-  Python runtime can be configured with an HTTPS audit URL and token
-  (`INFERENCE_AUDIT_SERVICE_URL`, `INFERENCE_AUDIT_SERVICE_TOKEN`), and the
-  Python configuration refuses plain HTTP unless the host is loopback. In this
-  initial release the host's audit listener does not bind a LAN address, so a
-  remote runtime needs the future audit process split (or an authenticated TLS
-  gateway in front of the audit API) rather than direct exposure. Never expose
-  the loopback listener or `audit-runtime-token.json` directly.
+  Python runtime can use the authenticated HTTPS audit listener described
+  above; the TLS URL must match the configured Host authority and port, and the
+  listener refuses browser Origin headers and unauthenticated submissions. The
+  listener still runs in the host process and shares its OS account; a separate
+  audit process/account remains deferred.
 
 ### Process split trade-offs
 
@@ -88,7 +104,7 @@ producers while preserving the logical boundary.
 | Failure isolation | A host crash stops audit writes too; audit failure is still detected and enforced by preflight. | An audit process survives a host restart; needs its own service manager, TLS and token provisioning. |
 | Tamper resistance | Same OS account can modify the file or process; hash chain, triggers, restricted permissions and backups detect or raise the cost of tampering. | A separate OS account or machine can hold the database and key, giving stronger separation from a compromised host. |
 | Deployment | No extra install or port; loopback listener starts with `web`. | Extra process, upgrade, health check, discovery and backup steps. |
-| Remote Python runtime | Host listener is loopback only. | Natural place to expose an authenticated TLS endpoint to remote runtimes. |
+| Remote Python runtime | Loopback by default; optional authenticated HTTPS listener in Network mode. | Natural place to move the authenticated TLS endpoint into a separate OS process/account. |
 | Operations | `StoryForge.App audit ...` commands operate on the same data directory. | Commands need a service client or local administrative socket. |
 
 `audit.db`, `/v1/*` and the producer/consumer contract do not depend on the
@@ -204,7 +220,7 @@ accepts only schema version 1.
 
 ## 3. API, identities and authorization
 
-### Audit service API (`/v1` on the isolated loopback listener)
+### Audit service API (`/v1` on the isolated loopback listener by default; optional HTTPS remote listener)
 
 | Method and path | Allowed roles | Purpose |
 |---|---|---|
@@ -284,6 +300,7 @@ capability is not present yet or explicitly left for a follow-up.
 | `oauth.authorization.approved`, `oauth.authorization.denied` | host OAuth | mandatory | Consent approved or refused, plus pre-consent refusals for scope, CSRF, organization change or session scope; client id and, where recorded, organization id and scopes. |
 | `oauth.token.issued`, `oauth.token.revoked`, `oauth.token.denied` | host OAuth | mandatory | Authorization-code exchange, token issue or revocation and failed exchange; client id, organization id, scopes or token id only, never the raw token. |
 | `auth.request.denied` | host gate | optional | Missing/invalid host session or bearer token. |
+| `rate_limit.exceeded` | host API gate | optional | Written after the configured number of sustained rejections in one window; policy, limit, window, retry delay, rejection count, method, route group and principal kind only. No token, body, query string, raw address or forwarded header. |
 | `authorization.request.denied` | host gate | optional | Valid identity without the required host scope. |
 | `auth.api.denied` | Python auth dependency | optional | Missing token (authentication) or insufficient key scope (authorization). |
 | `audit.service.auth` | audit service | optional | Audit API token missing/invalid/insufficient role. |
@@ -298,8 +315,15 @@ capability is not present yet or explicitly left for a follow-up.
 | `audit.query`, `audit.read`, `audit.export`, `audit.integrity.verified` | host audit API and audit service | optional | Reading audit data itself; query/export filter metadata and counts only. |
 | `audit.retention.purged` | audit store | mandatory | Written in the same transaction as retention deletion. |
 | `mcp.request` | host `/mcp` endpoint | mandatory | Every `/mcp` request, including authentication failures and protocol or limit denials; protocol version, status, client id, organization id, MCP method/name and reason. No token, prompt or request body. |
-| Artifact upload/export/download, project upload, batch download, QA report access | host | deferred | No audit hook yet; artifact content read is covered. |
-| Direct provider model calls / generated content access | Python runtime | deferred | No content or prompt is stored; provider request metadata is not audited as a separate event. |
+| `artifact.review.decided` | host artifacts | mandatory | Approve or reject decision; artifact id/version and decision only, never the comment text. |
+| `artifact.rating.recorded` | host artifacts | optional | Score, rating id and has-note flag only; never the note text. |
+| `artifact.revision.requested`, `artifact.revision.accepted`, `artifact.revision.rejected`, `artifact.revision.rolled_back` | host artifacts | mandatory | Revision id, project/artifact ids, source/result version, status, active version and has-instruction/has-note flags; never the instruction or note text. |
+| `project.file.uploaded`, `project.file.downloaded` | host uploads | mandatory | Project id, artifact id, content type and byte size; never file content or the original name. |
+| `project.export.created`, `project.export.downloaded` | host exports | mandatory | Project/export ids, media type and size; never the exported file content or filesystem path. |
+| `qa.report.created` | host QA | mandatory | Project id, report id and summary counts; never artifact content or blocker messages. |
+| `qa.report.read`, `qa.gate.evaluated` | host QA | optional | Project id, report/blocker counts and gate ready flag; never report content. |
+| `qa.judgment.recorded`, `qa.calibration.recorded`, `qa.review.recorded` | host QA | mandatory | Project id, record id, model or numeric calibration value, human decision and has-note flag; never judgment text, review note or prompt. |
+| Direct provider model calls / generated content access | Python runtime | deferred | Prompt and generated content are deliberately not recorded; provider admin and lifecycle actions are covered below, while individual generation calls remain visible through `workflow.step.executed` summaries. Owner: runtime/provider follow-up (#975). |
 
 ### Projects, workflows and agents
 
@@ -309,9 +333,11 @@ capability is not present yet or explicitly left for a follow-up.
 | `run.started`, `run.retried`, `run.step.retried`, `run.resumed`, `run.cancelled`, `run.decision.recorded` | host run endpoints | mandatory | Run start/retry/resume/cancel and human approval decisions. |
 | `workflow.step.executed` | Python runtime | optional | Step execution summary; no prompt, inputs, configuration or output. |
 | `config.updated` | Python admin | mandatory | Runtime configuration change; changed setting paths, no secrets. |
-| Batch lifecycle, project file uploads, artifact revisions/QA review decisions | host | deferred | Individual run start events cover runs started through the run route; batch-level and review actions are a follow-up. |
-| Workflow package install/uninstall and validation | host filesystem / CLI | deferred | Packages are files read at startup/run time; no install command exists. |
-| Agent creation, assignment, invocation, delegation, capability changes | — | deferred | No agent capability exists yet; the contract already has `agent` actor type and `delegation` chain for this use. |
+| `batch.created`, `batch.canceled` | host batches | mandatory | Batch id, project/workflow ids, version, run count and status; each child still records `run.started`. |
+| `workflow.package.validated` | host workflow API | optional | Scope, valid flag, workflow id/version and diagnostic count only; no package content or absolute paths. |
+| Workflow package install/uninstall | host filesystem / CLI | deferred | Packages are files read at startup/run time; there is no install or uninstall command to audit. Validation is covered by `workflow.package.validated`. Owner: future package-management issue. |
+| `agent.created`, `agent.updated`, `agent.instructions.updated`, `agent.roles.updated`, `agent.token.rotated`, `agent.disabled`, `agent.enabled`, `agent.revoked` | host agents | mandatory | Lifecycle events from `AgentService`; safe agent/org/service identity ids, name, description, roles, instruction revision and SHA-256, token id/prefix/scopes/expiry only. Never instruction text or a raw token. |
+| Agent invocation and delegation | host runs and batches | mandatory | Agent-token requests get actor type `agent` with the agent id; `run.started` and `batch.created` record `executingAgentId`, `executingAgentName`, instruction revision/SHA-256, `executingServiceIdentityId` and `initiatedByUserId`. The audit contract keeps `delegation` for explicit human-in-the-loop chains; agent-token runs have no separate human initiator, so the creator/owner id is recorded as metadata rather than claimed as a per-run human delegation. |
 
 ### Credentials, integrations and deployment configuration
 
@@ -322,9 +348,14 @@ capability is not present yet or explicitly left for a follow-up.
 | `connection.verified`, `connection.credential.updated` | Python admin | mandatory | User connection verification and vault credential set/remove. |
 | `settings.updated` | host settings | mandatory | Security mode, host, port before/after and changed field list; secrets and paths absent. |
 | `security.certificate.generated`, `security.certificate.imported` | host TLS settings | mandatory | Certificate subject, issuer, fingerprint and restart flag; no private key or PEM. |
-| Host connection create/update/disable and project grant changes | host connections | deferred | No audit hook yet; runtime credential events cover credential changes. |
-| Provider model load/unload, health/list operations | host provider settings / Python | deferred | Operational state changes and reads; no security audit event yet. |
-| Python shutdown/startup and audit subsystem health | service | deferred | Health and integrity checks are available; explicit lifecycle events are a follow-up. |
+| `connection.created`, `connection.updated`, `connection.disabled` | host connections | mandatory | Connection id, service kind, status, `secretSet` and changed-field flags; never label/account values or secrets. |
+| `connection.credential.updated` | host connections and Python admin | mandatory | Host records connection id, `apiKeySet` and whether the key was cleared; Python records its vault credential update. Never the key. |
+| `connection.verified` | host connections and Python admin | mandatory | Host records connection id, service kind, pass flag and status code; Python records its own verification event. Never response bodies or credentials. |
+| `project.connection.granted`, `project.connection.revoked` | host connections | mandatory | Project id, connection id, service kind, granted operations, default flag and connection status; never connection metadata labels or secrets. |
+| `provider.verified`, `provider.credential.updated`, `provider.updated` | host provider settings | mandatory | Provider id, verification status/latency, enable/verified flags, credential-set/cleared flag and changed-field flags; never endpoint credentials or API keys. |
+| `provider.model.loaded`, `provider.model.unloaded` | host provider settings | mandatory | Provider id, model id and resulting state only. |
+| Provider model health/list reads | host provider settings / Python | not audited | High-volume operational reads are intentionally not security events; admin mutations above are audited. |
+| `service.started`, `service.stopped` | host and Python runtime | optional | Best-effort lifecycle records with actor `system`/service, target `service`, and only the runtime mode/service name. Host startup/shutdown hooks call `AuditEndpointSupport.RecordServiceLifecycle`; Python emits through its bounded audit queue. |
 
 ### Administration and system
 
@@ -332,8 +363,10 @@ capability is not present yet or explicitly left for a follow-up.
 |---|---|---|---|
 | Retention purge (`audit.retention.purged`) | audit store / CLI | mandatory | Actor and cutoff/count metadata; retention is a privileged operation. |
 | Audit verify/backup/restore | host CLI | optional | CLI commands are local operator actions and report results; backup and restore verify integrity. |
-| Host backup creation, diagnostics bundle creation, owner reset | host | deferred | Operational maintenance; owner reset currently maps to `auth.owner.reset` when available. |
-| Department/employee directory changes | — | deferred | Organization, member, role and service-identity administration are covered above. |
+| `host.backup.created` | host backup | mandatory | Backup id and size only; never an absolute path or backup content. |
+| `diagnostics.bundle.created`, `diagnostics.bundle.read` | host diagnostics | mandatory | Bundle id and size only; never log lines, filesystem paths or bundle content. |
+| `auth.owner.reset` | host CLI | optional | Local recovery CLI runs before the audit service starts; the event goes to `auth.log` and to the audit trail when an audit writer is attached. See the written limitation in §9. |
+| Department/employee directory changes | — | not audited | There is no separate department or employee directory; organization, member, role, invitation and service-identity administration are covered above. |
 
 ## 5. Failure policy, delivery and resilience
 
@@ -361,10 +394,19 @@ settings and TLS certificate files are restored from a snapshot, and project
 create/update/archive/restore restores or deletes the project record. Mandatory
 host operations include owner setup, login, password change, device revocation,
 token creation/revocation, pairing code creation and pair confirmation, project
-create/update/archive/restore, run start/retry/step retry/resume/cancel/decision,
-artifact content read, host settings update and certificate generate/import.
-Run lifecycle mutations rely on the preflight, synchronous write and durable
-spool, and do not have a separate compensating rollback.
+create/update/archive/restore, upload and download of project files, export
+creation/download, artifact content read, review/rating/revision decisions, QA
+report/judgment/calibration/review mutations, batch create/cancel, run
+start/retry/step retry/resume/cancel/decision, connection and project-grant
+mutations, provider verification/configuration/credential and model
+load/unload mutations, host backup and diagnostics bundle actions, host settings
+update and certificate generate/import. Mandatory host mutations added in this
+release use the same preflight, synchronous write and durable spool as run
+lifecycle mutations and do not have a separate compensating rollback; the
+request fails closed with 503 when audit preflight is unavailable. Optional
+host events include ratings, QA reads/gate evaluation, workflow validation,
+service lifecycle records and sustained `rate_limit.exceeded` events; they use
+the best-effort path and never block the operation.
 
 **Python:** when `INFERENCE_AUDIT_SERVICE_URL` and
 `INFERENCE_AUDIT_SERVICE_TOKEN` are configured, mandatory admin mutations
@@ -396,19 +438,30 @@ failed HTTP attempt with short delays (0/0.05s for background, 0/0.05/0.2s for
 mandatory) and stops retrying on 400/401/403/409. A full queue drops the
 optional event with a warning diagnostic (`audit.queue-full`); a failed optional
 delivery logs a warning (`audit.best-effort-failed`). Host best-effort failures
-leave the primary result in place.
+leave the primary result in place. The Python audit HTTP client refuses
+redirects and verifies TLS with `INFERENCE_AUDIT_SERVICE_CA_FILE` when set, so
+a failed remote TLS handshake follows the same optional-drop or mandatory-503
+behavior as an unreachable audit service. Host general rate-limit audit events
+use the same best-effort path. Host-proxied runtime admin routes send advisory
+`X-StoryForge-Delegated-Actor` metadata; Python records it in the event
+`delegation` while retaining the runtime service as the primary actor.
 
 **Residual delivery window:** the separate audit database cannot share a
 single atomic commit with `runs.db`/`app.db` or the Python vault. Python
 mandatory routes use an authenticated preflight and compensate a failed
 mandatory event write by rolling back the mutation, so an ordinary outage or
-wrong token does not leave committed state behind. A crash or rollback failure
-between the mutation and the audit write or spool append can still diverge;
-host run lifecycle mutations use the preflight, synchronous write and durable
-spool but have no separate compensating rollback. In those cases the request
-does not answer success and the failure is treated as an operational fault; the
-risk register records this window and the follow-up (cross-store transaction or
-write-ahead intent for multi-store operations).
+wrong token does not leave committed state behind. Host mandatory mutations use
+an audit preflight before changing state and a synchronous write with durable
+outbox spooling after success; if the process crashes or both the audit store
+and outbox fail after a mutation, committed state can still diverge. Run
+lifecycle mutations, uploads, exports, review/revision/QA mutations, batch
+lifecycle, connection/grant changes, provider/model changes, backups and
+diagnostics bundles therefore share the documented no-compensation window: the
+request does not answer success and the failure is treated as an operational
+fault. The risk register records this window and the follow-up (cross-store
+transaction or write-ahead intent for multi-store operations). The host outbox
+is tested for mandatory host events generally and the security-sensitive
+compensated paths keep their separate rollback tests.
 
 ### Resource and injection limits
 
@@ -417,9 +470,11 @@ normalization, strings to 1024 characters, nesting to depth 4 and counts as
 listed in §2. Invalid JSON, unknown fields, unsupported schema versions, bad
 categories/outcomes/severities/actor types, future timestamps, invalid event
 ids and source-service spoofing (a producer token submitting another
-`source.service`) are refused. `Host` and `Origin` checks protect the loopback
-listener from DNS rebinding and browser cross-origin requests. Producer tokens
-cannot read, export or purge; reader tokens cannot submit, export or purge.
+`source.service`) are refused. `Host` and `Origin` checks protect both the
+loopback listener and the optional remote TLS listener from DNS rebinding and
+browser cross-origin requests. The remote listener accepts only its configured
+Host authority; the Python client refuses redirects. Producer tokens cannot
+read, export or purge; reader tokens cannot submit, export or purge.
 
 ### Ordering and backpressure
 
@@ -436,13 +491,13 @@ it mandatory and uses synchronous submission.
 
 | Threat | Mitigation in this release | Residual risk / follow-up |
 |---|---|---|
-| Unauthorized audit API access or token theft | Loopback-only listener, loopback Host and no-Origin checks, hashed per-role service tokens recreated per host start, failed-auth events, separate audit-scope checks on the host API. | A process running as the same OS user can read the runtime token file; use OS file permissions and a separate audit OS account/process for stronger isolation. |
+| Unauthorized audit API access or token theft | Loopback listener by default; optional Network TLS listener with host certificate, configured Host allowlist, Origin rejection and producer token; hashed per-role service tokens recreated per host start, failed-auth events, separate audit-scope checks on the host API. | A process running as the same OS user can read the runtime token file; use OS file permissions and a separate audit OS account/process for stronger isolation. The optional remote listener shares the host process and OS account. |
 | Privileged misuse (ordinary admin reads or deletes audit data) | Ordinary `admin` does not imply audit scopes in Network mode; `audit-read`, `audit-export` and `audit-admin` are explicit; retention requires `audit-admin`; all audit access and retention are audited. | Owner/LocalOwner has all scopes by design; there is no second-person approval for retention. |
 | Tampering or deletion of historical events | Append-only SQLite triggers, hash chain, anchor, head checkpoint updated in each append transaction, owner-only file permissions, integrity verification endpoint/CLI, audited integrity checks. | Someone with filesystem write access can alter rows, triggers and the head checkpoint together; verification detects ordinary changes and tail deletion but cannot prove against an attacker who rewrites the whole chain and checkpoint. Keep external checkpoints/backups and use a separate OS account in a future split. |
 | Event forgery or spoofed actors | Clients cannot submit directly; host authenticates callers and stamps actor/source; Python uses a service token bound to `workflow-runtime`; source-service mismatch is refused; future timestamps are refused. | A compromised host or runtime process with its token can submit events as that service; protect process integrity and rotate tokens. |
-| Repudiation | Server-side actor/source identity, correlation ids, hash chain, idempotency by event id, audit access events. | Host-proxied Python provider settings events identify the runtime service principal rather than the originating human; carry a delegated subject in a future contract revision. |
+| Repudiation | Server-side actor/source identity, correlation ids, hash chain, idempotency by event id, audit access events; host-proxied Python admin events carry the authenticated caller in `delegation` while the service principal remains the actor. | Delegation is an advisory metadata header trusted from the holder of the runtime admin key; a compromised admin key can omit or forge the delegated name. The primary service actor and transport TLS still bind the submission. |
 | Credential, prompt or content leakage into audit data | Sensitive metadata keys redacted by the service; bounded metadata; producers exclude prompts/content/inputs/configuration; tests check no prompt/content or key material is stored. | Free-form `reason`/`action` strings are caller-controlled within length limits; producers must not place secrets there, and review is needed when adding new events. |
-| Service compromise leading to denial of service | 1 MiB body cap, metadata limits, loopback only, SQLite busy timeout and single writer. | A local attacker can fill the audit database or take the listener down; mandatory operations then fail closed and optional events drop with warnings. Add disk quotas/retention monitoring in operations. |
+| Service compromise leading to denial of service | 1 MiB body cap, metadata limits, loopback by default and optional authenticated TLS listener, SQLite busy timeout and single writer. | A local attacker or a compromised producer token can fill the audit database or take the listener down; mandatory operations then fail closed and optional events drop with warnings. Keep the remote audit port restricted to the runtime host and add disk quotas/retention monitoring in operations. |
 | Loss or corruption of audit data | Dedicated backup/restore commands, SQLite backup API, verify backup before restore and verify restored chain, sidecar cleanup, retention anchor. | Backups are not encrypted and are only as protected as their destination; operators must protect the backup and store an off-host copy. |
 | Clock differences across machines | `occurredAt` limited to five minutes future skew; `recordedAt` and retention use the authoritative audit service clock. | A producer with a badly wrong past clock can make its `occurredAt` misleading; investigate with `recordedAt` and correlation ids. |
 | Audit storage unavailable | Host preflight fails security-sensitive operations with 503; when the store fails after a mutation, the event is written to an owner-only durable outbox and replayed, with compensating rollback for auth/settings/TLS/projects if the spool itself fails; Python authenticated preflight and failed-write rollback refuse sensitive operations with 503; optional events degrade with warnings. | The residual crash/rollback/spool window and host workflow-run lifecycle window described in §5; no cross-store transaction. |
@@ -511,7 +566,9 @@ Automated coverage in this change:
   failed verification attempts are audited, including connection verification
   exceptions; best-effort queue and bounded drop; scope-denial event includes
   the actual key actor; redaction (no secret, prompt or content in emitted
-  events); workflow step event does not carry inputs, configuration or output.
+  events); workflow step event does not carry inputs, configuration or output;
+  optional runtime `service.started`/`service.stopped` events carry only the
+  service name and no secrets.
 - **.NET** (`dotnet/tests/StoryForge.Tests/AuditTests.cs`): append-only triggers,
   hash chaining, idempotency and conflict, tamper detection and tail-deletion
   detection via the head checkpoint, retention anchor and surviving chain,
@@ -529,25 +586,56 @@ Automated coverage in this change:
   rollback helpers, host producer token rotation across restart, bounded long
   auth inputs, and CLI verify/backup/restore including corrupt-database and
   missing-database handling, plus 503 on a corrupt audit database.
+- **Audit coverage tests** (`AuditCoverageTests.cs`, `ConnectionApiTests.cs`,
+  `ProviderSettingsApiTests.cs`, `AgentRunAttributionTests.cs`): host endpoint
+  events for uploads, exports, review/revision actions, QA report/review/
+  calibration, workflow validation, connection/grant mutations, provider and
+  model lifecycle, backup and diagnostics with safe metadata and no
+  file/note/key content; fail-closed 503 checks when the audit store is
+  unavailable; agent actor type/id mapping for agent-token requests and service
+  lifecycle event helper. Batch lifecycle events use the same host audit path
+  and are covered by the host API suites plus these checks.
+- **Rate limit and remote runtime tests** (`HostRateLimitTests.cs`,
+  `RemoteRuntimeTests.cs`, `RemoteRuntimeAcceptanceTests.cs`, `test_m8_security.py`):
+  429 Problem Details and `Retry-After`; principal/socket keying and forwarded
+  header refusal; restart-persistent hashed login/pairing state; safe
+  `rate_limit.exceeded` metadata; TLS remote audit listener Host/Origin/token
+  checks; separate inference/admin key enforcement and admin-route denial;
+  delegated operator metadata; redirect refusal; all-interface warning; and an
+  end-to-end remote runtime boundary test covering TLS, scoped keys, contract
+  readiness, one signed step, capability verification and audit delivery.
 - Existing host tests cover the surrounding authentication, settings, TLS,
   backup, diagnostics and network security behavior and continue to pass.
 
-## 9. Deferred work
+## 9. Deferred work and explicit limits
 
-- Move the audit component to a separate process/OS account and optionally bind
-  an authenticated TLS endpoint for remote Python runtimes.
-- Add cross-store write-ahead intent or transaction for mandatory mutations
-  outside the host's transient-failure outbox, including Python rollback windows
-  and host workflow-run lifecycle mutations.
-- Expand coverage to remaining deferred areas in §4: host connection/grant
-  administration, artifact upload/export/link actions, batch lifecycle,
-  artifact review/QA decisions, provider model lifecycle, explicit service
-  lifecycle events and future department/employee and agent administration.
+- Move the audit component to a separate process/OS account. The optional
+  authenticated TLS endpoint for remote Python runtimes is implemented in the
+  host process; process/account isolation remains deferred. Owner: future audit
+  service split.
+- Add cross-store write-ahead intent or transaction for mandatory host
+  mutations outside the transient-failure outbox, including Python rollback
+  windows and the host mutation families named in §5. Owner: platform
+  reliability follow-up; the current guarantee is documented and tested.
+- Direct provider model calls and generated content are not audited as a
+  separate event because prompts and outputs must not enter audit data; provider
+  admin lifecycle is covered and runtime step summaries remain optional. Owner:
+  provider acceptance follow-up #975.
+- Workflow package install/uninstall has no command to audit until package
+  management exists; validation is covered by `workflow.package.validated`.
+  Owner: future workflow package-management issue.
+- `auth.owner.reset` runs in the local recovery CLI before the audit service is
+  started. It remains an optional `auth.log` record and reaches the audit store
+  only when a writer is attached; do not treat it as a tamper-evident audit
+  event. Owner: full-instance recovery follow-up #976.
 - Encrypt or externally checkpoint audit backups and add automatic retention
-  scheduling configured by policy.
-- Carry a delegated human subject through host-proxied Python runtime admin
-  calls so the audit actor is the operator, not only the service principal.
+  scheduling configured by policy. Owner: full-instance backup issue #976.
+- Delegated operator metadata is advisory (`X-StoryForge-Delegated-Actor`) and
+  cannot be independently verified by the runtime beyond the admin credential;
+  do not treat it as a non-repudiation guarantee for the delegated name.
+  Owner: future runtime identity federation design.
 - Split the large `AuditStore` and `AuditServer` units into validation, chain
   storage, query, retention, backup/restore, HTTP host and token/discovery units,
   and remove the remaining repeated preflight/record blocks. Query parsing and
-  filter metadata are shared through `AuditQueryParser` in this release.
+  filter metadata are shared through `AuditQueryParser` in this release. Owner:
+  maintainability issue #990.

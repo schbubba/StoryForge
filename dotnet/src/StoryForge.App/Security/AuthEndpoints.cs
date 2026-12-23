@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using StoryForge.App.Audit;
+using StoryForge.App.Web;
 
 namespace StoryForge.App.Security;
 
@@ -32,14 +33,24 @@ internal static class AuthEndpoints
         "/openapi.app.json",
     ];
 
-    /// <summary>Gates every /api route in Network mode.</summary>
-    public static void UseNetworkGate(WebApplication app, SecurityService security)
+    /// <summary>Gates every /api route and applies the general API rate limit.</summary>
+    public static void UseNetworkGate(
+        WebApplication app,
+        SecurityService security,
+        HostApiRateLimiter? rateLimiter = null)
     {
         app.Use(async (context, next) =>
         {
             if (security.Mode != SecurityMode.Network)
             {
-                context.Items["storivara.identity"] = security.LocalIdentity();
+                var local = security.LocalIdentity();
+                context.Items["storivara.identity"] = local;
+                if (rateLimiter is not null
+                    && !await rateLimiter.TryAdmitAsync(context, local))
+                {
+                    return;
+                }
+
                 await next(context).ConfigureAwait(false);
                 return;
             }
@@ -52,9 +63,20 @@ internal static class AuthEndpoints
                 && path.StartsWith(
                     "/api/operations/integrations/inbound/",
                     StringComparison.OrdinalIgnoreCase);
-            if (!isApi || isInboundCallback
-                || PublicPaths.Contains(path, StringComparer.OrdinalIgnoreCase))
+            if (!isApi || isInboundCallback)
             {
+                await next(context).ConfigureAwait(false);
+                return;
+            }
+
+            if (PublicPaths.Contains(path, StringComparer.OrdinalIgnoreCase))
+            {
+                if (rateLimiter is not null
+                    && !await rateLimiter.TryAdmitAsync(context, null))
+                {
+                    return;
+                }
+
                 await next(context).ConfigureAwait(false);
                 return;
             }
@@ -62,6 +84,12 @@ internal static class AuthEndpoints
             var identity = security.Authenticate(context);
             if (identity is null)
             {
+                if (rateLimiter is not null
+                    && !await rateLimiter.TryAdmitAsync(context, null))
+                {
+                    return;
+                }
+
                 RecordDenied(
                     security,
                     context,
@@ -72,6 +100,12 @@ internal static class AuthEndpoints
                 context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                 await context.Response.WriteAsJsonAsync(new { error = "Authentication required." })
                     .ConfigureAwait(false);
+                return;
+            }
+
+            if (rateLimiter is not null
+                && !await rateLimiter.TryAdmitAsync(context, identity))
+            {
                 return;
             }
 
@@ -121,7 +155,7 @@ internal static class AuthEndpoints
         SecurityService security,
         RbacService? rbac = null)
     {
-        var pairingLimiter = new LoginLimiter();
+        var pairingLimiter = new LoginLimiter(security.DataDirectory, "pairing");
         app.MapPost(
             "/api/auth/setup",
             (SetupRequest request, HttpContext context) =>
