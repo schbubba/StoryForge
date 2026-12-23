@@ -90,6 +90,12 @@ async function scanPages(
   findings.push(...(await scan(page, 'workflow builder delete dialog')));
   await deleteDialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(deleteDialog).toBeHidden();
+  // Remove the scan draft so later specs start with a clean draft list.
+  await deleteDraftButton.click();
+  const confirmDeleteDialog = page.getByRole('dialog', { name: 'Delete draft?' });
+  await expect(confirmDeleteDialog).toBeVisible();
+  await confirmDeleteDialog.getByRole('button', { name: 'Delete draft' }).click();
+  await expect(confirmDeleteDialog).toBeHidden();
 
   await page.goto(`${base}/projects`);
   await waitForPage(page, 'Projects');

@@ -244,6 +244,9 @@ try {
     }
 
     Say "ok (package backup/restore/start drill; http://127.0.0.1:$restoredPort)"
+    # The expected failed restores above leave a non-zero $LASTEXITCODE; clear it
+    # so CI wrapper shells do not report a failed step after a successful drill.
+    exit 0
 }
 finally {
     if ($null -ne $hostProcess -and -not $hostProcess.HasExited) {
