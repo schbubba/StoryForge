@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using StoryForge.App.Audit;
 using StoryForge.App.Security;
 
 namespace StoryForge.App.Web.Workflows;
@@ -10,7 +11,8 @@ internal static class WorkflowApiEndpoints
     public static void Map(
         WebApplication app,
         WorkflowApiService workflows,
-        RbacService? rbac = null)
+        RbacService? rbac = null,
+        AuditTrail? audit = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(workflows);
@@ -71,10 +73,30 @@ internal static class WorkflowApiEndpoints
 
                 try
                 {
-                    return Results.Ok(workflows.Validate(
+                    var validation = workflows.Validate(
                         organizationId,
                         request.Path,
-                        request.Scope));
+                        request.Scope);
+                    AuditEndpointSupport.Record(
+                        context,
+                        audit,
+                        "workflow.package.validated",
+                        "workflows",
+                        "validate",
+                        validation.Valid ? "success" : "failure",
+                        "info",
+                        "workflow",
+                        validation.Id,
+                        new
+                        {
+                            scope = request.Scope,
+                            valid = validation.Valid,
+                            workflowId = validation.Id,
+                            workflowVersion = validation.Version,
+                            diagnosticCount = validation.Diagnostics.Count,
+                        },
+                        bestEffort: true);
+                    return Results.Ok(validation);
                 }
                 catch (ArgumentException exception)
                 {

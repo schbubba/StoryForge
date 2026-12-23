@@ -137,17 +137,44 @@ internal static class ArtifactEndpoints
                 ArtifactDecisionRequestDto request,
                 HttpContext context) =>
             {
+                if (audit is not null
+                    && AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
+                {
+                    return unavailable;
+                }
+
                 try
                 {
-                    return reviews.Decide(
+                    var decision = reviews.Decide(
                         artifactId,
                         version,
                         projectId,
                         request,
                         ScopeOwner(context, rbac),
-                        ScopeAccessible(context, rbac)) is { } decision
-                        ? Results.Ok(decision)
-                        : NotFound($"Artifact '{artifactId}@{version}' was not found.");
+                        ScopeAccessible(context, rbac));
+                    if (decision is null)
+                    {
+                        return NotFound($"Artifact '{artifactId}@{version}' was not found.");
+                    }
+
+                    AuditEndpointSupport.Record(
+                        context,
+                        audit,
+                        "artifact.review.decided",
+                        "data_access",
+                        decision.Decision,
+                        "success",
+                        "info",
+                        "artifact",
+                        $"{artifactId}@{version}",
+                        new
+                        {
+                            artifactId,
+                            version,
+                            decision = decision.Decision,
+                            hasComment = !string.IsNullOrWhiteSpace(request.Comment),
+                        });
+                    return Results.Ok(decision);
                 }
                 catch (ArgumentException exception)
                 {
@@ -206,17 +233,40 @@ internal static class ArtifactEndpoints
             {
                 try
                 {
-                    return reviews.Rate(
+                    var rating = reviews.Rate(
                         artifactId,
                         version,
                         projectId,
                         request,
                         ScopeOwner(context, rbac),
-                        ScopeAccessible(context, rbac)) is { } rating
-                        ? Results.Created(
-                            $"/api/artifacts/{artifactId}/versions/{version}/ratings",
-                            rating)
-                        : NotFound($"Artifact '{artifactId}@{version}' was not found.");
+                        ScopeAccessible(context, rbac));
+                    if (rating is null)
+                    {
+                        return NotFound($"Artifact '{artifactId}@{version}' was not found.");
+                    }
+
+                    AuditEndpointSupport.Record(
+                        context,
+                        audit,
+                        "artifact.rating.recorded",
+                        "data_access",
+                        "rate",
+                        "success",
+                        "info",
+                        "artifact",
+                        $"{artifactId}@{version}",
+                        new
+                        {
+                            artifactId,
+                            version,
+                            ratingId = rating.RatingId,
+                            score = rating.Score,
+                            hasNote = !string.IsNullOrWhiteSpace(request.Note),
+                        },
+                        bestEffort: true);
+                    return Results.Created(
+                        $"/api/artifacts/{artifactId}/versions/{version}/ratings",
+                        rating);
                 }
                 catch (ArgumentException exception)
                 {
@@ -256,9 +306,15 @@ internal static class ArtifactEndpoints
                 HttpContext context,
                 CancellationToken cancellationToken) =>
             {
+                if (audit is not null
+                    && AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
+                {
+                    return unavailable;
+                }
+
                 try
                 {
-                    return await revisions.RequestAsync(
+                    var revision = await revisions.RequestAsync(
                             artifactId,
                             version,
                             projectId,
@@ -266,9 +322,33 @@ internal static class ArtifactEndpoints
                             cancellationToken,
                             ScopeOwner(context, rbac),
                             ScopeAccessible(context, rbac))
-                        .ConfigureAwait(false) is { } revision
-                        ? Results.Ok(revision)
-                        : NotFound($"Artifact '{artifactId}@{version}' was not found.");
+                        .ConfigureAwait(false);
+                    if (revision is null)
+                    {
+                        return NotFound($"Artifact '{artifactId}@{version}' was not found.");
+                    }
+
+                    AuditEndpointSupport.Record(
+                        context,
+                        audit,
+                        "artifact.revision.requested",
+                        "workflows",
+                        "request_revision",
+                        "success",
+                        "info",
+                        "artifact_revision",
+                        revision.RevisionId,
+                        new
+                        {
+                            projectId = revision.ProjectId,
+                            artifactId = revision.ArtifactId,
+                            sourceVersion = revision.SourceVersion,
+                            resultVersion = revision.ResultVersion,
+                            status = revision.Status,
+                            hasInstruction = !string.IsNullOrWhiteSpace(
+                                revision.Instruction),
+                        });
+                    return Results.Ok(revision);
                 }
                 catch (Exception exception) when (IsRevisionError(exception))
                 {
@@ -281,15 +361,35 @@ internal static class ArtifactEndpoints
             "/api/revisions/{revisionId}/accept",
             (string revisionId, ArtifactRevisionDecisionRequestDto request, HttpContext context) =>
             {
+                if (audit is not null
+                    && AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
+                {
+                    return unavailable;
+                }
+
                 try
                 {
                     var revision = revisions.Accept(
                         revisionId,
                         request,
                         rbac is null ? ProjectAccess.UserId(context) : null);
-                    return revision is null
-                        ? NotFound($"Revision '{revisionId}' was not found.")
-                        : Results.Ok(revision);
+                    if (revision is null)
+                    {
+                        return NotFound($"Revision '{revisionId}' was not found.");
+                    }
+
+                    AuditEndpointSupport.Record(
+                        context,
+                        audit,
+                        "artifact.revision.accepted",
+                        "workflows",
+                        "accept_revision",
+                        "success",
+                        "info",
+                        "artifact_revision",
+                        revision.RevisionId,
+                        RevisionMetadata(revision, hasNote: !string.IsNullOrWhiteSpace(request.Note)));
+                    return Results.Ok(revision);
                 }
                 catch (Exception exception) when (IsRevisionError(exception))
                 {
@@ -302,15 +402,35 @@ internal static class ArtifactEndpoints
             "/api/revisions/{revisionId}/reject",
             (string revisionId, ArtifactRevisionDecisionRequestDto request, HttpContext context) =>
             {
+                if (audit is not null
+                    && AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
+                {
+                    return unavailable;
+                }
+
                 try
                 {
                     var revision = revisions.Reject(
                         revisionId,
                         request,
                         rbac is null ? ProjectAccess.UserId(context) : null);
-                    return revision is null
-                        ? NotFound($"Revision '{revisionId}' was not found.")
-                        : Results.Ok(revision);
+                    if (revision is null)
+                    {
+                        return NotFound($"Revision '{revisionId}' was not found.");
+                    }
+
+                    AuditEndpointSupport.Record(
+                        context,
+                        audit,
+                        "artifact.revision.rejected",
+                        "workflows",
+                        "reject_revision",
+                        "success",
+                        "info",
+                        "artifact_revision",
+                        revision.RevisionId,
+                        RevisionMetadata(revision, hasNote: !string.IsNullOrWhiteSpace(request.Note)));
+                    return Results.Ok(revision);
                 }
                 catch (Exception exception) when (IsRevisionError(exception))
                 {
@@ -323,15 +443,35 @@ internal static class ArtifactEndpoints
             "/api/revisions/{revisionId}/rollback",
             (string revisionId, ArtifactRevisionDecisionRequestDto request, HttpContext context) =>
             {
+                if (audit is not null
+                    && AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
+                {
+                    return unavailable;
+                }
+
                 try
                 {
                     var revision = revisions.Rollback(
                         revisionId,
                         request,
                         rbac is null ? ProjectAccess.UserId(context) : null);
-                    return revision is null
-                        ? NotFound($"Revision '{revisionId}' was not found.")
-                        : Results.Ok(revision);
+                    if (revision is null)
+                    {
+                        return NotFound($"Revision '{revisionId}' was not found.");
+                    }
+
+                    AuditEndpointSupport.Record(
+                        context,
+                        audit,
+                        "artifact.revision.rolled_back",
+                        "workflows",
+                        "rollback_revision",
+                        "success",
+                        "info",
+                        "artifact_revision",
+                        revision.RevisionId,
+                        RevisionMetadata(revision, hasNote: !string.IsNullOrWhiteSpace(request.Note)));
+                    return Results.Ok(revision);
                 }
                 catch (Exception exception) when (IsRevisionError(exception))
                 {
@@ -340,6 +480,19 @@ internal static class ArtifactEndpoints
             })
             .WithMetadata(new RequiredScope("approve"));
     }
+
+    private static object RevisionMetadata(
+        ArtifactRevisionDto revision,
+        bool hasNote) => new
+    {
+        projectId = revision.ProjectId,
+        artifactId = revision.ArtifactId,
+        sourceVersion = revision.SourceVersion,
+        resultVersion = revision.ResultVersion,
+        status = revision.Status,
+        activeVersion = revision.ActiveVersion,
+        hasNote,
+    };
 
     private static string? ScopeOwner(HttpContext context, RbacService? rbac) =>
         rbac is null ? ProjectAccess.UserId(context) : null;

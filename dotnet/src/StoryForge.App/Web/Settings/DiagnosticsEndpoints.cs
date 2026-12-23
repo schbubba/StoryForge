@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using StoryForge.App.Audit;
 using StoryForge.App.Security;
 using StoryForge.App.Web.Workflows;
 using StoryForge.Core.Diagnostics;
@@ -16,7 +17,8 @@ internal static class DiagnosticsEndpoints
     public static void Map(
         WebApplication app,
         DiagnosticsBundleService service,
-        DiagnosticsOccurrenceReader occurrences)
+        DiagnosticsOccurrenceReader occurrences,
+        AuditTrail? audit = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(service);
@@ -24,20 +26,64 @@ internal static class DiagnosticsEndpoints
 
         app.MapPost(
                 "/api/settings/diagnostics",
-                async (CancellationToken cancellationToken) =>
-                    Results.Ok(await service.CreateAsync(cancellationToken)))
+                async (HttpContext context, CancellationToken cancellationToken) =>
+                {
+                    if (audit is not null
+                        && AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
+                    {
+                        return unavailable;
+                    }
+
+                    var bundle = await service.CreateAsync(cancellationToken);
+                    AuditEndpointSupport.Record(
+                        context,
+                        audit,
+                        "diagnostics.bundle.created",
+                        "administration",
+                        "create_diagnostics_bundle",
+                        "success",
+                        "info",
+                        "diagnostics_bundle",
+                        bundle.BundleId,
+                        new
+                        {
+                            bundleId = bundle.BundleId,
+                            sizeBytes = bundle.SizeBytes,
+                        });
+                    return Results.Ok(bundle);
+                })
             .WithMetadata(new RequiredScope("admin"));
 
         app.MapGet(
                 "/api/settings/diagnostics/{bundleId}",
-                (string bundleId) =>
+                (string bundleId, HttpContext context) =>
                 {
+                    if (audit is not null
+                        && AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
+                    {
+                        return unavailable;
+                    }
+
                     var path = service.FindBundle(bundleId);
-                    return path is null
-                        ? Results.NotFound(new WorkflowErrorResponseDto(
+                    if (path is null)
+                    {
+                        return Results.NotFound(new WorkflowErrorResponseDto(
                             "The diagnostics bundle was not found or has expired.",
-                            []))
-                        : Results.File(path, "application/json", bundleId + ".json");
+                            []));
+                    }
+
+                    AuditEndpointSupport.Record(
+                        context,
+                        audit,
+                        "diagnostics.bundle.read",
+                        "administration",
+                        "read_diagnostics_bundle",
+                        "success",
+                        "info",
+                        "diagnostics_bundle",
+                        bundleId,
+                        new { bundleId });
+                    return Results.File(path, "application/json", bundleId + ".json");
                 })
             .WithMetadata(new RequiredScope("admin"));
 

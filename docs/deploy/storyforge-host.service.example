@@ -1,0 +1,29 @@
+# Example systemd service for a StoryForge host in Network mode.
+# Edit paths, the user and the environment file before installing.
+# Copy to /etc/systemd/system/storyforge-host.service, then:
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now storyforge-host
+
+[Unit]
+Description=StoryForge host
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=storyforge
+Group=storyforge
+WorkingDirectory=/opt/storyforge/current
+EnvironmentFile=/etc/storyforge/host.env
+ExecStart=/opt/storyforge/current/app/StoryForge.App web --data /var/lib/storyforge/data --ui /opt/storyforge/current/ui --mode network --host 192.168.1.20 --port 5180
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/storyforge/data
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

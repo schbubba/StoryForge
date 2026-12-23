@@ -92,7 +92,7 @@ The facts below come from the repository at this design.
 | Conductor | Discovers and validates packages, stores runs, executes steps, pauses for approval, snapshots packages and stores artifacts under the project directory. | It runs one package at a time; there is no parallel scheduler. |
 | Python | FastAPI service for inference, media, providers, auth, admin settings and the workflow step runtime. It has an OpenAPI document and a generated C# client. | The text handlers have a real model run; the media handlers have fake-engine coverage only. |
 | Storage | SQLite `runs.db` for projects (with `owner_user_id` and `organization_id`), runs, steps, events, artifacts and approvals, `app.db` for users, organizations, role assignments, service identities, safe user preferences, the owner account and linked credentials, tokens, connection metadata and project connection grants, and `audit.db` as the separate append-only hash-chained security audit store. Artifact files and package snapshots live under `projects/<projectId>/`. A project backup is one zip. | The target per-project `project.db` and temporary run workspaces are not built. |
-| Security | `web` in `LocalOwner` mode is loopback only and checks Host and Origin. `Network` mode adds TLS, user login, sessions, CSRF, login limits and device pairing. Organization and project roles, service identities and narrowing credential scopes are enforced by RBAC; see [organization-rbac.md](organization-rbac.md). Bearer tokens have scopes, including separate `audit-read`, `audit-export` and `audit-admin` scopes. Every request resolves a user or service identity; other-organization or invisible resources return 404 and visible resources without permission return 403. A dedicated loopback audit API and hash-chained `audit.db` record security events; see [security-audit.md](security-audit.md). The Python service has optional Bearer keys and TLS rules. | The host has no CORS middleware; the Vite development server proxies `/api`. There is no general rate limit. The UI has an **Organizations** page for onboarding, organization creation, active organization switching, lifecycle confirmations and recovery, profiles, members and roles, invitations, ownership transfer, leave, service identities and agents. |
+| Security | `web` in `LocalOwner` mode is loopback only and checks Host and Origin. `Network` mode adds TLS, user login, sessions, CSRF, login limits and device pairing. Organization and project roles, service identities and narrowing credential scopes are enforced by RBAC; see [organization-rbac.md](organization-rbac.md). Bearer tokens have scopes, including separate `audit-read`, `audit-export` and `audit-admin` scopes. Every request resolves a user or service identity; other-organization or invisible resources return 404 and visible resources without permission return 403. A dedicated audit API (loopback by default, optional authenticated HTTPS listener for remote runtimes) and hash-chained `audit.db` record security events; see [security-audit.md](security-audit.md). The Python service has optional Bearer keys, scoped inference/admin keys and TLS rules. | The host has no CORS middleware; the Vite development server proxies `/api`. `/api` has a configurable general rate limiter with separate expensive-route budgets; login and pairing counters persist in `rate-limits.db`; see [security-network-mode.md](../security-network-mode.md#rate-limits-and-abuse-controls). The UI has an **Organizations** page for onboarding, organization creation, active organization switching, lifecycle confirmations and recovery, profiles, members and roles, invitations, ownership transfer, leave, service identities and agents. |
 | Packaging | `package.sh` and `package.ps1` build a folder distribution with a self-contained .NET runtime. `install.sh` and `install.ps1` install, upgrade and roll back. | No code signing key and no automatic update check. |
 | Workflow I/O | Packages declare workflow inputs and outputs; a run validates its inputs before any step runs, and a declared output marks the final artifact of its step. The workflow detail lists the declared outputs, and the run page shows output references with their declared output names. | Media playback depends on browser codec support; the artifact browser shows a clear message and download link for unsupported media. |
 | MCP gateway | `python -m inference.mcp` is an optional stdio gateway in the Python runtime, and also runs a loopback-only adapter bridge for Network mode. It calls host `/api` routes only with the caller credential (stdio) or a per-request short-lived delegation (HTTP): workflow, project and run reads; project creation; confirmed run start and cancel; artifact metadata and bounded content; resources, templates and the `run_workflow` prompt. It has no database, workflow catalog, execution engine, approval decisions or public HTTP listener. The host owns `/mcp` Streamable HTTP, OAuth 2.1/PKCE, audience-bound MCP tokens, metadata, limits and audit (#819, #821). | Workflow organization scoping is implemented per [`workflow-organization-scoping.md`](workflow-organization-scoping.md); the gateway relies on host-filtered catalogs and adds no filter. |
@@ -241,11 +241,14 @@ Host -> http://127.0.0.1:<python-port> -> Runtime
 ```
 
 - The runtime is a separate process. The host does not start the main runtime;
-  the installer or the operator starts it. The host runs its loopback audit
-  listener in process and starts one optional loopback MCP adapter bridge
-  process in Network mode.
-- Both bind loopback only. The host default is `127.0.0.1:5180`; the runtime
-  default is `127.0.0.1:8080`.
+  the installer or the operator starts it. The host runs its audit listener in
+  process (loopback by default, plus an optional authenticated HTTPS listener
+  for remote runtimes in Network mode) and starts one optional loopback MCP
+  adapter bridge process in Network mode.
+- The host and runtime bind loopback by default. The host default is
+  `127.0.0.1:5180`; the runtime default is `127.0.0.1:8080`. A remote runtime
+  uses HTTPS with scoped keys; the host can keep its audit API loopback-only or
+  configure an authenticated TLS audit URL for the remote runtime.
 - The host calls one configured runtime endpoint. Inference, media and workflow
   steps share that endpoint today. `StoryForge:Inference:BaseAddress` accepts a
   remote `https` address, and plaintext `http` only for a loopback host.
@@ -425,7 +428,9 @@ certificate is missing. The setup token is accepted only from a loopback client.
 - Logout revokes the session. Revoking an API token stops its next request.
 - Authentication events go to `data/auth.log` as JSON lines with a time, event,
   actor or device, remote address and result. The file survives a restart. The
-  login limiter is in memory and resets when the host restarts.
+  login and pairing limiter counters are stored as hashed keys in
+  `data/rate-limits.db`, survive a restart and are cleared by
+  `web --reset-owner`.
 
 The API accepts either a session cookie or a Bearer token. A Bearer request does
 not need a CSRF token.
@@ -1329,8 +1334,10 @@ Rules:
   `{ "code": "provider.unavailable", "message": "...", "retryable": true }`.
 - The host maps `retryable` to its retry policy. The runtime does not retry a
   provider call by itself.
-- The workspace is a local absolute path. A remote runtime is not supported in
-  v1. A remote runtime needs an upload and download design.
+- The current step contract sends resolved values and artifact references, not
+  host filesystem paths. A remote runtime uses the same HTTPS contract with
+  scoped keys, TLS and capability verification; see
+  [deployment topologies](deployment-topologies.md).
 - Host cancellation aborts the HTTP request. The runtime must propagate
   cancellation to the provider call and must not commit outputs after the
   abort.
@@ -1778,7 +1785,7 @@ These are decided here. A later change needs a new decision record.
 | D2 | `LocalOwner` has no login; `Network` requires login and TLS. | A local process is already outside the boundary. Network peers are not. |
 | D3 | Desktop uses a browser. Capacitor is for mobile and tablet. | It avoids a cross-origin desktop shell and keeps the local UI simple. |
 | D4 | Runs live in the project database. | A project directory stays portable. Backup and restore are simple. |
-| D5 | Step calls are synchronous HTTP with a workspace directory. | It matches the current local sidecar. Streaming and remote workers can come later. |
+| D5 | Step calls are synchronous HTTP with resolved values and artifact references. | It matches the local sidecar and supports remote runtimes over HTTPS; streaming and multiple workers can come later. |
 | D6 | Python owns provider selection and provider keys. | The package stays portable and the host never stores a key. |
 | D7 | React, Vite and Capacitor for the UI. | One codebase, static build, strong generated-client support. |
 | D8 | The app OpenAPI document is checked in and governs the TypeScript client. | It matches the existing Python OpenAPI and Kiota practice. |

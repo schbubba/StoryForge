@@ -1,0 +1,45 @@
+# Example nginx HTTPS reverse proxy for StoryForge on a private network.
+#
+# The host checks the Host header and the Origin port against its own bind
+# port, and it does not trust X-Forwarded-* headers. For this example:
+# - nginx listens on the explicit LAN address 192.168.1.20 on port 5180;
+# - the host listens on 127.0.0.1:5180 in Network mode with its local CA,
+#   whose leaf certificate includes the loopback IP and machine hostname;
+# - storyforge.internal must be replaced with the host's actual machine
+#   hostname (it must match a host certificate SAN and the host allowed list);
+# - replace 192.168.1.20 with the host's LAN address. Do not use a wildcard
+#   `listen 5180 ssl;`: it collides with the loopback bind on the same port.
+# Replace paths, names and ports before use. Do not expose this to the public
+# internet.
+
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+server {
+    listen 192.168.1.20:5180 ssl;
+    server_name storyforge.internal 192.168.1.20;
+
+    ssl_certificate     /etc/ssl/storyforge/proxy.crt;
+    ssl_certificate_key /etc/ssl/storyforge/proxy.key;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers off;
+
+    # Preserve the browser authority. Do not add X-Forwarded-For or other
+    # forwarded headers; the host ignores them and does not trust them.
+    location / {
+        proxy_pass https://127.0.0.1:5180;
+        proxy_ssl_verify on;
+        proxy_ssl_trusted_certificate /etc/ssl/storyforge/storyforge-ca.crt;
+        proxy_ssl_server_name on;
+        # The loopback bind certificate includes 127.0.0.1. Change this to the
+        # machine hostname if the host uses a certificate named for it.
+        proxy_ssl_name 127.0.0.1;
+        proxy_set_header Host $http_host;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_buffering off;
+    }
+}

@@ -3,8 +3,9 @@
 The host ships as a folder distribution. It includes a self-contained .NET
 runtime, so the target machine does not need .NET installed. A Python 3.11
 runtime is bundled for the inference service. For task-based operator steps
-see the [operator guide](operator-guide.md); for contract versions and release
-rules see the [compatibility policy](compatibility.md).
+see the [operator guide](operator-guide.md) and the
+[self-hosted deployment guide](deployment-guide.md); for contract versions and
+release rules see the [compatibility policy](compatibility.md).
 
 ## Build the package
 
@@ -236,12 +237,37 @@ Python runtime with the host; never mix a newer host with an older runtime.
   `STORYFORGE__INFERENCE__BASEADDRESS`, or run it on the default address
   `http://127.0.0.1:8080`.
 
+## Host rate limits and abuse controls
+
+The host applies a configurable general fixed-window limiter to `/api` requests.
+Defaults are 600 ordinary requests and 60 expensive/streaming requests per 60
+seconds per key, where the key is the authenticated principal or the accepted
+socket address for anonymous traffic. It does not trust `X-Forwarded-For`.
+Tune it under `StoryForge:RateLimiting` or with
+`STORYFORGE__RATELIMITING__REQUESTSPERMINUTE`,
+`STORYFORGE__RATELIMITING__EXPENSIVEREQUESTSPERMINUTE`,
+`STORYFORGE__RATELIMITING__WINDOWSECONDS`,
+`STORYFORGE__RATELIMITING__AUDITAFTERREJECTIONS` and
+`STORYFORGE__RATELIMITING__ENABLED`. A throttled request gets HTTP 429 with an
+RFC 9457 Problem Details body, code `rate_limited` and `Retry-After`.
+
+Failed login and pairing attempts remain limited to five failures per minute per
+address followed by a one-minute lock. That state is stored as hashed keys in
+`data/rate-limits.db`, is shared across host processes using the same data
+directory and survives a host restart. `web --reset-owner` clears it. General
+limiter buckets are per host process in memory. See
+[Network security mode](security-network-mode.md#rate-limits-and-abuse-controls)
+for route exemptions, expensive routes, multi-process behavior and safe audit
+metadata. Rate limits are defense in depth, not a replacement for login, RBAC,
+audit, a firewall or a reverse proxy.
+
 ## Remote runtime and host access
 
 The supported topologies, endpoint inventory, threat model and risk register are
-in [Deployment topologies](design/deployment-topologies.md). The host does not
-start the main runtime; it calls one configured endpoint that defaults to
-loopback.
+in [Deployment topologies](design/deployment-topologies.md). Repeatable service,
+proxy, preflight and acceptance steps are in the
+[self-hosted deployment guide](deployment-guide.md). The host does not start the
+main runtime; it calls one configured endpoint that defaults to loopback.
 
 ### Point the host at a remote runtime
 
@@ -251,13 +277,35 @@ token stops startup with exit code 3.
 
 ```bash
 STORYFORGE__INFERENCE__BASEADDRESS=https://runtime.example:8443 \
-STORYFORGE__INFERENCE__BEARERTOKEN=<runtime admin key> \
-  <root>/current/app/StoryForge.App web --data <root>/data
+STORYFORGE__INFERENCE__BEARERTOKEN=<runtime inference key> \
+STORYFORGE__INFERENCE__ADMINBEARERTOKEN=<runtime admin key> \
+STORYFORGE__AUDIT__REMOTEURL=https://host.example:5443/v1/ \
+  <root>/current/app/StoryForge.App web --data <root>/data \
+    --mode network --host 192.168.1.20 --cert <host.pfx>
 ```
 
 Plain `http` is accepted only for a loopback host. A remote runtime must use
 `https` with a certificate the host machine trusts; add a private CA to the
 host trust store instead of disabling validation.
+
+The host uses two least-privilege runtime keys by default:
+
+- `BearerToken` (`STORYFORGE__INFERENCE__BEARERTOKEN`) is the inference/step
+  key. Create it with `inference` scope. The host sends it for step execution,
+  artifact reads, readiness and other read/inference calls. It cannot call
+  `/v1/admin/*` (HTTP 403).
+- `AdminBearerToken` (`STORYFORGE__INFERENCE__ADMINBEARERTOKEN`) is the admin
+  key with `admin` scope. The host sends it only for proxied provider settings,
+  model load/unload, connection verification, diagnostics and other runtime
+  admin routes. When unset it falls back to `BearerToken` so an existing single
+  admin-key configuration keeps working. Set both keys for a least-privilege
+  deployment.
+
+Once authentication is enabled on the runtime, create the two scoped keys
+through the runtime admin API (`POST /v1/admin/keys`) or run the runtime
+bootstrap with an admin key and create the narrower `inference` key. Rotate one
+key at a time: create the replacement, update the host environment, restart the
+host, then revoke the old key. Never put keys in URLs, logs or committed files.
 
 On the runtime machine:
 
@@ -265,32 +313,65 @@ On the runtime machine:
    vault is the sibling `secrets/` directory of that database. Keep runtime
    state, the vault and the artifact root out of host backups and back them up
    separately.
-2. Set `INFERENCE_AUTH_ENABLED=true` and seed a key with
-   `INFERENCE_AUTH_BOOTSTRAP_TOKEN` on first start. Create a runtime key for the
-   host. Today the host sends one configured bearer token on every runtime call,
-   including step execution, provider settings, readiness and diagnostics, so
-   use an `admin` key. A separate `inference` and `admin` key pair is target
-   design and is not built yet.
+2. Set `INFERENCE_AUTH_ENABLED=true` and seed an admin key with
+   `INFERENCE_AUTH_BOOTSTRAP_TOKEN` on first start. Create the inference and
+   admin keys for the host.
 3. Set `INFERENCE_TLS_CERTFILE` and `INFERENCE_TLS_KEYFILE`, or put a TLS proxy
    in front and set `INFERENCE_TRUST_PROXY_TLS=true` with
    `--forwarded-allow-ips` left unset.
 4. Copy `<data>/capabilities/public-keys.json` from the host to the runtime
    machine and set `INFERENCE_CAPABILITY_PUBLIC_KEY_FILE` to that path. Both
    processes must use the same key.
-5. Open only the runtime port to the host in the firewall.
+5. To deliver runtime admin audit events to the host, configure the host's
+   authenticated audit TLS listener with `StoryForge:Audit:RemoteUrl`
+   (`STORYFORGE__AUDIT__REMOTEURL`) as an HTTPS URL on a port different from
+   the host web port. In Network mode the listener binds the same host bind
+   address on that port and reuses the host TLS certificate. It requires the
+   runtime producer bearer token, accepts only the configured Host header,
+   rejects browser Origin headers and writes the public URL to
+   `data/audit-service.json`.
+6. On the runtime set `INFERENCE_AUDIT_SERVICE_URL` to that HTTPS URL,
+   `INFERENCE_AUDIT_SERVICE_TOKEN` to the value in the host's owner-only
+   `data/audit-runtime-token.json`, and `INFERENCE_AUDIT_SERVICE_CA_FILE` to a
+   copy of the host's `data/certs/ca.crt` (or a CA that signed the host
+   certificate). The runtime verifies TLS, refuses HTTP redirects and never
+   logs the token. Set all audit settings in the runtime service environment;
+   never copy `audit-runtime-token.json` to logs or clients.
+7. Open the runtime port only to the host, and the host audit port only to the
+   runtime host, in the firewall. The host web port remains limited to client
+   addresses. If the host binds loopback behind a reverse proxy, the audit
+   listener also binds loopback; give the audit URL a reachable host address or
+   forward only the audit port over the private network.
 
-A remote runtime cannot reach the host's loopback-only audit listener. Keep the
-runtime on the host machine when runtime audit events are required, or leave
-`INFERENCE_AUDIT_SERVICE_URL` and `INFERENCE_AUDIT_SERVICE_TOKEN` unset and
-accept unaudited runtime admin changes until the separate audit process exists.
-Never expose `audit-runtime-token.json`.
+Runtime inference and admin credentials have distinct scopes, and an inference
+key cannot call admin routes. When the host proxies runtime admin actions it
+sends advisory delegated operator metadata (`X-StoryForge-Delegated-Actor`) from
+the authenticated host request; the runtime records that human, agent or
+service subject in the audit event `delegation` while the event actor remains
+the runtime service principal. The metadata is advisory and is not a substitute
+for the runtime admin key.
+
+Without `STORYFORGE__AUDIT__REMOTEURL`, the audit API stays loopback-only and a
+remote runtime runs without audit delivery. Use the TLS listener when runtime
+audit events are required. The audit listener still runs in the host process;
+a separate OS process/account remains deferred.
+
+Run `python scripts/preflight.py` before start and after changes. The repeatable
+remote-runtime acceptance test is
+`dotnet test dotnet/tests/StoryForge.Tests/StoryForge.Tests.csproj -c Release --filter FullyQualifiedName~RemoteRuntimeAcceptanceTests`;
+it checks the HTTPS runtime and audit boundary, separate keys, contract
+readiness, one signed step, host-issued capability verification and delegated
+audit metadata. `python scripts/deployment_acceptance.py` checks preflight,
+certificate rotation and the service/proxy examples. See
+[self-hosted deployment guide](deployment-guide.md).
 
 ### Remote client access to a self-hosted host
 
 - Turn on Network mode on purpose. It needs an owner account and a certificate.
 - Bind one explicit LAN or private-network address. `0.0.0.0` and `::` are
-  accepted but listen on every interface; use them only when every network on
-  the machine is trusted. Do not add a router port forward or tunnel service.
+  accepted but listen on every interface; the host logs a startup warning and
+  preflight warns for them. Use them only when every network on the machine is
+  trusted. Do not add a router port forward or tunnel service.
 - Open only the host port in the firewall and limit source addresses where
   possible.
 - Pair native devices with a QR code in Settings. The device pins the leaf

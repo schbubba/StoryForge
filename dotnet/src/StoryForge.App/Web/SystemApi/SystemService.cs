@@ -39,7 +39,13 @@ internal sealed class SystemService : IDisposable
     private readonly string _bearerToken;
     private readonly string _mode;
     private readonly Stopwatch _uptime = Stopwatch.StartNew();
-    private readonly HttpClient _probe = new() { Timeout = ProbeTimeout };
+    private readonly HttpClient _probe = new(new HttpClientHandler
+    {
+        AllowAutoRedirect = false,
+    })
+    {
+        Timeout = ProbeTimeout,
+    };
     private readonly TimeProvider _time;
     private readonly SemaphoreSlim _summaryGate = new(1, 1);
     private readonly WorkflowRunStore? _store;

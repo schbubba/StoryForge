@@ -62,6 +62,30 @@ internal static class BatchEndpoints
                                 agentAttribution: () => attribution =
                                     RbacEndpointSupport.RunAgentAttributionOf(rbac, identity))
                             .ConfigureAwait(false);
+                        AuditEndpointSupport.Record(
+                            context,
+                            audit,
+                            "batch.created",
+                            "workflows",
+                            "create",
+                            "success",
+                            "info",
+                            "batch",
+                            created.BatchId,
+                            new
+                            {
+                                batchId = created.BatchId,
+                                projectId = created.ProjectId,
+                                workflowId = created.WorkflowId,
+                                workflowVersion = created.WorkflowVersion,
+                                runCount = created.Runs.Count,
+                                initiatedByUserId,
+                                executingServiceIdentityId,
+                                executingAgentId = attribution.AgentId,
+                                executingAgentName = attribution.AgentName,
+                                executingAgentInstructionRevision = attribution.InstructionRevision,
+                                executingAgentInstructionSha256 = attribution.InstructionsSha256,
+                            });
                         foreach (var child in created.Runs)
                         {
                             AuditEndpointSupport.Record(
@@ -152,11 +176,37 @@ internal static class BatchEndpoints
                 "/api/batches/{batchId}/cancel",
                 (string batchId, HttpContext context) =>
                 {
+                    if (audit is not null
+                        && AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
+                    {
+                        return unavailable;
+                    }
+
                     try
                     {
-                        return Results.Ok(batches.Cancel(
+                        var detail = batches.Cancel(
                             batchId,
-                            rbac is null ? ProjectAccess.UserId(context) : null));
+                            rbac is null ? ProjectAccess.UserId(context) : null);
+                        AuditEndpointSupport.Record(
+                            context,
+                            audit,
+                            "batch.canceled",
+                            "workflows",
+                            "cancel",
+                            "success",
+                            "info",
+                            "batch",
+                            detail.BatchId,
+                            new
+                            {
+                                batchId = detail.BatchId,
+                                projectId = detail.ProjectId,
+                                workflowId = detail.WorkflowId,
+                                workflowVersion = detail.WorkflowVersion,
+                                status = detail.Status,
+                                runCount = detail.Runs.Count,
+                            });
+                        return Results.Ok(detail);
                     }
                     catch (KeyNotFoundException exception)
                     {

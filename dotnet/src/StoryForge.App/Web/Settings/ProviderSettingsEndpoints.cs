@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using StoryForge.App.Audit;
 using StoryForge.App.Security;
 using StoryForge.App.Web.Workflows;
 
@@ -11,7 +12,10 @@ namespace StoryForge.App.Web.Settings;
 /// </summary>
 internal static class ProviderSettingsEndpoints
 {
-    public static void Map(WebApplication app, ProviderSettingsService service)
+    public static void Map(
+        WebApplication app,
+        ProviderSettingsService service,
+        AuditTrail? audit = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(service);
@@ -37,6 +41,7 @@ internal static class ProviderSettingsEndpoints
                 async (
                     string providerId,
                     HttpRequest http,
+                    HttpContext context,
                     CancellationToken cancellationToken) =>
                 {
                     if (string.IsNullOrWhiteSpace(providerId))
@@ -76,15 +81,51 @@ internal static class ProviderSettingsEndpoints
                         return unknown;
                     }
 
+                    if (audit is not null
+                        && AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
+                    {
+                        return unavailable;
+                    }
+
                     try
                     {
-                        return Results.Ok(await service.VerifyAsync(
+                        using var delegation = HostDelegationContext.Use(context);
+                        var verified = await service.VerifyAsync(
                             providerId,
                             request.BaseUrl,
-                            cancellationToken));
+                            cancellationToken);
+                        AuditEndpointSupport.Record(
+                            context,
+                            audit,
+                            "provider.verified",
+                            "credentials",
+                            "verify",
+                            "success",
+                            "info",
+                            "provider",
+                            providerId,
+                            new
+                            {
+                                providerId,
+                                healthMethod = verified.HealthMethod,
+                                statusCode = verified.StatusCode,
+                                latencyMs = verified.LatencyMs,
+                            });
+                        return Results.Ok(verified);
                     }
                     catch (ProviderSettingsException exception)
                     {
+                        AuditEndpointSupport.Record(
+                            context,
+                            audit,
+                            "provider.verified",
+                            "credentials",
+                            "verify",
+                            "failure",
+                            "warning",
+                            "provider",
+                            providerId,
+                            new { providerId, statusCode = exception.StatusCode });
                         return Failure(exception);
                     }
                 })
@@ -95,6 +136,7 @@ internal static class ProviderSettingsEndpoints
                 async (
                     string providerId,
                     HttpRequest http,
+                    HttpContext context,
                     CancellationToken cancellationToken) =>
                 {
                     if (string.IsNullOrWhiteSpace(providerId))
@@ -175,12 +217,36 @@ internal static class ProviderSettingsEndpoints
                         return BadBody("provider credential request");
                     }
 
+                    if (audit is not null
+                        && AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
+                    {
+                        return unavailable;
+                    }
+
                     try
                     {
-                        return Results.Ok(await service.UpdateCredentialAsync(
+                        using var delegation = HostDelegationContext.Use(context);
+                        var credential = await service.UpdateCredentialAsync(
                             providerId,
                             apiKey,
-                            cancellationToken));
+                            cancellationToken);
+                        AuditEndpointSupport.Record(
+                            context,
+                            audit,
+                            "provider.credential.updated",
+                            "credentials",
+                            "update_credential",
+                            "success",
+                            "info",
+                            "provider",
+                            providerId,
+                            new
+                            {
+                                providerId,
+                                apiKeySet = credential.ApiKeySet,
+                                cleared = apiKey is null,
+                            });
+                        return Results.Ok(credential);
                     }
                     catch (ProviderSettingsException exception)
                     {
@@ -194,6 +260,7 @@ internal static class ProviderSettingsEndpoints
                 async (
                     string providerId,
                     HttpRequest http,
+                    HttpContext context,
                     CancellationToken cancellationToken) =>
                 {
                     if (string.IsNullOrWhiteSpace(providerId))
@@ -232,12 +299,38 @@ internal static class ProviderSettingsEndpoints
                         return unknown;
                     }
 
+                    if (audit is not null
+                        && AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
+                    {
+                        return unavailable;
+                    }
+
                     try
                     {
-                        return Results.Ok(await service.UpdateAsync(
+                        using var delegation = HostDelegationContext.Use(context);
+                        var updated = await service.UpdateAsync(
                             providerId,
                             request,
-                            cancellationToken));
+                            cancellationToken);
+                        AuditEndpointSupport.Record(
+                            context,
+                            audit,
+                            "provider.updated",
+                            "credentials",
+                            "update",
+                            "success",
+                            "info",
+                            "provider",
+                            providerId,
+                            new
+                            {
+                                providerId,
+                                enabled = updated.Enabled,
+                                verified = updated.Verified,
+                                baseUrlChanged = request.BaseUrl is not null,
+                                restartRequired = updated.RestartRequired,
+                            });
+                        return Results.Ok(updated);
                     }
                     catch (ProviderSettingsException exception)
                     {
@@ -289,6 +382,7 @@ internal static class ProviderSettingsEndpoints
                 async (
                     string providerId,
                     string modelId,
+                    HttpContext context,
                     CancellationToken cancellationToken) =>
                 {
                     if (string.IsNullOrWhiteSpace(providerId))
@@ -301,12 +395,36 @@ internal static class ProviderSettingsEndpoints
                         return BadModelId();
                     }
 
+                    if (audit is not null
+                        && AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
+                    {
+                        return unavailable;
+                    }
+
                     try
                     {
-                        return Results.Ok(await service.LoadModelAsync(
+                        using var delegation = HostDelegationContext.Use(context);
+                        var model = await service.LoadModelAsync(
                             providerId,
                             modelId,
-                            cancellationToken));
+                            cancellationToken);
+                        AuditEndpointSupport.Record(
+                            context,
+                            audit,
+                            "provider.model.loaded",
+                            "credentials",
+                            "load_model",
+                            "success",
+                            "info",
+                            "model",
+                            $"{providerId}/{modelId}",
+                            new
+                            {
+                                providerId,
+                                modelId,
+                                state = model.State,
+                            });
+                        return Results.Ok(model);
                     }
                     catch (ProviderSettingsException exception)
                     {
@@ -320,6 +438,7 @@ internal static class ProviderSettingsEndpoints
                 async (
                     string providerId,
                     string modelId,
+                    HttpContext context,
                     CancellationToken cancellationToken) =>
                 {
                     if (string.IsNullOrWhiteSpace(providerId))
@@ -332,12 +451,36 @@ internal static class ProviderSettingsEndpoints
                         return BadModelId();
                     }
 
+                    if (audit is not null
+                        && AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
+                    {
+                        return unavailable;
+                    }
+
                     try
                     {
-                        return Results.Ok(await service.UnloadModelAsync(
+                        using var delegation = HostDelegationContext.Use(context);
+                        var model = await service.UnloadModelAsync(
                             providerId,
                             modelId,
-                            cancellationToken));
+                            cancellationToken);
+                        AuditEndpointSupport.Record(
+                            context,
+                            audit,
+                            "provider.model.unloaded",
+                            "credentials",
+                            "unload_model",
+                            "success",
+                            "info",
+                            "model",
+                            $"{providerId}/{modelId}",
+                            new
+                            {
+                                providerId,
+                                modelId,
+                                state = model.State,
+                            });
+                        return Results.Ok(model);
                     }
                     catch (ProviderSettingsException exception)
                     {

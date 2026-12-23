@@ -90,6 +90,52 @@ public sealed class ProviderSettingsApiTests
             Assert.DoesNotContain(
                 runtime.Requests,
                 request => request.Path.Contains("missing", StringComparison.Ordinal));
+            var audit = await AuditEventsAsync(client, "provider.verified");
+            Assert.DoesNotContain("sk-test-secret", audit, StringComparison.Ordinal);
+        }
+        finally
+        {
+            runtime.Dispose();
+            Delete(data);
+        }
+    }
+
+    [Fact]
+    public async Task Host_propagates_host_actor_as_delegated_metadata_to_runtime_admin()
+    {
+        var data = TemporaryDirectory();
+        var runtime = new StubRuntime();
+        try
+        {
+            await using var server = await StartAsync(data, runtime);
+            using var client = server.CreateClient();
+
+            using var verified = await client.PostAsJsonAsync(
+                "/api/settings/providers/local-fake/verify",
+                new { });
+            Assert.Equal(HttpStatusCode.OK, verified.StatusCode);
+
+            var request = Assert.Single(
+                runtime.Requests,
+                item => item.Path == "/v1/admin/integrations/local-fake/verify");
+            Assert.False(string.IsNullOrWhiteSpace(request.DelegatedActor));
+            var padded = request.DelegatedActor!
+                .Replace('-', '+')
+                .Replace('_', '/');
+            padded += new string('=', (4 - padded.Length % 4) % 4);
+            using var delegated = JsonDocument.Parse(
+                Encoding.UTF8.GetString(Convert.FromBase64String(padded)));
+            Assert.Equal("human", delegated.RootElement.GetProperty("type").GetString());
+            Assert.Equal(
+                "user_local_owner",
+                delegated.RootElement.GetProperty("id").GetString());
+            Assert.Equal(
+                "Local owner",
+                delegated.RootElement.GetProperty("name").GetString());
+            Assert.DoesNotContain(
+                "sk-test-secret",
+                request.DelegatedActor,
+                StringComparison.Ordinal);
         }
         finally
         {
@@ -242,6 +288,7 @@ public sealed class ProviderSettingsApiTests
                 "/api/settings/providers/local-fake/verify",
                 new { baseUrl = "not a url" });
             Assert.Equal(HttpStatusCode.BadRequest, badUrl.StatusCode);
+            await AuditEventsAsync(client, "provider.updated");
         }
         finally
         {
@@ -502,6 +549,10 @@ public sealed class ProviderSettingsApiTests
                 runtime.Requests,
                 request => request.Path.EndsWith("/unload", StringComparison.Ordinal));
             Assert.Equal(HttpMethod.Post, unload.Method);
+            await AuditEventsAsync(
+                client,
+                "provider.model.loaded",
+                "provider.model.unloaded");
         }
         finally
         {
@@ -603,6 +654,8 @@ public sealed class ProviderSettingsApiTests
                 Assert.Equal("api_key", property.Name);
                 Assert.Equal(JsonValueKind.Null, property.Value.ValueKind);
             }
+            var audit = await AuditEventsAsync(client, "provider.credential.updated");
+            Assert.DoesNotContain(secret, audit, StringComparison.Ordinal);
         }
         finally
         {
@@ -742,6 +795,25 @@ public sealed class ProviderSettingsApiTests
         }
     }
 
+    private static async Task<string> AuditEventsAsync(
+        HttpClient client,
+        params string[] expectedEventTypes)
+    {
+        using var response = await client.GetAsync("/api/audit/events?limit=200");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var text = await response.Content.ReadAsStringAsync();
+        using var document = JsonDocument.Parse(text);
+        var types = document.RootElement.GetProperty("items")
+            .EnumerateArray()
+            .Select(item => item.GetProperty("eventType").GetString()!)
+            .ToHashSet(StringComparer.Ordinal);
+        foreach (var expected in expectedEventTypes)
+        {
+            Assert.Contains(expected, types);
+        }
+        return text;
+    }
+
     private static async Task<WebServerHandle> StartAsync(
         string data,
         StubRuntime runtime,
@@ -833,7 +905,14 @@ public sealed class ProviderSettingsApiTests
             ["local-fake/qwen"] = "not_loaded",
         };
 
-        public List<(HttpMethod Method, string Path, string Body)> Requests { get; } = [];
+        public sealed record CapturedRequest(
+            HttpMethod Method,
+            string Path,
+            string Body,
+            string? DelegatedActor,
+            string? Authorization);
+
+        public List<CapturedRequest> Requests { get; } = [];
 
         public bool Unreachable { get; init; }
 
@@ -896,7 +975,17 @@ public sealed class ProviderSettingsApiTests
             var body = request.Content is null
                 ? string.Empty
                 : await request.Content.ReadAsStringAsync(cancellationToken);
-            Requests.Add((request.Method, request.RequestUri!.AbsolutePath, body));
+            var delegated = request.Headers.TryGetValues(
+                "X-StoryForge-Delegated-Actor",
+                out var delegatedValues)
+                ? delegatedValues.FirstOrDefault()
+                : null;
+            Requests.Add(new CapturedRequest(
+                request.Method,
+                request.RequestUri!.AbsolutePath,
+                body,
+                delegated,
+                request.Headers.Authorization?.ToString()));
 
             if (Unreachable)
             {

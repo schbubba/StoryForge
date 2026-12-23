@@ -1,0 +1,29 @@
+# Example systemd service for the StoryForge Python workflow runtime.
+# Edit paths and the environment file before installing.
+# Copy to /etc/systemd/system/storyforge-runtime.service, then:
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now storyforge-runtime
+
+[Unit]
+Description=StoryForge Python runtime
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=storyforge
+Group=storyforge
+WorkingDirectory=/opt/storyforge/runtime
+EnvironmentFile=/etc/storyforge/runtime.env
+ExecStart=/opt/storyforge/runtime/python/bin/python3 -m uvicorn inference.main:create_app --factory --host 127.0.0.1 --port 8080
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/storyforge/runtime-data
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

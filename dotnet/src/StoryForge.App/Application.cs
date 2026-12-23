@@ -157,6 +157,20 @@ public static class Application
         return AppSetup.BindInferenceOptions(builder.Configuration);
     }
 
+    private static HostRateLimitOptions BindRateLimits()
+    {
+        var builder = Host.CreateApplicationBuilder(HostSettings());
+        builder.Logging.ClearProviders();
+        return AppSetup.BindRateLimitOptions(builder.Configuration);
+    }
+
+    private static string? BindAuditRemoteUrl()
+    {
+        var builder = Host.CreateApplicationBuilder(HostSettings());
+        builder.Logging.ClearProviders();
+        return AppSetup.BindAuditRemoteUrl(builder.Configuration);
+    }
+
     private static async Task<int> RunWorkflowAsync(
         string[] args,
         TextWriter output,
@@ -208,7 +222,7 @@ public static class Application
                         parsed.DataDirectory);
                     using var settingsTransport = new ProviderSettingsTransport(
                         inference.BaseAddress,
-                        inference.BearerToken);
+                        inference.AdminBearerToken ?? inference.BearerToken);
                     var connectionService = new ConnectionService(
                         new ConnectionStore(
                             Path.Combine(parsed.DataDirectory, "app.db")),
@@ -290,7 +304,7 @@ public static class Application
         return await DiagnosticsCommand.ExecuteAsync(
                 options,
                 inference.BaseAddress,
-                inference.BearerToken,
+                inference.AdminBearerToken ?? inference.BearerToken,
                 output,
                 error)
             .ConfigureAwait(false);
@@ -350,7 +364,10 @@ public static class Application
             {
                 InferenceBaseAddress = inference.BaseAddress,
                 BearerToken = inference.BearerToken,
+                AdminBearerToken = inference.AdminBearerToken ?? inference.BearerToken,
                 InferenceTimeout = inference.RequestTimeout,
+                RateLimit = BindRateLimits(),
+                AuditRemoteUrl = BindAuditRemoteUrl(),
             };
 
             using var cancellation = new CancellationTokenSource();

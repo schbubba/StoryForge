@@ -228,7 +228,10 @@ public sealed record DiagnosticsOptions
 /// </summary>
 public static class DiagnosticsCommand
 {
-    private static readonly HttpClient SharedClient = new()
+    private static readonly HttpClient SharedClient = new(new HttpClientHandler
+    {
+        AllowAutoRedirect = false,
+    })
     {
         Timeout = TimeSpan.FromSeconds(2),
     };

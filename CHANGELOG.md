@@ -12,6 +12,34 @@ research archive listed in [docs/README.md](docs/README.md).
 
 ### Added
 
+- General host `/api` rate limiter with separate expensive/streaming budgets,
+  principal or accepted-socket keying, RFC 9457 429 Problem Details, stable
+  `rate_limited` code, `Retry-After`, safe optional `rate_limit.exceeded` audit
+  and configurable `StoryForge:RateLimiting` defaults (#968).
+- Restart-persistent, process-shared login and pairing limiter state in
+  `data/rate-limits.db` with hashed keys and owner-reset clearing (#968).
+- Completed audit event coverage for previously deferred host endpoint
+  families, agent actor attribution, Python/runtime service lifecycle events,
+  and documented mandatory/optional/deferred guarantees (#969).
+- Optional authenticated HTTPS audit listener for remote runtimes
+  (`StoryForge:Audit:RemoteUrl` / `STORYFORGE__AUDIT__REMOTEURL`) with host TLS,
+  Host allowlist, Origin rejection and runtime producer token (#970).
+- Separate runtime inference/step and admin keys via
+  `StoryForge:Inference:BearerToken` and
+  `StoryForge:Inference:AdminBearerToken` (admin falls back to the bearer token),
+  Python CA-file verification, advisory delegated operator subject in runtime
+  audit events, and a repeatable remote-runtime acceptance test (#970).
+- Self-hosted deployment guide with systemd and Windows supervision examples
+  (including an ACL and environment-file launcher for the Windows task),
+  HTTPS nginx reverse-proxy example, `scripts/preflight.py` checks,
+  `scripts/deployment_acceptance.py`, certificate rotation/re-pairing procedure,
+  startup warning for Network mode binding `0.0.0.0`/`::`, and redirect refusal
+  on runtime clients (#987).
+- Root `SECURITY.md` vulnerability disclosure policy with GitHub private
+  vulnerability reporting enabled, and
+  [security overview and hardening checklist](docs/security-overview.md) covering
+  trust boundaries, assets, residual risks and independent testing status
+  (#972).
 - Compatibility, deprecation and release-notes policy in
   [docs/compatibility.md](docs/compatibility.md), with contract versions and
   compatibility tests (#984).
@@ -31,6 +59,12 @@ research archive listed in [docs/README.md](docs/README.md).
 
 ### Changed
 
+- Rate limiting, audit coverage, remote-runtime TLS/audit and split-key
+  behavior, deployment portability and security documentation now match the
+  current code and configuration names (#968, #969, #970, #972, #987).
+- Network mode logs a warning for all-interface binds; runtime admin clients,
+  diagnostics clients and the workflow step client refuse automatic redirects
+  (#987, #970).
 - The README package count now states five default workflow packages and the
   README documentation index links the new guides and policies (#985).
 - Architecture, inference-service, package-format and installation docs link

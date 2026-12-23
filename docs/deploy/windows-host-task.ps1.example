@@ -1,0 +1,54 @@
+# Example Windows Scheduled Task registration for a StoryForge host.
+# Run from an elevated PowerShell prompt after editing the paths.
+# The installer does not create a service or scheduled task for you.
+# Keep secrets in the ACL-protected host.env file, never in this script.
+
+$HostRoot = 'C:\ProgramData\StoryForge'
+$DataDirectory = Join-Path $HostRoot 'data'
+$LogDirectory = Join-Path $DataDirectory 'logs'
+$StartScript = Join-Path $HostRoot 'host-start.ps1'
+$EnvironmentFile = Join-Path $HostRoot 'host.env'
+$TaskName = 'StoryForge Host'
+
+if (-not (Test-Path -LiteralPath $StartScript)) {
+    throw "Copy windows-host-start.ps1.example to $StartScript and edit it first."
+}
+if (-not (Test-Path -LiteralPath $EnvironmentFile)) {
+    throw "Create $EnvironmentFile with host settings before registering the task."
+}
+
+New-Item -ItemType Directory -Force -Path $DataDirectory, $LogDirectory | Out-Null
+
+$ServiceAccount = New-Object System.Security.Principal.NTAccount('NT AUTHORITY\LocalService')
+foreach ($Directory in @($DataDirectory, $LogDirectory)) {
+    $Acl = Get-Acl -LiteralPath $Directory
+    $Rule = New-Object System.Security.AccessControl.FileSystemAccessRule(
+        $ServiceAccount,
+        'FullControl',
+        'ContainerInherit,ObjectInherit',
+        'None',
+        'Allow')
+    $Acl.SetAccessRule($Rule)
+    Set-Acl -LiteralPath $Directory -AclObject $Acl
+}
+
+$EnvironmentAcl = Get-Acl -LiteralPath $EnvironmentFile
+$EnvironmentAcl.SetAccessRuleProtection($true, $false)
+$Administrators = New-Object System.Security.Principal.NTAccount('BUILTIN\Administrators')
+$EnvironmentAcl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
+    $Administrators, 'FullControl', 'Allow')))
+$EnvironmentAcl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule(
+    $ServiceAccount, 'Read', 'Allow')))
+Set-Acl -LiteralPath $EnvironmentFile -AclObject $EnvironmentAcl
+
+$Action = New-ScheduledTaskAction `
+    -Execute 'powershell.exe' `
+    -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$StartScript`"" `
+    -WorkingDirectory $HostRoot
+$Trigger = New-ScheduledTaskTrigger -AtStartup
+$Principal = New-ScheduledTaskPrincipal -UserId 'NT AUTHORITY\LocalService' -LogonType ServiceAccount -RunLevel Highest
+$Settings = New-ScheduledTaskSettingsSet -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit 0
+Register-ScheduledTask -TaskName $TaskName -Action $Action -Trigger $Trigger -Principal $Principal -Settings $Settings -Force
+
+# Check firewall rules separately:
+# New-NetFirewallRule -DisplayName 'StoryForge LAN 5180' -Direction Inbound -Protocol TCP -LocalPort 5180 -RemoteAddress 192.168.1.0/24 -Action Allow

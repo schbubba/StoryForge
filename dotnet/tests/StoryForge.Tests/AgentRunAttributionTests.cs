@@ -533,6 +533,9 @@ public sealed class AgentRunAttributionTests
     {
         Assert.True(events.TryGetValue(runId, out var entry), $"Missing run.started audit for {runId}");
         var metadata = entry.GetProperty("metadata");
+        var actor = entry.GetProperty("actor");
+        Assert.Equal("agent", actor.GetProperty("type").GetString());
+        Assert.Equal(agentId, actor.GetProperty("id").GetString());
         Assert.Equal(serviceId, metadata.GetProperty("executingServiceIdentityId").GetString());
         Assert.Equal(agentId, metadata.GetProperty("executingAgentId").GetString());
         Assert.Equal(name, metadata.GetProperty("executingAgentName").GetString());
@@ -546,6 +549,16 @@ public sealed class AgentRunAttributionTests
         string? serviceId)
     {
         Assert.True(events.TryGetValue(runId, out var entry), $"Missing run.started audit for {runId}");
+        var actor = entry.GetProperty("actor");
+        if (serviceId is null)
+        {
+            Assert.Equal("human", actor.GetProperty("type").GetString());
+        }
+        else
+        {
+            Assert.Equal("service", actor.GetProperty("type").GetString());
+            Assert.Equal(JsonValueKind.Null, actor.GetProperty("id").ValueKind);
+        }
         var metadata = entry.GetProperty("metadata");
         Assert.Equal(serviceId, metadata.GetProperty("executingServiceIdentityId").GetString());
         Assert.Equal(JsonValueKind.Null, metadata.GetProperty("executingAgentId").ValueKind);

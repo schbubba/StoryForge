@@ -17,7 +17,12 @@ from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from pydantic import ValidationError
 
 from .. import __version__
-from ..audit import actor_for_principal, build_event, request_source
+from ..audit import (
+    actor_for_principal,
+    build_event,
+    delegation_from_request,
+    request_source,
+)
 from ..configuration.runtime import (
     runtime_document,
     runtime_settings_from_document,
@@ -832,6 +837,7 @@ def _audit_draft(
         target_id=target_id,
         metadata=metadata,
         source=request_source(http_request),
+        delegation=delegation_from_request(http_request),
     )
 
 
@@ -1228,6 +1234,7 @@ async def put_admin_config(
                 "invalidatedIntegrations": invalidated,
             },
             source=request_source(http_request),
+            delegation=delegation_from_request(http_request),
         ),
         partial(
             rollback_admin_config,
@@ -1394,6 +1401,7 @@ async def verify_integration(
                 "statusCode": check.status_code,
             },
             source=request_source(http_request),
+            delegation=delegation_from_request(http_request),
         ),
         partial(
             restore_verification,
@@ -1762,6 +1770,7 @@ async def create_api_key(
                     "scopes": sorted(scope.value for scope in record.scopes),
                 },
                 source=request_source(http_request),
+                delegation=delegation_from_request(http_request),
             ),
         )
     except AuditUnavailableError:
@@ -1813,6 +1822,7 @@ async def revoke_api_key(
                 target_type="api_key",
                 target_id=key_id,
                 source=request_source(http_request),
+                delegation=delegation_from_request(http_request),
             ),
         )
     except AuditUnavailableError:

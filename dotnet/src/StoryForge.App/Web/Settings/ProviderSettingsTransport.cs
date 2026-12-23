@@ -4,6 +4,7 @@ using System.Text.Json;
 using InferencePlatform.Generated.Models;
 using Microsoft.Kiota.Abstractions.Serialization;
 using Microsoft.Kiota.Serialization.Json;
+using StoryForge.App.Security;
 
 namespace StoryForge.App.Web.Settings;
 
@@ -41,6 +42,7 @@ internal sealed class ProviderSettingsTransport : IDisposable
     private readonly HttpClient _http;
     private readonly bool _ownsClient;
     private readonly TimeSpan _timeout;
+    private readonly string? _bearerToken;
 
     public ProviderSettingsTransport(
         Uri baseAddress,
@@ -58,11 +60,7 @@ internal sealed class ProviderSettingsTransport : IDisposable
         _ownsClient = httpClient is null;
         _http.BaseAddress = baseAddress;
         _timeout = timeout ?? DefaultTimeout;
-        if (!string.IsNullOrWhiteSpace(bearerToken))
-        {
-            _http.DefaultRequestHeaders.Authorization =
-                new AuthenticationHeaderValue("Bearer", bearerToken);
-        }
+        _bearerToken = string.IsNullOrWhiteSpace(bearerToken) ? null : bearerToken;
     }
 
     /// <summary>The effective runtime configuration, with the integration views.</summary>
@@ -344,6 +342,20 @@ internal sealed class ProviderSettingsTransport : IDisposable
         CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(method, path);
+        if (_bearerToken is not null)
+        {
+            request.Headers.Authorization = new AuthenticationHeaderValue(
+                "Bearer",
+                _bearerToken);
+        }
+
+        if (HostDelegationContext.Encode(HostDelegationContext.Current) is { } delegated)
+        {
+            request.Headers.TryAddWithoutValidation(
+                "X-StoryForge-Delegated-Actor",
+                delegated);
+        }
+
         if (content is not null)
         {
             request.Content = new ByteArrayContent(content);

@@ -29,6 +29,12 @@ public sealed class InferenceServiceOptions
     public string? BearerToken { get; set; }
 
     /// <summary>
+    /// Optional separate API key for runtime administration routes. When unset,
+    /// <see cref="BearerToken"/> is used for compatibility with earlier hosts.
+    /// </summary>
+    public string? AdminBearerToken { get; set; }
+
+    /// <summary>
     /// Upper bound for a non-streaming request, including reading the response
     /// body. Long generations need this raised deliberately; the default matches
     /// the service's own generous provider timeout rather than a fast path.
@@ -74,15 +80,8 @@ public sealed class InferenceServiceOptions
                 nameof(BaseAddress));
         }
 
-        if (!string.IsNullOrWhiteSpace(BearerToken))
-        {
-            if (BearerToken.Any(char.IsWhiteSpace) || BearerToken.Any(char.IsControl))
-            {
-                throw new ArgumentException(
-                    "BearerToken must not contain whitespace or control characters.",
-                    nameof(BearerToken));
-            }
-        }
+        ValidateToken(BearerToken, nameof(BearerToken));
+        ValidateToken(AdminBearerToken, nameof(AdminBearerToken));
 
         if (RequestTimeout <= TimeSpan.Zero && RequestTimeout != Timeout.InfiniteTimeSpan)
         {
@@ -102,6 +101,17 @@ public sealed class InferenceServiceOptions
                 nameof(MaxResponseBodyBytes),
                 MaxResponseBodyBytes,
                 "MaxResponseBodyBytes must be positive.");
+        }
+    }
+
+    private static void ValidateToken(string? token, string name)
+    {
+        if (!string.IsNullOrWhiteSpace(token)
+            && (token.Any(char.IsWhiteSpace) || token.Any(char.IsControl)))
+        {
+            throw new ArgumentException(
+                $"{name} must not contain whitespace or control characters.",
+                name);
         }
     }
 }

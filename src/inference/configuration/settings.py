@@ -65,6 +65,7 @@ INFRASTRUCTURE_FIELDS: frozenset[str] = frozenset(
         # neither belongs in the runtime configuration or OpenAPI schema.
         "audit_service_url",
         "audit_service_token",
+        "audit_service_ca_file",
     }
 )
 
@@ -604,6 +605,8 @@ class ServiceSettings(BaseSettings):
     #: Producer token issued by the host for the workflow runtime. It is a
     #: service credential and is never logged, returned or persisted in SQLite.
     audit_service_token: SecretStr | None = None
+    #: Optional CA certificate file used to verify the audit service TLS peer.
+    audit_service_ca_file: str | None = None
 
     model_cache_ttl_seconds: float = Field(default=30.0, ge=0)
     #: Loading a NOT_LOADED model can download multi-gigabyte weights: a local
@@ -698,6 +701,19 @@ class ServiceSettings(BaseSettings):
         token = value.get_secret_value().strip()
         return SecretStr(token) if token else None
 
+    @field_validator("audit_service_ca_file")
+    @classmethod
+    def _audit_service_ca_file(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        trimmed = value.strip()
+        if not trimmed:
+            return None
+        path = Path(trimmed)
+        if not path.is_file():
+            raise ValueError(f"audit_service_ca_file does not exist: {trimmed}")
+        return str(path)
+
     @field_validator("log_level")
     @classmethod
     def _log_level(cls, value: str) -> str:
@@ -725,6 +741,8 @@ class ServiceSettings(BaseSettings):
             raise ValueError(
                 "audit_service_url and audit_service_token must be set together"
             )
+        if self.audit_service_ca_file is not None and self.audit_service_url is None:
+            raise ValueError("audit_service_ca_file requires audit_service_url")
         if (self.tls_certfile is None) != (self.tls_keyfile is None):
             raise ValueError("tls_certfile and tls_keyfile must be set together")
         for name, path in (

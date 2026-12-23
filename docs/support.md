@@ -23,13 +23,15 @@ Related documents: [maintainer handover](handover.md),
 - **Channel:** GitHub issues on `schbubba/StoryForge`. There is no monitored
   email address, phone line or chat channel recorded. Do not use public issues
   for security vulnerability details or for credentials and personal data.
-- **Security reports:** follow the private contact rule in
+- **Security reports:** follow the private disclosure path in
+  [SECURITY.md](../SECURITY.md) and the private contact rule in
   [CONTRIBUTING.md](../CONTRIBUTING.md). The only recorded private contact is
   the repository owner's GitHub account `schbubba`; do not post vulnerability
-  details in a public issue. A root `SECURITY.md` and public disclosure policy
-  are owned by issue #972 and not yet published. GitHub private vulnerability
-  reporting is disabled on the repository as checked on 2026-12-23. If private
-  reporting is enabled later, update `SECURITY.md` and this document together.
+  details in a public issue. GitHub private vulnerability reporting is enabled
+  on the repository (verified 2026-12-23); use the private advisory form linked
+  from `SECURITY.md`. If the form is unavailable, contact the repository owner
+  through GitHub account `schbubba` without technical details. If reporting
+  settings change, update `SECURITY.md` and this document together.
 
 ## Severity definitions and internal response targets
 
@@ -103,10 +105,9 @@ acknowledgement), not to a complete fix.
 3. **Repository owner** for blocking decisions, owner/legal confirmations,
    release approval, repository administration and any Critical or security
    incident.
-4. **Security disclosure** follows the private path in
+4. **Security disclosure** follows [SECURITY.md](../SECURITY.md) and
    [CONTRIBUTING.md](../CONTRIBUTING.md) through the repository owner's GitHub
-   account `schbubba` and, when published, `SECURITY.md` (issue #972). Do not
-   create a public issue with exploit details.
+   account `schbubba`. Do not create a public issue with exploit details.
 
 ## Known support constraints
 

@@ -176,8 +176,9 @@ exports, summary reports and generic operations MCP tools.
   projects, workflows, the workflow builder, runs, batches, artifacts, QA,
   revisions, exports, connections, preferences, settings, diagnostics, audit and
   approval decisions. Local mode is loopback-only and acts as the local owner;
-  Network mode adds TLS, user login, sessions, CSRF checks, a login rate limit,
-  paired devices and OAuth 2.1/PKCE. The MCP gateway is available over stdio
+  Network mode adds TLS, user login, sessions, CSRF checks, persistent login and
+  pairing limits, a general `/api` rate limiter, paired devices and OAuth
+  2.1/PKCE. The MCP gateway is available over stdio
   (`python -m inference.mcp`) and in Network mode over Streamable HTTP at
   `/mcp`; it forwards to host `/api` routes so RBAC and audit stay
   authoritative. The MCP tool catalog lists the full gateway surface, not a
@@ -185,11 +186,17 @@ exports, summary reports and generic operations MCP tools.
   identity can use. For example, `create_project` needs `run` scope and is
   denied to agent tokens.
 - **Security audit and diagnostics:** security-relevant actions write to a
-  separate append-only, hash-chained `audit.db` with its own loopback `/v1` API
-  and scoped access; the API queries, exports, verifies and purges it, and the
-  CLI also backs up and restores it. Diagnostics collect error and warning
-  occurrences and fingerprinted groups without exposing secrets or filesystem
-  paths.
+  separate append-only, hash-chained `audit.db` with its own `/v1` API
+  (loopback by default, optional authenticated HTTPS listener for remote
+  runtimes) and scoped access; the API queries, exports, verifies and purges
+  it, and the CLI also backs up and restores it. Mandatory mutations fail closed with 503
+  when the audit store is unavailable; operational reads and best-effort events
+  have documented limits. Coverage includes agent lifecycle and run attribution,
+  artifact review/revision, QA decisions, upload/export, batch lifecycle,
+  connection/grants, provider/model lifecycle, backups and diagnostics; see the
+  [event matrix](docs/design/security-audit.md#4-event-coverage-matrix).
+  Diagnostics collect error and warning occurrences and fingerprinted groups
+  without exposing secrets or filesystem paths.
 
 ## Architecture
 
@@ -215,7 +222,7 @@ StoryForge.App (.NET 8 host)
     │                       ├── workflow step runtime
     │                       ├── inference and media adapters
     │                       └── provider configuration and vault
-    ├── audit component           isolated /v1 audit API + loopback listener
+    ├── audit component           isolated /v1 audit API (loopback; optional TLS listener)
     ├── runs.db / app.db          runs, projects, accounts, organizations, roles and grants
     ├── operations.db             operations, rules, resources, reservations and integrations
     ├── audit.db                  append-only hash-chained security audit trail
@@ -340,9 +347,9 @@ is described in the [UI README](ui/README.md).
 | Business operations: integrations, UI and reports | M12 Phases 6-7: connection grants and vault references; host-owned inbound endpoints with adapter verification, rate limits, replay and dedupe; action outbox and human exceptions for unknown outcomes; full operations UI with home attention counts, expanded approvals, related links, saved views, accessible summary reports and bounded JSON/CSV exports with audit; generic operations MCP tools; backup, restore, migration and hardening proof |
 | Agents | Organization profiles linked one to one to a service identity; immutable instruction revisions and hashes; management API and Organizations Agents UI; create, update, rotate, disable, enable and revoke (no hard delete); tokens with only `read` and `agent`; project-only roles allowed; can start runs, batches and draft tests under `workflow.execute`; cannot approve, export, manage the installation, or directly write project data or artifacts, but workflow runs can produce artifacts; `GET /api/agents/me`; run attribution with id, name snapshot, revision and SHA-256 recorded when the caller is an agent token; historical revision route with unavailable state after reset; approvals human-only |
 | Web UI and mobile shell | Catalog, workflow builder, projects, artifacts, runs, approvals, batches, organizations (onboarding, members, invitations, ownership, service identities, agents and lifecycle), business operations pages and settings; generated OpenAPI types; Capacitor connect shell with QR pairing, one-time code, host check and certificate pinning |
-| Application API and CLI | `openapi.app.json` API including operations, reports, saved views, exports, integrations, rules and reservations; local loopback owner mode or Network TLS, login, sessions, CSRF, rate limit, devices and OAuth; CLI commands for workflows, project backup/restore, diagnostics, audit and web (`--reset-owner`) |
+| Application API and CLI | `openapi.app.json` API including operations, reports, saved views, exports, integrations, rules and reservations; local loopback owner mode or Network TLS, login, sessions, CSRF, general and persistent login rate limits, devices and OAuth; CLI commands for workflows, project backup/restore, diagnostics, audit and web (`--reset-owner`) |
 | Settings and operations | Host settings with restart status; inference provider enable/disable, endpoints, credentials, verification and model load/unload; user connections and preferences; TLS generate/import/CA download; host backups; diagnostics bundles; queryable error and warning occurrences and fingerprints; password change; API tokens; devices and pairing. Media integration credentials use the runtime admin integration endpoints |
-| Security audit | Separate hash-chained `audit.db` and loopback `/v1` API; host and Python producers; scoped query, export, integrity and purge; verified audit backup and restore; audit excluded from host and project backups |
+| Security audit | Separate hash-chained `audit.db` and `/v1` API (loopback default, optional authenticated HTTPS listener for remote runtimes); host and Python producers; scoped query, export, integrity and purge; verified audit backup and restore; audit excluded from host and project backups |
 | MCP gateway | Optional stdio gateway (`python -m inference.mcp`) and Network-mode Streamable HTTP `/mcp` with OAuth 2.1/PKCE and per-request API delegation; host `/api`, RBAC and audit stay authoritative; no database, catalog, execution engine or approval tools |
 | MCP surface | Workflow, project, run and artifact tools (`list_workflows`, `get_workflow`, `list_projects`, `get_project`, `list_runs`, `get_run`, `create_project`, `start_run`, `cancel_run`, `list_run_artifacts`, `get_artifact`); generic operations read tools (`list_operations`, `get_operation`, `list_work_items`, `get_work_item`, `list_queues`, `get_queue`, `list_calendars`, `get_resource_availability`, `list_events`) and confirmed writes (`create_work_item`, `update_work_item`, `request_reservation`); workflow, project, run and run-artifact resources; `run_workflow` prompt; the catalog lists the full surface and does not grant every tool to every identity (host RBAC and token scopes decide; `create_project` needs `run` and is denied to agent tokens); linked agent tokens can use read tools and confirmed `start_run` and `cancel_run` under the `agent` scope |
 | Inference and media | Mock test harness (`scripts/serve_mock_inference.py`); declarative integration catalog with 11 inference and 10 media definitions; capability and locality discovery; connection verification and managed encrypted vault; opt-in runtime Bearer keys with scopes; streaming SSE; reasoning and log probabilities; token usage and estimated cost; deterministic fake media engines; real OpenAI/Together image, Kokoro/Deepgram speech and ACE-Step music adapters; ffmpeg timeline render |
@@ -451,9 +458,12 @@ openapi.app.json        Checked-in application API contract
 Start with the [documentation index](docs/README.md), which separates current
 guides, design records and historical material.
 
+- [Security policy and vulnerability disclosure](SECURITY.md)
+- [Security overview and operator hardening checklist](docs/security-overview.md)
 - [End-user getting started](docs/getting-started.md)
 - [Administrator guide](docs/admin-guide.md)
 - [Operator guide](docs/operator-guide.md)
+- [Self-hosted deployment guide](docs/deployment-guide.md)
 - [Compatibility, deprecation and release notes](docs/compatibility.md)
 - [Maintainer handover](docs/handover.md)
 - [Support model](docs/support.md)
@@ -548,26 +558,35 @@ branch workflow is in the
   `INFERENCE_AUTH_ENABLED=true` and, while the key table is empty, a one-time
   `INFERENCE_AUTH_BOOTSTRAP_TOKEN` (at least 16 characters) to seed the first
   admin key; create further scoped keys through `POST /v1/admin/keys`.
-  `/v1/health` stays public; startup refuses a non-loopback bind without authentication,
-  and while authentication is off a non-loopback client is refused. There is no rate limiting, so keep it behind a trusted network rather
-  than exposing it directly. The .NET client sends a configured
-  `StoryForge:Inference:BearerToken` on every request. The `StoryForge.App web`
-  host is one local installation. Local mode does not authenticate visitors and
-  refuses to bind beyond loopback; it acts as the local owner and still applies
-  organization and project roles.   Network mode adds user login, TLS, paired
-  devices and additional local users, as described in
-  [Network security mode](docs/security-network-mode.md). Organizations, roles,
-  service identities and agents do not add cloud access or real-time shared
-  editing.
+  `/v1/health` stays public; startup refuses a non-loopback bind without
+  authentication, and while authentication is off a non-loopback client is
+  refused. The Python runtime has no general rate limiter, so keep it behind a
+  trusted network rather than exposing it directly. The .NET host applies a
+  general `/api` limiter and persistent login/pairing limits; see
+  [Network security mode](docs/security-network-mode.md#rate-limits-and-abuse-controls).
+  The host sends `StoryForge:Inference:BearerToken` (inference/step scope) for
+  steps and reads, and `StoryForge:Inference:AdminBearerToken` (admin scope,
+  falling back to the bearer token) for proxied runtime admin calls. The
+  `StoryForge.App web` host is one local installation. Local mode does not
+  authenticate visitors and refuses to bind beyond loopback; it acts as the
+  local owner and still applies organization and project roles. Network mode
+  adds user login, TLS, paired devices, rate limits and additional local users,
+  as described in [Network security mode](docs/security-network-mode.md).
+  Organizations, roles, service identities and agents do not add cloud access
+  or real-time shared editing.
   Setup steps are in the
   [inference service README](docs/inference-service.md#database-authentication-and-admin-api).
   The runtime endpoint is configurable and validated at startup: plain `http`
-  is allowed only for loopback, and a remote runtime needs `https`, a bearer
-  key and a trusted certificate. The host serves its own UI; native clients
+  is allowed only for loopback, and a remote runtime needs `https`, scoped
+  bearer keys and a trusted certificate. Network mode can also expose an
+  authenticated TLS audit listener for runtime audit delivery with
+  `STORYFORGE__AUDIT__REMOTEURL`. The host serves its own UI; native clients
   store one user-selected host address and pin its certificate. Supported
   topologies, remote service setup, the deployment threat model and the risk
-  register are in
-  [Deployment topologies](docs/design/deployment-topologies.md).
+  register are in [Deployment topologies](docs/design/deployment-topologies.md),
+  with repeatable steps in the [deployment guide](docs/deployment-guide.md) and
+  the boundary summary in [security overview](docs/security-overview.md).
+  Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
 - Runs execute one at a time from the durable store. A run that waits for
   approval releases the worker; there is no parallel scheduler.
 - Agents do not run an autonomous loop inside the host. An external runtime
@@ -596,8 +615,9 @@ branch workflow is in the
   connections and grants. Back up the vault and `app.db` separately if needed.
   Host and project backups also exclude `audit.db` and the runtime audit token
   files; back up the audit trail separately with `StoryForge.App audit backup`.
-  The initial audit service runs inside the host process with its own loopback
-  listener, API, tokens and database; see
+  The audit service runs inside the host process with its own API, tokens and
+  database; its listener is loopback-only by default, with an optional
+  authenticated HTTPS listener for remote runtimes. See
   [Platform security audit service](docs/design/security-audit.md).
 - The production package needs an image, speech, music and effect engine, plus
   ffmpeg for `timeline.render`. Shipped definitions and adapters cover real

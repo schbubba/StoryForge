@@ -72,6 +72,32 @@ public sealed class AppSetupTests
         Assert.Equal(TimeSpan.FromMinutes(2), options.StreamIdleTimeout);
     }
 
+    [Fact]
+    public void Binds_a_separate_runtime_admin_token_and_rejects_invalid_values()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["StoryForge:Inference:BaseAddress"] = "https://runtime.example:8443",
+                ["StoryForge:Inference:BearerToken"] = "inf_step_key",
+                ["StoryForge:Inference:AdminBearerToken"] = "inf_admin_key",
+            })
+            .Build();
+
+        var options = AppSetup.BindInferenceOptions(configuration);
+
+        Assert.Equal("inf_step_key", options.BearerToken);
+        Assert.Equal("inf_admin_key", options.AdminBearerToken);
+        var invalid = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["StoryForge:Inference:AdminBearerToken"] = "bad token",
+            })
+            .Build();
+        Assert.Throws<ArgumentException>(
+            () => AppSetup.BindInferenceOptions(invalid));
+    }
+
     [Theory]
     [InlineData("ftp://example.test")]
     [InlineData("http://example.test:8080")]
