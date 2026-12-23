@@ -40,7 +40,7 @@ export function StepHeader({
           type="button"
           disabled={disabled || stepIndex === 0}
           onClick={onMoveUp}
-          aria-label={`Move step ${step.id || stepIndex + 1} up`}
+          aria-label={`Move up step ${step.id || stepIndex + 1}`}
         >
           Move up
         </button>
@@ -48,7 +48,7 @@ export function StepHeader({
           type="button"
           disabled={disabled || stepIndex === stepCount - 1}
           onClick={onMoveDown}
-          aria-label={`Move step ${step.id || stepIndex + 1} down`}
+          aria-label={`Move down step ${step.id || stepIndex + 1}`}
         >
           Move down
         </button>

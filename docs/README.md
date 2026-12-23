@@ -94,6 +94,20 @@ operating guides; use the current guides for today's behavior.
 
 - [UI screenshots](reports/ui-screenshots.md) and [UI icon system](reports/ui-icons.md)
   are current UI reports.
+- [Accessibility verification](reports/accessibility-verification.md) records
+  automated axe/keyboard coverage, fixes and the remaining manual
+  screen-reader and zoom checks.
+- [Full-instance backup and recovery](reports/full-instance-backup.md) and
+  [vault recovery](reports/vault-recovery.md) record encrypted backup/restore,
+  schedule/retention, vault export/import/rotation and remaining limits.
+- [Upgrade and rollback acceptance](reports/upgrade-rollback-acceptance.md)
+  records real-package two-version install, failed-upgrade and rollback
+  coverage.
+- [Reliability and load](reports/reliability-load-2026-12.md) records measured
+  single-host load, failure injection, SSE/DB contention and restart recovery.
+- [Signing and update-check acceptance](reports/signing-acceptance.md) records
+  signing hooks, verification tooling, test-key smoke results and production
+  signing limits.
 - [Workflow builder usability report](reports/workflow-builder-usability-2026-12-23.md)
   records the authoring walkthrough, fixes and remaining limits.
 - [Baseline valuation, revision 1](reports/storyforge-baseline-valuation-2026-12-revision-1.md),

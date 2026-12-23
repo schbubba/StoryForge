@@ -119,9 +119,12 @@ acknowledgement), not to a complete fix.
 - Supported deployments are local desktop and trusted LAN/private-network
   topologies. Public internet exposure, cloud hosting and distributed runtime
   fleets are out of scope. See [deployment topologies](design/deployment-topologies.md).
-- Unsigned artifacts, no verified update check, manual backups without
-  scheduling, and partial real-package upgrade/rollback evidence are known
-  limits tracked by issues #976, #977, #979 and #987.
+- Release artifacts are marked unsigned unless the release owner supplies
+  external signing secrets; the verified update check is manual CLI only.
+  Encrypted full-instance backups support schedule and retention, and real-package
+  upgrade/rollback acceptance runs in CI with a runtime stub; clean-environment
+  host install (#985), deployment/preflight portability (#987), a physical
+  clean-machine drill and manual screen-reader verification remain known limits.
 - Project ownership transfer and some project membership actions remain
   API-only. Organization onboarding, lifecycle, leave and service-identity
   management are available in the Organizations page. Point users to the

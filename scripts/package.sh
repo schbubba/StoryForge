@@ -13,10 +13,15 @@
 # Usage:
 #   scripts/package.sh --runtime linux-x64 --python-runtime /opt/python-3.11 \
 #     [--version 1.0.0] [--output dist] [--dry-run]
+#
+# Release signing is opt-in through the environment. Set
+# STORYFORGE_RELEASE_SIGNING_KEY_FILE to a private ECDSA P-256 PEM key; the
+# script signs the archive to <archive>.sig with scripts/sign_release.py.
+# Builds without signing keys write status: unsigned-local-build in SIGNING.txt.
 set -euo pipefail
 
 usage() {
-  sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 fail() {
@@ -74,6 +79,11 @@ esac
 
 [ -n "$python_runtime" ] || fail "--python-runtime is required; point it at a Python 3.11 runtime directory."
 [ -d "$python_runtime" ] || fail "the Python runtime '$python_runtime' is not a directory."
+
+signing_key="${STORYFORGE_RELEASE_SIGNING_KEY_FILE:-}"
+if [ -n "$signing_key" ] && [ ! -f "$signing_key" ]; then
+  fail "STORYFORGE_RELEASE_SIGNING_KEY_FILE does not point to a private key file."
+fi
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$script_dir/.." && pwd)"
@@ -144,6 +154,11 @@ cp -R "$repo_root/workflows/." "$stage/workflows/"
 cp -R "$python_runtime/." "$stage/python/"
 cp "$script_dir/install.sh" "$script_dir/install.ps1" "$stage/"
 printf '%s\n' "$version" >"$stage/VERSION"
+if [ -n "$signing_key" ]; then
+  printf 'status: signed\nsignature: detached-ecdsa-p256\n' >"$stage/SIGNING.txt"
+else
+  printf 'status: unsigned-local-build\nnote: local build without a release signing key\n' >"$stage/SIGNING.txt"
+fi
 
 evidence="$repo_root/dist/supply-chain"
 if [ -d "$evidence" ]; then
@@ -178,5 +193,31 @@ if [ -d "$evidence" ]; then
     )
   fi
 fi
+if [ -n "$signing_key" ]; then
+  python_bin="${STORYFORGE_SIGN_PYTHON:-}"
+  if [ -z "$python_bin" ]; then
+    for candidate in python3 python; do
+      if command -v "$candidate" >/dev/null 2>&1; then
+        python_bin="$candidate"
+        break
+      fi
+    done
+  fi
+  if [ -z "$python_bin" ]; then
+    rm -f "$archive" "$archive.sig"
+    fail "signing was requested but no Python interpreter was found; set STORYFORGE_SIGN_PYTHON."
+  fi
+  if ! "$python_bin" "$script_dir/sign_release.py" sign \
+    --key "$signing_key" \
+    --file "$archive" \
+    --signature "$archive.sig"; then
+    rm -f "$archive" "$archive.sig"
+    fail "release archive signing failed."
+  fi
+  echo "signing: signed $archive (detached ECDSA P-256 signature: $archive.sig)"
+else
+  echo "signing: unsigned local build (no release signing key supplied)"
+fi
+
 echo "package: $archive"
 echo "folder:  $stage"

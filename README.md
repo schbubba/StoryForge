@@ -213,7 +213,7 @@ Clients
                  ▼
 StoryForge.App (.NET 8 host)
     ├── web host                  /api, SSE to browsers, static UI, auth, TLS
-    ├── CLI commands              workflow, project, diagnostics, audit
+    ├── CLI commands              workflow, project, diagnostics, audit, backup, update
     ├── StoryForge.Conductor      package discovery, validation, run order
     ├── StoryForge.Core           workflow contracts, projects, artifacts
     ├── StoryForge.Operations     operations, rules, resources and integrations
@@ -242,8 +242,8 @@ StoryForge.App (.NET 8 host)
   Human users can switch the active organization from the header. The
   Capacitor connect shell pairs a mobile device with a host before it loads
   the same UI. The CLI exposes the
-  `workflow`, `project`, `diagnostics`, `audit` and `web` commands. API tokens
-  let scripts and automation call the host API with scopes.
+  `workflow`, `project`, `diagnostics`, `audit`, `backup`, `update` and `web`
+  commands. API tokens let scripts and automation call the host API with scopes.
 - **Host:** `StoryForge.App` is the .NET 8 console host and composition root.
   `web` uses ASP.NET Core Kestrel to serve `/api` and the built UI, and it
   streams run events to browsers over SSE. Local mode is loopback-only and acts
@@ -347,9 +347,9 @@ is described in the [UI README](ui/README.md).
 | Business operations: integrations, UI and reports | M12 Phases 6-7: connection grants and vault references; host-owned inbound endpoints with adapter verification, rate limits, replay and dedupe; action outbox and human exceptions for unknown outcomes; full operations UI with home attention counts, expanded approvals, related links, saved views, accessible summary reports and bounded JSON/CSV exports with audit; generic operations MCP tools; backup, restore, migration and hardening proof |
 | Agents | Organization profiles linked one to one to a service identity; immutable instruction revisions and hashes; management API and Organizations Agents UI; create, update, rotate, disable, enable and revoke (no hard delete); tokens with only `read` and `agent`; project-only roles allowed; can start runs, batches and draft tests under `workflow.execute`; cannot approve, export, manage the installation, or directly write project data or artifacts, but workflow runs can produce artifacts; `GET /api/agents/me`; run attribution with id, name snapshot, revision and SHA-256 recorded when the caller is an agent token; historical revision route with unavailable state after reset; approvals human-only |
 | Web UI and mobile shell | Catalog, workflow builder, projects, artifacts, runs, approvals, batches, organizations (onboarding, members, invitations, ownership, service identities, agents and lifecycle), business operations pages and settings; generated OpenAPI types; Capacitor connect shell with QR pairing, one-time code, host check and certificate pinning |
-| Application API and CLI | `openapi.app.json` API including operations, reports, saved views, exports, integrations, rules and reservations; local loopback owner mode or Network TLS, login, sessions, CSRF, general and persistent login rate limits, devices and OAuth; CLI commands for workflows, project backup/restore, diagnostics, audit and web (`--reset-owner`) |
-| Settings and operations | Host settings with restart status; inference provider enable/disable, endpoints, credentials, verification and model load/unload; user connections and preferences; TLS generate/import/CA download; host backups; diagnostics bundles; queryable error and warning occurrences and fingerprints; password change; API tokens; devices and pairing. Media integration credentials use the runtime admin integration endpoints |
-| Security audit | Separate hash-chained `audit.db` and `/v1` API (loopback default, optional authenticated HTTPS listener for remote runtimes); host and Python producers; scoped query, export, integrity and purge; verified audit backup and restore; audit excluded from host and project backups |
+| Application API and CLI | `openapi.app.json` API including operations, reports, saved views, exports, integrations, rules and reservations; local loopback owner mode or Network TLS, login, sessions, CSRF, general and persistent login rate limits, devices and OAuth; CLI commands for workflows, project backup/restore, diagnostics, audit, encrypted full-instance backup/restore, verified update check and web (`--reset-owner`) |
+| Settings and operations | Host settings with restart status; inference provider enable/disable, endpoints, credentials, verification and model load/unload; user connections and preferences; TLS generate/import/CA download; partial host backups, encrypted full-instance backups with schedule/retention/status, diagnostics bundles; queryable error and warning occurrences and fingerprints; password change; API tokens; devices and pairing. Media integration credentials use the runtime admin integration endpoints |
+| Security audit | Separate hash-chained `audit.db` and `/v1` API (loopback default, optional authenticated HTTPS listener for remote runtimes); host and Python producers; scoped query, export, integrity and purge; verified audit backup and restore; audit excluded from partial host and project backups and included inside encrypted full-instance backups |
 | MCP gateway | Optional stdio gateway (`python -m inference.mcp`) and Network-mode Streamable HTTP `/mcp` with OAuth 2.1/PKCE and per-request API delegation; host `/api`, RBAC and audit stay authoritative; no database, catalog, execution engine or approval tools |
 | MCP surface | Workflow, project, run and artifact tools (`list_workflows`, `get_workflow`, `list_projects`, `get_project`, `list_runs`, `get_run`, `create_project`, `start_run`, `cancel_run`, `list_run_artifacts`, `get_artifact`); generic operations read tools (`list_operations`, `get_operation`, `list_work_items`, `get_work_item`, `list_queues`, `get_queue`, `list_calendars`, `get_resource_availability`, `list_events`) and confirmed writes (`create_work_item`, `update_work_item`, `request_reservation`); workflow, project, run and run-artifact resources; `run_workflow` prompt; the catalog lists the full surface and does not grant every tool to every identity (host RBAC and token scopes decide; `create_project` needs `run` and is denied to agent tokens); linked agent tokens can use read tools and confirmed `start_run` and `cancel_run` under the `agent` scope |
 | Inference and media | Mock test harness (`scripts/serve_mock_inference.py`); declarative integration catalog with 11 inference and 10 media definitions; capability and locality discovery; connection verification and managed encrypted vault; opt-in runtime Bearer keys with scopes; streaming SSE; reasoning and log probabilities; token usage and estimated cost; deterministic fake media engines; real OpenAI/Together image, Kokoro/Deepgram speech and ACE-Step music adapters; ffmpeg timeline render |
@@ -535,9 +535,11 @@ must pass: `Python tests`, `OpenAPI drift` and `C# client`. The same run also
 executes `Ruff` (over `src`, `tests` and `scripts`), `Dependency audit`,
 `SBOM and licence inventory`, `Python tests (Windows)`, `UI`, `Package build`
 (which builds the sdist and wheel and installs the wheel into a clean
-environment) and the `Package smoke` jobs; they are not required checks, but a
-red one is a regression. `Package smoke` includes the offline MCP gateway
-acceptance scenario. The SBOM job uploads the CycloneDX SBOM and licence
+environment), `Package smoke`, `Upgrade rollback`, `Full backup acceptance`
+and `Release signing smoke` jobs; they are not required checks, but a red one is
+a regression. `Package smoke` includes the offline MCP gateway acceptance
+scenario; the upgrade, full-backup and signing jobs build temporary real
+packages on Linux and Windows with local test keys and no production secrets. The SBOM job uploads the CycloneDX SBOM and licence
 inventory for the exact commit; see [supply-chain evidence](docs/supply-chain/README.md).
 The `Python tests`, `C# client` and `UI` jobs also collect line coverage, check
 it against the committed [coverage baseline](docs/quality/coverage.md), and
@@ -588,7 +590,13 @@ branch workflow is in the
   the boundary summary in [security overview](docs/security-overview.md).
   Report vulnerabilities as described in [SECURITY.md](SECURITY.md).
 - Runs execute one at a time from the durable store. A run that waits for
-  approval releases the worker; there is no parallel scheduler.
+  approval releases the worker; there is no parallel scheduler. A local
+  reliability benchmark measured 160 concurrent host requests at concurrency 4
+  with 0 errors (p95 about 119 ms, p99 about 164 ms on a 16-CPU Windows host),
+  a maximum of one parallel runtime step, and safe retry/resume after runtime
+  faults and host restart; see
+  [the reliability and load report](docs/reports/reliability-load-2026-12.md).
+  These are single-host overhead numbers, not a scale promise.
 - Agents do not run an autonomous loop inside the host. An external runtime
   uses an agent token with `read` and `agent` scopes to call the host API or
   MCP. Agent instructions are stored text; the host never executes them or adds
@@ -605,20 +613,33 @@ branch workflow is in the
   does not include `app.db`, credentials, runtime state or the audit trail. It
   also omits QA reports, artifact decisions, ratings and revisions, batch
   records, run leases and diagnostics. Project backups never include business
-  operations data; host backups include `operations.db`, and organization
+  operations data; partial host backups include `operations.db`, and organization
   removal or `--reset-owner` purges operations data as described in the
   [business operations design](docs/design/business-operations-layer.md).
 - User connections, grants and preferences are scoped to one user. The Python runtime
-  vault holds provider and connection secrets; host backups exclude
+  vault holds provider and connection secrets; partial host backups exclude
   `inference.db`, the vault and its key and remove connection, grant and
   project-default rows from the copied `app.db`. Project backups also exclude
-  connections and grants. Back up the vault and `app.db` separately if needed.
-  Host and project backups also exclude `audit.db` and the runtime audit token
-  files; back up the audit trail separately with `StoryForge.App audit backup`.
+  connections and grants. Use the encrypted full-instance backup for complete
+  recovery, or export/import the vault with the passphrase-protected runtime
+  vault CLI when moving between OS users or machines; see
+  [Full-instance backup and restore](docs/install-and-upgrade.md#full-instance-backup-and-restore).
+  Partial host and project backups also exclude `audit.db` and the runtime audit
+  token files; the encrypted full-instance archive includes `audit.db`. Back up
+  the audit trail separately with `StoryForge.App audit backup` when needed.
   The audit service runs inside the host process with its own API, tokens and
   database; its listener is loopback-only by default, with an optional
   authenticated HTTPS listener for remote runtimes. See
   [Platform security audit service](docs/design/security-audit.md).
+- Release signing hooks emit a detached ECDSA P-256 archive signature and
+  optional Windows Authenticode exe signature when the release owner supplies
+  external secrets; unsigned local builds are marked in `SIGNING.txt`. The
+  explicit `update check` CLI verifies signed release metadata and fails safely
+  offline. There is no production signing certificate in the repository, no
+  background update check and no automatic install. Automated WCAG 2.2 AA axe
+  and keyboard checks run in Browser E2E; a manual screen-reader walkthrough and
+  200% zoom check remain tracked in
+  [the accessibility report](docs/reports/accessibility-verification.md).
 - The production package needs an image, speech, music and effect engine, plus
   ffmpeg for `timeline.render`. Shipped definitions and adapters cover real
   image (OpenAI, Together), speech (Kokoro, Deepgram Aura 2) and music

@@ -119,9 +119,15 @@ public sealed class ArchitectureBoundaryTests
                 "\"operations.db\"",
                 StringComparison.Ordinal))
             .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
+            .OrderBy(path => path, StringComparer.Ordinal)
             .ToArray();
+        // WebCommand owns the operations store; the full-instance backup service
+        // may name the same database to snapshot and restore it consistently.
         Assert.Equal(
-            ["dotnet/src/StoryForge.App/Web/WebCommand.cs"],
+            [
+                "dotnet/src/StoryForge.App/Web/Settings/FullInstanceBackupService.cs",
+                "dotnet/src/StoryForge.App/Web/WebCommand.cs",
+            ],
             operationsDatabaseFiles);
     }
 

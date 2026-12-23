@@ -12,6 +12,11 @@ research archive listed in [docs/README.md](docs/README.md).
 
 ### Added
 
+- Encrypted full-instance backup and restore (`backup create|list|status|restore`, AES-256-GCM with PBKDF2-SHA256), consistent snapshots of all host/runtime/audit/vault stores, manifest hashes, audit-chain verification, scheduled backups with retention and sanitized status/diagnostics, plus passphrase-protected runtime vault export/import and master-key rotation with previous-key recovery (#976).
+- Real two-version upgrade and rollback acceptance coverage on Linux and Windows (`scripts/upgrade-rollback.sh`/`.ps1`) with seeded data, legacy workflow preservation, failed-upgrade recovery and runtime contract-mismatch readiness checks (#977).
+- Deterministic failure-injection/recovery tests, a repeatable reliability benchmark (`scripts/reliability_benchmark.py`) and a recorded single-host load/recovery report (#978).
+- Opt-in release signing hooks (`STORYFORGE_RELEASE_SIGNING_KEY_FILE` detached ECDSA P-256 archive signatures, Windows Authenticode via environment PFX/password), verification tooling, unsigned-build markers, and an explicit signed-metadata update check (`StoryForge.App update check`) with tamper/offline handling and no telemetry or auto-install (#979).
+- Automated WCAG 2.2 AA accessibility scans and keyboard/focus checks in Browser E2E (`ui/e2e/accessibility.spec.ts`), plus fixed step-reorder names and lineage link target sizes (#974).
 - General host `/api` rate limiter with separate expensive/streaming budgets,
   principal or accepted-socket keying, RFC 9457 429 Problem Details, stable
   `rate_limited` code, `Retry-After`, safe optional `rate_limit.exceeded` audit
@@ -59,6 +64,7 @@ research archive listed in [docs/README.md](docs/README.md).
 
 ### Changed
 
+- Partial Settings host backups are clearly separated from encrypted full-instance backups; operator, install and handover docs document recovery, vault portability, signing, update checks and single-host limits (#974, #976, #977, #978, #979).
 - Rate limiting, audit coverage, remote-runtime TLS/audit and split-key
   behavior, deployment portability and security documentation now match the
   current code and configuration names (#968, #969, #970, #972, #987).

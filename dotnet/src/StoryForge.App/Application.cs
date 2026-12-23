@@ -48,6 +48,11 @@ public static class Application
         + "  StoryForge.App audit backup --to <file> [--data <dir>] [--json]\n"
         + "  StoryForge.App audit restore <file> [--data <dir>] [--force] [--json]\n"
         + "  StoryForge.App audit purge --before <iso-time> [--data <dir>] [--json]\n"
+        + "  StoryForge.App backup create --data <dir> [--output <dir>] [--passphrase-file <path>] [--json]\n"
+        + "  StoryForge.App backup list --data <dir> [--json]\n"
+        + "  StoryForge.App backup status --data <dir> [--json]\n"
+        + "  StoryForge.App backup restore <archive> --data <dir> [--passphrase-file <path>] [--json]\n"
+        + "  StoryForge.App update check [--artifact <file>] [--json]\n"
         + "  StoryForge.App web [--workflows <dir>] [--data <dir>] [--ui <dir>]\n"
         + "      [--mode local|network] [--host <addr>] [--port <n>]\n"
         + "      [--cert <pfx>] [--cert-password-file <path>] [--create-cert]\n"
@@ -104,6 +109,17 @@ public static class Application
         if (args.Length > 0 && args[0] == "audit")
         {
             return await RunAuditAsync(args, output, error).ConfigureAwait(false);
+        }
+
+        if (args.Length > 0 && args[0] == "backup")
+        {
+            return await RunBackupAsync(args, output, error).ConfigureAwait(false);
+        }
+
+        if (args.Length > 0 && args[0] == "update")
+        {
+            return await UpdateCommand.RunAsync(args.Skip(1).ToArray(), output, error)
+                .ConfigureAwait(false);
         }
 
         if (args.Length == 0 || args[0] is "--help" or "-h")
@@ -169,6 +185,13 @@ public static class Application
         var builder = Host.CreateApplicationBuilder(HostSettings());
         builder.Logging.ClearProviders();
         return AppSetup.BindAuditRemoteUrl(builder.Configuration);
+    }
+
+    private static BackupPolicy BindBackupPolicy()
+    {
+        var builder = Host.CreateApplicationBuilder(HostSettings());
+        builder.Logging.ClearProviders();
+        return BackupPolicy.FromConfiguration(builder.Configuration);
     }
 
     private static async Task<int> RunWorkflowAsync(
@@ -341,6 +364,38 @@ public static class Application
         }
     }
 
+    private static async Task<int> RunBackupAsync(
+        string[] args,
+        TextWriter output,
+        TextWriter error)
+    {
+        BackupCommandOptions options;
+        try
+        {
+            options = BackupCommandOptions.Parse(args.Skip(1).ToArray());
+        }
+        catch (ArgumentException exception)
+        {
+            await error.WriteLineAsync(exception.Message).ConfigureAwait(false);
+            return 2;
+        }
+
+        try
+        {
+            return await BackupCommand.ExecuteAsync(options, output).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (
+            exception is ArgumentException or IOException or UnauthorizedAccessException
+            or InvalidDataException or InvalidOperationException
+            or Microsoft.Data.Sqlite.SqliteException
+            or System.Security.Cryptography.CryptographicException)
+        {
+            await error.WriteLineAsync($"Cannot run 'backup': {exception.Message}")
+                .ConfigureAwait(false);
+            return 3;
+        }
+    }
+
     private static async Task<int> RunWebAsync(
         string[] args,
         TextWriter output,
@@ -368,6 +423,7 @@ public static class Application
                 InferenceTimeout = inference.RequestTimeout,
                 RateLimit = BindRateLimits(),
                 AuditRemoteUrl = BindAuditRemoteUrl(),
+                BackupPolicy = BindBackupPolicy(),
             };
 
             using var cancellation = new CancellationTokenSource();

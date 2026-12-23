@@ -47,6 +47,7 @@ workflows/    default workflow packages (archived story packages are not shipped
 python/       Python runtime from the operator
 supply-chain/ SBOM and licence inventory when dist/supply-chain exists before packaging
 VERSION
+SIGNING.txt   signed or unsigned-local-build marker written by the package script
 install.sh
 install.ps1
 ```
@@ -134,7 +135,7 @@ audit artifact, not as error history.
 
 ## Upgrade
 
-Take a host backup and an audit backup before an upgrade. See the
+Take an encrypted full-instance backup and an audit backup before an upgrade. See the
 [operator guide](operator-guide.md#backups-and-restore).
 
 Build and install the new version the same way. Each version gets its own
@@ -205,14 +206,19 @@ Python runtime with the host; never mix a newer host with an older runtime.
 
 ## Data and ports
 
-- `--data <root>/data` holds `runs.db`, `app.db`, `operations.db`, `host-settings.json`,
-  `projects/`, `workflows/`, `workflow-builder/`, `logs/`, `backups/`,
-  `diagnostics/`, `certs/`, and, when present, `auth.log` and `setup-token`.
-- Host backups include `runs.db`, `app.db`, `operations.db`, `host-settings.json`, `projects/`,
+- `--data <root>/data` holds `runs.db`, `app.db`, `operations.db`, `audit.db`,
+  `inference.db`, `rate-limits.db`, `host-settings.json`, `projects/`, `workflows/`,
+  `workflow-builder/`, `logs/`, `backups/`, `diagnostics/`, `certs/`, `secrets/`
+  (runtime vault when present), `capabilities/`, `backup-status.json`, and, when
+  present, `auth.log` and `setup-token`.
+- **Partial host backup** (`POST /api/settings/backups` or **Settings > Backups**)
+  includes `runs.db`, `app.db`, `operations.db`, `host-settings.json`, `projects/`,
   `<data>/workflows/` and `<data>/workflow-builder/` (excluding `tmp`
-  directories), plus a manifest. They scrub `diagnostic_occurrences` from the
-  copied `runs.db` (and vacuum it when the table exists) and exclude
-  `inference.db`, `auth.log`, `data/logs/` and `data/diagnostics/`. To restore a
+  directories), plus a manifest. It scrubs `diagnostic_occurrences` from the
+  copied `runs.db` (and vacuum it when the table exists) and excludes
+  `inference.db`, `audit.db`, `rate-limits.db`, the vault and its key,
+  `certs/`, `auth.log`, `data/logs/`, `data/diagnostics/` and connection/grant
+  rows. It is a partial backup, not a full-instance backup. To restore a partial
   host backup, stop the host, move the old data directory aside, create a new
   empty data directory, extract the zip into it, delete the extracted
   `manifest.json`, and start the host with `--data` pointing at the new
@@ -222,6 +228,11 @@ Python runtime with the host; never mix a newer host with an older runtime.
   `diagnostic_occurrences` and never include operations data; restoring either
   backup does not recreate past diagnostics or overwrite the live diagnostics
   table. Normal startup initializes the schema and repopulates occurrences.
+- **Full-instance backup:** use the encrypted full-instance backup described in
+  [Full-instance backup and restore](#full-instance-backup-and-restore) for
+  disk-loss recovery, migration or a pre-upgrade restore point. It includes every
+  named store, certificates, logs and vault files inside one passphrase-encrypted
+  archive. Do not label a partial host backup as a full-instance backup.
 - Operations data lives in `operations.db`. Removing an organization purges all
   of its operations rows in one transaction; `--reset-owner` clears all
   operations data and keeps project and run data. Idempotency records older than
@@ -230,12 +241,89 @@ Python runtime with the host; never mix a newer host with an older runtime.
   deletion happens through organization removal or owner reset. Personal and
   financial fields carry sensitivity tags and non-searchable personal fields are
   not indexed; timeline and audit metadata contain ids and safe codes only,
-  records reject secret-like field names, and backups never include the runtime
-  vault.
+  records reject secret-like field names. Partial host and project backups
+  exclude the runtime vault; encrypted full-instance backups include the vault
+  inside the passphrase-protected archive.
 - The host listens on `127.0.0.1:5180` by default.
 - The inference service is a separate process. Point the host at it with
   `STORYFORGE__INFERENCE__BASEADDRESS`, or run it on the default address
   `http://127.0.0.1:8080`.
+
+## Full-instance backup and restore
+
+`StoryForge.App backup` creates and restores one passphrase-encrypted
+full-instance archive (`.sfbackup`, AES-256-GCM with PBKDF2-HMAC-SHA256) in
+`<data>/backups/full` or a chosen destination. The archive contains consistent
+SQLite snapshots of `runs.db`, `app.db`, `operations.db`, `audit.db`,
+`inference.db` and `rate-limits.db`, plus `host-settings.json`, `projects/`,
+`workflows/`, `workflow-builder/` (excluding `tmp`), `certs/`, `secrets/`,
+`capabilities/`, `auth.log` and `logs/`. It excludes `backups/`, `diagnostics/`,
+`setup-token` and backup staging/status files. A manifest records each file's
+size and SHA-256, the versions, exclusions and the verified audit-chain summary.
+The audit chain is verified before backup; a broken chain stops the backup. See
+[the full-instance backup report](reports/full-instance-backup.md) for details.
+
+Supply the passphrase only through `STORYFORGE_BACKUP_PASSPHRASE` or an
+owner-only file (`--passphrase-file` / `STORYFORGE__BACKUP__PASSPHRASEFILE`).
+It is never a command-line value and is never printed. The passphrase must be at
+least 12 characters; store it separately from the archive.
+
+```bash
+StoryForge.App backup create --data <data> --passphrase-file <owner-only-file>
+StoryForge.App backup list --data <data>
+StoryForge.App backup status --data <data>
+StoryForge.App backup restore <archive.sfbackup> --data <empty-or-new-data> \
+  --passphrase-file <owner-only-file>
+```
+
+All commands accept `--json`. `restore` refuses a live or non-empty data
+directory, validates the archive header, safe paths, manifest hashes, SQLite
+integrity/foreign keys, audit chain and project-to-organization references in a
+staging directory, and commits only after validation, so a failed restore leaves
+the target untouched. Restore only while the host and runtime are stopped; never
+restore over a live data directory.
+
+Schedule and retention are configured under `StoryForge:Backup` or environment
+variables:
+
+| Setting | Environment variable | Default |
+| --- | --- | --- |
+| `Enabled` | `STORYFORGE__BACKUP__ENABLED` | `false` |
+| `IntervalHours` | `STORYFORGE__BACKUP__INTERVALHOURS` | `24` |
+| `RetentionCount` | `STORYFORGE__BACKUP__RETENTIONCOUNT` | `7` |
+| `Destination` | `STORYFORGE__BACKUP__DESTINATION` | `<data>/backups/full` |
+| `PassphraseFile` | `STORYFORGE__BACKUP__PASSPHRASEFILE` | unset |
+
+When enabled, a background loop checks once a minute and writes a backup when
+the interval has passed; failures do not stop the host. Older `.sfbackup` files
+beyond `RetentionCount` are pruned after success. `backup status` and the
+sanitized `backup` section in a diagnostics bundle report the last result
+without paths, passphrases or keys. `backup-status.json` stores the same state.
+The schedule is an RPO planning tool, not a service-level guarantee; stop or
+quiesce writers for a cross-database point-in-time snapshot.
+
+**Vault portability and key rotation:** vault files in the encrypted archive
+restore on the same OS user/machine. To move an instance to another OS user or
+machine, or to rotate the vault master key, use the runtime Python vault CLI
+(see [the vault recovery report](reports/vault-recovery.md)):
+
+```bash
+<runtime python> -m inference.storage.vault_cli export \
+  --database <data>/inference.db --to <vault-export-file> \
+  --passphrase-file <owner-only-file>
+<runtime python> -m inference.storage.vault_cli import \
+  --database <new-data>/inference.db --from <vault-export-file> \
+  --passphrase-file <owner-only-file>
+<runtime python> -m inference.storage.vault_cli rotate \
+  --database <data>/inference.db
+```
+
+The passphrase comes from `STORYFORGE_VAULT_PASSPHRASE` or an owner-only file,
+never as a command-line value. Rotation keeps an owner-only
+`secrets/vault.key.previous` recovery copy until the operator confirms the vault
+opens and discards it with `rotate --discard-previous`. Losing both keys or a
+corrupt vault fails closed; re-enter affected credentials if no key or transfer
+export is usable.
 
 ## Host rate limits and abuse controls
 
@@ -647,6 +735,30 @@ loopback-only HTTP health stub registers as the local LM Studio provider so the
 runtime health probe passes; the scenario needs no model provider and prints no
 credential. They exit non-zero when a step fails.
 
+`scripts/upgrade-rollback.sh` and `scripts/upgrade-rollback.ps1` run a two-version
+acceptance flow on Linux and Windows. They build packages A and B, install A,
+seed organization, role, project, run, workflow-builder draft and operations
+data through the host API, upgrade to B and verify the data, legacy-workflow
+preservation and startup, test that failed installs keep the prior version
+usable, roll back to A and verify the data again. They also check that a runtime
+with an incompatible workflow step contract is reported as a clear degraded
+readiness state. The flow uses a health-only runtime stub, not a model provider.
+The results and limits are in
+[the upgrade/rollback acceptance report](reports/upgrade-rollback-acceptance.md).
+
+`scripts/full-backup-acceptance.sh` and `scripts/full-backup-acceptance.ps1` run
+a clean-instance drill: build a real package, start its host, seed a project,
+organization, marker file and audit events, create an encrypted full-instance
+backup, restore it into a clean directory, start the restored host, verify the
+data and audit chain, and confirm tampered and live-directory restores are
+refused. See [the full-instance backup report](reports/full-instance-backup.md).
+
+`scripts/release-signing-smoke.sh` and `scripts/release-signing-smoke.ps1` build
+signed test packages with ephemeral keys/certificates, verify the signatures,
+reject tampered artifacts and metadata, and check unsigned builds are marked.
+They are acceptance smoke tests, not production signing keys; see
+[the signing acceptance report](reports/signing-acceptance.md).
+
 Prepare the Python 3.11 runtime you pass to the smoke script with
 `requirements-mcp.txt` and the `python-inference` wheel first (see
 [Install the optional dependency](#install-the-optional-dependency)). The CI
@@ -660,15 +772,80 @@ powershell -File scripts/smoke-package.ps1 -PythonRuntime C:\Python311
 
 Use `--port` or `-Port` when port 5199 or its companion inference and health
 stub ports 5200 and 5201 are busy. Add `--keep` or `-Keep` to keep the built
-package. The CI job
-`Package smoke` runs the same test on a fresh Linux and Windows runner for every
-pull request.
+package. The CI job `Package smoke` runs the same test on a fresh Linux and
+Windows runner for every pull request. The `Upgrade rollback`, `Full backup
+acceptance` and `Release signing smoke` jobs run their matching scripts on
+Linux and Windows runners; `Release signing smoke` uses ephemeral test keys and
+certificates, not production secrets.
 
-## Signing
+## Signing and update checks
 
-Code signing is an operator step. Sign `app/StoryForge.App` (or `.exe`) and the
-archive with the platform tool before distribution. This repository has no
-signing key and the packaging scripts do not sign anything.
+Package signing hooks are opt-in and use secrets supplied externally. They
+never store keys, certificate passwords or key material in the repository,
+package or logs.
+
+- **Archive signature (Linux and Windows):** set
+  `STORYFORGE_RELEASE_SIGNING_KEY_FILE` to an ECDSA P-256 private key PEM. The
+  package script writes the detached base64 DER signature to `<archive>.sig`
+  using `scripts/sign_release.py`; set `STORYFORGE_SIGN_PYTHON` if Python is not
+  on PATH. `SIGNING.txt` in the package records `status: signed` and
+  `signature: detached-ecdsa-p256`.
+- **Windows Authenticode:** set `STORYFORGE_SIGN_CERT_PFX` and
+  `STORYFORGE_SIGN_CERT_PASSWORD` (environment only) to sign
+  `app/StoryForge.App.exe` with `Set-AuthenticodeSignature`; an optional
+  `STORYFORGE_SIGN_TIMESTAMP_URL` adds a timestamp. `SIGNING.txt` records
+  `authenticode: windows-authenticode`.
+- **Unsigned local builds:** without these variables, scripts write no `.sig`
+  and mark the package `status: unsigned-local-build` in `SIGNING.txt` and on
+  stdout. There is no production code-signing certificate in this repository;
+  release owners supply their own certificate/key and publish its public
+  verification key out of band. Rotate by generating or obtaining a new key or
+  certificate, publishing the new public key, switching signing to it, and then
+  revoking the old certificate/key.
+
+Generate a key pair outside the repository (private key owner-only) and verify
+artifacts and signed metadata:
+
+```bash
+python scripts/sign_release.py keygen \
+  --private-key /secure/path/storyforge-release.pem \
+  --public-key /secure/path/storyforge-release.pub.pem
+STORYFORGE_RELEASE_SIGNING_KEY_FILE=/secure/path/storyforge-release.pem \
+  scripts/package.sh --runtime linux-x64 --python-runtime /opt/python-3.11
+python scripts/sign_release.py sign --key /secure/path/storyforge-release.pem \
+  --file release-metadata.json --signature release-metadata.json.sig
+python scripts/verify_release.py \
+  --public-key /secure/path/storyforge-release.pub.pem \
+  --metadata release-metadata.json --metadata-signature release-metadata.json.sig \
+  --artifact dist/storyforge-1.0.0-linux-x64.tar.gz \
+  --signature dist/storyforge-1.0.0-linux-x64.tar.gz.sig
+```
+
+**Verified update check:** the host checks signed release metadata only when an
+operator runs the explicit command; it sends no telemetry, does not call the
+service at startup and never installs an update automatically. Configure
+`StoryForge:Update` (`MetadataUrl`, `PublicKeyPath` or `PublicKey`, `Channel`
+default `stable`, `TimeoutSeconds` default 5) or environment variables
+`STORYFORGE__UPDATE__METADATAURL`, `STORYFORGE__UPDATE__PUBLICKEYPATH`,
+`STORYFORGE__UPDATE__PUBLICKEY`, `STORYFORGE__UPDATE__CHANNEL` and
+`STORYFORGE__UPDATE__TIMEOUTSECONDS`. Metadata is JSON with `version`, `channel`,
+`publishedAt` and `artifacts` (`runtime`, `name`, `sha256`); its detached
+`<MetadataUrl>.sig` signature is verified before parsing. HTTPS is required
+except for loopback tests. Offline or timeout errors fail safely with exit code
+3 and never block startup.
+
+```bash
+STORYFORGE__UPDATE__METADATAURL=https://releases.example/storyforge/release-metadata.json \
+STORYFORGE__UPDATE__PUBLICKEYPATH=/etc/storyforge/update-public-key.pem \
+  <root>/current/app/StoryForge.App update check \
+    --artifact storyforge-1.0.0-linux-x64.tar.gz
+```
+
+Exit code 0 means the check succeeded (an update may or may not be available),
+2 is usage and 3 is a failed or unconfigured check. This is not an automatic
+background updater: upgrades stay the documented explicit install/rollback flow.
+See [the signing acceptance report](reports/signing-acceptance.md) and issue #997
+for the pending production certificate/key decision.
 
 ## Limits
 
@@ -676,12 +853,28 @@ signing key and the packaging scripts do not sign anything.
   and the offline deterministic MCP scenario on Windows and on Linux CI runners.
   It does not test a physical clean machine, a Windows service, a model provider,
   or a certificate in network mode.
-- No code signing key is available, so the artifacts are unsigned.
+- No production code-signing certificate or release key is configured in the
+  repository. CI signing smoke tests use ephemeral test keys/certificates;
+  local builds without signing secrets are marked `unsigned-local-build` in
+  `SIGNING.txt`. The update check is explicit CLI only; there is no background
+  check or automatic install/self-update.
 - The Python runtime is not downloaded or built by the scripts. The operator
   supplies a Python 3.11 runtime and installs the inference dependencies.
 - The installer starts one host. It does not install a service, a firewall
   rule, or a desktop shortcut.
 - `install.sh` needs real symbolic links. On Windows use `install.ps1`, which
   uses a junction.
-- Upgrade and rollback are tested with fake packages and the real scripts. The
-  smoke test does not upgrade or roll back a real package.
+- Upgrade and rollback are tested as a real two-version install, upgrade and
+  rollback flow on Linux and Windows in CI, including a failed upgrade and a
+  runtime contract mismatch. The flow uses a health-only runtime stub, so it
+  does not exercise a real inference runtime, model provider, physical clean
+  machine or release-signing step.
+- Full-instance backup acceptance uses a real package on Linux and Windows in
+  CI. Schedule and retention are tested with deterministic service tests; a
+  long-duration soak, full-disk/read-only-filesystem fault injection and
+  multi-host scale are not claimed. See
+  [the reliability and load report](reports/reliability-load-2026-12.md).
+- Automated accessibility checks (WCAG 2.2 AA via axe-core) run in Browser E2E
+  for the key pages and dialogs; a manual screen-reader walkthrough and 200%
+  text zoom are still tracked as manual follow-ups in
+  [the accessibility verification report](reports/accessibility-verification.md).

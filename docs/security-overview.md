@@ -17,7 +17,7 @@ does not certify compliance and does not replace the detailed design records:
 | Owner and user credentials, sessions and paired devices | Access to projects, runs, approvals and administration | Password hashing, short-lived owner session, device pairing with pinned certificate, token hashes, CSRF, persistent login/pairing limiter |
 | Project records, artifacts, uploads and exports | Private creative and business content | Host RBAC, organization/project isolation, owner/group file permissions, bounded JSON and upload bodies, audit |
 | Security audit trail (`audit.db`) | Tamper-evident record of security actions | Append-only SQLite triggers, hash chain and checkpoint, separate database, scoped audit tokens, dedicated backup/restore, fail-closed mandatory writes |
-| Runtime provider and connection secrets | Paid provider access and user accounts | Managed runtime vault, write-only credential routes, no vault in host backups, runtime admin key separated from inference key |
+| Runtime provider and connection secrets | Paid provider access and user accounts | Managed runtime vault, write-only credential routes, no vault in partial host backups, vault files protected inside encrypted full-instance backups, passphrase-protected vault export/import/rotation, runtime admin key separated from inference key |
 | Host TLS key and certificate (`data/certs/`) | Server identity and pinned device trust | Owner-only files/password file, host fingerprints, pair verification, rotation + re-pairing procedure |
 | Runtime capability signing key | Authorization of signed workflow steps | Host-issued capability token, public key shared with runtime, step verification |
 | Workflow packages and drafts | Instructions and run behavior | Validation before run, read-only snapshots at run start, no cloud plugin marketplace, audit of validation |
@@ -122,7 +122,7 @@ package execution are out of scope.
 
 Provider and media credentials live in the runtime encrypted vault under
 `data/secrets/` (or deprecated environment fallback), never in the runtime
-configuration document, logs or host backups. Workflows select catalog
+configuration document, logs or partial host backups. Workflows select catalog
 definitions; they do not supply arbitrary provider URLs. Provider endpoints must
 match configured definitions and use HTTPS where required. User-created
 connection verification can name an endpoint, so restrict who can create
@@ -132,8 +132,10 @@ are outside the project's control.
 ### Cloud and out-of-scope boundaries
 
 There is no cloud multi-tenancy, SaaS hosting, public internet exposure, public
-CA service, automatic update service, code signing key, plugin marketplace or
-multiple runtime instances behind one host. Organizations and RBAC are local to
+CA service, automatic background update service, production code signing key,
+plugin marketplace or multiple runtime instances behind one host. Release
+signing hooks and a manual verified update-check CLI exist, but production
+signing secrets are supplied only by the release owner. Organizations and RBAC are local to
 the host and do not add cloud access. Do not port-forward the host or runtime,
 and do not rely on TLS plus login as a complete public-endpoint security model.
 
@@ -160,8 +162,10 @@ and do not rely on TLS plus login as a complete public-endpoint security model.
   defaults and firewall guidance.
 - Operations: `scripts/preflight.py`, `scripts/deployment_acceptance.py`,
   service/proxy examples, certificate rotation/re-pairing procedure, dedicated
-  audit backup/restore, host diagnostics bundles with redaction, dependency
-  audit CI and release SBOM/licence evidence.
+  audit backup/restore, encrypted full-instance backup/restore with scheduled
+  retention, vault export/import/rotation, partial host backups, host diagnostics
+  bundles with redaction, dependency audit CI, release signing hooks and release
+  SBOM/licence evidence.
 
 ## Residual risks and independent testing status
 
@@ -177,8 +181,12 @@ Known residual risks are tracked in the
 and [audit risk register](design/security-audit.md#6-threat-model-and-risk-register).
 The most important current limits are:
 
-- No independent penetration test; no code signing or verified automatic update
-  path; no automatic backup scheduling/retention or audit-backup encryption.
+- No independent penetration test; no production release-signing certificate
+  is configured (ephemeral test signing is smoke-tested), and the verified
+  update check is manual CLI only, not an automatic background/self-update path.
+  Full-instance backups (including audit) are passphrase-encrypted with schedule
+  and retention; the partial Settings host backup remains unencrypted and
+  narrower, and a manual screen-reader accessibility walkthrough remains open.
 - A same-OS-account attacker can read data/token files; the audit service and
   optional remote audit listener run in the host process, not a separate OS
   account.
@@ -233,8 +241,9 @@ names match the current host and runtime.
   or the service account, not command arguments.
 - [ ] **Remote runtime:** use HTTPS with a trusted runtime certificate, copy
   `capabilities/public-keys.json` to `INFERENCE_CAPABILITY_PUBLIC_KEY_FILE`,
-  keep runtime state/vault/artifacts off host backups, open only the runtime
-  port to the host, and run the remote-runtime acceptance test.
+  keep runtime state/vault/artifacts off partial host backups (or in encrypted
+  full-instance backups/transfer exports), open only the runtime port to the
+  host, and run the remote-runtime acceptance test.
 - [ ] **Runtime audit:** configure `STORYFORGE__AUDIT__REMOTEURL` on the host,
   set `INFERENCE_AUDIT_SERVICE_URL`, `INFERENCE_AUDIT_SERVICE_TOKEN` and
   `INFERENCE_AUDIT_SERVICE_CA_FILE` on the runtime, open only the audit port to
@@ -245,15 +254,18 @@ names match the current host and runtime.
   `StoryForge.App audit backup --data <data> --to <path>` and store audit
   backups separately with owner-only permissions; test restore; treat `audit.db`
   as sensitive and not tamper-proof against a full filesystem attacker.
-- [ ] **Backups:** take host backups, separate audit backups, and separate
-  runtime database/vault/artifact backups; keep off-host copies; remember a
-  project backup is not a full-instance backup; test restore before upgrades or
-  certificate changes.
+- [ ] **Backups:** take encrypted full-instance backups (or separate partial
+  host, audit and runtime database/vault/artifact backups); protect the backup
+  passphrase separately, keep off-host copies, test restore before upgrades or
+  certificate changes, and never label a project or partial host backup as a
+  full-instance backup. For moves between OS users/machines use the
+  passphrase-protected vault export/import CLI.
 - [ ] **Provider endpoints and vault:** verify providers before enabling, store
   keys in the managed vault, retire deprecated environment fallback where
   possible, restrict user-connection creation and verification destinations,
-  back up the vault and its key separately with strong protection, and limit
-  outbound network access to required provider endpoints.
+  protect the vault with encrypted full-instance backups or the
+  passphrase-protected export CLI and rotate the vault key when needed, and
+  limit outbound network access to required provider endpoints.
 - [ ] **Rate limits and preflight:** keep `StoryForge:RateLimiting` enabled,
   tune `RequestsPerMinute`, `ExpensiveRequestsPerMinute`, `WindowSeconds` and
   `AuditAfterRejections` for expected load, and run `python scripts/preflight.py`

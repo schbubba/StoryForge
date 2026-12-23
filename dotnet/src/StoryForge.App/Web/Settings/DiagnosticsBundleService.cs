@@ -93,7 +93,8 @@ internal sealed class DiagnosticsBundleService
             new BundleRuntime(_inferenceBaseAddress.ToString(), state, detail),
             ReadLogs(),
             ReadAuditLog(),
-            await ReadOccurrenceSummaryAsync(now, cancellationToken).ConfigureAwait(false));
+            await ReadOccurrenceSummaryAsync(now, cancellationToken).ConfigureAwait(false),
+            FullInstanceBackupService.ReadStatusForDiagnostics(_dataDirectory));
 
         var stamp = now.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture);
         var suffix = RandomNumberGenerator.GetHexString(8, lowercase: true);
@@ -447,7 +448,8 @@ internal sealed class DiagnosticsBundleService
         BundleRuntime Runtime,
         IReadOnlyList<BundleLog> Logs,
         BundleAuditLog? AuditLog,
-        BundleDiagnosticsSummary? Diagnostics);
+        BundleDiagnosticsSummary? Diagnostics,
+        FullBackupStatusDto? Backup);
 
     private sealed record BundleRuntime(string BaseAddress, string State, string? Detail);
 

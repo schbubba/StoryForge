@@ -26,7 +26,7 @@ package it started from.
 | `CONTRIBUTING.md` | Proprietary licence, contribution/IP terms and pull-request process | [CONTRIBUTING.md](../CONTRIBUTING.md) |
 | `LICENSE`, `NOTICE` | Outbound licence and third-party notice | [provenance register](provenance.md) |
 | `docs/` | Current guides, compatibility policy, design records, reports and history | [docs index](README.md) |
-| `dotnet/src/StoryForge.App` | Host composition root, CLI (`workflow`, `project`, `diagnostics`, `audit`, `web`), web API, auth, backups, audit | [`dotnet/README.md`](../dotnet/README.md) |
+| `dotnet/src/StoryForge.App` | Host composition root, CLI (`workflow`, `project`, `diagnostics`, `audit`, `backup`, `update`, `web`), web API, auth, backups, audit | [`dotnet/README.md`](../dotnet/README.md) |
 | `dotnet/src/StoryForge.Conductor` | Package discovery, validation, runs, approvals, leases, artifacts | [architecture](design/architecture.md) |
 | `dotnet/src/StoryForge.Core` | Contracts, projects, artifacts, diagnostics, workflow primitives | [architecture](design/architecture.md) |
 | `dotnet/src/StoryForge.Operations` | Separate `operations.db`: rules, resources, integrations, saved views | [business operations](design/business-operations-layer.md) |
@@ -113,14 +113,19 @@ The release manager owns this checklist. The command details stay in the
    not legal clearance.
 5. **Package build and smoke.** Build the UI and package for Linux and Windows
    per the [operator guide](operator-guide.md#install-the-package), and confirm
-   both `Package smoke` jobs passed. CI smoke jobs build temporary packages and
-   upload no host package. The smoke test does not yet upgrade or roll back a
-   real package (issue #977) or test a physical clean machine.
-6. **Signing.** Packages are unsigned and the repository has no signing key.
-   If distribution requires signing, the operator signs `app/StoryForge.App`
-   (or `.exe`) and the archive outside the repository; record who signed and
-   where the key is held outside the repo. Signed releases and an update check
-   remain planned work (issue #979).
+   both `Package smoke`, `Upgrade rollback` and `Full backup acceptance` jobs
+   passed. CI smoke and acceptance jobs build temporary packages and upload no
+   host package; they do not test a physical clean machine.
+6. **Signing and update check.** The package scripts support opt-in signing
+   hooks: `STORYFORGE_RELEASE_SIGNING_KEY_FILE` for a detached ECDSA P-256
+   archive signature and `STORYFORGE_SIGN_CERT_PFX`/`STORYFORGE_SIGN_CERT_PASSWORD`
+   for Windows Authenticode. No production signing key or certificate is
+   configured in the repository; unsigned local builds are marked
+   `unsigned-local-build` in `SIGNING.txt`. The release owner must supply and
+   custody the production secrets outside the repository and publish the public
+   verification key out of band. The verified update check is an explicit CLI
+   command (`StoryForge.App update check`); there is no background check or
+   auto-install.
 7. **Operator notes for the release.** Add upgrade/rollback notes for any
    migration or deprecated contract, and ensure the [operator guide](operator-guide.md)
    and [compatibility policy](compatibility.md) are current. Remind operators
@@ -189,11 +194,11 @@ does not contain secret values or account recovery data.
 | GitHub repository `schbubba/StoryForge` | Source, issues, pull requests, code review, Actions | Public repository; owner account `schbubba` has admin. No second repository admin is recorded. | Repository owner | Before handover, add a successor admin and transfer or share ownership; keep an offline clone of the release evidence. Repository hosts no project-published package registry account. |
 | GitHub Actions CI and review workflows | `ci.yml`, `nightly-review.yml`, `weekly-review.yml` | GitHub-hosted runners; actions pinned by commit SHA; workflows use the automatic `GITHUB_TOKEN` only (no repository secrets are referenced in the workflows). Nightly/weekly review comments use `GITHUB_TOKEN`. | Repository owner | Check workflow runs and token permissions after any repository transfer; no custom secret to rotate. |
 | PyPI, NuGet, npm registries | Installing locked dependencies in CI and on build machines | Project does not publish packages to these registries; builds use committed lock files (`requirements-*.txt`, NuGet locks, `ui/package-lock.json`). | Repository owner / maintainers | Refreshing locks is a repository change; no project-owned registry account or publishing token exists to renew. Ensure CI and build machines can reach the registries. |
-| Code signing key and certificate | Signing host executables and release archives | Not configured; packaging scripts do not sign; artifacts are unsigned. | Repository owner | Decide in issue #979. If adopted, store the key outside the repository with documented owner, restricted access, expiry calendar and an emergency rotation step. |
-| Host TLS CA and leaf certificate | Network-mode HTTPS and native device pinning | Created per installation (`data/certs/`) with `--create-cert`, or supplied by the operator as a PFX. Not repository-owned. | Installation operator | Back up `data/certs/` separately with the host backup; replace/recreate and re-pair devices on rotation. See [operator guide](operator-guide.md#tls-and-certificate-rotation). |
+| Code signing key and certificate | Signing host executables and release archives | Hooks exist for ECDSA P-256 archive signatures and Windows Authenticode; CI smoke tests use ephemeral test keys. No production key or certificate is configured, so ordinary local builds are marked `unsigned-local-build` in `SIGNING.txt`. | Repository owner | Supply production secrets from outside the repository with documented owner, restricted access, expiry calendar, published public key and an emergency rotation/revocation step. |
+| Host TLS CA and leaf certificate | Network-mode HTTPS and native device pinning | Created per installation (`data/certs/`) with `--create-cert`, or supplied by the operator as a PFX. Not repository-owned. | Installation operator | Certificates are included in encrypted full-instance backups; keep a protected separate copy too. Replace/recreate and re-pair devices on rotation. See [operator guide](operator-guide.md#tls-and-certificate-rotation). |
 | Domain and DNS | Public product web address, email or provider callbacks | None recorded in the repository. Product name is StoryForge with "A StrangeWave project" attribution in README only; no domain is configured in code. | Repository owner | If a domain is added, record registrar, DNS provider, renewal date, 2FA recovery and owner outside the repo. The owner must confirm whether any brand/domain assets exist outside the repository. |
 | Inference and media provider accounts (for example OpenAI, Anthropic, Together, Kokoro, Deepgram, ACE-Step, local LM Studio, LocalAI and llama.cpp) | Optional model, speech, image, music and effect calls | No project-owned accounts, keys or billing in the repository. Operators and users configure their own connections; keys are stored in the runtime vault or user connections. | Installation operator / end user | Rotate or revoke keys at the provider; keep credentials out of backups, tickets and the repository. Provider definitions are in `integrations/`; provider terms are the operator's responsibility. |
-| Runtime vault and encryption key | Managed provider and connection credentials on a runtime | Created per runtime installation under the runtime `secrets/` directory; excluded from host backups. | Installation operator | Back up the vault and key separately with strong protection. Losing the key means managed credentials must be re-entered. |
+| Runtime vault and encryption key | Managed provider and connection credentials on a runtime | Created per runtime installation under the runtime `secrets/` directory; excluded from partial host backups, and included inside encrypted full-instance backups. | Installation operator | Back up with encrypted full-instance backups or the passphrase-protected `python -m inference.storage.vault_cli export`; restore on another OS user/machine with `import`, and rotate with `rotate`. Losing all keys means managed credentials must be re-entered. |
 | GitHub repository security settings | Secret scanning, push protection, Dependabot updates, private vulnerability reporting | Secret scanning, push protection and Dependabot security updates are disabled; private vulnerability reporting is enabled (verified 2026-12-23). | Repository owner | Keep private vulnerability reporting enabled and monitor advisory notifications; evaluate the remaining controls. Issue #972 published [SECURITY.md](../SECURITY.md) with the private advisory link. |
 
 No credentials, private account recovery data or personal contact details are
@@ -212,8 +217,8 @@ items:
 - Keep GitHub private vulnerability reporting enabled and monitor advisory
   notifications; if repository settings change, update
   [SECURITY.md](../SECURITY.md). It was enabled and verified on 2026-12-23.
-- Final legal/provenance confirmations (issue #997) and the signing-key and
-  update-check decision (issue #979).
+- Final legal/provenance confirmations (issue #997) and production
+  signing-key/certificate custody for the existing signing hooks.
 
 ## Known risks and limitations
 
@@ -224,16 +229,20 @@ items:
   operations stay on one host with SQLite; there is no parallel scheduler or
   distributed queue. See [architecture](design/architecture.md) and
   [README known limitations](../README.md#known-limitations).
-- **Backups are incomplete by design:** host backups exclude `inference.db`,
-  the runtime vault and key, `data/certs/`, audit trail and diagnostics;
-  automatic scheduling and retention are not built (issue #976). Project
+- **Partial host backups are incomplete by design:** the Settings host backup
+  excludes `inference.db`, `audit.db`, the runtime vault and key, `data/certs/`,
+  logs and diagnostics. Use encrypted full-instance backups (schedule and
+  retention supported via `StoryForge:Backup`) or separate copies. Project
   backups exclude review, batch and operations data. Test restores.
-- **Upgrade and rollback evidence is partial:** install scripts have synthetic
-  tests; real two-version package upgrade/rollback coverage is tracked by issue
-  #977. Forward-only schema migrations can block a rollback without a pre-upgrade
-  backup.
-- **Unsigned artifacts and no update check:** issues #979 and #987 track
-  signing, verified updates, deployment portability and preflight checks.
+- **Upgrade and rollback evidence:** real two-version install/upgrade/rollback
+  acceptance runs on Linux and Windows in CI with a health-only runtime stub;
+  it does not exercise a real provider or physical clean machine. Forward-only
+  schema migrations can still block a rollback without a pre-upgrade backup.
+- **Signing and update check:** signing hooks and a manual verified update-check
+  CLI exist, but no production signing certificate is configured and there is
+  no background update check or auto-install. Unsigned local builds are marked
+  in `SIGNING.txt`. Automated accessibility checks run in Browser E2E, while a
+  manual screen-reader walkthrough and 200% text zoom remain manual follow-ups.
 - **Security documentation and disclosure:** [SECURITY.md](../SECURITY.md) and
   the [security overview](security-overview.md) are published; private
   vulnerability reporting is enabled (verified 2026-12-23) and reports use the
@@ -269,9 +278,10 @@ items:
   focused .NET workflow-builder copy/import schema test. `git diff --check` was
   clean.
 - **Open gaps:**
-  - No clean-environment host/UI install, run or browser walkthrough; no real
-    package build, upgrade, rollback or restore test (issue #977 and the #985
-    clean-environment requirement).
+  - No clean-environment host/UI install, run or browser walkthrough at the
+    time of this review (#985 remains open). Later #977/#976/#979 work added
+    real-package upgrade/rollback, full-backup restore and signing smoke checks
+    on Linux and Windows CI runners, but not a physical clean-machine drill.
   - At the time of the #986 draft review, security disclosure was incomplete:
     no root `SECURITY.md`, GitHub private vulnerability reporting disabled, and
     only the owner GitHub account `schbubba` recorded. Later #972 work publishes
@@ -282,9 +292,11 @@ items:
     administrator; only `schbubba` is recorded.
   - No owner confirmation for external domain/DNS/brand assets/accounts or for
     internal support targets and release cadence.
-  - Legal/provenance confirmations (issue #997), signing and update-check
-    decision (issue #979), and backup scheduling and retention (issue #976)
-    remain open.
+  - Legal/provenance confirmations (issue #997) remain open. Later #979 work
+    added signing hooks and a manual update-check CLI (production certificate
+    custody is still an owner decision), and #976 work added encrypted
+    full-instance backup/restore with schedule and retention; see the updated
+    sections above.
   - No external account or key inventory verification beyond repository
     evidence.
 

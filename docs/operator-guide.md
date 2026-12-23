@@ -282,7 +282,9 @@ encrypted vault, not in the runtime SQLite document.
   `INFERENCE_INTEGRATIONS_<ID>__API_KEY`) is deprecated; move keys into the
   vault.
 - Keep keys out of workflow packages, repositories, logs, screenshots and
-  command lines. Host and project backups exclude the vault and its key.
+  command lines. Partial host and project backups exclude the vault and its
+  key; encrypted full-instance backups include them only inside the
+  passphrase-protected archive.
 - The automated suites use deterministic fake media engines and cover real
   adapters with test doubles; live provider and media runs are not part of the
   automated suites. Shipped definitions cover real image (OpenAI, Together),
@@ -296,25 +298,58 @@ See [Provider credentials](design/provider-credentials.md),
 
 ## Backups and restore
 
-Take backups before upgrades, certificate changes and bulk changes. Backups are
-manual on-demand actions today; automatic schedules and retention are not yet
-built (tracked by issue #976).
+Take backups before upgrades, certificate changes and bulk changes. Use the
+encrypted full-instance backup for recovery; the Settings host backup and
+project backup remain narrower partial backups.
 
-- **Host backup:** open **Settings > Backups**, select **Create backup**. The
-  archive is written under `<data>/backups/`. It includes copied `runs.db`,
-  `app.db`, `operations.db`, `host-settings.json`, `projects/`,
-  `<data>/workflows/` (organization packages) and
-  `<data>/workflow-builder/` (excluding `tmp`), plus `manifest.json`. It scrubs
-  `diagnostic_occurrences` from the copied `runs.db` and removes connection,
-  grant and project-default rows from the copied `app.db`.
-- **Not in a host backup:** `inference.db`, the runtime vault and its key,
-  `data/certs/`, `auth.log`, `data/logs/`, `data/diagnostics/`, `audit.db`,
-  audit token files and project connection grants. Back up the audit trail
-  separately with `StoryForge.App audit backup --to <file>`, and make protected
-  operator copies of the runtime state, vault, certificate files and
-  `app.db` if you need them.
-- **Restore a host backup:** stop the host, check the `manifest.json` format and
-  version in the archive matches a host version you can run, move the old data
+- **Full-instance backup (CLI, encrypted):** create one passphrase-encrypted
+  `.sfbackup` archive with `StoryForge.App backup create` (default destination
+  `<data>/backups/full`). It includes SQLite snapshots of runs, app, operations,
+  audit, inference and rate-limit databases plus settings, projects, workflows,
+  builder drafts, certificates, logs, `auth.log`, capabilities and vault files.
+  The manifest records per-file SHA-256 hashes and the verified audit-chain
+  summary. Supply the passphrase through `STORYFORGE_BACKUP_PASSPHRASE` or an
+owner-only `--passphrase-file`; never pass it on the command line or store it
+  with the archive. Use `backup list` and `backup status` to inspect results.
+- **Scheduled full backups and retention:** set `STORYFORGE__BACKUP__ENABLED=true`
+  plus `STORYFORGE__BACKUP__INTERVALHOURS`, `STORYFORGE__BACKUP__RETENTIONCOUNT`,
+  optional `STORYFORGE__BACKUP__DESTINATION` and
+  `STORYFORGE__BACKUP__PASSPHRASEFILE`. The host checks once a minute and writes
+  success/failure and backup metadata to `<data>/backup-status.json`; a
+  diagnostics bundle includes the sanitized status. Old archives beyond the
+  retention count are pruned after a successful backup. Failures never stop the
+  host. These are RPO planning defaults, not a service-level guarantee.
+- **Restore a full-instance backup:** stop the host and runtime; keep the old
+  data directory aside; choose a new or empty directory; run
+  `StoryForge.App backup restore <archive.sfbackup> --data <empty-dir>
+  --passphrase-file <owner-only-file>`. Restore validates the archive, paths,
+  manifest hashes, SQLite integrity, audit chain and organization references in
+  a staging directory and refuses live/non-empty targets, so a failed restore
+  leaves the target untouched. Verify with `audit verify`, then start the host
+  with `--data` pointing at the restored directory and check
+  `/api/health/ready` and projects. See
+  [the full-instance backup report](reports/full-instance-backup.md).
+- **Vault portability and rotation:** vault files inside the encrypted archive
+  restore on the same OS user/machine. For another machine or OS user, or to
+  rotate the master key, use
+  `python -m inference.storage.vault_cli export|import|rotate` with
+  `STORYFORGE_VAULT_PASSPHRASE` or `--passphrase-file`. Rotation keeps an
+  owner-only `secrets/vault.key.previous` recovery file until confirmed; losing
+  both keys or corrupting the vault fails closed. See
+  [the vault recovery report](reports/vault-recovery.md).
+- **Partial host backup:** open **Settings > Backups**, select **Create
+  backup**. The archive is written under `<data>/backups/` and includes copied
+  `runs.db`, `app.db`, `operations.db`, `host-settings.json`, `projects/`,
+  `<data>/workflows/` and `<data>/workflow-builder/` (excluding `tmp`), plus
+  `manifest.json`. It scrubs `diagnostic_occurrences` from the copied `runs.db`
+  and removes connection, grant and project-default rows from the copied
+  `app.db`. It is not a full-instance backup.
+- **Not in a partial host backup:** `inference.db`, `audit.db`, the runtime
+  vault and its key, `data/certs/`, `auth.log`, `data/logs/`,
+  `data/diagnostics/`, `rate-limits.db`, audit token files and project
+  connection grants. Use the full-instance backup or back up these separately.
+- **Restore a partial host backup:** stop the host, check the `manifest.json`
+  format and version matches a host version you can run, move the old data
   directory aside, create a new empty data directory, extract the zip into it,
   delete the extracted `manifest.json`, and start the host with `--data`
   pointing at the new directory. Host restore is manual; there is no restore
@@ -340,7 +375,8 @@ built (tracked by issue #976).
   back up with `StoryForge.App audit backup --to <file>`, restore with
   `StoryForge.App audit restore <file> [--force]`, and purge a prefix with
   `StoryForge.App audit purge --before <timestamp>`. All audit commands accept
-  `--data <dir>` and `--json`.
+  `--data <dir>` and `--json`. The audit database is also included in the
+  encrypted full-instance archive; keep the archive and passphrase protected.
 
 ## Upgrade and rollback
 
@@ -378,9 +414,13 @@ built (tracked by issue #976).
    record and preferences. Secrets in the runtime vault and the separate audit
    service are unchanged. Start in local mode to run it.
 
-Upgrade and rollback are exercised by unit tests with synthetic packages and
-the real scripts; the package smoke test does not yet upgrade or roll back a
-real package on both operating systems (tracked by issue #977).
+Upgrade and rollback are tested as a real two-version install, upgrade and
+rollback flow on Linux and Windows in CI, including failed upgrades and a
+runtime contract mismatch
+([acceptance report](reports/upgrade-rollback-acceptance.md)). The flow uses a
+health-only runtime stub, not a real provider or physical clean machine. Before
+an upgrade, take an encrypted full-instance backup; see
+[Full-instance backup and restore](install-and-upgrade.md#full-instance-backup-and-restore).
 
 ## Diagnostics and recovery
 
@@ -422,21 +462,42 @@ real package on both operating systems (tracked by issue #977).
 - After a host certificate change, paired devices must pair again with the new
   fingerprint; the old pin stops the connection. Desktop browsers must trust
   the new `ca.crt`.
-- Certificate files and `host.pfx.password` are sensitive. They are not in the
-  host backup; copy `data/certs/` separately if you need to preserve them.
+- Certificate files and `host.pfx.password` are sensitive. They are included
+  inside the encrypted full-instance backup; for a partial host backup or a
+  separate copy, copy `data/certs/` with owner-only file protection.
 - A documented rotation procedure is here; dedicated rotation and re-pairing
   acceptance coverage is tracked by issues #987 and #980. Runtime TLS
   certificates belong to the runtime and are configured separately.
 
 ## Signing and update checks
 
-- Packages and archives are **unsigned** in this release. The repository has no
-  signing key and the packaging scripts do not sign anything. Code signing is
-  an operator step: sign `app/StoryForge.App` (or `.exe`) and the archive with
-  the platform tool before distribution.
-- There is no automatic update check or verified self-update path (tracked by
-  issue #979). Upgrades are manual as described above.
-- Verify release evidence before distributing: use the `release-evidence` and
+- **Release signing hooks:** packages are signed only when the release owner
+  supplies secrets through the environment. Set
+  `STORYFORGE_RELEASE_SIGNING_KEY_FILE` to an ECDSA P-256 private key PEM for a
+  detached `<archive>.sig` signature (both Linux and Windows). On Windows, set
+  `STORYFORGE_SIGN_CERT_PFX` and `STORYFORGE_SIGN_CERT_PASSWORD` to
+  Authenticode-sign `app/StoryForge.App.exe`; optional
+  `STORYFORGE_SIGN_TIMESTAMP_URL` adds a timestamp. `SIGNING.txt` records the
+  signed/unsigned status. Without these variables, a local build is marked
+  `unsigned-local-build` and has no `.sig` file. Never put keys or passwords in
+  arguments, logs or the repository. This repository has no production signing
+  certificate; use `scripts/verify_release.py` with the published public key to
+  verify a release archive and signed metadata before distribution. Rotate keys
+  or certificates by publishing the new public verification key, switching the
+  signing secret, then revoking the old one.
+- **Verified update check (opt-in CLI):** configure `StoryForge:Update`
+  (`MetadataUrl`, `PublicKeyPath` or `PublicKey`, `Channel` default `stable`,
+  `TimeoutSeconds` default 5; environment form `STORYFORGE__UPDATE__METADATAURL`,
+  `STORYFORGE__UPDATE__PUBLICKEYPATH`, `STORYFORGE__UPDATE__PUBLICKEY`,
+  `STORYFORGE__UPDATE__CHANNEL`, `STORYFORGE__UPDATE__TIMEOUTSECONDS`) and run
+  `StoryForge.App update check [--artifact <file>] [--json]`. The host fetches
+  metadata and `<metadataUrl>.sig` over HTTPS (loopback HTTP for tests), verifies
+  the ECDSA P-256 signature before parsing, compares semantic version and
+  channel, optionally checks a local artifact SHA-256, and fails safely offline
+  or on timeout without logging keys or sending telemetry. Startup never calls
+  it and it never installs anything; upgrade via the documented install/rollback
+  flow. See [the signing acceptance report](reports/signing-acceptance.md).
+- **Verify release evidence before distributing:** use the `release-evidence` and
   `supply-chain-evidence` CI artifacts from the workflow run for the exact
   commit, keep `sbom.cdx.json`, `licence-inventory.json`,
   `licence-inventory.md` and `release-evidence.json` with the package, and use
@@ -471,9 +532,10 @@ Use this checklist for a Network-mode or shared private-network deployment:
   scopes.
 - [ ] Review paired devices in **Settings > Device access** and revoke unused
   devices. Device sessions last 30 days and grant only chosen scopes.
-- [ ] Back up host data, audit trail, runtime state and vault, and certificate
-  files separately with appropriate file protection. Test a restore before
-  you need one.
+- [ ] Back up host data with encrypted full-instance backups and protect the
+  passphrase separately; rotate or update the passphrase and vault key on
+  schedule. Test a restore before you need one, and keep the certificate files
+  and vault protected.
 - [ ] Keep the audit trail intact; run `StoryForge.App audit verify` and back
   it up. Do not expose `audit-runtime-token.json`.
 - [ ] Run the dependency advisory gates and keep patch cadence: on a checkout,
@@ -488,11 +550,13 @@ Use this checklist for a Network-mode or shared private-network deployment:
   and `INFERENCE_AUDIT_SERVICE_CA_FILE` on the runtime; restrict the audit port
   to the runtime host. Without it, remote runtime admin actions are not
   delivered to the host audit store.
-- [ ] Remember the current security gaps: unsigned packages, no signed update
-  check, no independent penetration test yet, the audit listener shares the
-  host process/OS account, and general `/api` limiter buckets are per process.
-  Report suspected vulnerabilities privately as described in
-  [SECURITY.md](../SECURITY.md) and do not put details in public issues.
+- [ ] Remember the current security gaps: no production release-signing
+  certificate is configured (ephemeral test signing is smoke-tested), the
+  update check is manual CLI only, no independent penetration test exists yet,
+  the audit listener shares the host process/OS account, and general `/api`
+  limiter buckets are per process. Report suspected vulnerabilities privately
+  as described in [SECURITY.md](../SECURITY.md) and do not put details in
+  public issues.
 
 See [Network security mode](security-network-mode.md),
 [Deployment topologies](design/deployment-topologies.md),
@@ -504,17 +568,26 @@ See [Network security mode](security-network-mode.md),
 - The package smoke test builds, unpacks and starts a real package with its UI
   and offline MCP scenario on Linux and Windows CI runners. It does not test a
   physical clean machine, a Windows service, a model provider or a Network-mode
-  certificate. It does not upgrade or roll back a real package yet (#977).
+  certificate. A separate two-version install/upgrade/rollback flow runs on
+  both OS runners ([report](reports/upgrade-rollback-acceptance.md)).
 - Preflight is the standalone `scripts/preflight.py` script, not a host
   subcommand. Run it before start and after changes; see the
   [deployment guide](deployment-guide.md#preflight-before-start-or-upgrade).
-- Host backup is on-demand and excludes runtime state, vault, certificates and
-  audit; automatic schedules and retention are not built (#976). Project backup
-  is one project at a time and excludes many review and operation tables.
+- The partial Settings host backup excludes runtime state, vault, certificates
+  and audit; use the encrypted full-instance backup or separate copies. Project
+  backup is one project at a time and excludes many review and operation tables.
+  Schedule and retention are configured through `StoryForge:Backup`; automatic
+  backup validation beyond restore checks and a long-duration soak are not
+  claimed. See [the reliability and load report](reports/reliability-load-2026-12.md).
 - Project ownership transfer and some project membership actions remain
   API-only. Organization onboarding, lifecycle, leave and service-identity
   management are available in the Organizations page.
-- Code signing and verified update checks are not built (#979).
+- Release signing hooks and a manual verified update-check CLI exist, but no
+  production signing certificate is configured and there is no background
+  update check or auto-install. Automated axe/WCAG checks and keyboard checks
+  run in Browser E2E; a manual screen-reader walkthrough and 200% text zoom are
+  still tracked in
+  [the accessibility verification report](reports/accessibility-verification.md).
 - The production media path uses fake engines in automated tests; real effect
   and generative video engines are not implemented.
 - `docs/compatibility.md` records supported contract versions and the

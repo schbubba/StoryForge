@@ -284,10 +284,10 @@ describe('extracted step editor components', () => {
     expect(screen.getByRole('heading', { name: 'Step 1: (no id)' })).toBeInTheDocument();
     expect(screen.getByText(/part of a dependency cycle/)).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: 'Move step 1 up' }),
+      screen.getByRole('button', { name: 'Move up step 1' }),
     ).toBeDisabled();
     expect(
-      screen.getByRole('button', { name: 'Move step 1 down' }),
+      screen.getByRole('button', { name: 'Move down step 1' }),
     ).toBeDisabled();
     expect(
       screen.getByRole('button', { name: 'Remove step 1' }),
