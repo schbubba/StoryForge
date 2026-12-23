@@ -11,6 +11,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "test:coverage": "vitest run --coverage --testTimeout=15000 --reporter=default --reporter=json --outputFile.json=../coverage/raw/ui/vitest-results.json",
     "build:shell": "vite build --config vite.connect.config.ts && node -e \"require('fs').renameSync('dist-connect/connect.html','dist-connect/index.html')\"",
     "generate": "openapi-typescript ../openapi.app.json -o src/api/generated/schema.d.ts"
   },
@@ -33,6 +34,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "@vitest/coverage-v8": "4.1.12",
     "jsdom": "^29.1.1",
     "openapi-typescript": "^7.4.0",
     "typescript": "^5.9.3",

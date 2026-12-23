@@ -449,6 +449,7 @@ openapi.app.json        Checked-in application API contract
 - [.NET application and CLI](dotnet/README.md)
 - [Install, upgrade and roll back](docs/install-and-upgrade.md)
 - [Supply-chain evidence and licence policy](docs/supply-chain/README.md)
+- [Coverage baseline and reporting](docs/quality/coverage.md)
 - [Network security mode](docs/security-network-mode.md)
 - [Python inference service](docs/inference-service.md)
 - [Provider credentials](docs/design/provider-credentials.md)
@@ -474,6 +475,9 @@ environment) and the `Package smoke` jobs; they are not required checks, but a
 red one is a regression. `Package smoke` includes the offline MCP gateway
 acceptance scenario. The SBOM job uploads the CycloneDX SBOM and licence
 inventory for the exact commit; see [supply-chain evidence](docs/supply-chain/README.md).
+The `Python tests`, `C# client` and `UI` jobs also collect line coverage, check
+it against the committed [coverage baseline](docs/quality/coverage.md), and
+upload per-stack `coverage.json` and `summary.md` artifacts.
 The [CI workflow](.github/workflows/ci.yml) defines the gates; the detailed
 branch workflow is in the
 [inference service README](docs/inference-service.md#branch-and-pull-request-workflow).

@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "policy": {
+    "tolerancePoints": 2.0,
+    "metric": "line coverage",
+    "description": "Fail a measured stack only when aggregate line coverage falls more than tolerancePoints below the recorded baseline; the test suite must still pass. Small differences from platform skips and tool rounding are allowed. This is an engineering baseline, not a claim of full coverage."
+  },
+  "stacks": {
+    "python": {
+      "linePercent": 88.02,
+      "linesCovered": 11589,
+      "linesTotal": 13166,
+      "tests": 1406,
+      "passed": 1397,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 9,
+      "tools": "pytest-cov 7.1.0 + coverage 7.18.0",
+      "measuredDate": "2026-12-23",
+      "measuredOn": "local Windows run with pinned tools and ffmpeg; Linux CI installs ffmpeg for the same media tests"
+    },
+    "dotnet": {
+      "linePercent": 84.79,
+      "linesCovered": 65650,
+      "linesTotal": 77426,
+      "tests": 872,
+      "passed": 872,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "tools": "coverlet.collector 6.0.4",
+      "measuredDate": "2026-12-23",
+      "measuredOn": "local Windows run with pinned tools; Linux CI runs the same offline suites"
+    },
+    "ui": {
+      "linePercent": 82.86,
+      "linesCovered": 7485,
+      "linesTotal": 9033,
+      "tests": 453,
+      "passed": 453,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "tools": "@vitest/coverage-v8 4.1.12",
+      "measuredDate": "2026-12-23",
+      "measuredOn": "local Windows run with pinned tools; Linux CI runs the same jsdom suite"
+    }
+  }
+}
