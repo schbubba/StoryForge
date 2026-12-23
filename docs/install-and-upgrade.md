@@ -2,7 +2,9 @@
 
 The host ships as a folder distribution. It includes a self-contained .NET
 runtime, so the target machine does not need .NET installed. A Python 3.11
-runtime is bundled for the inference service.
+runtime is bundled for the inference service. For task-based operator steps
+see the [operator guide](operator-guide.md); for contract versions and release
+rules see the [compatibility policy](compatibility.md).
 
 ## Build the package
 
@@ -131,9 +133,16 @@ audit artifact, not as error history.
 
 ## Upgrade
 
+Take a host backup and an audit backup before an upgrade. See the
+[operator guide](operator-guide.md#backups-and-restore).
+
 Build and install the new version the same way. Each version gets its own
-folder. User data in `<root>/data` is not changed, so runs, approvals and the
-owner account survive an upgrade.
+folder. User data in `<root>/data` is not changed by the installer, so runs,
+approvals and the owner account survive an upgrade. A new host can still apply
+forward-only database migrations on start; if a later rollback crosses a
+schema change, restore the pre-upgrade backup with the older version as
+described in the
+[compatibility policy](compatibility.md#storage-migrations-and-rollback).
 
 Before switching `current`, the installer copies directories from the previous
 version's `workflows/` that are not present in the new version's `workflows/`
@@ -187,8 +196,11 @@ powershell -File install.ps1 -Rollback
 ```
 
 Rollback switches `<root>/current` to the previous version in
-`<root>/history` and starts it. User data is unchanged. To go further back, run
-rollback again.
+`<root>/history` and starts it. The installer leaves user data in place. If
+the newer version migrated a database forward and the older build cannot read
+it, stop the host, restore the pre-upgrade backup with the older version, then
+switch `current` back. To go further back, run rollback again. Roll back the
+Python runtime with the host; never mix a newer host with an older runtime.
 
 ## Data and ports
 

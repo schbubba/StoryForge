@@ -99,6 +99,11 @@ jobs:
       - name: Lint
         run: python -m ruff check src tests scripts
 
+      # Relative links and heading anchors in README, CONTRIBUTING, docs,
+      # workflow and component documentation must resolve.
+      - name: Check documentation links
+        run: python scripts/check_docs_links.py
+
   security:
     name: Dependency audit
     runs-on: ubuntu-latest

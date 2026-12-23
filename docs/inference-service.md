@@ -783,6 +783,9 @@ configuration. Anthropic has its own adapter and a smaller set; see
   plus the code that honours it, never a free-form bag. Unknown top-level fields are
   rejected too, so typos stay visible. A request field can only be used once the server
   that accepts it is deployed (see **Rolling upgrades** above).
+- **Repository compatibility policy:** contract versions, the deprecation and
+  support windows, storage migration rules and the changelog process are in
+  [Compatibility, deprecation and release notes](compatibility.md).
 - **Checked-in OpenAPI document:** `openapi.json` is generated, committed and diffed by a
   test — the C# client is generated from an artifact under review, not from a running
   server.

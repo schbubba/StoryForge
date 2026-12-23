@@ -634,6 +634,10 @@ import one; in Network mode a change needs a host restart.
   together. Phase 1 may replace the current project-scoped artifact paths with
   the canonical paths below. After the v1 freeze, a breaking change adds
   `/api/v2`.
+- The [compatibility policy](../compatibility.md) defines the current contract
+  versions, the v1 freeze decision point, deprecation and support windows, the
+  changelog process and the compatibility tests. This section keeps the API
+  shape rules; the policy is the release and integration contract.
 
 ### 6.2 Errors
 
@@ -1452,7 +1456,9 @@ committed version.
 ### 9.4 Migrations and backup
 
 - Each database has a schema version and forward-only migrations.
-- Back up before a migration. If the backup fails, do not migrate.
+- Back up before a migration. If the backup fails, do not migrate. The
+  [compatibility policy](../compatibility.md#storage-migrations-and-rollback)
+  records the rollback and backup rules for releases.
 - The host backup route writes one zip with `app.db`, `runs.db`,
   `host-settings.json` and the project directories. A full operator backup also
   includes `inference.db` and `data/certs`; the certificate key and runtime
