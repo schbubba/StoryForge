@@ -154,15 +154,24 @@ host_pid=$!
 wait_for_info "http://127.0.0.1:$port" "$log" "$host_pid"
 
 say "seeding project, organization, file and audit data"
-curl -fsS --max-time 20 -X POST "http://127.0.0.1:$port/api/projects" \
-  -H 'Content-Type: application/json' \
-  -d '{"name":"Acceptance project","description":"Full-instance backup drill"}' >/dev/null
+organization_json="$tmp/organization.json"
 curl -fsS --max-time 20 -X POST "http://127.0.0.1:$port/api/organizations" \
   -H 'Content-Type: application/json' \
-  -d '{"name":"Acceptance organization","description":"Full-instance backup drill"}' >/dev/null
+  -d '{"name":"Acceptance organization","description":"Full-instance backup drill"}' >"$organization_json"
+organization_id="$("$py" -c 'import json,sys; print(json.load(open(sys.argv[1]))["organizationId"])' "$organization_json")"
+[ -n "$organization_id" ] || fail "organization creation returned no organizationId."
+curl -fsS --max-time 20 -X PUT "http://127.0.0.1:$port/api/organizations/active" \
+  -H 'Content-Type: application/json' \
+  -d "{\"organizationId\":\"$organization_id\"}" >/dev/null
+project_body="$("$py" -c 'import json,sys; print(json.dumps({"name":"Acceptance project","description":"Full-instance backup drill","organizationId":sys.argv[1]}))' "$organization_id")"
+curl -fsS --max-time 20 -X POST "http://127.0.0.1:$port/api/projects" \
+  -H 'Content-Type: application/json' \
+  -d "$project_body" >/dev/null
 mkdir -p "$data/projects"
 printf '%s' 'full-backup-acceptance-marker' >"$data/projects/acceptance-marker.txt"
 "$exe" audit verify --data "$data" >/dev/null
+curl -fsS --max-time 20 "http://127.0.0.1:$port/api/projects" -o "$tmp/original-projects.json"
+"$py" -c 'import json,sys; data=json.load(open(sys.argv[1])); names=[p.get("name") for p in data]; assert "Acceptance project" in names, names' "$tmp/original-projects.json"
 
 stop_host "$host_pid" "$log"
 host_pid=""

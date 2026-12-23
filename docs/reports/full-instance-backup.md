@@ -182,14 +182,23 @@ Linux or Windows. Each job checks out the repository, sets up .NET 8, Python
 on Linux or `-PythonRuntime` from `python -c "import sys; print(sys.prefix)"` on
 Windows with a 40-minute timeout.
 
-### Not verified locally
+### Local and CI verification
 
-- The full package acceptance scripts were syntax-checked locally but not run
-  end to end on this Windows machine; the `Full backup acceptance` CI jobs run
-  them on Linux and Windows. Their host backup/restore steps are covered by the
-  focused .NET tests.
+- The Windows real-package acceptance script was run locally on 2026-12-23 and
+  passed (`full-backup-acceptance: ok`), including backup, clean restore,
+  restored-host project check, tampered-archive refusal and live-directory
+  refusal. The initial CI run exposed that the project was seeded before the
+  organization was active; both scripts now create the organization, make it
+  active, create the project in it, and check project visibility before and
+  after restore.
 - The Linux package script path was not run locally (no Linux environment in
-  this worktree); CI runs it on `ubuntu-latest`.
+  this worktree); the `Full backup acceptance` CI jobs run both paths on Linux
+  and Windows. Their host backup/restore steps are covered by the focused .NET
+  tests.
+- The Windows PowerShell script also replaces inline Python archive checks with
+  .NET byte/string checks and handles expected failed restore commands; it
+  passed locally on Windows PowerShell 5.1, and the Windows CI job runs it with
+  PowerShell 7.
 - A physical clean machine, Windows service installation, and remote runtime
   data directory are out of scope for this report.
 - Portable vault export/import/rotation across OS accounts is verified by the

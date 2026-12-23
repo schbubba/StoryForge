@@ -122,12 +122,19 @@ try {
     Wait-HostReady -Process $hostProcess -Log $started.Log -Port $Port
 
     Say 'seeding project, organization, file and audit data'
-    $projectBody = @{ name = 'Acceptance project'; description = 'Full-instance backup drill' } | ConvertTo-Json
+    $organizationBody = @{ name = 'Acceptance organization'; description = 'Full-instance backup drill' } | ConvertTo-Json
+    $organization = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$Port/api/organizations" `
+        -ContentType 'application/json' -Body $organizationBody -TimeoutSec 20
+    $organizationId = [string]$organization.organizationId
+    if ([string]::IsNullOrWhiteSpace($organizationId)) {
+        Stop-Acceptance 'organization creation returned no organizationId.'
+    }
+    $activeBody = @{ organizationId = $organizationId } | ConvertTo-Json
+    Invoke-RestMethod -Method Put -Uri "http://127.0.0.1:$Port/api/organizations/active" `
+        -ContentType 'application/json' -Body $activeBody -TimeoutSec 20 | Out-Null
+    $projectBody = @{ name = 'Acceptance project'; description = 'Full-instance backup drill'; organizationId = $organizationId } | ConvertTo-Json
     Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$Port/api/projects" `
         -ContentType 'application/json' -Body $projectBody -TimeoutSec 20 | Out-Null
-    $organizationBody = @{ name = 'Acceptance organization'; description = 'Full-instance backup drill' } | ConvertTo-Json
-    Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$Port/api/organizations" `
-        -ContentType 'application/json' -Body $organizationBody -TimeoutSec 20 | Out-Null
     $projectsDir = Join-Path $data 'projects'
     New-Item -ItemType Directory -Path $projectsDir -Force | Out-Null
     Set-Content -LiteralPath (Join-Path $projectsDir 'acceptance-marker.txt') `
@@ -135,6 +142,11 @@ try {
     & $exe audit verify --data $data | Out-Null
     if ($LASTEXITCODE -ne 0) {
         Stop-Acceptance 'audit verify failed before the backup.'
+    }
+    $originalProjects = Invoke-RestMethod -Method Get -Uri "http://127.0.0.1:$Port/api/projects" -TimeoutSec 20
+    $originalNames = @($originalProjects | ForEach-Object { $_.name })
+    if ($originalNames -notcontains 'Acceptance project') {
+        Stop-Acceptance 'the original host did not return the seeded project.'
     }
 
     Stop-Process -Id $hostProcess.Id -Force -ErrorAction SilentlyContinue
@@ -164,8 +176,10 @@ try {
     if (-not (Test-Path -LiteralPath $backupArchive -PathType Leaf)) {
         Stop-Acceptance 'the backup archive was not written.'
     }
-    & $py -c 'import sys; data=open(sys.argv[1],"rb").read(); assert b"SQLite format 3" not in data; assert b"full-backup-acceptance-marker" not in data; assert b"Acceptance project" not in data' $backupArchive
-    if ($LASTEXITCODE -ne 0) {
+    $archiveText = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($backupArchive))
+    if ($archiveText.Contains('SQLite format 3') -or
+        $archiveText.Contains('full-backup-acceptance-marker') -or
+        $archiveText.Contains('Acceptance project')) {
         Stop-Acceptance 'the backup archive exposed plaintext data.'
     }
 
@@ -206,20 +220,26 @@ try {
 
     Say 'checking tampered and live-directory restores are refused'
     $tampered = Join-Path $temp 'tampered.sfbackup'
-    & $py -c 'import sys; data=bytearray(open(sys.argv[1],"rb").read()); data[-1]^=255; open(sys.argv[2],"wb").write(data)' $backupArchive $tampered
-    if ($LASTEXITCODE -ne 0) {
-        Stop-Acceptance 'could not create the tampered archive.'
-    }
-    & $exe backup restore $tampered --data (Join-Path $temp 'bad-restore') --passphrase-file $passphraseFile *> $null
-    if ($LASTEXITCODE -eq 0) {
+    $tamperedBytes = [System.IO.File]::ReadAllBytes($backupArchive)
+    $tamperedBytes[$tamperedBytes.Length - 1] = $tamperedBytes[$tamperedBytes.Length - 1] -bxor 255
+    [System.IO.File]::WriteAllBytes($tampered, $tamperedBytes)
+    $previousErrorAction = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    & $exe backup restore $tampered --data (Join-Path $temp 'bad-restore') --passphrase-file $passphraseFile 2>$null | Out-Null
+    $tamperExit = $LASTEXITCODE
+    $ErrorActionPreference = $previousErrorAction
+    if ($tamperExit -eq 0) {
         Stop-Acceptance 'a tampered full-instance backup was accepted.'
     }
     $badRestore = Join-Path $temp 'bad-restore'
     if ((Test-Path -LiteralPath $badRestore) -and @(Get-ChildItem -LiteralPath $badRestore -Force).Count -gt 0) {
         Stop-Acceptance 'a failed restore left partial data.'
     }
-    & $exe backup restore $backupArchive --data $restoredData --passphrase-file $passphraseFile *> $null
-    if ($LASTEXITCODE -eq 0) {
+    $ErrorActionPreference = 'Continue'
+    & $exe backup restore $backupArchive --data $restoredData --passphrase-file $passphraseFile 2>$null | Out-Null
+    $liveExit = $LASTEXITCODE
+    $ErrorActionPreference = $previousErrorAction
+    if ($liveExit -eq 0) {
         Stop-Acceptance 'a restore over a live data directory was accepted.'
     }
 

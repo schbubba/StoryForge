@@ -345,6 +345,11 @@ function hostEnvironment(runtimeUrl: string): NodeJS.ProcessEnv {
   return {
     ...process.env,
     STORYFORGE__INFERENCE__BASEADDRESS: runtimeUrl,
+    // The serial E2E suite reuses one test host across many pages and scans;
+    // keep the limiter active but high enough that normal suite traffic is not
+    // throttled. Rate-limit behavior has its own unit and API tests.
+    STORYFORGE__RATELIMITING__REQUESTSPERMINUTE: '100000',
+    STORYFORGE__RATELIMITING__EXPENSIVEREQUESTSPERMINUTE: '100000',
     DOTNET_NOLOGO: '1',
     DOTNET_CLI_TELEMETRY_OPTOUT: '1',
   };
