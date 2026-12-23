@@ -113,7 +113,8 @@ operating guides; use the current guides for today's behavior.
 - [Workflow builder usability report](reports/workflow-builder-usability-2026-12-23.md)
   records the authoring walkthrough, fixes and remaining limits.
 - [Baseline valuation, revision 1](reports/storyforge-baseline-valuation-2026-12-revision-1.md),
-  [baseline valuation](reports/storyforge-baseline-valuation-2026-12.md) and
+  [revision 2](reports/storyforge-baseline-valuation-2026-12-revision-2.md),
+  [revision 3 (current baseline)](reports/storyforge-baseline-valuation-2026-12.md) and
   [valuation improvement roadmap](reports/storyforge-valuation-improvement-roadmap-2026-12.md)
   are historical snapshots from December 2026. Counts and findings in them can
   be superseded by later issues; they are not current guarantees or a sale-price
