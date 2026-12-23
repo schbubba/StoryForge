@@ -1,0 +1,478 @@
+# Operator guide: install, run, back up and recover
+
+This guide is for the person who installs and runs a StoryForge host and its
+Python inference runtime. It collects the operator tasks that are spread across
+the install, security and deployment documents. Design details stay in the
+linked reference documents.
+
+Status: current commands, paths and limits checked against the source tree,
+scripts and tests on 2026-12-23. Planned work is marked as not yet available.
+For user tasks see the [end-user guide](getting-started.md); for organization
+administration see the [administrator guide](admin-guide.md).
+
+## Requirements
+
+- A supported Windows or Linux machine. Package builds target `win-x64` and
+  `linux-x64`.
+- For a source build: .NET SDK 8.0.1xx, Python 3.11+ and Git. Node 24 is needed
+  to build the UI for a package (`cd ui && npm ci && npm run build`).
+- A Python 3.11 runtime supplied by the operator. The package includes the
+  host runtime, the built UI and the workflow packages, but it does not include
+  the StoryForge Python package, its dependencies or this documentation.
+- `ffmpeg` on the host PATH when a workflow uses `timeline.render`.
+- A GPU, a model or an inference engine is not required for the test suites or
+  `workflow validate`. A real model provider is required for real model runs.
+- The host and runtime are two processes. The host does not start the main
+  Python runtime; the installer starts the host only.
+
+See [Install, upgrade and roll back](install-and-upgrade.md) for the packaging
+details and [Deployment topologies](design/deployment-topologies.md) for the
+supported placements (T1 to T5).
+
+## Install the package
+
+Build the UI and the folder package for the target platform:
+
+```bash
+cd ui
+npm ci
+npm run build
+cd ..
+scripts/package.sh --runtime linux-x64 --python-runtime /opt/python-3.11
+# or on Windows:
+scripts/package.ps1 -Runtime win-x64 -PythonRuntime C:\Python311
+```
+
+Add `--version 1.2.3` or `-Version 1.2.3` to override the version. The default
+comes from the host project, or `1.0.0` when the project has no version. The
+archive layout is `app/`, `ui/`, `workflows/`, `python/`, `VERSION`,
+`install.sh` and `install.ps1`, plus `supply-chain/` when
+`dist/supply-chain` exists before packaging. The default archive contains five
+general workflow packages; archived story packages under `archive/workflows/`
+are not shipped.
+
+Install on Linux or Windows:
+
+```bash
+./install.sh --package dist/storyforge-1.0.0-linux-x64.tar.gz
+```
+
+```powershell
+powershell -File install.ps1 -Package dist\storyforge-1.0.0-win-x64.zip
+```
+
+Default install roots use historical compatibility names:
+
+- Linux: `${XDG_DATA_HOME:-$HOME/.local/share}/storivaraos`
+- Windows: `%LOCALAPPDATA%\StorivaraOS`
+
+Pass `--root <dir>` or `-Root <dir>` to choose another location. The
+installer copies the package to `<root>/versions/<version>`, points
+`<root>/current` at that version, and starts the host on `127.0.0.1:5180`
+with `--data <root>/data` and `--ui <root>/current/ui`. It opens
+`http://127.0.0.1:5180` in the default browser. Use `--no-start` or `-NoStart`
+to install without starting the host. The installer does not install a
+Windows service, systemd unit, firewall rule or desktop shortcut.
+`install.sh` needs real symbolic links; on Windows use `install.ps1`, which
+uses a junction.
+
+Use the locked `requirements-runtime.txt`, `requirements-mcp.txt` and wheel
+from the matching repository checkout at the same version. Install the
+StoryForge Python package and its pinned dependencies into the bundled Python
+runtime:
+
+```bash
+<root>/current/python/bin/python3 -m pip install --require-hashes \
+  -r requirements-runtime.txt
+<root>/current/python/bin/python3 -m pip install python_inference-*.whl
+```
+
+Build the wheel from a checkout of the same version with
+`python -m build --wheel --outdir dist` (the package name is
+`python-inference`, so the file is `python_inference-*.whl`). On Windows use
+`<root>\current\python\python.exe`. Install the optional MCP extra
+(`requirements-mcp.txt`, `mcp==2.3.0`) only when you use the MCP gateway; see
+[Optional MCP gateway](install-and-upgrade.md#optional-mcp-gateway).
+
+Start the runtime as a separate process:
+
+```bash
+INFERENCE_LOG_DIR=<root>/data/logs \
+  <root>/current/python/bin/python3 -m uvicorn inference.main:create_app --factory \
+  --host 127.0.0.1 --port 8080
+```
+
+The host defaults to runtime base address `http://127.0.0.1:8080`. Point the
+host at another address with `StoryForge:Inference` in `appsettings.json` or
+the environment variables `STORYFORGE__INFERENCE__BASEADDRESS` (and
+`STORYFORGE__INFERENCE__BEARERTOKEN` when the runtime requires authentication).
+A bad address or token stops host startup with exit code 3.
+
+Then run diagnostics from the host:
+
+```bash
+<root>/current/app/StoryForge.App diagnostics --data <root>/data
+```
+
+On Windows the executable is `StoryForge.App.exe`.
+
+## First setup
+
+The owner account is created once over loopback with a one-time setup token:
+
+1. Start the host in local mode (`StoryForge.App web --data <data>`). The
+   installer does this at port 5180.
+2. Read the `setup token:` line from the host output (or
+   `<root>/data/setup-token` when present). The token expires after 15 minutes.
+3. Open `http://127.0.0.1:5180/setup`, enter the token, a name and a password
+   of at least 12 characters.
+4. Keep the owner password safe. In Network mode the owner can change the
+   password from **Settings > Change password**; changing the owner password
+   revokes other sessions.
+
+Local mode is loopback-only and acts as the local owner `user_local_owner`.
+Network mode refuses to start until an owner account exists and a certificate
+is available. See [Network security mode](security-network-mode.md#first-setup).
+
+## Network mode
+
+Network mode adds TLS, sign-in, paired devices and API access on a trusted
+LAN or private network. It is not for public internet exposure.
+
+1. Start the host on an explicit LAN address with a local certificate:
+
+   ```bash
+   <root>/current/app/StoryForge.App web --data <root>/data \
+     --mode network --host 192.168.1.20 --create-cert
+   ```
+
+   `--create-cert` writes `data/certs/ca.crt`, `data/certs/host.pfx` and
+   `data/certs/host.pfx.password`. An existing certificate is reused so its
+   fingerprint stays stable. The host prints the leaf SHA-256 fingerprint.
+2. To use your own PFX, pass `--cert <pfx>` and put the password in an
+   owner-only file passed with `--cert-password-file <path>`, or in
+   `STORYFORGE_CERT_PASSWORD`. There is no password command-line argument. On
+   Windows the file relies on the profile folder ACL.
+3. Open `https://<host>:5180`, sign in and open **Settings**. A desktop browser
+   must trust `data/certs/ca.crt`; a paired native device pins the leaf
+   certificate fingerprint and does not need `ca.crt`.
+4. Open only the host port in the firewall and restrict source addresses where
+   possible. Do not add a router port forward or tunnel.
+5. Pair a device in **Settings > Device access**: choose allowed scopes (`read`
+   is always included, `run` is on by default; grant `approve` or `admin` only
+   on purpose), scan the QR code or use the one-time code on the device connect
+   screen, and compare the fingerprint shown on the device with the value in
+   Settings. The code expires after two minutes; the device session lasts 30
+   days.
+6. A reverse proxy must forward HTTPS to the host. The host does not accept
+   `X-Forwarded-*` headers in v1, and `Host`/`Origin` checks protect the browser
+   boundary. Public internet exposure is out of scope.
+
+`0.0.0.0` and `::` are accepted as bind addresses and listen on every
+interface; use them only when every network on the machine is trusted. The
+login limiter is in memory: a host restart clears lockouts, while the
+authentication log keeps earlier failures. Certificate rotation needs a new
+pairing for paired devices.
+
+Safety notes:
+
+- Network mode is for a trusted LAN, private network or VPN.
+- Service-identity tokens and API tokens are bound to one organization and
+  cannot switch organizations. The installation owner alone has installation,
+  audit, TLS, backup and token-management authority.
+- Never expose `audit-runtime-token.json` or copy secrets into issues or logs.
+
+See [Network security mode](security-network-mode.md) and the
+[deployment threat model and risk register](design/deployment-topologies.md#6-threat-model-and-trust-boundaries).
+
+## Remote runtime
+
+The host calls one runtime endpoint and does not start it. For a remote
+runtime:
+
+1. On the runtime machine set `INFERENCE_HOST`, `INFERENCE_PORT` and
+   `INFERENCE_DATABASE_PATH`. The managed vault is the sibling `secrets/`
+   directory of that database. Keep runtime state, the vault and the artifact
+   root out of host backups and back them up separately.
+2. Set `INFERENCE_AUTH_ENABLED=true` and seed the first key with
+   `INFERENCE_AUTH_BOOTSTRAP_TOKEN` (at least 16 characters) on first start.
+   Create a runtime key for the host. The host sends one configured bearer
+   token on every runtime call today, so use an `admin` key. A separate
+   `inference`/`admin` key split is target design, not built.
+3. Set `INFERENCE_TLS_CERTFILE` and `INFERENCE_TLS_KEYFILE`, or put a TLS proxy
+   in front and set `INFERENCE_TRUST_PROXY_TLS=true` with
+   `--forwarded-allow-ips` left unset.
+4. Copy `<data>/capabilities/public-keys.json` from the host to the runtime
+   machine and set `INFERENCE_CAPABILITY_PUBLIC_KEY_FILE` to that path. Both
+   processes must use the same key.
+5. On the host set `STORYFORGE__INFERENCE__BASEADDRESS=https://runtime.example:8443`
+   and `STORYFORGE__INFERENCE__BEARERTOKEN=<runtime admin key>`. A remote runtime
+   must use HTTPS with a certificate the host trusts; add a private CA to the
+   host trust store instead of disabling validation.
+6. Open only the runtime port to the host in the firewall. Check
+   `GET /api/health/ready` and `diagnostics`.
+
+The host requires inference wire contract `1.0.0` and workflow step contract
+`1.1.0` (compatible `1.x`). If the runtime is older, readiness reports
+`runtime: degraded` with the required and reported versions, `diagnostics`
+shows the same detail, and a run fails before it sends a step. Upgrade or roll
+back the host and runtime together. For a remote runtime, install the new
+runtime, update host configuration if needed, restart the host, check readiness
+and diagnostics, then stop the old runtime.
+
+A remote runtime cannot reach the host's loopback-only audit listener. Keep the
+runtime on the host machine when runtime audit events are required, or leave
+`INFERENCE_AUDIT_SERVICE_URL` and `INFERENCE_AUDIT_SERVICE_TOKEN` unset and
+accept unaudited runtime admin changes until the separate audit process is
+available.
+
+The endpoint is static configuration, not a Settings field. A step timeout or
+unreachable runtime fails the step and run; retry the step or run when the
+runtime is available.
+
+## Providers and credentials
+
+Provider and media configuration belongs to the Python runtime. The host
+proxies provider settings, and the runtime keeps credentials in a managed
+encrypted vault, not in the runtime SQLite document.
+
+- In **Settings > Providers**, save a provider key, test the endpoint with
+  **Verify**, then enable the provider. A provider is enabled only after its
+  endpoint passes the connection test. The OpenAI-compatible provider is off by
+  default.
+- Users can add own inference or media connections in **Settings >
+  Connections** with non-secret metadata and a write-only credential, verify
+  them, and grant them to projects. Installation defaults stay read-only.
+- Media integration credentials use the runtime admin integration endpoints.
+  `POST /v1/admin/integrations/{integration_id}/verify` verifies a live key.
+  Environment fallback (`INFERENCE_OPENAI_API_KEY`,
+  `INFERENCE_INTEGRATIONS_<ID>__API_KEY`) is deprecated; move keys into the
+  vault.
+- Keep keys out of workflow packages, repositories, logs, screenshots and
+  command lines. Host and project backups exclude the vault and its key.
+- The automated suites use deterministic fake media engines and cover real
+  adapters with test doubles; live provider and media runs are not part of the
+  automated suites. Shipped definitions cover real image (OpenAI, Together),
+  speech (Kokoro, Deepgram Aura 2) and music (ACE-Step) engines. Real effect
+  and generative video engines are not implemented; `timeline.render` uses
+  ffmpeg to assemble stills and audio.
+
+See [Provider credentials](design/provider-credentials.md),
+[Provider acceptance requirements](provider-acceptance-requirements.md) and
+[Python inference service](inference-service.md).
+
+## Backups and restore
+
+Take backups before upgrades, certificate changes and bulk changes. Backups are
+manual on-demand actions today; automatic schedules and retention are not yet
+built (tracked by issue #976).
+
+- **Host backup:** open **Settings > Backups**, select **Create backup**. The
+  archive is written under `<data>/backups/`. It includes copied `runs.db`,
+  `app.db`, `operations.db`, `host-settings.json`, `projects/`,
+  `<data>/workflows/` (organization packages) and
+  `<data>/workflow-builder/` (excluding `tmp`), plus `manifest.json`. It scrubs
+  `diagnostic_occurrences` from the copied `runs.db` and removes connection,
+  grant and project-default rows from the copied `app.db`.
+- **Not in a host backup:** `inference.db`, the runtime vault and its key,
+  `data/certs/`, `auth.log`, `data/logs/`, `data/diagnostics/`, `audit.db`,
+  audit token files and project connection grants. Back up the audit trail
+  separately with `StoryForge.App audit backup --to <file>`, and make protected
+  operator copies of the runtime state, vault, certificate files and
+  `app.db` if you need them.
+- **Restore a host backup:** stop the host, check the `manifest.json` format and
+  version in the archive matches a host version you can run, move the old data
+  directory aside, create a new empty data directory, extract the zip into it,
+  delete the extracted `manifest.json`, and start the host with `--data`
+  pointing at the new directory. Host restore is manual; there is no restore
+  endpoint or validator. A clean directory prevents old workflow files mixing
+  with the restored copy. Restored organization packages and drafts stay with
+  their owners through organization ids.
+- **Project backup and restore (CLI):**
+
+  ```bash
+  StoryForge.App project backup <projectId> --to backups/project_<id>.zip --data <data>
+  StoryForge.App project restore backups/project_<id>.zip --data <new-data> [--force]
+  ```
+
+  A project backup writes `format.json` with format `storyforge-project`,
+  version 1, a separate `project.db` export of the project rows and the
+  `project/` directory with artifacts and package snapshots. It is not
+  encrypted and does not include
+  `app.db`, credentials, runtime state, audit, QA reports, artifact decisions,
+  ratings, revisions, batch records, run leases, diagnostics or operations
+  data. Restore refuses an existing project id unless `--force` is set and
+  refuses an unknown format version.
+- **Audit backup and restore:** verify with `StoryForge.App audit verify`,
+  back up with `StoryForge.App audit backup --to <file>`, restore with
+  `StoryForge.App audit restore <file> [--force]`, and purge a prefix with
+  `StoryForge.App audit purge --before <timestamp>`. All audit commands accept
+  `--data <dir>` and `--json`.
+
+## Upgrade and rollback
+
+1. Read the changelog and [compatibility policy](compatibility.md) for the new
+   version, including any migration note. Stop the host and take a host backup
+   plus an audit backup (`StoryForge.App audit backup`).
+2. Build and install the new package the same way as the first install. Each
+   version gets its own `<root>/versions/<version>` folder and `<root>/data`
+   stays in place. The installer preserves directories from the previous
+   version's `workflows/` that are not in the new package, so legacy
+   builder-published packages survive the switch and remain available to
+   rollback.
+3. Upgrade the Python runtime and install the matching StoryForge wheel. Keep
+   the host and runtime contract versions paired.
+4. Start the new version, check `GET /api/health/ready` and `diagnostics`, then
+   run a small validation or test run.
+5. New default distributions do not include the archived `short-drama-episode`
+   or `short-drama-production` packages. If a previous version installed them,
+   the upgrade keeps that copy under the new version's `workflows/`; new
+   installs do not receive them. See the
+   [story-production scope decision](design/story-production-scope.md).
+6. To roll back, run the installer with `--rollback` (Linux) or `-Rollback`
+   (Windows). It switches `<root>/current` to the previous version in
+   `<root>/history` and starts it. Run it again to go further back. The
+   installer leaves user data in place, but a host start can have migrated a
+   database forward. If the older build cannot read the migrated schema, stop
+   the host, restore the pre-upgrade backup with the older version, and then
+   switch `current` back. Roll back the runtime with the host; never mix a
+   newer host with an older runtime.
+7. `--reset-owner` is local mode only. It removes the owner, additional users,
+   login records, organizations, role assignments, service identities and
+   tokens, sessions, API tokens, OAuth and MCP state, pairing codes,
+   connections and connection grants/defaults, prints a new setup token and
+   exits. It keeps project records, `runs.db`, artifacts, the local owner user
+   record and preferences. Secrets in the runtime vault and the separate audit
+   service are unchanged. Start in local mode to run it.
+
+Upgrade and rollback are exercised by unit tests with synthetic packages and
+the real scripts; the package smoke test does not yet upgrade or roll back a
+real package on both operating systems (tracked by issue #977).
+
+## Diagnostics and recovery
+
+- `StoryForge.App diagnostics [--data <dir>] [--workflows <dir>] [--json]`
+  prints versions, paths, ports, security mode and provider state.
+- `StoryForge.App diagnostics --errors [filters] [--json]` queries recorded
+  errors and warnings. Filters include `--since`, `--until`, `--severity`,
+  `--category`, `--boundary`, `--code`, `--operation`, `--workflow`, `--run`,
+  `--step`, `--attempt`, `--project`, `--provider`, `--integration`,
+  `--fingerprint`, `--trace`, `--limit` and `--offset`.
+- **Settings > Diagnostics** downloads a diagnostics bundle, and **Settings >
+  Errors and warnings** shows queryable occurrences for the installation
+  owner. Bundles remove secrets and absolute home paths. Host logs live in
+  `<data>/logs/host-<date>.jsonl` (14 days kept) and `<data>/logs/host.log`
+  (truncated at each start). `auth.log` is included separately as an audit
+  artifact.
+- `/api/health/ready` returns component checks; in Network mode it needs `read`
+  scope and `installation.read` permission (installation owner). The public
+  `/api/health/ready/summary` returns only ready/degraded status and is cached
+  for five seconds.
+- Queued or interrupted runs resume when the host starts and then once a
+  minute. Each run holds a lease in `runs.db` while it runs; the owner renews
+  the 5-minute lease once a minute and before each step, and a lease left by a
+  crashed host expires before the next sweep.
+- If the runtime is unavailable, the step and run fail and readiness reports
+  `runtime: degraded`; restore the runtime and retry the step or run. Check
+  the contract version and endpoint configuration.
+- For a forgotten owner password or a broken local owner state, stop the host
+  and use `StoryForge.App web --data <data> --reset-owner` in local mode as
+  described in the upgrade section. This is destructive to accounts and
+  access records; back up first.
+
+## TLS and certificate rotation
+
+- The host's generated certificate under `data/certs/` is reused across starts
+  so paired devices keep a stable fingerprint. Delete `data/certs/` and start
+  with `--create-cert` to make a new local CA and leaf certificate, or replace
+  the PFX with `--cert` and a password file and restart the host.
+- After a host certificate change, paired devices must pair again with the new
+  fingerprint; the old pin stops the connection. Desktop browsers must trust
+  the new `ca.crt`.
+- Certificate files and `host.pfx.password` are sensitive. They are not in the
+  host backup; copy `data/certs/` separately if you need to preserve them.
+- A documented rotation procedure is here; dedicated rotation and re-pairing
+  acceptance coverage is tracked by issues #987 and #980. Runtime TLS
+  certificates belong to the runtime and are configured separately.
+
+## Signing and update checks
+
+- Packages and archives are **unsigned** in this release. The repository has no
+  signing key and the packaging scripts do not sign anything. Code signing is
+  an operator step: sign `app/StoryForge.App` (or `.exe`) and the archive with
+  the platform tool before distribution.
+- There is no automatic update check or verified self-update path (tracked by
+  issue #979). Upgrades are manual as described above.
+- Verify release evidence before distributing: use the `release-evidence` and
+  `supply-chain-evidence` CI artifacts from the workflow run for the exact
+  commit, keep `sbom.cdx.json`, `licence-inventory.json`,
+  `licence-inventory.md` and `release-evidence.json` with the package, and use
+  the `.sha256` file written when `dist/supply-chain` exists before packaging.
+  Generate local evidence with
+  `python scripts/generate_supply_chain_evidence.py`. Evidence is engineering
+  inventory, not a legal clearance opinion. See
+  [Supply-chain evidence and licence policy](supply-chain/README.md).
+
+## Security hardening checklist
+
+Use this checklist for a Network-mode or shared private-network deployment:
+
+- [ ] Keep local mode loopback-only for single-user desktops. Turn on Network
+  mode only when a LAN or private-network client needs the host.
+- [ ] Bind one explicit LAN or private-network address, not `0.0.0.0` or `::`,
+  unless every network on the machine is trusted. Do not port-forward the host
+  or runtime; public internet exposure is out of scope.
+- [ ] Use TLS with a certificate the clients trust, keep the CA private, and
+  keep the certificate password in an owner-only file or environment secret.
+- [ ] Keep a reverse proxy forwarding HTTPS only; trust no `X-Forwarded-*`
+  headers in v1.
+- [ ] Enable runtime authentication for any non-loopback runtime
+  (`INFERENCE_AUTH_ENABLED=true`), use HTTPS and a host-trusted certificate.
+  Today the host uses one runtime `admin` key; restrict the runtime port to
+  the host.
+- [ ] Use least-privilege organization and project roles, scoped service
+  identities (`read`, `run`, `approve`) and short token expiry. Rotate or
+  revoke tokens when access changes. Do not give automation `admin` or audit
+  scopes.
+- [ ] Review paired devices in **Settings > Device access** and revoke unused
+  devices. Device sessions last 30 days and grant only chosen scopes.
+- [ ] Back up host data, audit trail, runtime state and vault, and certificate
+  files separately with appropriate file protection. Test a restore before
+  you need one.
+- [ ] Keep the audit trail intact; run `StoryForge.App audit verify` and back
+  it up. Do not expose `audit-runtime-token.json`.
+- [ ] Run the dependency advisory gates and keep patch cadence: on a checkout,
+  run `python scripts/check_vulnerable_dotnet.py`,
+  `python scripts/check_vulnerable_python.py` and `npm audit --audit-level=high`
+  in `ui/`; review the SBOM and licence inventory for releases.
+- [ ] Monitor host logs, **Settings > Diagnostics** and readiness. Diagnostics
+  bundles and host backups contain sensitive operational data; handle them as
+  private.
+- [ ] Remember the current security gaps: unsigned packages, no update check, a
+  remote runtime cannot reach the loopback audit listener, and a root
+  `SECURITY.md` disclosure policy is not yet published (tracked by issue #972).
+  Report suspected vulnerabilities privately as described in
+  [CONTRIBUTING.md](../CONTRIBUTING.md) and do not put details in public issues.
+
+See [Network security mode](security-network-mode.md) and
+[Deployment topologies](design/deployment-topologies.md) for controls and
+residual risk.
+
+## Known limits
+
+- The package smoke test builds, unpacks and starts a real package with its UI
+  and offline MCP scenario on Linux and Windows CI runners. It does not test a
+  physical clean machine, a Windows service, a model provider or a Network-mode
+  certificate. It does not upgrade or roll back a real package yet (#977).
+- No preflight/doctor command exists yet (#987). Use `diagnostics`,
+  `--help`, readiness endpoints and the checks above.
+- Host backup is on-demand and excludes runtime state, vault, certificates and
+  audit; automatic schedules and retention are not built (#976). Project backup
+  is one project at a time and excludes many review and operation tables.
+- Service-identity management and some organization lifecycle improvements
+  remain API-only or planned (#964, #965).
+- Code signing and verified update checks are not built (#979).
+- The production media path uses fake engines in automated tests; real effect
+  and generative video engines are not implemented.
+- `docs/compatibility.md` records supported contract versions and the
+  deprecation rules. Check it before integrating or upgrading.

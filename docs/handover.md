@@ -1,0 +1,311 @@
+# Maintainer handover and support-readiness package
+
+Status: draft handover package prepared on 2026-12-23 for issue #986. It
+records what is in the repository today and which ownership or external
+confirmations are still open. It does not contain credentials, private personal
+data, account recovery data or a contractual service-level agreement.
+
+Related documents: [support model](support.md),
+[compatibility policy](compatibility.md), [operator guide](operator-guide.md),
+[administrator guide](admin-guide.md), [end-user guide](getting-started.md),
+[documentation index](README.md), [provenance register](provenance.md) and
+[supply-chain policy](supply-chain/README.md).
+
+## Repository and architecture tour
+
+StoryForge is a declarative workflow host with three layers: a React UI and
+native connect shell, a .NET 8 host that owns state and `/api`, and a Python
+FastAPI runtime that executes model, media and workflow step calls. The host
+stores state in SQLite databases under `<data>/`; a run snapshots the workflow
+package it started from.
+
+| Path | What it owns | Start here |
+|---|---|---|
+| `README.md` | Product overview, current capabilities, repository layout, known limits | [README](../README.md) |
+| `AGENTS.md` | Required review and landing process for agents and maintainers | [AGENTS.md](../AGENTS.md) |
+| `CONTRIBUTING.md` | Proprietary licence, contribution/IP terms and pull-request process | [CONTRIBUTING.md](../CONTRIBUTING.md) |
+| `LICENSE`, `NOTICE` | Outbound licence and third-party notice | [provenance register](provenance.md) |
+| `docs/` | Current guides, compatibility policy, design records, reports and history | [docs index](README.md) |
+| `dotnet/src/StoryForge.App` | Host composition root, CLI (`workflow`, `project`, `diagnostics`, `audit`, `web`), web API, auth, backups, audit | [`dotnet/README.md`](../dotnet/README.md) |
+| `dotnet/src/StoryForge.Conductor` | Package discovery, validation, runs, approvals, leases, artifacts | [architecture](design/architecture.md) |
+| `dotnet/src/StoryForge.Core` | Contracts, projects, artifacts, diagnostics, workflow primitives | [architecture](design/architecture.md) |
+| `dotnet/src/StoryForge.Operations` | Separate `operations.db`: rules, resources, integrations, saved views | [business operations](design/business-operations-layer.md) |
+| `dotnet/src/InferencePlatform.Contracts` and `.Client` | Provider-neutral contracts and generated HTTP/SSE client | [`dotnet/README.md`](../dotnet/README.md) |
+| `src/inference/` | FastAPI runtime, providers, media engines, vault, MCP gateway, workflow steps | [`docs/inference-service.md`](inference-service.md) |
+| `ui/` | React web client and Capacitor connect shell | [`ui/README.md`](../ui/README.md) |
+| `integrations/` | Declarative inference and media definitions | [declarative integrations](design/declarative-integrations.md) |
+| `workflows/`, `archive/workflows/` | Five default workflow packages; two archived short-drama packages | [workflow packages](../workflows/README.md) |
+| `schemas/` | JSON schemas for integration definitions | [integration docs](design/declarative-integrations.md) |
+| `scripts/`, `tests/`, `.github/workflows/` | Packaging, supply-chain, docs/link checks, CI gates and tests | [CI workflow](../.github/workflows/ci.yml) |
+| `docs/design/` | Decision records and target designs; some parts are plans, not shipped behavior | [docs index](README.md) |
+
+Key decisions already recorded in the repository:
+
+- **Product brand:** retain StoryForge and clean legacy user-visible names;
+  keep legacy compatibility identifiers for data roots, environment keys,
+  storage keys and wire IDs. See [brand decision](design/brand-decision.md)
+  (owner decision, 2026-12-23).
+- **Story production scope:** archive `short-drama-episode` and
+  `short-drama-production` from the default distribution while preserving
+  identities and run snapshots. See
+  [story-production scope](design/story-production-scope.md) (owner decision,
+  2026-12-23, Option 3).
+- **Licence and IP:** proprietary, all rights reserved; CLA-style contribution
+  terms; no open-source licence; provenance register and supply-chain
+  inventory. See [LICENSE](../LICENSE), [NOTICE](../NOTICE),
+  [CONTRIBUTING.md](../CONTRIBUTING.md), [provenance](provenance.md) and
+  [supply-chain policy](supply-chain/README.md). Formal legal review and the
+  copyright holder's legal name remain open (issue #997).
+- **Compatibility policy:** contract versions, v1 freeze trigger, deprecation
+  window, migrations and changelog process. See
+  [compatibility policy](compatibility.md) (effective 2026-12-23).
+
+## Subsystem ownership map
+
+The repository records the repository owner account (`schbubba`) but does not
+record named maintainers for each subsystem. The table uses roles only and
+keeps private contact details out. The repository owner must name people for
+the other roles and record a backup for each before a handover completes.
+
+| Role | Current holder (repository evidence, 2026-12-23) | Responsibility |
+|---|---|---|
+| Repository owner | GitHub account `schbubba`, admin on `schbubba/StoryForge` | Final scope/legal/brand decisions, repo administration, release approval, licensing and owner confirmations. |
+| Release manager | Repository owner; delegate by written note | Release checklist, version/changelog, evidence, package and rollback plan. |
+| Host/.NET maintainer | Not named in repository; repository owner acts | `dotnet/`, host API, auth/RBAC, storage, audit, upgrades, installer scripts. |
+| Python runtime maintainer | Not named in repository; repository owner acts | `src/inference/`, providers, vault, media adapters, MCP gateway, runtime upgrades. |
+| UI maintainer | Not named in repository; repository owner acts | `ui/`, routes, accessibility, generated types and screenshot reports. |
+| Operations maintainer | Not named in repository; repository owner acts | `StoryForge.Operations`, rules/resources/integrations and operations UI. |
+| Security contact / escalation | Repository owner via the private channel in [CONTRIBUTING.md](../CONTRIBUTING.md) | Security reports and coordinated disclosure. Root `SECURITY.md` is owned by issue #972 and not yet published. |
+| Support triage | Repository owner; named maintainers when recorded | Issue labels, severity, response targets and escalation per [support model](support.md). |
+
+Continuity gap: there is currently one recorded owner account and no second
+recorded maintainer or repository administrator. The owner should add a backup
+administrator and name subsystem owners before handover; without that, the
+project has key-person risk.
+
+## Release ownership checklist
+
+The release manager owns this checklist. The command details stay in the
+[operator guide](operator-guide.md); do not duplicate them here.
+
+1. **Scope and issue state.** Confirm the release scope, linked issues and
+   acceptance evidence. Confirm no unreviewed change lands; follow
+   [AGENTS.md](../AGENTS.md) and the pull-request workflow in
+   [CONTRIBUTING.md](../CONTRIBUTING.md).
+2. **Compatibility and changelog.** Check
+   [compatibility policy](compatibility.md): contract versions and docs agree,
+   a changelog entry exists for each user-visible or contract change, and
+   migrations name the backup/rollback step in
+   [CHANGELOG.md](../CHANGELOG.md). Move `Unreleased` entries under the release
+   version and date.
+3. **CI gates.** Inspect all checks for the exact commit. Required checks are
+   `Python tests`, `OpenAPI drift` and `C# client`; also inspect `Ruff`,
+   `Dependency audit`, `SBOM and licence inventory`, `Python tests (Windows)`,
+   `UI`, `Package build` and both `Package smoke` jobs. A red non-required job
+   is still a regression. The docs link check runs in the Ruff job and Python
+   tests.
+4. **Dependencies and licence evidence.** Regenerate and review the SBOM and
+   licence inventory from the exact commit, and keep the `release-evidence`
+   artifact with the package. Update [provenance register](provenance.md) when
+   a change adds an asset, dependency, provider/model definition or other
+   material with licence or provenance relevance. See
+   [supply-chain policy](supply-chain/README.md). This is engineering evidence,
+   not legal clearance.
+5. **Package build and smoke.** Build the UI and package for Linux and Windows
+   per the [operator guide](operator-guide.md#install-the-package), and confirm
+   both `Package smoke` jobs passed. CI smoke jobs build temporary packages and
+   upload no host package. The smoke test does not yet upgrade or roll back a
+   real package (issue #977) or test a physical clean machine.
+6. **Signing.** Packages are unsigned and the repository has no signing key.
+   If distribution requires signing, the operator signs `app/StoryForge.App`
+   (or `.exe`) and the archive outside the repository; record who signed and
+   where the key is held outside the repo. Signed releases and an update check
+   remain planned work (issue #979).
+7. **Operator notes for the release.** Add upgrade/rollback notes for any
+   migration or deprecated contract, and ensure the [operator guide](operator-guide.md)
+   and [compatibility policy](compatibility.md) are current. Remind operators
+   to back up host data and audit before an upgrade.
+8. **Publish and verify.** The CI `Package build` job uploads
+   `release-evidence` for the Python sdist/wheel, `dist/supply-chain/` and a
+   `release-evidence.json` manifest for that commit. For the host folder
+   package, build locally or on the release machine per the operator guide,
+   generate `dist/supply-chain` evidence before packaging, then run after
+   packaging:
+   `python scripts/generate_supply_chain_evidence.py --artifact <archive> --output-dir dist/supply-chain --source-revision "$(git rev-parse HEAD)"`
+   to bind the archive hash and commit id. Keep the archive, its `.sha256`
+   file and matching evidence together. CI `Package smoke` artifacts are
+   temporary and are not a distributable package. Never mix evidence from
+   different commits. Verify the git commit id and artifact hashes.
+9. **Rollback plan.** Keep the previous version in `<root>/history` and the
+   pre-upgrade backup. Host and runtime contract versions move together. If a
+   schema migration prevents an older build from reading the data, restore the
+   pre-upgrade backup with the older version. Record the rollback decision.
+10. **Post-release.** Announce deprecations and breaking changes as required
+    by the compatibility policy and update [CHANGELOG.md](../CHANGELOG.md) and
+    documentation links.
+
+## Incident escalation and support model
+
+The day-to-day support model, severity definitions, triage labels and internal
+response targets are in [support model](support.md). Summary:
+
+- **Support channel:** GitHub issues on `schbubba/StoryForge`. Use the existing
+  labels (`priority:high`, `priority:medium`, `priority:low`, `system:*`,
+  `area:*`, `documentation`, `enhancement`, `accessibility`). There is no
+  email, phone or chat support channel recorded.
+- **Severity and escalation:** a suspected Critical issue goes to the
+  repository owner directly; other issues are triaged by maintainers and
+  escalated by subsystem. The [support model](support.md) gives definitions
+  and internal targets, which are not a contractual SLA.
+- **Operational incident:** preserve logs and diagnostics (`diagnostics`,
+  `diagnostics --errors`, `<data>/logs/`, audit trail), check
+  `/api/health/ready` and `diagnostics`, stop the host before restoring a
+  backup, and keep secrets out of issues. Restore/recovery steps are in the
+  [operator guide](operator-guide.md#backups-and-restore).
+- **Security incident or vulnerability:** do not post details in a public
+  issue. The repository's GitHub private vulnerability reporting is disabled
+  and a root `SECURITY.md` is not yet published (checked 2026-12-23). Until
+  issue #972 publishes the disclosure policy, contact the repository owner
+  privately through GitHub account `schbubba` (the only recorded owner account)
+  as required by [CONTRIBUTING.md](../CONTRIBUTING.md).
+  Use [Network security mode](security-network-mode.md),
+  [security audit](design/security-audit.md) and
+  [deployment topologies](design/deployment-topologies.md#6-threat-model-and-trust-boundaries)
+  for boundaries and residual risk. If private reporting is enabled later,
+  update `SECURITY.md` and this section together.
+- **Third-party vulnerability reporting:** follow the vendor's coordinated
+  disclosure process; do not include provider keys or customer data in a
+  report.
+
+## External accounts, keys, certificates and domains
+
+This list records external dependencies that are not in the repository. It
+does not contain secret values or account recovery data.
+
+| Dependency | Use | Current state (2026-12-23) | Owner / continuity | Renewal or continuity action |
+|---|---|---|---|---|
+| GitHub repository `schbubba/StoryForge` | Source, issues, pull requests, code review, Actions | Public repository; owner account `schbubba` has admin. No second repository admin is recorded. | Repository owner | Before handover, add a successor admin and transfer or share ownership; keep an offline clone of the release evidence. Repository hosts no project-published package registry account. |
+| GitHub Actions CI and review workflows | `ci.yml`, `nightly-review.yml`, `weekly-review.yml` | GitHub-hosted runners; actions pinned by commit SHA; workflows use the automatic `GITHUB_TOKEN` only (no repository secrets are referenced in the workflows). Nightly/weekly review comments use `GITHUB_TOKEN`. | Repository owner | Check workflow runs and token permissions after any repository transfer; no custom secret to rotate. |
+| PyPI, NuGet, npm registries | Installing locked dependencies in CI and on build machines | Project does not publish packages to these registries; builds use committed lock files (`requirements-*.txt`, NuGet locks, `ui/package-lock.json`). | Repository owner / maintainers | Refreshing locks is a repository change; no project-owned registry account or publishing token exists to renew. Ensure CI and build machines can reach the registries. |
+| Code signing key and certificate | Signing host executables and release archives | Not configured; packaging scripts do not sign; artifacts are unsigned. | Repository owner | Decide in issue #979. If adopted, store the key outside the repository with documented owner, restricted access, expiry calendar and an emergency rotation step. |
+| Host TLS CA and leaf certificate | Network-mode HTTPS and native device pinning | Created per installation (`data/certs/`) with `--create-cert`, or supplied by the operator as a PFX. Not repository-owned. | Installation operator | Back up `data/certs/` separately with the host backup; replace/recreate and re-pair devices on rotation. See [operator guide](operator-guide.md#tls-and-certificate-rotation). |
+| Domain and DNS | Public product web address, email or provider callbacks | None recorded in the repository. Product name is StoryForge with "A StrangeWave project" attribution in README only; no domain is configured in code. | Repository owner | If a domain is added, record registrar, DNS provider, renewal date, 2FA recovery and owner outside the repo. The owner must confirm whether any brand/domain assets exist outside the repository. |
+| Inference and media provider accounts (for example OpenAI, Anthropic, Together, Kokoro, Deepgram, ACE-Step, local LM Studio, LocalAI and llama.cpp) | Optional model, speech, image, music and effect calls | No project-owned accounts, keys or billing in the repository. Operators and users configure their own connections; keys are stored in the runtime vault or user connections. | Installation operator / end user | Rotate or revoke keys at the provider; keep credentials out of backups, tickets and the repository. Provider definitions are in `integrations/`; provider terms are the operator's responsibility. |
+| Runtime vault and encryption key | Managed provider and connection credentials on a runtime | Created per runtime installation under the runtime `secrets/` directory; excluded from host backups. | Installation operator | Back up the vault and key separately with strong protection. Losing the key means managed credentials must be re-entered. |
+| GitHub repository security settings | Secret scanning, push protection, Dependabot updates, private vulnerability reporting | Secret scanning, push protection and Dependabot security updates are disabled; private vulnerability reporting is disabled (checked 2026-12-23). | Repository owner | Evaluate enabling these controls. Issue #972 owns the `SECURITY.md` disclosure policy; this handover does not change repository settings. |
+
+No credentials, private account recovery data or personal contact details are
+recorded in this handover package. Keep them in the owner's private password
+manager and share them only through a transfer process.
+
+## Open owner confirmations
+
+The handover package is not complete until the owner confirms or closes these
+items:
+
+- Named subsystem owners, backup maintainers and a second repository
+  administrator (currently only `schbubba` is recorded).
+- Any external domain, DNS, brand assets or accounts outside the repository.
+- The internal support targets and release cadence in [support.md](support.md).
+- A concrete security disclosure channel and root `SECURITY.md` (issue #972);
+  GitHub private vulnerability reporting is disabled on 2026-12-23.
+- Final legal/provenance confirmations (issue #997) and the signing-key and
+  update-check decision (issue #979).
+
+## Known risks and limitations
+
+- **Key-person concentration:** one recorded repository owner and no named
+  subsystem backup owners. See the ownership table and issue #990 for active
+  maintainability work.
+- **Single-host architecture:** runs execute one at a time and business
+  operations stay on one host with SQLite; there is no parallel scheduler or
+  distributed queue. See [architecture](design/architecture.md) and
+  [README known limitations](../README.md#known-limitations).
+- **Backups are incomplete by design:** host backups exclude `inference.db`,
+  the runtime vault and key, `data/certs/`, audit trail and diagnostics;
+  automatic scheduling and retention are not built (issue #976). Project
+  backups exclude review, batch and operations data. Test restores.
+- **Upgrade and rollback evidence is partial:** install scripts have synthetic
+  tests; real two-version package upgrade/rollback coverage is tracked by issue
+  #977. Forward-only schema migrations can block a rollback without a pre-upgrade
+  backup.
+- **Unsigned artifacts and no update check:** issues #979 and #987 track
+  signing, verified updates, deployment portability and preflight checks.
+- **Security documentation and disclosure:** no root `SECURITY.md` yet (issue
+  #972); private vulnerability reporting is disabled; remote runtime audit is
+  limited because the audit listener is loopback-only (issue #970). Residual
+  risks are in [deployment topologies](design/deployment-topologies.md#6-threat-model-and-trust-boundaries)
+  and [security audit](design/security-audit.md).
+- **Licence and legal status:** owner approved the proprietary policy
+  direction on 2026-12-23, but formal legal review, final copyright-holder
+  wording and some package metadata confirmations remain open (issue #997).
+  The repository documents are not legal advice or clearance opinions.
+- **Provider and media limits:** live provider runs are not in the automated
+  suites; effects and generative video use deterministic fakes; `timeline.render`
+  needs ffmpeg. See [provider acceptance requirements](provider-acceptance-requirements.md).
+- **Documentation debt:** design records contain plans and historical notes
+  that are not all shipped behavior. The [docs index](README.md) separates
+  current guides, design records and history; issue #985 covers the guides and
+  link gate, issue #967 covers workflow examples and authoring guidance.
+- **CI gate scope:** `main` requires `Python tests`, `OpenAPI drift` and
+  `C# client`; other jobs run and are treated as regressions but are not
+  required checks. See [README contributing](../README.md#contributing).
+
+## Handover walkthrough record
+
+- **Date:** 2026-12-23
+- **Reviewer:** independent `freebuff-auditor` re-review, no files changed.
+- **Result:** draft package only; **not a clean pass**. Do not mark handover
+  complete or close issue #986 from this record.
+- **Checked:** docs were compared with repository source constants and routes.
+  Focused checks passed: docs link check, 27 Python tests, Ruff, and the
+  focused .NET workflow-builder copy/import schema test. `git diff --check` was
+  clean.
+- **Open gaps:**
+  - No clean-environment host/UI install, run or browser walkthrough; no real
+    package build, upgrade, rollback or restore test (issue #977 and the #985
+    clean-environment requirement).
+  - Security disclosure is incomplete: no root `SECURITY.md` (issue #972),
+    GitHub private vulnerability reporting is disabled, and naming the owner
+    GitHub account `schbubba` identifies an owner but not a concrete private
+    reporting mechanism.
+  - No named subsystem owners, backup maintainers or second repository
+    administrator; only `schbubba` is recorded.
+  - No owner confirmation for external domain/DNS/brand assets/accounts or for
+    internal support targets and release cadence.
+  - Legal/provenance confirmations (issue #997), signing and update-check
+    decision (issue #979), and backup scheduling and retention (issue #976)
+    remain open.
+  - No external account or key inventory verification beyond repository
+    evidence.
+
+## Design-decision index
+
+| Record | Status / decision |
+|---|---|
+| [Brand decision](design/brand-decision.md) | Owner decision, 2026-12-23: retain StoryForge; clean legacy user-visible names; keep "A StrangeWave project" in README and About only; preserve compatibility identifiers. |
+| [Story-production scope](design/story-production-scope.md) | Owner decision, 2026-12-23: Option 3; archive story packages from default distribution; preserve identities and compatibility notes. |
+| [Compatibility policy](compatibility.md) | Current engineering policy, 2026-12-23; v1 not frozen until first external client; contract versions and deprecation/support windows recorded. |
+| [Provenance and IP register](provenance.md) | Owner approved proprietary direction on 2026-12-23; legal review and copyright-holder confirmation pending (#997). |
+| [Supply-chain policy](supply-chain/README.md) | Current licence policy, SBOM generation and exceptions; engineering evidence, not legal clearance. |
+| [Target architecture](design/architecture.md) | Target design with current-state notes and API inventory; §6.1 points to the compatibility policy. |
+| [Declarative workflow packages](design/declarative-workflows.md) | Package format and validation; schema v1/v2 rules. |
+| [Organization-aware roles and RBAC](design/organization-rbac.md) | Current roles, permissions, lifecycle, invitations, service identities and isolation. |
+| [Declarative agents](design/declarative-agents.md) | Current agent profiles, instruction revisions, tokens and attribution; no autonomous host loop. |
+| [Business operations layer](design/business-operations-layer.md) | Current operations module and phase decisions; scope limits recorded. |
+| [Deployment topologies](design/deployment-topologies.md) | Current state checked 2026-12-20; supported topologies T1–T5, threat model, risk register and follow-ups. |
+| [Network security mode](security-network-mode.md) | Current local and network mode controls, setup, pairing, MCP OAuth and trust boundary. |
+| [Platform security audit](design/security-audit.md) | Current append-only hash-chained audit service, API/CLI backup and limits. |
+| [Platform diagnostics](design/diagnostics.md) | Current diagnostics bundles, occurrence store and redaction. |
+| [MCP server](design/mcp-server.md) | Current stdio and Network `/mcp` behavior, OAuth and tool surface limits. |
+| [Provider credentials](design/provider-credentials.md) | Current managed vault and deprecated environment fallback. |
+| [Workflow organization scoping](design/workflow-organization-scoping.md) | Current installation/organization package visibility and ownership rules. |
+| [Workflow builder](workflow-builder.md) | Current authoring, validation, draft test and publish workflow. |
+| [Install, upgrade and roll back](install-and-upgrade.md) | Current build, install, upgrade, rollback, runtime, MCP and signing operator reference. |
+| [Review cadence](design/review-cadence.md), [weekly review cycle](design/weekly-review-cycle.md), [label taxonomy](design/label-taxonomy.md) | Current maintainer review and label conventions. |
+| [Research and open backlog archive](research/README.md) | Closure record for unscheduled research; not a task tracker. |
+| [Rebrand plan](design/rebrand-plan.md) | Historical planning record; superseded by the brand decision for current branding. |
+
+Other design records are indexed in [docs/README.md](README.md); they are
+reference or historical material, not a statement that every described item is
+shipped.

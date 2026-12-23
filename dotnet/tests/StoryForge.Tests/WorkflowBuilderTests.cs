@@ -468,6 +468,60 @@ public sealed class WorkflowBuilderTests
             Path.Combine(temp.OrgWorkflows, $"{workflowId}-v1.0.0-draft-2")));
     }
 
+    [Fact]
+    public void Copy_and_import_preserve_a_v1_schema_while_new_starters_default_to_v2()
+    {
+        using var temp = new BuilderTemp();
+        var source = Path.Combine(RepositoryRoot(), "workflows", "example-story");
+        CopyDirectory(source, Path.Combine(temp.Workflows, "example-story"));
+        var builder = new WorkflowBuilderService(temp.Workflows, temp.Data);
+
+        var starter = builder.CreateDraft(
+            Org, new WorkflowBuilderCreateRequestDto("text-generation"));
+        Assert.Equal("storyforge.workflow/v2", starter.Schema);
+
+        var copied = builder.CreateDraft(Org, new WorkflowBuilderCreateRequestDto(
+            CopyFromId: "example-story",
+            CopyFromVersion: "1.0.0"));
+        Assert.Equal("storyforge.workflow/v1", copied.Schema);
+
+        var archive = Zip(Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories)
+            .ToDictionary(
+                path => Path.GetRelativePath(source, path).Replace('\\', '/'),
+                path => File.ReadAllText(path)));
+        var imported = builder.ImportDraft(
+            Org,
+            new WorkflowBuilderImportRequestDto("example-story.zip", archive));
+        Assert.Equal("storyforge.workflow/v1", imported.Schema);
+    }
+
+    private static string RepositoryRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null
+            && !File.Exists(Path.Combine(directory.FullName, "AGENTS.md")))
+        {
+            directory = directory.Parent;
+        }
+
+        return directory?.FullName
+            ?? throw new InvalidOperationException("Repository root was not found.");
+    }
+
+    private static void CopyDirectory(string source, string destination)
+    {
+        Directory.CreateDirectory(destination);
+        foreach (var file in Directory.EnumerateFiles(source))
+        {
+            File.Copy(file, Path.Combine(destination, Path.GetFileName(file)));
+        }
+
+        foreach (var directory in Directory.EnumerateDirectories(source))
+        {
+            CopyDirectory(directory, Path.Combine(destination, Path.GetFileName(directory)));
+        }
+    }
+
     private static async Task<JsonDocument> GetJsonAsync(HttpClient client, string path)
     {
         using var response = await client.GetAsync(path);

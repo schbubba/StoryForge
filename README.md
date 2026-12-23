@@ -320,7 +320,7 @@ is described in the [UI README](ui/README.md).
 
 | Area | What is available |
 |---|---|
-| Packages and catalog | Six shipped installation packages; organization packages and drafts; installation or organization scope labels; `workflow types`, `list`, `validate`, `run`, `runs`, `approve`, `cancel`, `batch`, `artifacts`; content-hash package snapshots per run |
+| Packages and catalog | Five shipped installation packages; organization packages and drafts; installation or organization scope labels; `workflow types`, `list`, `validate`, `run`, `runs`, `approve`, `cancel`, `batch`, `artifacts`; content-hash package snapshots per run |
 | Step types | Built-in catalog: `text.generate`, `plan.generate`, `text.review`, `text.validate`, `foreach.generate`, `template.render`, `foreach.apply`, `data.select`, `data.collect`, `data.merge`, `timeline.build`, `svg.sanitize`, `evaluate`, `media.generate`, `timeline.render`, `bundle.package`, `export.package` and `human.approval` |
 | Workflow builder | Templates; create, copy or import drafts; edit profile, capabilities, models, typed inputs and outputs, steps, dependencies, conditions and order; validate, export, delete and draft-test; publish and inspect versions; organization-scoped packages and drafts under `<data>/workflow-builder/organizations/<organizationId>/drafts/` |
 | Runs and recovery | Durable `runs.db` store; ordered steps with attempts, diagnostics, outputs and request IDs; SSE events; approval pause, change-request rounds and decisions; evaluate retries; retry step, retry run, resume and cancel; leases and restart recovery; `--out` run records and `run.json`; agent attribution on single, batch and draft test runs when the caller is an agent token |
@@ -441,6 +441,16 @@ openapi.app.json        Checked-in application API contract
 
 ## Documentation
 
+Start with the [documentation index](docs/README.md), which separates current
+guides, design records and historical material.
+
+- [End-user getting started](docs/getting-started.md)
+- [Administrator guide](docs/admin-guide.md)
+- [Operator guide](docs/operator-guide.md)
+- [Compatibility, deprecation and release notes](docs/compatibility.md)
+- [Maintainer handover](docs/handover.md)
+- [Support model](docs/support.md)
+- [Changelog](CHANGELOG.md)
 - [StoryForge target architecture](docs/design/architecture.md)
 - [Deployment topologies](docs/design/deployment-topologies.md)
 - [Research and open backlog archive](docs/research/README.md)
@@ -478,7 +488,8 @@ openapi.app.json        Checked-in application API contract
 - [CI workflow](.github/workflows/ci.yml)
 
 Historical research notes, design proposals and the M3–M9 milestone summaries
-stay under `docs/` for the record.
+stay under `docs/` for the record; the [documentation index](docs/README.md)
+marks current guides, design records and historical material.
 
 ## Licence and IP
 
@@ -513,6 +524,12 @@ inventory for the exact commit; see [supply-chain evidence](docs/supply-chain/RE
 The `Python tests`, `C# client` and `UI` jobs also collect line coverage, check
 it against the committed [coverage baseline](docs/quality/coverage.md), and
 upload per-stack `coverage.json` and `summary.md` artifacts.
+Relative documentation links are checked by
+`python scripts/check_docs_links.py` in the `Ruff` job, and
+`tests/unit/test_docs_and_compatibility.py` checks the compatibility document
+against code constants. Record user-visible and contract changes in
+[CHANGELOG.md](CHANGELOG.md) as described in
+[docs/compatibility.md](docs/compatibility.md).
 The [CI workflow](.github/workflows/ci.yml) defines the gates; the detailed
 branch workflow is in the
 [inference service README](docs/inference-service.md#branch-and-pull-request-workflow).

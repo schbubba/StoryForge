@@ -83,6 +83,34 @@ Project owner and legal counsel must finalise the agreement, any copyright
 assignment and the copyright holder's legal name before external contributions
 are accepted.
 
+## Compatibility, changelog and documentation
+
+Every pull request follows the [compatibility policy](docs/compatibility.md)
+and records its effect:
+
+- Add user-visible, contract, package-schema, configuration, migration,
+  backup-format or deprecation changes under `## Unreleased` in
+  [CHANGELOG.md](CHANGELOG.md). The policy lists the changelog sections and
+  [CHANGELOG.md](CHANGELOG.md) has the release-entry template.
+- Check the compatibility checklist in
+  [docs/compatibility.md](docs/compatibility.md#compatibility-checklist-and-tests)
+  before pushing. A contract change updates the code constant, OpenAPI
+  documents, generated clients, affected docs and changelog together.
+- Run `python scripts/check_docs_links.py` and the Ruff check after adding or
+  moving documentation. The Ruff CI job runs the link check and the Python
+  tests check the contract document against the code.
+- Keep current guides in the [documentation index](docs/README.md) and mark
+  historical or design-only material clearly instead of mixing it with current
+  operating steps.
+
+## Maintainer handover and support
+
+Current ownership roles, the release ownership checklist, incident escalation,
+external account and key continuity, and known risks are in
+[docs/handover.md](docs/handover.md). Support severity definitions, triage and
+internal response targets are in [docs/support.md](docs/support.md). Both are
+internal planning documents, not a contractual SLA.
+
 ## Pull requests
 
 For authorised contributors, keep changes focused on the linked issue. Run the

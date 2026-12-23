@@ -50,6 +50,12 @@ def test_ci_lints_the_same_trees_the_repository_lints() -> None:
     assert "requirements-ci.txt" in job
 
 
+def test_ci_checks_documentation_links() -> None:
+    job = _job("lint")
+
+    assert "python scripts/check_docs_links.py" in job
+
+
 def test_ci_runs_the_suite_on_windows() -> None:
     job = _job("windows")
 

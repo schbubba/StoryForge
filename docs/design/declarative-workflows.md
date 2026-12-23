@@ -136,7 +136,11 @@ diagnostic. Publishing an installation id or duplicate id@version returns
 
 ## Workflow manifest
 
-`workflow.yaml` uses schema `storyforge.workflow/v1`.
+`workflow.yaml` uses schema `storyforge.workflow/v1` or
+`storyforge.workflow/v2`. The loader and validator accept both; v2 adds named
+workflow inputs and typed outputs. The
+[compatibility policy](../compatibility.md#package-schema-migration-path)
+records the support and migration rules.
 
 ```yaml
 schema: storyforge.workflow/v1
