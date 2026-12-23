@@ -284,6 +284,42 @@ jobs:
         working-directory: ui
         run: npm run build:shell
 
+  sbom:
+    name: SBOM and licence inventory
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: 8.0.x
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements-runtime.txt
+
+      - name: Install the pinned runtime set
+        run: python -m pip install --require-hashes -r requirements-runtime.txt
+
+      # NuGet licence metadata comes from restored .nuspec files, not guesses.
+      - name: Restore .NET packages from the committed lock files
+        run: dotnet restore dotnet/InferencePlatform.sln --nologo
+
+      # The generator reads only committed locks and restored metadata. It fails
+      # on a licence that is not allowed or has no reviewed exception, and
+      # writes no timestamps or local paths so the same commit reproduces it.
+      - name: Generate SBOM and licence inventory
+        run: python scripts/generate_supply_chain_evidence.py --output-dir dist/supply-chain --source-revision "$GITHUB_SHA"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.3
+        with:
+          name: supply-chain-evidence
+          path: dist/supply-chain
+          if-no-files-found: error
+          retention-days: 30
+
   package:
     name: Package build
     runs-on: ubuntu-latest
@@ -296,13 +332,30 @@ jobs:
           cache: pip
           cache-dependency-path: requirements-ci.txt
 
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: 8.0.x
+
       - name: Install the pinned dependency set
         run: python -m pip install --require-hashes -r requirements-ci.txt
+
+      - name: Restore .NET packages from the committed lock files
+        run: dotnet restore dotnet/InferencePlatform.sln --nologo
 
       # Built in an isolated environment from the pinned build-system
       # requirement, so broken packaging metadata fails the gate.
       - name: Build the sdist and wheel
         run: python -m build --sdist --wheel
+
+      # Bind the exact build artifacts to the SBOM and licence inventory for
+      # this commit in one release-evidence artifact with SHA-256 checksums.
+      - name: Generate SBOM, licence inventory and release evidence manifest
+        run: >-
+          python scripts/generate_supply_chain_evidence.py
+          --output-dir dist/supply-chain
+          --source-revision "$GITHUB_SHA"
+          --artifact dist/*.whl
+          --artifact dist/*.tar.gz
 
       # Installed with the pinned runtime set and then imported: `pip check`
       # proves the wheel's Requires-Dist metadata, and the import proves the
@@ -321,6 +374,16 @@ jobs:
       - name: Load the shipped catalog from the installed wheel
         run: |
           "$RUNNER_TEMP/venv/bin/python" scripts/check_shipped_catalog.py
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.3
+        with:
+          name: release-evidence
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+            dist/supply-chain
+          if-no-files-found: error
+          retention-days: 30
 
   package-smoke:
     name: Package smoke (${{ matrix.os }})

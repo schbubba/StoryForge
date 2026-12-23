@@ -448,6 +448,7 @@ openapi.app.json        Checked-in application API contract
 - [UI](ui/README.md)
 - [.NET application and CLI](dotnet/README.md)
 - [Install, upgrade and roll back](docs/install-and-upgrade.md)
+- [Supply-chain evidence and licence policy](docs/supply-chain/README.md)
 - [Network security mode](docs/security-network-mode.md)
 - [Python inference service](docs/inference-service.md)
 - [Provider credentials](docs/design/provider-credentials.md)
@@ -467,10 +468,12 @@ stay under `docs/` for the record.
 `main` is protected. Every change lands through a pull request, and these checks
 must pass: `Python tests`, `OpenAPI drift` and `C# client`. The same run also
 executes `Ruff` (over `src`, `tests` and `scripts`), `Dependency audit`,
-`Python tests (Windows)`, `UI`, `Package build` (which builds the sdist and
-wheel and installs the wheel into a clean environment) and the `Package smoke`
-jobs; they are not required checks, but a red one is a regression. `Package smoke`
-includes the offline MCP gateway acceptance scenario.
+`SBOM and licence inventory`, `Python tests (Windows)`, `UI`, `Package build`
+(which builds the sdist and wheel and installs the wheel into a clean
+environment) and the `Package smoke` jobs; they are not required checks, but a
+red one is a regression. `Package smoke` includes the offline MCP gateway
+acceptance scenario. The SBOM job uploads the CycloneDX SBOM and licence
+inventory for the exact commit; see [supply-chain evidence](docs/supply-chain/README.md).
 The [CI workflow](.github/workflows/ci.yml) defines the gates; the detailed
 branch workflow is in the
 [inference service README](docs/inference-service.md#branch-and-pull-request-workflow).

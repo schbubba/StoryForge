@@ -6,6 +6,7 @@
 #   ui/         built React UI
 #   workflows/  workflow packages
 #   python/     Python runtime supplied by the caller
+#   supply-chain/ generated SBOM and licence evidence, when dist/supply-chain exists
 #   VERSION
 #   install.sh, install.ps1
 #
@@ -142,6 +143,38 @@ cp -R "$python_runtime/." "$stage/python/"
 cp "$script_dir/install.sh" "$script_dir/install.ps1" "$stage/"
 printf '%s\n' "$version" >"$stage/VERSION"
 
+evidence="$repo_root/dist/supply-chain"
+if [ -d "$evidence" ]; then
+  mkdir -p "$stage/supply-chain"
+  for file in sbom.cdx.json licence-inventory.json licence-inventory.md; do
+    [ -f "$evidence/$file" ] ||
+      fail "supply-chain evidence is incomplete: missing $file"
+    cp "$evidence/$file" "$stage/supply-chain/$file"
+  done
+fi
+
 tar -czf "$archive" -C "$stage" .
+if [ -d "$evidence" ]; then
+  stage_name="storyforge-$version-$runtime"
+  if command -v sha256sum >/dev/null 2>&1; then
+    (
+      cd "$repo_root/$output"
+      sha256sum "$stage_name.tar.gz" \
+        "$stage_name/supply-chain/sbom.cdx.json" \
+        "$stage_name/supply-chain/licence-inventory.json" \
+        "$stage_name/supply-chain/licence-inventory.md" \
+        >"$stage_name.tar.gz.sha256"
+    )
+  elif command -v shasum >/dev/null 2>&1; then
+    (
+      cd "$repo_root/$output"
+      shasum -a 256 "$stage_name.tar.gz" \
+        "$stage_name/supply-chain/sbom.cdx.json" \
+        "$stage_name/supply-chain/licence-inventory.json" \
+        "$stage_name/supply-chain/licence-inventory.md" \
+        >"$stage_name.tar.gz.sha256"
+    )
+  fi
+fi
 echo "package: $archive"
 echo "folder:  $stage"
