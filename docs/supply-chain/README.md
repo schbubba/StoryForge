@@ -68,14 +68,19 @@ binds the exact archive hash. See
   from `pyproject.toml`.
 - **npm:** every package in `ui/package-lock.json`, production and development,
   with integrity hashes, licence and resolved dependency edges.
-- **Native:** the local `@storyforge/capacitor-native` package and Capacitor
-  native bridge packages in the npm graph. Direct declarations from
-  `android/build.gradle`, `StoryforgeCapacitorNative.podspec` and `Package.swift`
-  are listed separately in the inventory as native build dependency
-  declarations with their versions and source; they are not lock-resolved and
-  have no verified licence in this inventory. Android Gradle, CocoaPods and
-  Swift Package transitive graphs are not resolved because native application
-  projects are not built or locked in this repository.
+- **Native:** the local `@storyforge/capacitor-native` package is a
+  first-party package under the root proprietary [LICENSE](../../LICENSE). Its
+  package metadata declares `UNLICENSED`, and the generator reports it as
+  `first-party` instead of checking it against the third-party licence
+  allowlist. Capacitor native bridge packages in the npm graph remain listed
+  with their own licences. The local plugin's source and dependency origin
+  review is recorded in the [provenance register](../provenance.md). Direct
+  declarations from `android/build.gradle`, `StoryforgeCapacitorNative.podspec`
+  and `Package.swift` are listed separately in the inventory as native build
+  dependency declarations with their versions and source; they are not
+  lock-resolved and have no verified licence in this inventory. Android Gradle,
+  CocoaPods and Swift Package transitive graphs are not resolved because native
+  application projects are not built or locked in this repository.
 - **Provider/model/media definitions:** declared licences and models from
   `integrations/**/integration.yaml` are listed in the licence inventory. These
   are service/model terms, not third-party code packages, and are not checked
@@ -117,5 +122,8 @@ package has no security advisory.
   engine installs (for example Kokoro speech packages documented in
   `docs/inference-service.md`) and external model weights are not in these lock
   files.
-- Product licensing and IP provenance are separate decisions tracked in issue
-  #981.
+- The project's outbound licence, contribution terms and provenance register are
+  in [LICENSE](../../LICENSE), [NOTICE](../../NOTICE),
+  [CONTRIBUTING.md](../../CONTRIBUTING.md) and the
+  [provenance and IP register](../provenance.md). This supply-chain evidence
+  does not replace those documents or legal review.
