@@ -13,38 +13,47 @@ Date: 2026-12-23. Issue: #977.
 2. Extract each package, then install A into an isolated temporary root with
    the packaged installer and `--no-start` / `-NoStart`.
 3. Put a legacy workflow directory beside A's shipped `workflows/`, add a data
-   sentinel file, start a loopback health stub, start A on loopback, and seed
+   sentinel file, start a loopback runtime stub (health, runtime config and
+   connection credential status), start A on loopback, and seed
    representative data through the real host API:
    - an organization and a local user with organization role `viewer`;
    - a project in that organization;
    - a workflow-builder draft from the `text-generation` starter;
    - a queued run of the shipped `example-story` package linked to the project;
-   - an operations definition (draft, publish) and an operations record.
+   - an operations definition (draft, publish) and an operations record;
+   - user connection metadata (`inference:openai`, label, account label and
+     non-secret `organization`/`service_tier` public config) plus a default
+     project grant for the `chat` operation. No secret or credential is set.
    The host API is LocalOwner mode, so no login or secret is needed. The run is
    only checked for record survival; its step execution is not expected to
-   succeed against the health-only stub.
+   succeed against the loopback runtime stub.
 4. Check readiness reports the runtime contract as compatible, then stop A.
 5. Upgrade to B with B's packaged installer and `--no-start` / `-NoStart`.
    Check the current pointer, the "preserved legacy workflow" output, the
    copied legacy workflow in B, the unchanged copy in A, and the data sentinel.
-6. Start B, check readiness and query every seeded record through the API, then
-   stop B.
+6. Start B, check readiness and query every seeded record through the API,
+   including connection metadata and the project connection grant, then stop B.
 7. Check failed upgrades leave B usable: a package with no `VERSION` file, an
    invalid version package (covered by the installer unit test), and a repeat
    install of B must fail with a clear error and leave `current`, data and the
-   seeded API records intact. B is started again after the failed installs to
-   prove it still answers and the data is present.
+   seeded API records intact, including connection metadata and its project
+   grant. B is started again after the failed installs to prove it still
+   answers and the data is present.
 8. Roll back to A with the installed B package's installer and `--rollback` /
    `-Rollback`. Check the current pointer, legacy workflow, retained B folder
    and data sentinel; start A and verify readiness and every seeded API record.
-9. Start a health stub that advertises workflow step contract `9.9.9`, start A
+9. Start a runtime stub that advertises workflow step contract `9.9.9`, start A
    against it, and assert `/api/health/ready` reports `degraded` with a runtime
    detail that names the required `1.1.0` contract and the reported `9.9.9`
    value. Also assert the data sentinel is still intact.
 
 The helper `scripts/seed_upgrade_data.py` uses only the Python standard library
-and never prints passwords or tokens. The stub is a loopback HTTP health
-responder on the next port after the host port; no model provider, inference
+and never prints passwords or tokens. It seeds non-secret connection metadata
+and a default project connection grant, and verifies both after the upgrade,
+failed-upgrade and rollback checks. The stub is a loopback HTTP responder on
+the next port after the host port. It serves `/v1/health`, `/v1/admin/config`
+(so the host syncs installation defaults before connection routes) and a
+no-secret credential status for user connections; no model provider, inference
 runtime wheel or live credential is required.
 
 ## Local verification on 2026-12-23
@@ -54,28 +63,45 @@ Run from the worktree on Windows (Git Bash + Windows PowerShell 5.1, Python
 
 - `bash -n scripts/upgrade-rollback.sh`: passed.
 - PowerShell parser check of `scripts/upgrade-rollback.ps1`: passed.
-- `python -m ruff check scripts/seed_upgrade_data.py tests/unit/test_install_scripts.py`: passed.
-- `python -m pytest -q tests/unit/test_install_scripts.py`: 3 passed, 2 skipped.
+- `python -m ruff check scripts/seed_upgrade_data.py tests/unit/test_seed_upgrade_data.py tests/unit/test_install_scripts.py`: passed.
+- `python -m pytest -q tests/unit/test_seed_upgrade_data.py tests/unit/test_install_scripts.py`: 11 passed, 2 skipped.
   The two skipped tests are the bash installer tests, which are skipped on
-  Windows by the existing suite. The new Windows PowerShell failure-path test
-  passed: missing `VERSION`, invalid `VERSION` and repeat install all fail
-  without changing `current` or the data sentinel.
-- `scripts/seed_upgrade_data.py` was exercised against a locally built host
+  Windows by the existing suite. The focused connection tests cover the
+  `POST /api/connections` and `PUT /api/projects/{projectId}/connections/{connectionId}`
+  request payloads (no secret fields), the stored state metadata, verify
+  success, and rejection when the connection or grant is missing, changed or
+  no longer active/default. A stub test also checks the `/v1/admin/config`
+  and connection credential status routes needed by real host connection
+  sync/list. The new Windows PowerShell failure-path test passed: missing
+  `VERSION`, invalid `VERSION` and repeat install all fail without changing
+  `current` or the data sentinel.
+- On 2026-12-23 the base helper (before the connection metadata additions in
+  this batch) was exercised against a locally built host
   (`dotnet/src/StoryForge.App/bin/Release/net8.0/StoryForge.App.dll` from the
   base commit plus local changes) started with `web` in LocalOwner mode on
   loopback, with the helper serving the health stub:
   - `wait-host` -> host answered `/api/info`.
   - `check-readiness --expect ok` -> runtime compatibility reported `ok`.
   - `seed` -> created the organization, member role, project, draft, run and
-    operations data; wrote 13 state fields.
+    operations data (13 state fields at that time).
   - `verify` -> organization, role, project, run, draft and operations data
     survived a restart/host check.
   - `check-readiness --expect mismatch` against stub `9.9.9` -> reported
     `degraded` with the clear workflow step contract detail.
 
+- With the updated connection metadata and grant additions, a locally built
+  host was started against the updated loopback runtime stub on 2026-12-23:
+  `wait-host` -> host answered; `seed` -> created the organization, member
+  role, project, draft, run, operations data, connection metadata and project
+  grant (19 state fields); `verify` -> all seeded records, including connection
+  metadata and grant, survived the check. The updated stub served
+  `/v1/admin/config` for connection defaults sync and the connection
+  credential status route used by `GET /api/connections`.
+
 The full `upgrade-rollback.sh` and `upgrade-rollback.ps1` runs that build two
-real self-contained packages were **not** run locally. The Linux and Windows
-CI job below runs them; this report does not claim those package builds or
+real self-contained packages, including the new connection metadata and grant
+seeding/verification, were **not** run locally. The Linux and Windows CI jobs
+below run them; this report does not claim those package builds or
 transitions ran outside CI.
 
 ## CI job
@@ -148,7 +174,7 @@ In `docs/install-and-upgrade.md` under **Test the package**, add:
 > prior version usable, roll back to A and verify the data again. They also
 > check that a runtime with an incompatible workflow step contract is reported
 > as a clear degraded readiness state. The script needs only the Python runtime
-> directory for packaging; it uses a loopback health stub, not a model
+> directory for packaging; it uses a loopback runtime stub, not a model
 > provider.
 
 In the **Limits** list, replace the statement that upgrade and rollback are
@@ -156,14 +182,15 @@ only tested with fake packages with:
 
 > Upgrade and rollback are tested as a real two-version install, upgrade and
 > rollback flow on Linux and Windows in CI, including a failed upgrade and a
-> runtime contract mismatch. The flow uses a health-only runtime stub, so it
+> runtime contract mismatch. The flow uses a loopback runtime stub, so it
 > does not exercise a real inference runtime, model provider, physical clean
 > machine or release-signing step.
 
 ## Remaining limits
 
-- The flow uses a health-only runtime stub, so it verifies record persistence
-  and startup/readiness but not a real inference step.
+- The flow uses a loopback runtime stub that serves health, runtime config and
+  connection credential status, so it verifies record persistence,
+  startup/readiness and connection sync/list but not a real inference step.
 - It does not test published release artifacts, signing or a real clean
   machine/OS installation.
 - Organize roles are checked through one local user with `viewer`; it is not

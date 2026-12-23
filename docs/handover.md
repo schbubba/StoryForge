@@ -83,6 +83,31 @@ recorded maintainer or repository administrator. The owner should add a backup
 administrator and name subsystem owners before handover; without that, the
 project has key-person risk.
 
+Module ownership notes after the 2026-12-23 maintainability splits (#990):
+- Host security and RBAC remain under `dotnet/src/StoryForge.App/Security/`:
+  route policy is in `RbacAuthorization.cs` and `RbacAccess.cs`; auth routes in
+  `AuthEndpoints.cs` with `AuthEndpoints.Helpers.cs`; role resolution in
+  `RbacService.cs` with `RbacService.Projects.cs`; stores in `SecurityStore.*.cs`.
+- Audit transport is split between `Audit/AuditServer.cs` and
+  `Audit/AuditServer.Helpers.cs`.
+- Operations HTTP handlers live in `Web/Operations/OperationsEndpoints.*.cs`
+  (including `OperationsEndpoints.Work.*.cs` for work items, assignment, queues
+  and details); workflow run artifacts are in `WorkflowRunApi.Artifacts.cs`
+  and evaluation helpers in `WorkflowEvaluationValidator.Leaves.cs`.
+- `StoryForge.Operations` storage splits by cohesive partials; database
+  migrations 4–14 are in `OperationsStore.Schema.cs`, with separate partials
+  for runs dispatch/reconciliation, work-item lifecycle/state/readiness,
+  teams/queues, definitions, operations and records.
+- Runtime splits include `contracts/diagnostics_fingerprint.py`, help split
+  out of `mcp/bridge.py`, `mcp/tools.py`, `workflow/service.py`,
+  `scripts/mcp_smoke.py` and `scripts/measure_diagnostics.py`; UI splits include
+  `WorkflowModelEditorField.tsx`/`workflowModelEditorUtils.ts` and
+  `organizations/AgentDetails.tsx`/`AgentCreateForm.tsx`.
+- Full-instance backup read-only status API/UI live in
+  `Web/Settings/FullInstanceBackupEndpoints.cs` and
+  `ui/src/components/FullInstanceBackupsPanel.tsx`; the CLI remains the owner of
+  create/restore operations.
+
 ## Release ownership checklist
 
 The release manager owns this checklist. The command details stay in the
@@ -235,7 +260,7 @@ items:
   retention supported via `StoryForge:Backup`) or separate copies. Project
   backups exclude review, batch and operations data. Test restores.
 - **Upgrade and rollback evidence:** real two-version install/upgrade/rollback
-  acceptance runs on Linux and Windows in CI with a health-only runtime stub;
+  acceptance runs on Linux and Windows in CI with a loopback runtime stub;
   it does not exercise a real provider or physical clean machine. Forward-only
   schema migrations can still block a rollback without a pre-upgrade backup.
 - **Signing and update check:** signing hooks and a manual verified update-check

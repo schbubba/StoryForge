@@ -108,6 +108,8 @@ operating guides; use the current guides for today's behavior.
 - [Signing and update-check acceptance](reports/signing-acceptance.md) records
   signing hooks, verification tooling, test-key smoke results and production
   signing limits.
+- [Maintainability burn-down report](reports/maintainability-burndown-2026-12.md)
+  records the #990 snapshot resolution and remaining rolling findings.
 - [Workflow builder usability report](reports/workflow-builder-usability-2026-12-23.md)
   records the authoring walkthrough, fixes and remaining limits.
 - [Baseline valuation, revision 1](reports/storyforge-baseline-valuation-2026-12-revision-1.md),

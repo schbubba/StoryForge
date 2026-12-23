@@ -75,6 +75,22 @@ function hostFetch(overrides: Record<string, Handler> = {}) {
     'GET /api/user/preferences': () => reply({ version: 1 }),
     'GET /api/settings/tls': () => reply(tlsFixture),
     'GET /api/settings/backups': () => reply({ backups: [] }),
+    'GET /api/settings/full-instance-backups': () =>
+      reply({
+        status: {
+          scheduleEnabled: false,
+          intervalHours: 24,
+          retentionCount: 7,
+          lastAttemptAt: null,
+          lastSuccessAt: null,
+          lastFailureAt: null,
+          lastBackupId: null,
+          lastSizeBytes: null,
+          lastError: null,
+          nextScheduledAt: null,
+        },
+        backups: [],
+      }),
     'GET /api/auth/tokens': () => reply([]),
     'GET /api/auth/devices': () => reply([]),
   };
@@ -650,7 +666,7 @@ describe('Settings host operations', () => {
     });
 
     renderSettings();
-    const section = await waitFor(() => sectionByHeading('Backups'));
+    const section = await waitFor(() => sectionByHeading('Partial host backups'));
     expect(await within(section).findByText('backup-1')).toBeInTheDocument();
     expect(within(section).getByText(/2\.0 KiB/)).toBeInTheDocument();
     expect(
@@ -671,6 +687,67 @@ describe('Settings host operations', () => {
           (init as RequestInit | undefined)?.method === 'POST',
       ),
     ).toHaveLength(1);
+  });
+
+  it('shows full-instance backup status, help and archives separately from partial host backups', async () => {
+    const fetchMock = hostFetch({
+      'GET /api/settings/full-instance-backups': () =>
+        reply({
+          status: {
+            scheduleEnabled: true,
+            intervalHours: 12,
+            retentionCount: 4,
+            lastAttemptAt: '2026-12-23T10:00:00Z',
+            lastSuccessAt: '2026-12-23T10:00:05Z',
+            lastFailureAt: '2026-12-22T22:00:03Z',
+            lastBackupId: 'full-20261223-100000',
+            lastSizeBytes: 2048,
+            lastError: 'The previous attempt could not read the passphrase file.',
+            nextScheduledAt: '2026-12-23T22:00:00Z',
+          },
+          backups: [
+            {
+              backupId: 'full-20261223-100000',
+              createdAt: '2026-12-23T10:00:00Z',
+              sizeBytes: 2048,
+              encrypted: true,
+              path: 'C:\\\\fixture-private-folder\\\\full.sfbackup',
+            },
+          ],
+        }),
+    });
+
+    renderSettings();
+    const section = await waitFor(() =>
+      sectionByHeading('Full-instance backups'),
+    );
+    expect(
+      (await within(section).findAllByText('full-20261223-100000')).length,
+    ).toBeGreaterThan(0);
+    expect(within(section).getByText('Enabled')).toBeInTheDocument();
+    expect(within(section).getByText('12 hours')).toBeInTheDocument();
+    expect(within(section).getByText('4 archives')).toBeInTheDocument();
+    expect(
+      within(section).getByText(
+        'The previous attempt could not read the passphrase file.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(section).getByText(/Restore is CLI-only on an empty data directory/),
+    ).toBeInTheDocument();
+    expect(
+      within(section).getByText(/It is not a full-instance backup/),
+    ).toBeInTheDocument();
+    expect(within(section).getAllByText(/2\.0 KiB/).length).toBeGreaterThan(0);
+    expect(within(section).getByText(/Encrypted/)).toBeInTheDocument();
+    expect(
+      within(section).queryByText(/fixture-private-folder/),
+    ).not.toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(
+        ([url]) => String(url) === '/api/settings/full-instance-backups',
+      ),
+    ).toBe(true);
   });
 
   it('creates and downloads a diagnostics bundle with its request id on failure', async () => {

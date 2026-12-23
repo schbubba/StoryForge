@@ -129,7 +129,9 @@ async function scanPages(
 
   await page.goto(`${base}/settings`);
   await waitForPage(page, 'Settings');
-  await expect(page.getByRole('heading', { name: 'Backups' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'Partial host backups' }),
+  ).toBeVisible();
   findings.push(...(await scan(page, 'settings')));
   return findings;
 }

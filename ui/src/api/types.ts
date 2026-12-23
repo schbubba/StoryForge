@@ -176,6 +176,12 @@ export type UserPreferencesUpdateRequest =
   components['schemas']['UserPreferencesUpdateRequest'];
 export type HostBackup = components['schemas']['HostBackup'];
 export type HostBackupList = components['schemas']['HostBackupList'];
+export type FullInstanceBackupEntry =
+  components['schemas']['FullInstanceBackupEntry'];
+export type FullInstanceBackupStatus =
+  components['schemas']['FullInstanceBackupStatus'];
+export type FullInstanceBackupOverview =
+  components['schemas']['FullInstanceBackupOverview'];
 export type DiagnosticsBundle = components['schemas']['DiagnosticsBundle'];
 export type TlsStatus = components['schemas']['TlsStatus'];
 export type TlsImportRequest = components['schemas']['TlsImportRequest'];

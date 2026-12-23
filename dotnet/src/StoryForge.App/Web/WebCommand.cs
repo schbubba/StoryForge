@@ -817,6 +817,7 @@ public sealed class WebCommand
             app,
             new HostBackupService(options.DataDirectory),
             auditTrail);
+        FullInstanceBackupEndpoints.Map(app, fullInstanceBackups);
         var diagnosticOccurrences = new DiagnosticsOccurrenceReader(
             store,
             options.InferenceBaseAddress,

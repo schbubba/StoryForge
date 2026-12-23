@@ -67,7 +67,13 @@ implemented, how to operate it, and the verification that was actually run.
   attempt, success and failure times, last backup id and size, sanitized error,
   schedule flags and retention count. Absolute paths, passphrases and keys are
   removed. The diagnostics bundle includes the same sanitized `backup` object.
-  `backup status` shows it from the CLI.
+  `backup status` shows it from the CLI. **Settings > Full-instance backups**
+  uses the read-only `GET /api/settings/full-instance-backups` route (scope
+  `read`, permission `installation.read`) to show schedule flags, last results,
+  sanitized error and the encrypted `.sfbackup` archive list. The panel states
+  that restore is CLI-only and that the separate Partial host backups panel is
+  partial. No
+  route accepts a passphrase or returns a secret or absolute path.
 - **CLI.** `StoryForge.App backup create|list|status|restore` is wired into the
   console entry point. Exit codes match the audit command: `0` success, `2`
   usage, `3` safe failure. `--json` prints machine-readable records without
@@ -184,6 +190,11 @@ Windows with a 40-minute timeout.
 
 ### Local and CI verification
 
+- The read-only Settings endpoint and UI were covered by focused .NET API tests
+  (`FullInstanceBackupApiTests`) and Settings component tests on 2026-12-23:
+  empty status, sanitized status/error and archive list, no absolute path in
+  the response, help text separation from the partial host backup, and
+  OpenAPI route/schema coverage.
 - The Windows real-package acceptance script was run locally on 2026-12-23 and
   passed (`full-backup-acceptance: ok`), including backup, clean restore,
   restored-host project check, tampered-archive refusal and live-directory

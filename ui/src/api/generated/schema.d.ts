@@ -918,6 +918,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/settings/full-instance-backups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read full-instance backup status and archives
+         * @description Returns the sanitized full-instance backup schedule and status plus encrypted .sfbackup archives, newest first. No passphrase, key, secret or absolute path is returned. Restore is CLI-only.
+         */
+        get: operations["listFullInstanceBackups"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/settings/diagnostics": {
         parameters: {
             query?: never;
@@ -5584,6 +5604,35 @@ export interface components {
         };
         HostBackupList: {
             backups: components["schemas"]["HostBackup"][];
+        };
+        FullInstanceBackupEntry: {
+            backupId: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: int64 */
+            sizeBytes: number;
+            encrypted: boolean;
+        };
+        FullInstanceBackupStatus: {
+            scheduleEnabled: boolean;
+            intervalHours: number;
+            retentionCount: number;
+            /** Format: date-time */
+            lastAttemptAt: string | null;
+            /** Format: date-time */
+            lastSuccessAt: string | null;
+            /** Format: date-time */
+            lastFailureAt: string | null;
+            lastBackupId: string | null;
+            /** Format: int64 */
+            lastSizeBytes: number | null;
+            lastError: string | null;
+            /** Format: date-time */
+            nextScheduledAt: string | null;
+        };
+        FullInstanceBackupOverview: {
+            status: components["schemas"]["FullInstanceBackupStatus"];
+            backups: components["schemas"]["FullInstanceBackupEntry"][];
         };
         DiagnosticOccurrence: {
             schema?: string;
@@ -10708,6 +10757,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    listFullInstanceBackups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Sanitized full-instance backup overview. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FullInstanceBackupOverview"];
                 };
             };
         };

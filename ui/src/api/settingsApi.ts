@@ -1,6 +1,7 @@
 import { request, requestText } from './http';
 import type {
   DiagnosticsBundle,
+  FullInstanceBackupOverview,
   HostBackup,
   HostBackupList,
   HostInfo,
@@ -40,6 +41,9 @@ export const settingsApi = {
 
   createHostBackup: () =>
     request<HostBackup>('/api/settings/backups', { method: 'POST' }),
+
+  listFullInstanceBackups: () =>
+    request<FullInstanceBackupOverview>('/api/settings/full-instance-backups'),
 
   createDiagnosticsBundle: () =>
     request<DiagnosticsBundle>('/api/settings/diagnostics', {

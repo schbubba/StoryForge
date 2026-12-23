@@ -234,7 +234,15 @@ def timed_query(
     }
 
 
-def run_measurements(args: argparse.Namespace) -> tuple[dict[str, Any], Path | None]:
+def _open_measurement_db(
+    args: argparse.Namespace,
+) -> tuple[
+    sqlite3.Connection,
+    Path,
+    tempfile.TemporaryDirectory[str] | None,
+    list[tuple[Any, ...]],
+    float,
+]:
     temp_dir: tempfile.TemporaryDirectory[str] | None = None
     if args.db is None:
         temp_dir = tempfile.TemporaryDirectory(prefix="storyforge-diagnostics-measure-")
@@ -262,112 +270,143 @@ def run_measurements(args: argparse.Namespace) -> tuple[dict[str, Any], Path | N
         connection.commit()
         insert_ms = (time.perf_counter() - insert_started) * 1000.0
         connection.execute("PRAGMA optimize")
+        return connection, db_path, temp_dir, rows, insert_ms
+    except Exception:
+        connection.close()
+        if temp_dir is not None:
+            temp_dir.cleanup()
+        raise
 
-        now = datetime.now(UTC)
-        since_24h = (now - timedelta(hours=24)).isoformat().replace("+00:00", "Z")
-        since_7d = (now - timedelta(days=7)).isoformat().replace("+00:00", "Z")
-        since_30d = (now - timedelta(days=30)).isoformat().replace("+00:00", "Z")
-        queries: dict[str, tuple[str, tuple[Any, ...]]] = {
-            "time_range_24h": (
-                "SELECT * FROM diagnostic_occurrences "
-                "WHERE created_at >= ? ORDER BY created_at DESC LIMIT 50",
-                (since_24h,),
-            ),
-            "severity_category_7d": (
-                "SELECT * FROM diagnostic_occurrences "
-                "WHERE severity = ? AND category = ? AND created_at >= ? "
-                "ORDER BY created_at DESC LIMIT 50",
-                ("error", "provider", since_7d),
-            ),
-            "boundary_24h": (
-                "SELECT * FROM diagnostic_occurrences "
-                "WHERE source_boundary = ? AND created_at >= ? "
-                "ORDER BY created_at DESC LIMIT 50",
-                ("workflow.runtime", since_24h),
-            ),
-            "run_detail": (
-                "SELECT * FROM diagnostic_occurrences WHERE run_id = ? "
-                "ORDER BY created_at DESC LIMIT 100",
-                ("run_000001",),
-            ),
-            "step_attempt": (
-                "SELECT * FROM diagnostic_occurrences "
-                "WHERE step_id = ? AND attempt = ? ORDER BY created_at DESC LIMIT 100",
-                ("step_03", 1),
-            ),
-            "provider_24h": (
-                "SELECT * FROM diagnostic_occurrences "
-                "WHERE provider_id = ? AND created_at >= ? ORDER BY created_at DESC LIMIT 50",
-                ("openai", since_24h),
-            ),
-            "integration_7d": (
-                "SELECT * FROM diagnostic_occurrences "
-                "WHERE integration_id = ? AND created_at >= ? ORDER BY created_at DESC LIMIT 50",
-                ("lmstudio", since_7d),
-            ),
-            "fingerprint_group_30d": (
-                "SELECT fingerprint_version, fingerprint, COUNT(*) AS count, "
-                "MIN(created_at) AS first_seen, MAX(created_at) AS last_seen "
-                "FROM diagnostic_occurrences WHERE created_at >= ? "
-                "GROUP BY fingerprint_version, fingerprint "
-                "ORDER BY count DESC LIMIT 50",
-                (since_30d,),
-            ),
-            "fingerprint_occurrences_30d": (
-                "SELECT * FROM diagnostic_occurrences "
-                "WHERE fingerprint_version = ? AND fingerprint = ? AND created_at >= ? "
-                "ORDER BY created_at DESC LIMIT 50",
-                ("v1", f"v1:{1:032x}", since_30d),
-            ),
-            "trace_id": (
-                "SELECT * FROM diagnostic_occurrences WHERE trace_id = ? "
-                "ORDER BY created_at DESC LIMIT 100",
-                ("trace-00000001",),
-            ),
-            "detail_by_id": (
-                "SELECT * FROM diagnostic_occurrences WHERE occurrence_id = ?",
-                (rows[0][0],),
-            ),
-        }
 
-        query_results: dict[str, Any] = {}
-        for name, (sql, params) in queries.items():
-            measurement = timed_query(connection, sql, params, args.runs)
-            plan = " ".join(
-                str(row[3]) for row in connection.execute("EXPLAIN QUERY PLAN " + sql, params)
-            )
-            measurement["uses_index"] = "USING INDEX" in plan or "USING COVERING INDEX" in plan
-            query_results[name] = measurement
+def _diagnostic_queries(rows: list[tuple[Any, ...]]) -> dict[str, tuple[str, tuple[Any, ...]]]:
+    now = datetime.now(UTC)
+    since_24h = (now - timedelta(hours=24)).isoformat().replace("+00:00", "Z")
+    since_7d = (now - timedelta(days=7)).isoformat().replace("+00:00", "Z")
+    since_30d = (now - timedelta(days=30)).isoformat().replace("+00:00", "Z")
+    return {
+        "time_range_24h": (
+            "SELECT * FROM diagnostic_occurrences "
+            "WHERE created_at >= ? ORDER BY created_at DESC LIMIT 50",
+            (since_24h,),
+        ),
+        "severity_category_7d": (
+            "SELECT * FROM diagnostic_occurrences "
+            "WHERE severity = ? AND category = ? AND created_at >= ? "
+            "ORDER BY created_at DESC LIMIT 50",
+            ("error", "provider", since_7d),
+        ),
+        "boundary_24h": (
+            "SELECT * FROM diagnostic_occurrences "
+            "WHERE source_boundary = ? AND created_at >= ? "
+            "ORDER BY created_at DESC LIMIT 50",
+            ("workflow.runtime", since_24h),
+        ),
+        "run_detail": (
+            "SELECT * FROM diagnostic_occurrences WHERE run_id = ? "
+            "ORDER BY created_at DESC LIMIT 100",
+            ("run_000001",),
+        ),
+        "step_attempt": (
+            "SELECT * FROM diagnostic_occurrences "
+            "WHERE step_id = ? AND attempt = ? ORDER BY created_at DESC LIMIT 100",
+            ("step_03", 1),
+        ),
+        "provider_24h": (
+            "SELECT * FROM diagnostic_occurrences "
+            "WHERE provider_id = ? AND created_at >= ? ORDER BY created_at DESC LIMIT 50",
+            ("openai", since_24h),
+        ),
+        "integration_7d": (
+            "SELECT * FROM diagnostic_occurrences "
+            "WHERE integration_id = ? AND created_at >= ? ORDER BY created_at DESC LIMIT 50",
+            ("lmstudio", since_7d),
+        ),
+        "fingerprint_group_30d": (
+            "SELECT fingerprint_version, fingerprint, COUNT(*) AS count, "
+            "MIN(created_at) AS first_seen, MAX(created_at) AS last_seen "
+            "FROM diagnostic_occurrences WHERE created_at >= ? "
+            "GROUP BY fingerprint_version, fingerprint "
+            "ORDER BY count DESC LIMIT 50",
+            (since_30d,),
+        ),
+        "fingerprint_occurrences_30d": (
+            "SELECT * FROM diagnostic_occurrences "
+            "WHERE fingerprint_version = ? AND fingerprint = ? AND created_at >= ? "
+            "ORDER BY created_at DESC LIMIT 50",
+            ("v1", f"v1:{1:032x}", since_30d),
+        ),
+        "trace_id": (
+            "SELECT * FROM diagnostic_occurrences WHERE trace_id = ? "
+            "ORDER BY created_at DESC LIMIT 100",
+            ("trace-00000001",),
+        ),
+        "detail_by_id": (
+            "SELECT * FROM diagnostic_occurrences WHERE occurrence_id = ?",
+            (rows[0][0],),
+        ),
+    }
 
-        page_count = connection.execute("PRAGMA page_count").fetchone()[0]
-        page_size = connection.execute("PRAGMA page_size").fetchone()[0]
-        db_size_bytes = page_count * page_size
-        total_rows = connection.execute(
-            "SELECT COUNT(*) FROM diagnostic_occurrences"
-        ).fetchone()[0]
-        report = {
-            "generated_at_utc": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
-            "environment": {
-                "python": platform.python_version(),
-                "platform": platform.platform(),
-                "sqlite": sqlite3.sqlite_version,
-            },
-            "dataset": {
-                "rows": total_rows,
-                "days": args.days,
-                "indexes": len(INDEX_SQL),
-                "insert_ms": round(insert_ms, 3),
-                "db_size_bytes": db_size_bytes,
-                "db_size_mib": round(db_size_bytes / (1024 * 1024), 3),
-            },
-            "queries": query_results,
-            "caveats": [
-                "Synthetic deterministic data in a temporary local SQLite database.",
-                "Single process, no concurrent writers, warm page cache after inserts.",
-                "Timings are indicative for design decisions, not production benchmarks.",
-                "Schema matches docs/design/diagnostics.md section 8.2; no summary table.",
-            ],
-        }
+
+def _measure_queries(
+    connection: sqlite3.Connection,
+    queries: dict[str, tuple[str, tuple[Any, ...]]],
+    runs: int,
+) -> dict[str, Any]:
+    query_results: dict[str, Any] = {}
+    for name, (sql, params) in queries.items():
+        measurement = timed_query(connection, sql, params, runs)
+        plan = " ".join(
+            str(row[3]) for row in connection.execute("EXPLAIN QUERY PLAN " + sql, params)
+        )
+        measurement["uses_index"] = "USING INDEX" in plan or "USING COVERING INDEX" in plan
+        query_results[name] = measurement
+    return query_results
+
+
+def _build_report(
+    args: argparse.Namespace,
+    connection: sqlite3.Connection,
+    insert_ms: float,
+    query_results: dict[str, Any],
+) -> dict[str, Any]:
+    page_count = connection.execute("PRAGMA page_count").fetchone()[0]
+    page_size = connection.execute("PRAGMA page_size").fetchone()[0]
+    db_size_bytes = page_count * page_size
+    total_rows = connection.execute(
+        "SELECT COUNT(*) FROM diagnostic_occurrences"
+    ).fetchone()[0]
+    return {
+        "generated_at_utc": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+        "environment": {
+            "python": platform.python_version(),
+            "platform": platform.platform(),
+            "sqlite": sqlite3.sqlite_version,
+        },
+        "dataset": {
+            "rows": total_rows,
+            "days": args.days,
+            "indexes": len(INDEX_SQL),
+            "insert_ms": round(insert_ms, 3),
+            "db_size_bytes": db_size_bytes,
+            "db_size_mib": round(db_size_bytes / (1024 * 1024), 3),
+        },
+        "queries": query_results,
+        "caveats": [
+            "Synthetic deterministic data in a temporary local SQLite database.",
+            "Single process, no concurrent writers, warm page cache after inserts.",
+            "Timings are indicative for design decisions, not production benchmarks.",
+            "Schema matches docs/design/diagnostics.md section 8.2; no summary table.",
+        ],
+    }
+
+
+def run_measurements(args: argparse.Namespace) -> tuple[dict[str, Any], Path | None]:
+    connection, db_path, temp_dir, rows, insert_ms = _open_measurement_db(args)
+    try:
+        query_results = _measure_queries(
+            connection, _diagnostic_queries(rows), args.runs
+        )
+        report = _build_report(args, connection, insert_ms, query_results)
         if temp_dir is not None and not args.keep:
             connection.close()
             temp_dir.cleanup()

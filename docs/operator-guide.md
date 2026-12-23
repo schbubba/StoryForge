@@ -316,7 +316,9 @@ owner-only `--passphrase-file`; never pass it on the command line or store it
   optional `STORYFORGE__BACKUP__DESTINATION` and
   `STORYFORGE__BACKUP__PASSPHRASEFILE`. The host checks once a minute and writes
   success/failure and backup metadata to `<data>/backup-status.json`; a
-  diagnostics bundle includes the sanitized status. Old archives beyond the
+  diagnostics bundle includes the sanitized status. **Settings > Full-instance
+  backups** shows the sanitized schedule, last result and encrypted archive
+  list with help text; it has no restore control. Old archives beyond the
   retention count are pruned after a successful backup. Failures never stop the
   host. These are RPO planning defaults, not a service-level guarantee.
 - **Restore a full-instance backup:** stop the host and runtime; keep the old
@@ -337,8 +339,8 @@ owner-only `--passphrase-file`; never pass it on the command line or store it
   owner-only `secrets/vault.key.previous` recovery file until confirmed; losing
   both keys or corrupting the vault fails closed. See
   [the vault recovery report](reports/vault-recovery.md).
-- **Partial host backup:** open **Settings > Backups**, select **Create
-  backup**. The archive is written under `<data>/backups/` and includes copied
+- **Partial host backup:** open **Settings > Partial host backups**, select
+  **Create backup**. The archive is written under `<data>/backups/` and includes copied
   `runs.db`, `app.db`, `operations.db`, `host-settings.json`, `projects/`,
   `<data>/workflows/` and `<data>/workflow-builder/` (excluding `tmp`), plus
   `manifest.json`. It scrubs `diagnostic_occurrences` from the copied `runs.db`
@@ -418,7 +420,7 @@ Upgrade and rollback are tested as a real two-version install, upgrade and
 rollback flow on Linux and Windows in CI, including failed upgrades and a
 runtime contract mismatch
 ([acceptance report](reports/upgrade-rollback-acceptance.md)). The flow uses a
-health-only runtime stub, not a real provider or physical clean machine. Before
+loopback runtime stub, not a real provider or physical clean machine. Before
 an upgrade, take an encrypted full-instance backup; see
 [Full-instance backup and restore](install-and-upgrade.md#full-instance-backup-and-restore).
 

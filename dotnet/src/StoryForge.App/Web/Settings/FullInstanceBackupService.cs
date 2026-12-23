@@ -117,7 +117,7 @@ internal sealed class FullInstanceBackupService
             stored?.LastFailureAt,
             stored?.LastBackupId,
             stored?.LastSizeBytes,
-            stored?.LastError,
+            stored?.LastError is null ? null : Sanitize(stored.LastError),
             nextScheduledAt);
     }
 

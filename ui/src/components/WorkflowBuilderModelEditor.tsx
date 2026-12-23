@@ -8,103 +8,10 @@ import {
 } from '../lib/workflowBuilder';
 import type { BuilderDraft } from '../api/workflowBuilderApi';
 import { BuilderDiagnostics } from './WorkflowBuilderControls';
+import { WorkflowModelEditorField } from './WorkflowModelEditorField';
+import { filterConstraints, rewriteModelPath } from './workflowModelEditorUtils';
 
-interface FieldConstraintDefinition {
-  key: string;
-  label: string;
-  numeric: boolean;
-}
-
-const constraintsByType: Record<string, FieldConstraintDefinition[]> = {
-  string: [
-    { key: 'min-length', label: 'Minimum length', numeric: true },
-    { key: 'max-length', label: 'Maximum length', numeric: true },
-    { key: 'pattern', label: 'Pattern', numeric: false },
-  ],
-  integer: [
-    { key: 'minimum', label: 'Minimum value', numeric: true },
-    { key: 'maximum', label: 'Maximum value', numeric: true },
-  ],
-  number: [
-    { key: 'minimum', label: 'Minimum value', numeric: true },
-    { key: 'maximum', label: 'Maximum value', numeric: true },
-  ],
-  array: [
-    { key: 'min-items', label: 'Minimum items', numeric: true },
-    { key: 'max-items', label: 'Maximum items', numeric: true },
-  ],
-};
-
-const fieldTypes = [
-  'string',
-  'integer',
-  'number',
-  'boolean',
-  'array',
-  'object',
-  'reference',
-] as const;
-
-const itemTypes = ['string', 'integer', 'number', 'boolean', 'reference'] as const;
-
-function allowedConstraintKeys(type: string): Set<string> {
-  return new Set((constraintsByType[type] ?? []).map((item) => item.key));
-}
-
-function filterConstraints(
-  type: string,
-  constraints: Record<string, string>,
-): Record<string, string> {
-  const allowed = allowedConstraintKeys(type);
-  return Object.fromEntries(
-    Object.entries(constraints).filter(([key]) => allowed.has(key)),
-  );
-}
-
-export function rewriteModelPath(
-  draft: BuilderDraft,
-  from: string,
-  to: string,
-): BuilderDraft {
-  if (!from || from === to) {
-    return draft;
-  }
-  return {
-    ...draft,
-    models: draft.models.map((model) => ({
-      ...model,
-      fields: model.fields.map((field) => ({
-        ...field,
-        model: field.model === from ? to : field.model,
-        items: field.items
-          ? {
-              ...field.items,
-              model: field.items.model === from ? to : field.items.model,
-            }
-          : field.items,
-      })),
-    })),
-    inputs: draft.inputs.map((input) => ({
-      ...input,
-      model: input.model === from ? to : input.model,
-    })),
-    outputs: draft.outputs.map((output) => ({
-      ...output,
-      model: output.model === from ? to : output.model,
-    })),
-    steps: draft.steps.map((step) => ({
-      ...step,
-      inputs: step.inputs.map((input) => ({
-        ...input,
-        model: input.model === from ? to : input.model,
-      })),
-      outputs: step.outputs.map((output) => ({
-        ...output,
-        model: output.model === from ? to : output.model,
-      })),
-    })),
-  };
-}
+export { rewriteModelPath };
 
 interface WorkflowBuilderModelEditorProps {
   draft: BuilderDraft;
@@ -189,10 +96,10 @@ export function WorkflowBuilderModelEditor({
     const next: Partial<WorkflowModelField> = {
       type: type as WorkflowModelField['type'],
       constraints: filterConstraints(type, field.constraints ?? {}),
-      model: type === 'reference' ? field.model ?? null : null,
+      model: type === 'reference' ? (field.model ?? null) : null,
       items:
         type === 'array'
-          ? field.items ?? { type: 'string', model: null }
+          ? (field.items ?? { type: 'string', model: null })
           : null,
     };
     updateField(fieldIndex, next);
@@ -217,7 +124,10 @@ export function WorkflowBuilderModelEditor({
     .filter(Boolean);
 
   return (
-    <article className="builder-card builder-model" aria-label={`Model ${model.id || modelIndex + 1}`}>
+    <article
+      className="builder-card builder-model"
+      aria-label={`Model ${model.id || modelIndex + 1}`}
+    >
       <div className="builder-card-head">
         <h4>{model.name || model.id || `Model ${modelIndex + 1}`}</h4>
         <button
@@ -324,257 +234,25 @@ export function WorkflowBuilderModelEditor({
               Object models need at least one field. Select Add field to start.
             </p>
           )}
-          {model.fields.map((field, fieldIndex) => {
-            const fieldPrefix = `${prefix}-field-${fieldIndex}`;
-            const constraintDefinitions =
-              constraintsByType[field.type] ?? [];
-            const allowed = allowedConstraintKeys(field.type);
-            const extraConstraints = Object.keys(field.constraints ?? {}).filter(
-              (key) => !allowed.has(key),
-            );
-            return (
-              <div className="builder-field-card" key={fieldIndex}>
-                <div className="builder-card-head">
-                  <strong>Field {fieldIndex + 1}</strong>
-                  <button
-                    type="button"
-                    className="danger"
-                    disabled={disabled}
-                    aria-label={`Remove field ${field.name || fieldIndex + 1}`}
-                    onClick={() =>
-                      updateModel({
-                        fields: model.fields.filter(
-                          (_, index) => index !== fieldIndex,
-                        ),
-                      })
-                    }
-                  >
-                    Remove
-                  </button>
-                </div>
-                <div className="builder-grid">
-                  <label className="field" htmlFor={`${fieldPrefix}-name`}>
-                    <span>Field name</span>
-                    <input
-                      id={`${fieldPrefix}-name`}
-                      disabled={disabled}
-                      value={field.name}
-                      onChange={(event) =>
-                        updateField(fieldIndex, { name: event.target.value })
-                      }
-                    />
-                  </label>
-                  <label className="field" htmlFor={`${fieldPrefix}-type`}>
-                    <span>Field type</span>
-                    <select
-                      id={`${fieldPrefix}-type`}
-                      disabled={disabled}
-                      value={field.type}
-                      onChange={(event) =>
-                        changeFieldType(fieldIndex, event.target.value)
-                      }
-                    >
-                      {fieldTypes.map((type) => (
-                        <option key={type} value={type}>
-                          {type}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label
-                    className="field checkbox-field"
-                    htmlFor={`${fieldPrefix}-required`}
-                  >
-                    <input
-                      id={`${fieldPrefix}-required`}
-                      type="checkbox"
-                      disabled={disabled}
-                      checked={field.required}
-                      onChange={(event) =>
-                        updateField(fieldIndex, {
-                          required: event.target.checked,
-                        })
-                      }
-                    />
-                    <span>Required</span>
-                  </label>
-                  <label
-                    className="field"
-                    htmlFor={`${fieldPrefix}-description`}
-                  >
-                    <span>Field description</span>
-                    <input
-                      id={`${fieldPrefix}-description`}
-                      disabled={disabled}
-                      value={field.description ?? ''}
-                      onChange={(event) =>
-                        updateField(fieldIndex, {
-                          description: event.target.value,
-                        })
-                      }
-                    />
-                  </label>
-                  {field.type === 'reference' && (
-                    <label className="field" htmlFor={`${fieldPrefix}-model`}>
-                      <span>Reference model</span>
-                      <select
-                        id={`${fieldPrefix}-model`}
-                        disabled={disabled}
-                        value={field.model ?? ''}
-                        onChange={(event) =>
-                          updateField(fieldIndex, {
-                            model: event.target.value || null,
-                          })
-                        }
-                      >
-                        <option value="">Select a model</option>
-                        {referenceModels.map((path) => (
-                          <option key={path} value={path}>
-                            {path}
-                          </option>
-                        ))}
-                        {field.model && !referenceModels.includes(field.model) && (
-                          <option value={field.model}>
-                            {field.model} (unavailable)
-                          </option>
-                        )}
-                      </select>
-                      <span className="muted small">
-                        A reference points to another model file in this
-                        package.
-                      </span>
-                    </label>
-                  )}
-                  {field.type === 'array' && (
-                    <>
-                      <label
-                        className="field"
-                        htmlFor={`${fieldPrefix}-items-type`}
-                      >
-                        <span>Array item type</span>
-                        <select
-                          id={`${fieldPrefix}-items-type`}
-                          disabled={disabled}
-                          value={field.items?.type ?? 'string'}
-                          onChange={(event) =>
-                            updateField(fieldIndex, {
-                              items: {
-                                type: event.target.value as NonNullable<
-                                  WorkflowModelField['items']
-                                >['type'],
-                                model:
-                                  event.target.value === 'reference'
-                                    ? field.items?.model ?? null
-                                    : null,
-                              },
-                            })
-                          }
-                        >
-                          {itemTypes.map((type) => (
-                            <option key={type} value={type}>
-                              {type}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      {field.items?.type === 'reference' && (
-                        <label
-                          className="field"
-                          htmlFor={`${fieldPrefix}-items-model`}
-                        >
-                          <span>Array item reference model</span>
-                          <select
-                            id={`${fieldPrefix}-items-model`}
-                            disabled={disabled}
-                            value={field.items.model ?? ''}
-                            onChange={(event) =>
-                              updateField(fieldIndex, {
-                                items: {
-                                  type: 'reference',
-                                  model: event.target.value || null,
-                                },
-                              })
-                            }
-                          >
-                            <option value="">Select a model</option>
-                            {referenceModels.map((path) => (
-                              <option key={path} value={path}>
-                                {path}
-                              </option>
-                            ))}
-                            {field.items.model &&
-                              !referenceModels.includes(field.items.model) && (
-                                <option value={field.items.model}>
-                                  {field.items.model} (unavailable)
-                                </option>
-                              )}
-                          </select>
-                        </label>
-                      )}
-                    </>
-                  )}
-                  {constraintDefinitions.map((definition) => (
-                    <label
-                      className="field"
-                      key={definition.key}
-                      htmlFor={`${fieldPrefix}-constraint-${definition.key}`}
-                    >
-                      <span>{definition.label}</span>
-                      <input
-                        id={`${fieldPrefix}-constraint-${definition.key}`}
-                        type={definition.numeric ? 'number' : 'text'}
-                        disabled={disabled}
-                        value={field.constraints?.[definition.key] ?? ''}
-                        onChange={(event) => {
-                          const next = {
-                            ...(field.constraints ?? {}),
-                          };
-                          if (event.target.value.trim() === '') {
-                            delete next[definition.key];
-                          } else {
-                            next[definition.key] = event.target.value;
-                          }
-                          updateField(fieldIndex, { constraints: next });
-                        }}
-                      />
-                    </label>
-                  ))}
-                </div>
-                {constraintDefinitions.length > 0 && (
-                  <p className="muted small">
-                    Constraints apply when the runtime validates values for this
-                    field.
-                  </p>
-                )}
-                {extraConstraints.length > 0 && (
-                  <div className="builder-extra-constraints">
-                    <p className="muted small">
-                      Constraints not valid for the {field.type} type:
-                    </p>
-                    <ul className="builder-diagnostics">
-                      {extraConstraints.map((key) => (
-                        <li key={key}>
-                          <code>{key}</code> = {field.constraints[key]}{' '}
-                          <button
-                            type="button"
-                            className="link-button"
-                            disabled={disabled}
-                            onClick={() => {
-                              const next = { ...field.constraints };
-                              delete next[key];
-                              updateField(fieldIndex, { constraints: next });
-                            }}
-                          >
-                            Remove
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-              </div>
-            );
-          })}
+          {model.fields.map((field, fieldIndex) => (
+            <WorkflowModelEditorField
+              key={fieldIndex}
+              field={field}
+              fieldIndex={fieldIndex}
+              fieldPrefix={`${prefix}-field-${fieldIndex}`}
+              disabled={disabled}
+              referenceModels={referenceModels}
+              onUpdateField={updateField}
+              onChangeFieldType={changeFieldType}
+              onRemove={() =>
+                updateModel({
+                  fields: model.fields.filter(
+                    (_, index) => index !== fieldIndex,
+                  ),
+                })
+              }
+            />
+          ))}
         </div>
       )}
     </article>

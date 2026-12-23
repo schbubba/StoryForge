@@ -195,23 +195,7 @@ class McpBridgeApp:
             await _send_json(send, 404, {"error": "Not found."})
             return
         if method != "POST":
-            await send(
-                {
-                    "type": "http.response.start",
-                    "status": 405,
-                    "headers": [
-                        (b"allow", b"POST"),
-                        (b"content-type", b"application/json"),
-                        (b"cache-control", b"no-store"),
-                    ],
-                }
-            )
-            await send(
-                {
-                    "type": "http.response.body",
-                    "body": b'{"error":"Method not allowed."}',
-                }
-            )
+            await self._send_method_not_allowed(send)
             return
 
         delegation = _first_header(scope, DELEGATION_HEADER)
@@ -219,19 +203,8 @@ class McpBridgeApp:
             await _send_json(send, 401, {"error": "Unauthorized."})
             return
 
-        content_length = _first_header(scope, b"content-length")
-        if content_length is not None:
-            try:
-                declared = int(content_length)
-            except ValueError:
-                await _send_json(send, 400, {"error": "Invalid Content-Length."})
-                return
-            if declared < 0:
-                await _send_json(send, 400, {"error": "Invalid Content-Length."})
-                return
-            if declared > self._max_body_bytes:
-                await _send_json(send, 413, {"error": "Request body is too large."})
-                return
+        if not await self._content_length_ok(scope, send):
+            return
 
         body = await _read_body(receive, self._max_body_bytes)
         if body is None:
@@ -284,6 +257,43 @@ class McpBridgeApp:
                 await _send_json(send, 500, {"error": "The MCP bridge failed."})
         finally:
             await host.aclose()
+
+    @staticmethod
+    async def _send_method_not_allowed(send: Send) -> None:
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 405,
+                "headers": [
+                    (b"allow", b"POST"),
+                    (b"content-type", b"application/json"),
+                    (b"cache-control", b"no-store"),
+                ],
+            }
+        )
+        await send(
+            {
+                "type": "http.response.body",
+                "body": b'{"error":"Method not allowed."}',
+            }
+        )
+
+    async def _content_length_ok(self, scope: Scope, send: Send) -> bool:
+        content_length = _first_header(scope, b"content-length")
+        if content_length is None:
+            return True
+        try:
+            declared = int(content_length)
+        except ValueError:
+            await _send_json(send, 400, {"error": "Invalid Content-Length."})
+            return False
+        if declared < 0:
+            await _send_json(send, 400, {"error": "Invalid Content-Length."})
+            return False
+        if declared > self._max_body_bytes:
+            await _send_json(send, 413, {"error": "Request body is too large."})
+            return False
+        return True
 
     @staticmethod
     async def _lifespan(receive: Receive, send: Send) -> None:

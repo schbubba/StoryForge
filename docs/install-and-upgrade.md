@@ -211,7 +211,8 @@ Python runtime with the host; never mix a newer host with an older runtime.
   `workflow-builder/`, `logs/`, `backups/`, `diagnostics/`, `certs/`, `secrets/`
   (runtime vault when present), `capabilities/`, `backup-status.json`, and, when
   present, `auth.log` and `setup-token`.
-- **Partial host backup** (`POST /api/settings/backups` or **Settings > Backups**)
+- **Partial host backup** (`POST /api/settings/backups` or **Settings >
+  Partial host backups**)
   includes `runs.db`, `app.db`, `operations.db`, `host-settings.json`, `projects/`,
   `<data>/workflows/` and `<data>/workflow-builder/` (excluding `tmp`
   directories), plus a manifest. It scrubs `diagnostic_occurrences` from the
@@ -296,11 +297,16 @@ variables:
 
 When enabled, a background loop checks once a minute and writes a backup when
 the interval has passed; failures do not stop the host. Older `.sfbackup` files
-beyond `RetentionCount` are pruned after success. `backup status` and the
-sanitized `backup` section in a diagnostics bundle report the last result
-without paths, passphrases or keys. `backup-status.json` stores the same state.
-The schedule is an RPO planning tool, not a service-level guarantee; stop or
-quiesce writers for a cross-database point-in-time snapshot.
+beyond `RetentionCount` are pruned after success. `backup status`, the
+sanitized `backup` section in a diagnostics bundle and **Settings >
+Full-instance backups** report the last result without paths, passphrases or
+keys. The Settings panel shows the schedule, interval, retention, last
+attempt/success/failure, next run, last error and encrypted archive list, and
+states that restore is CLI-only and that the Partial host backups panel above is
+partial.
+`backup-status.json` stores the same state. The schedule is an RPO planning
+tool, not a service-level guarantee; stop or quiesce writers for a
+cross-database point-in-time snapshot.
 
 **Vault portability and key rotation:** vault files in the encrypted archive
 restore on the same OS user/machine. To move an instance to another OS user or
@@ -737,12 +743,13 @@ credential. They exit non-zero when a step fails.
 
 `scripts/upgrade-rollback.sh` and `scripts/upgrade-rollback.ps1` run a two-version
 acceptance flow on Linux and Windows. They build packages A and B, install A,
-seed organization, role, project, run, workflow-builder draft and operations
-data through the host API, upgrade to B and verify the data, legacy-workflow
+seed organization, role, project, run, workflow-builder draft, operations data,
+connection metadata and a project connection grant through the host API,
+upgrade to B and verify the data, legacy-workflow
 preservation and startup, test that failed installs keep the prior version
 usable, roll back to A and verify the data again. They also check that a runtime
 with an incompatible workflow step contract is reported as a clear degraded
-readiness state. The flow uses a health-only runtime stub, not a model provider.
+readiness state. The flow uses a loopback runtime stub, not a model provider.
 The results and limits are in
 [the upgrade/rollback acceptance report](reports/upgrade-rollback-acceptance.md).
 
@@ -866,7 +873,7 @@ for the pending production certificate/key decision.
   uses a junction.
 - Upgrade and rollback are tested as a real two-version install, upgrade and
   rollback flow on Linux and Windows in CI, including a failed upgrade and a
-  runtime contract mismatch. The flow uses a health-only runtime stub, so it
+  runtime contract mismatch. The flow uses a loopback runtime stub, so it
   does not exercise a real inference runtime, model provider, physical clean
   machine or release-signing step.
 - Full-instance backup acceptance uses a real package on Linux and Windows in

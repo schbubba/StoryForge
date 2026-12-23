@@ -1931,6 +1931,20 @@
         }
       }
     },
+    "/api/settings/full-instance-backups": {
+      "get": {
+        "tags": ["settings"],
+        "operationId": "listFullInstanceBackups",
+        "summary": "Read full-instance backup status and archives",
+        "description": "Returns the sanitized full-instance backup schedule and status plus encrypted .sfbackup archives, newest first. No passphrase, key, secret or absolute path is returned. Restore is CLI-only.",
+        "responses": {
+          "200": {
+            "description": "Sanitized full-instance backup overview.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/FullInstanceBackupOverview"}}}
+          }
+        }
+      }
+    },
     "/api/settings/diagnostics": {
       "post": {
         "tags": [
@@ -20449,6 +20463,43 @@
           "backups": {
             "type": "array",
             "items": { "$ref": "#/components/schemas/HostBackup" }
+          }
+        }
+      },
+      "FullInstanceBackupEntry": {
+        "type": "object",
+        "required": ["backupId", "createdAt", "sizeBytes", "encrypted"],
+        "properties": {
+          "backupId": { "type": "string" },
+          "createdAt": { "type": "string", "format": "date-time" },
+          "sizeBytes": { "type": "integer", "format": "int64" },
+          "encrypted": { "type": "boolean" }
+        }
+      },
+      "FullInstanceBackupStatus": {
+        "type": "object",
+        "required": ["scheduleEnabled", "intervalHours", "retentionCount", "lastAttemptAt", "lastSuccessAt", "lastFailureAt", "lastBackupId", "lastSizeBytes", "lastError", "nextScheduledAt"],
+        "properties": {
+          "scheduleEnabled": { "type": "boolean" },
+          "intervalHours": { "type": "number" },
+          "retentionCount": { "type": "integer" },
+          "lastAttemptAt": { "type": "string", "format": "date-time", "nullable": true },
+          "lastSuccessAt": { "type": "string", "format": "date-time", "nullable": true },
+          "lastFailureAt": { "type": "string", "format": "date-time", "nullable": true },
+          "lastBackupId": { "type": "string", "nullable": true },
+          "lastSizeBytes": { "type": "integer", "format": "int64", "nullable": true },
+          "lastError": { "type": "string", "nullable": true },
+          "nextScheduledAt": { "type": "string", "format": "date-time", "nullable": true }
+        }
+      },
+      "FullInstanceBackupOverview": {
+        "type": "object",
+        "required": ["status", "backups"],
+        "properties": {
+          "status": { "$ref": "#/components/schemas/FullInstanceBackupStatus" },
+          "backups": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/FullInstanceBackupEntry" }
           }
         }
       },

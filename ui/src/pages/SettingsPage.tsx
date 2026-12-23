@@ -10,6 +10,7 @@ import {
   errorState,
   type ErrorState,
 } from '../components/Feedback';
+import { FullInstanceBackupsPanel } from '../components/FullInstanceBackupsPanel';
 import { HostBackupsPanel } from '../components/HostBackupsPanel';
 import { HostDiagnosticsPanel } from '../components/HostDiagnosticsPanel';
 import { HostSettingsPanel } from '../components/HostSettingsPanel';
@@ -82,7 +83,8 @@ function SettingsPageContent() {
     { id: 'connections-heading', label: 'Connections' },
     { id: 'preferences-heading', label: 'Preferences' },
     { id: 'host-tls-heading', label: 'TLS and certificates' },
-    { id: 'host-backups-heading', label: 'Backups' },
+    { id: 'host-backups-heading', label: 'Partial host backups' },
+    { id: 'full-instance-backups-heading', label: 'Full-instance backups' },
     { id: 'host-diagnostics-heading', label: 'Diagnostics' },
     { id: 'diagnostics-occurrences-heading', label: 'Errors and warnings' },
     ...(network && selfService
@@ -134,6 +136,7 @@ function SettingsPageContent() {
       <UserPreferencesPanel />
       <HostTlsPanel />
       <HostBackupsPanel />
+      <FullInstanceBackupsPanel />
       <HostDiagnosticsPanel />
       {installationAdmin && <DiagnosticOccurrencesPanel />}
 
@@ -185,7 +188,7 @@ function SettingsPageContent() {
         </h2>
         <p className="muted">
           Runs, steps and approvals are stored by the host in its data directory.
-          Host backups and diagnostics use the controls above. This page never
+          Partial host backups and diagnostics use the controls above. This page never
           shows secrets or absolute paths.
         </p>
       </section>

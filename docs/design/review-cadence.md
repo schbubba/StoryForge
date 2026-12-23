@@ -235,9 +235,13 @@ changes land through a normal pull request, so suppression is reviewed like
 code. A reviewer may remove an entry when the finding is resolved or no longer
 accepted.
 
-Resolved findings disappear from the report automatically. Recurring findings
-keep the same fingerprint, so the weekly reviewer can find the earlier issue by
-fingerprint.
+For a burn-down issue such as #990, any remaining finding from its frozen
+snapshot needs an owner-approved rationale and an expiry no more than 90 days
+away. Do not add a baseline entry only to make a snapshot look complete. New
+findings outside that snapshot stay active in the rolling #641 report and feed
+the normal weekly triage. Resolved findings disappear from the report
+automatically. Recurring findings keep the same fingerprint, so the weekly
+reviewer can find the earlier issue by fingerprint.
 
 ### 3.5 Deduplication and notifications
 
