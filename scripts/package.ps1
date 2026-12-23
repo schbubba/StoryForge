@@ -5,6 +5,7 @@
 #   ui/         built React UI
 #   workflows/  workflow packages
 #   python/     Python runtime supplied by the caller
+#   supply-chain/ generated SBOM and licence evidence, when dist/supply-chain exists
 #   VERSION
 #   install.sh, install.ps1
 #
@@ -124,9 +125,37 @@ Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'install.sh') -Destination $stag
 Set-Content -LiteralPath (Join-Path $stage 'VERSION') -Value $Version -NoNewline
 Add-Content -LiteralPath (Join-Path $stage 'VERSION') -Value "`n"
 
+$evidence = Join-Path $repoRoot 'dist/supply-chain'
+if (Test-Path -LiteralPath $evidence -PathType Container) {
+    $evidenceStage = Join-Path $stage 'supply-chain'
+    New-Item -ItemType Directory -Path $evidenceStage -Force | Out-Null
+    foreach ($name in @('sbom.cdx.json', 'licence-inventory.json', 'licence-inventory.md')) {
+        $source = Join-Path $evidence $name
+        if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
+            Stop-Package "supply-chain evidence is incomplete: missing $name"
+        }
+        Copy-Item -LiteralPath $source -Destination (Join-Path $evidenceStage $name) -Force
+    }
+}
+
 if (Test-Path -LiteralPath $archive) {
     Remove-Item -LiteralPath $archive -Force
 }
 Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $archive -CompressionLevel Optimal
+if (Test-Path -LiteralPath $evidence -PathType Container) {
+    $stageName = "storyforge-$Version-$Runtime"
+    $checksumFile = Join-Path $repoRoot "$Output/$stageName.zip.sha256"
+    $files = @(
+        @{ Path = $archive; Name = "$stageName.zip" }
+        @{ Path = (Join-Path $stage 'supply-chain/sbom.cdx.json'); Name = "$stageName/supply-chain/sbom.cdx.json" }
+        @{ Path = (Join-Path $stage 'supply-chain/licence-inventory.json'); Name = "$stageName/supply-chain/licence-inventory.json" }
+        @{ Path = (Join-Path $stage 'supply-chain/licence-inventory.md'); Name = "$stageName/supply-chain/licence-inventory.md" }
+    )
+    $lines = foreach ($item in $files) {
+        $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $item.Path).Hash.ToLowerInvariant()
+        "$hash  $($item.Name)"
+    }
+    Set-Content -LiteralPath $checksumFile -Value $lines
+}
 Write-Host "package: $archive"
 Write-Host "folder:  $stage"

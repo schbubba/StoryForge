@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "description": "Engineering allowlist for third-party licence expressions in the generated supply-chain inventory. This is not legal advice or a licence clearance opinion. Exceptions must be recorded with approval evidence in licence-exceptions.json.",
+  "allowed_expressions": [
+    "0BSD",
+    "Apache-2.0",
+    "BlueOak-1.0.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "CC0-1.0",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "MPL-2.0",
+    "PSF-2.0",
+    "Python-2.0",
+    "Unlicense",
+    "Zlib"
+  ],
+  "metadata_fallbacks": [
+    {
+      "ecosystem": "nuget",
+      "name": "System.Memory",
+      "version": "4.5.3",
+      "expression": "MIT",
+      "source": "https://github.com/dotnet/corefx/blob/master/LICENSE.TXT"
+    },
+    {
+      "ecosystem": "nuget",
+      "name": "xunit.abstractions",
+      "version": "2.0.3",
+      "expression": "MIT",
+      "source": "https://raw.githubusercontent.com/xunit/xunit/master/license.txt"
+    }
+  ]
+}

@@ -42,10 +42,52 @@ app/          self-contained host
 ui/           built UI
 workflows/    workflow packages
 python/       Python runtime from the operator
+supply-chain/ SBOM and licence inventory when dist/supply-chain exists before packaging
 VERSION
 install.sh
 install.ps1
 ```
+
+## Supply-chain evidence for a release
+
+The **SBOM and licence inventory** CI job publishes the CycloneDX SBOM and
+third-party licence inventory for the exact commit as the
+`supply-chain-evidence` artifact. The **Package build** CI job builds the sdist
+and wheel, writes `release-evidence.json` with their SHA-256 checksums and the
+checksums of the evidence files, and uploads all of them as the
+`release-evidence` artifact. Use the artifact from the workflow run for the
+commit that produced the release; do not combine evidence from different runs.
+
+For a local package build, generate the evidence before packaging so
+`scripts/package.sh` and `scripts/package.ps1` embed it under `supply-chain/`,
+then run the generator again with `--artifact` so the external
+`release-evidence.json` manifest binds the archive hash to the evidence:
+
+```bash
+dotnet restore dotnet/InferencePlatform.sln
+python scripts/generate_supply_chain_evidence.py --output-dir dist/supply-chain \
+  --source-revision "$(git rev-parse HEAD)"
+
+scripts/package.sh --runtime linux-x64 --python-runtime /opt/python-3.11
+python scripts/generate_supply_chain_evidence.py --output-dir dist/supply-chain \
+  --source-revision "$(git rev-parse HEAD)" \
+  --artifact dist/storyforge-<version>-linux-x64.tar.gz
+```
+
+Keep `sbom.cdx.json`, `licence-inventory.json`, `licence-inventory.md` and
+`release-evidence.json` with the built package. When `dist/supply-chain` exists,
+`package.sh` and `package.ps1` also write
+`storyforge-<version>-<runtime>.tar.gz.sha256` or `.zip.sha256` covering the
+archive and the embedded evidence files. The inventory covers locked
+.NET, Python, npm and Capacitor bridge dependencies; it is engineering evidence,
+not a legal clearance opinion. When the package includes a self-contained .NET
+runtime or an operator-provided Python runtime, record the publish lock or
+runtime manifest beside the release evidence; those contents are not in the
+committed dependency locks. When a Python lock changes, refresh
+`docs/supply-chain/pypi-licence-metadata.json` as described in
+[supply-chain evidence and licence policy](supply-chain/README.md). The allowlist,
+exception process, scope and known limits are in that document. The
+vulnerability audit is a separate gate and does not mean licence clearance.
 
 ## Install
 

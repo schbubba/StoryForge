@@ -92,6 +92,13 @@ def test_ci_builds_and_smoke_installs_the_package() -> None:
     assert "--require-hashes" in job
     assert "requirements-runtime.txt" in job
     assert "dist/*.whl" in job
+    assert "dotnet restore dotnet/InferencePlatform.sln" in job
+    assert "--source-revision \"$GITHUB_SHA\"" in job
+    assert "--artifact dist/*.whl" in job
+    assert "--artifact dist/*.tar.gz" in job
+    assert "name: release-evidence" in job
+    assert "dist/supply-chain" in job
+    assert "if-no-files-found: error" in job
     # The metadata check catches a wrong Requires-Dist, which --no-deps hides.
     assert "-m pip check" in job
     # Installing without the repository on ``sys.path`` is what proves the wheel
@@ -101,6 +108,25 @@ def test_ci_builds_and_smoke_installs_the_package() -> None:
     # load it through the runtime path instead of falling back to the checkout.
     # The script fails on a missing, stale or empty catalog.
     assert 'scripts/check_shipped_catalog.py' in job
+
+
+def test_ci_generates_the_sbom_and_licence_inventory() -> None:
+    job = _job("sbom")
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+
+    assert "name: SBOM and licence inventory" in job
+    assert "dotnet restore dotnet/InferencePlatform.sln" in job
+    assert (
+        'python scripts/generate_supply_chain_evidence.py --output-dir dist/supply-chain '
+        '--source-revision "$GITHUB_SHA"'
+    ) in job
+    assert "--require-hashes" in job
+    assert "requirements-runtime.txt" in job
+    assert "actions/upload-artifact@" in job
+    assert "name: supply-chain-evidence" in job
+    assert "path: dist/supply-chain" in job
+    assert "if-no-files-found: error" in job
+    assert "docs/supply-chain/README.md" in readme
 
 
 def test_ci_prepares_the_packaged_mcp_runtime() -> None:
