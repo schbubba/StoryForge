@@ -18,6 +18,7 @@ import {
 } from '../../components/Feedback';
 import { when } from '../../lib/format';
 import { permissionRequiredText } from '../../lib/permissions';
+import { OneTimeTokenPanel } from './OneTimeTokenPanel';
 import { RoleSelector } from './RoleSelector';
 
 type IssuedToken = {
@@ -56,6 +57,19 @@ export function AgentsCard({
   const [editInstructions, setEditInstructions] = useState('');
   const [editRoles, setEditRoles] = useState<string[]>([]);
   const alive = useRef(true);
+
+  useEffect(() => {
+    const focusAgents = () => {
+      if (window.location.hash !== '#agents') {
+        return;
+      }
+      document.getElementById('agents')?.scrollIntoView({ block: 'start' });
+      document.getElementById('agents-heading')?.focus({ preventScroll: true });
+    };
+    focusAgents();
+    window.addEventListener('hashchange', focusAgents);
+    return () => window.removeEventListener('hashchange', focusAgents);
+  }, []);
 
   useEffect(() => {
     alive.current = true;
@@ -331,6 +345,7 @@ export function AgentsCard({
 
   return (
     <section
+      id="agents"
       className="card"
       aria-labelledby="agents-heading"
       aria-busy={loading || undefined}
@@ -353,33 +368,18 @@ export function AgentsCard({
             are shown once, when created or rotated.
           </p>
           {issuedToken !== null && (
-            <div className="one-time-token" role="status">
-              <strong>Copy this token now. It is shown once.</strong>
-              <p className="muted small">
-                Dismissing this notice removes the full token from the page. It
-                cannot be shown again.
-              </p>
-              <code className="secret-value">{issuedToken.token}</code>
-              <dl className="facts">
-                <dt>Agent</dt>
-                <dd>{issuedToken.agentName}</dd>
-                <dt>Prefix</dt>
-                <dd>
-                  <code>{issuedToken.prefix}</code>
-                </dd>
-                <dt>Scopes</dt>
-                <dd>{issuedToken.scopes.join(', ')}</dd>
-                <dt>Expires</dt>
-                <dd>
-                  {issuedToken.expiresAt ? when(issuedToken.expiresAt) : 'Never'}
-                </dd>
-              </dl>
-              <div className="actions">
-                <BusyButton onClick={() => setIssuedToken(null)}>
-                  Dismiss token
-                </BusyButton>
-              </div>
-            </div>
+            <OneTimeTokenPanel
+              details={{
+                entityLabel: 'Agent',
+                entityValue: issuedToken.agentName,
+                token: issuedToken.token,
+                prefix: issuedToken.prefix,
+                scopes: issuedToken.scopes,
+                expiresAt: issuedToken.expiresAt,
+                hint: 'Dismissing this notice removes the full token from the page. It cannot be shown again.',
+              }}
+              onDismiss={() => setIssuedToken(null)}
+            />
           )}
           {actionError !== null && <ErrorNotice error={actionError} />}
           {notice !== null && (

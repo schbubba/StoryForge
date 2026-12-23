@@ -105,7 +105,9 @@ export function MembersCard({
             'Reading organization members',
             'organization.members.read',
             organization.permissions,
-          ) ?? 'You cannot read the members of this organization.'}
+          ) ?? 'You cannot read the members of this organization.'}{' '}
+          Ask an organization administrator for the organization.members.read
+          permission.
         </PermissionDenied>
       )}
 

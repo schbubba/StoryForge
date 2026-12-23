@@ -59,6 +59,8 @@ export function useWorkflowBuilderController(canWrite: boolean) {
     reloadDrafts: workspace.reloadDrafts,
     loadVersions: versions.loadVersions,
     setDraft: workspace.setDraft,
+    rememberEtag: workspace.rememberEtag,
+    markSaved: workspace.markSaved,
     setDrafts: workspace.setDrafts,
     setValidation: workspace.setValidation,
     setError: workspace.setError,

@@ -82,6 +82,11 @@ export function BuilderDraftTestSection({
               first.
             </span>
           )}
+          {projects.length > 0 && !projectId && (
+            <span className="muted small" role="status">
+              Select an active project to start a draft test run.
+            </span>
+          )}
         </label>
       </div>
       {draft.inputs.length === 0 ? (

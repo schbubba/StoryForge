@@ -73,6 +73,18 @@ dotnet run --project dotnet/src/StoryForge.App -- workflow run \
 `inputs.json` is an object with `brief` and `context` values. `--provider` and
 `--model` select the inference target. The run uses the Python workflow runtime.
 
+For a deterministic fake-runtime run path without a provider or model:
+
+```bash
+dotnet test dotnet/tests/StoryForge.Tests/StoryForge.Tests.csproj \
+  --filter "FullyQualifiedName~Run_writes_outline_draft_and_review"
+```
+
+This test executes the archived package with `FakeStepRuntime` and checks the
+outline draft and review. Validation without a provider is covered by
+`WorkflowCommandTests.Validate_accepts_the_archived_story_packages` using
+`--workflows archive/workflows`.
+
 The old C# short-drama commands and services are removed. The
 `short-drama-production` package adds approval, media, timeline and render
 stages to this text path.

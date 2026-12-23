@@ -261,13 +261,21 @@ function baseFetch(overrides?: {
             publishedVersions: [],
           },
         ];
-        return Promise.resolve(reply(draft, 201));
+        return Promise.resolve(
+          reply(draft, 201, { ETag: '"draft-etag-1"' }),
+        );
       }
       if (url === '/api/workflow-builder/drafts/draft-0123456789abcdef' && method === 'GET') {
-        return Promise.resolve(reply(draft));
+        return Promise.resolve(
+          reply(draft, 200, { ETag: '"draft-etag-1"' }),
+        );
       }
       if (url === '/api/workflow-builder/drafts/draft-0123456789abcdef' && method === 'PUT') {
-        return Promise.resolve(reply({ ...draft, ...(body as object) }));
+        return Promise.resolve(
+          reply({ ...draft, ...(body as object) }, 200, {
+            ETag: '"draft-etag-2"',
+          }),
+        );
       }
       if (url === '/api/workflow-builder/drafts/draft-0123456789abcdef/validate') {
         return Promise.resolve(reply(state.validation));
@@ -859,5 +867,484 @@ describe('WorkflowBuilderPage', () => {
     expect(
       screen.queryByRole('button', { name: 'Create draft' }),
     ).not.toBeInTheDocument();
+  });
+
+  it('asks before it discards unsaved edits when another draft opens', async () => {
+    const secondDraft = {
+      ...draft,
+      draftId: 'draft-second',
+      id: 'second-workflow',
+      name: 'Second workflow',
+    };
+    const draftSummary = {
+      draftId: draft.draftId,
+      id: draft.id,
+      name: draft.name,
+      version: draft.version,
+      description: draft.description,
+      createdAt: draft.createdAt,
+      updatedAt: draft.updatedAt,
+      publishedVersions: [],
+    };
+    const state = {
+      drafts: [
+        draftSummary,
+        {
+          ...draftSummary,
+          draftId: secondDraft.draftId,
+          id: secondDraft.id,
+          name: secondDraft.name,
+        },
+      ],
+    } as { drafts: unknown[]; validation?: unknown; published?: boolean };
+    const { calls } = baseFetch({ state });
+    const fetchStub = vi.mocked(globalThis.fetch);
+    const base = fetchStub.getMockImplementation()!;
+    fetchStub.mockImplementation((input, init) => {
+      const url = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (
+        url === `/api/workflow-builder/drafts/${secondDraft.draftId}` &&
+        method === 'GET'
+      ) {
+        calls.push({ url, method, body: null });
+        return Promise.resolve(reply(secondDraft));
+      }
+      if (url === `/api/workflow-builder/versions/${secondDraft.id}`) {
+        return Promise.resolve(reply([]));
+      }
+      return base(input, init);
+    });
+
+    renderPage(`/workflow-builder?draft=${draft.draftId}`);
+    const nameInput = await screen.findByLabelText('Workflow name');
+    await userEvent.clear(nameInput);
+    await userEvent.type(nameInput, 'Edited workflow');
+    expect(
+      await screen.findByText(/Unsaved changes\. Select Save draft to keep them/),
+    ).toBeInTheDocument();
+
+    const secondButton = screen.getByRole('button', {
+      name: /Second workflow/,
+    });
+    await userEvent.click(secondButton);
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Discard unsaved changes?',
+    });
+    expect(
+      within(dialog).getByText(/continue with opening another draft/),
+    ).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(
+      screen.queryByRole('dialog', { name: 'Discard unsaved changes?' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Workflow name')).toHaveValue(
+      'Edited workflow',
+    );
+    expect(
+      calls.some(
+        (call) =>
+          call.url === `/api/workflow-builder/drafts/${secondDraft.draftId}`,
+      ),
+    ).toBe(false);
+
+    await userEvent.click(secondButton);
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Discard and continue' }),
+    );
+    expect(
+      await screen.findByRole('heading', { name: 'Second workflow' }),
+    ).toBeInTheDocument();
+  });
+
+  it('keeps an unsaved edit after a failed save and lets the user retry', async () => {
+    const state = {
+      drafts: [
+        {
+          draftId: draft.draftId,
+          id: draft.id,
+          name: draft.name,
+          version: draft.version,
+          description: draft.description,
+          createdAt: draft.createdAt,
+          updatedAt: draft.updatedAt,
+          publishedVersions: [],
+        },
+      ],
+    } as { drafts: unknown[]; validation?: unknown; published?: boolean };
+    baseFetch({ state });
+    const fetchStub = vi.mocked(globalThis.fetch);
+    const base = fetchStub.getMockImplementation()!;
+    let saveAttempts = 0;
+    fetchStub.mockImplementation((input, init) => {
+      const url = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (
+        url === `/api/workflow-builder/drafts/${draft.draftId}` &&
+        method === 'PUT'
+      ) {
+        saveAttempts += 1;
+        if (saveAttempts === 1) {
+          return Promise.resolve(
+            reply(
+              { error: 'The draft could not be saved. Check the host and try again.' },
+              500,
+              { 'X-Request-Id': 'req_save_fail' },
+            ),
+          );
+        }
+      }
+      return base(input, init);
+    });
+
+    renderPage(`/workflow-builder?draft=${draft.draftId}`);
+    const nameInput = await screen.findByLabelText('Workflow name');
+    await userEvent.clear(nameInput);
+    await userEvent.type(nameInput, 'Edited workflow');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    expect(
+      await screen.findByText(
+        'The draft could not be saved. Check the host and try again.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/req_save_fail/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Workflow name')).toHaveValue(
+      'Edited workflow',
+    );
+    expect(
+      screen.getByText(/Unsaved changes\. Select Save draft to keep them/),
+    ).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    expect(await screen.findByText('Draft saved.')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        screen.queryByText(/Unsaved changes\. Select Save draft to keep them/),
+      ).not.toBeInTheDocument(),
+    );
+    expect(saveAttempts).toBe(2);
+  });
+
+  it('keeps edits and reloads the latest draft after a stale save conflict', async () => {
+    const state = {
+      drafts: [
+        {
+          draftId: draft.draftId,
+          id: draft.id,
+          name: draft.name,
+          version: draft.version,
+          description: draft.description,
+          createdAt: draft.createdAt,
+          updatedAt: draft.updatedAt,
+          publishedVersions: [],
+        },
+      ],
+    } as { drafts: unknown[]; validation?: unknown; published?: boolean };
+    baseFetch({ state });
+    const fetchStub = vi.mocked(globalThis.fetch);
+    const base = fetchStub.getMockImplementation()!;
+    let currentDraft = { ...draft };
+    let currentEtag = '"draft-etag-1"';
+    const putIfMatch: (string | null)[] = [];
+    fetchStub.mockImplementation((input, init) => {
+      const url = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (
+        url === `/api/workflow-builder/drafts/${draft.draftId}` &&
+        method === 'GET'
+      ) {
+        return Promise.resolve(reply(currentDraft, 200, { ETag: currentEtag }));
+      }
+      if (
+        url === `/api/workflow-builder/drafts/${draft.draftId}` &&
+        method === 'PUT'
+      ) {
+        const headers = new Headers(init?.headers as HeadersInit);
+        const ifMatch = headers.get('If-Match');
+        putIfMatch.push(ifMatch);
+        if (ifMatch !== currentEtag) {
+          return Promise.resolve(
+            reply(
+              {
+                error:
+                  'The workflow draft changed since you read it. Reload the latest draft and apply your edits again.',
+              },
+              412,
+              { 'X-Request-Id': 'req_conflict' },
+            ),
+          );
+        }
+        const body =
+          typeof init?.body === 'string'
+            ? (JSON.parse(init.body) as object)
+            : {};
+        currentDraft = { ...currentDraft, ...body };
+        return Promise.resolve(reply(currentDraft, 200, { ETag: currentEtag }));
+      }
+      return base(input, init);
+    });
+
+    renderPage(`/workflow-builder?draft=${draft.draftId}`);
+    const nameInput = await screen.findByLabelText('Workflow name');
+    await userEvent.clear(nameInput);
+    await userEvent.type(nameInput, 'Local edit');
+
+    currentDraft = { ...currentDraft, name: 'Other session edit' };
+    currentEtag = '"draft-etag-2"';
+    await userEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    expect(
+      await screen.findByText(/The workflow draft changed since you read it\./),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/req_conflict/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Workflow name')).toHaveValue('Local edit');
+    expect(putIfMatch).toContain('"draft-etag-1"');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(
+      await screen.findByText('Loaded the latest saved draft.'),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Workflow name')).toHaveValue(
+      'Other session edit',
+    );
+    expect(
+      screen.queryByText(/Unsaved changes\. Select Save draft to keep them/),
+    ).not.toBeInTheDocument();
+  });
+
+  it('keeps the selected archive after a failed import and retries it', async () => {
+    const state = { drafts: [] } as {
+      drafts: unknown[];
+      validation?: unknown;
+      published?: boolean;
+    };
+    baseFetch({ state });
+    const fetchStub = vi.mocked(globalThis.fetch);
+    const base = fetchStub.getMockImplementation()!;
+    let importAttempts = 0;
+    fetchStub.mockImplementation((input, init) => {
+      const url = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (url === '/api/workflow-builder/import' && method === 'POST') {
+        importAttempts += 1;
+        if (importAttempts === 1) {
+          return Promise.resolve(
+            reply(
+              {
+                error:
+                  'The package archive could not be read: missing workflow.yaml.',
+              },
+              400,
+            ),
+          );
+        }
+        return Promise.resolve(
+          reply(
+            {
+              ...draft,
+              draftId: 'draft-imported-after-retry',
+              name: 'Imported after retry',
+            },
+            201,
+          ),
+        );
+      }
+      if (
+        url === '/api/workflow-builder/drafts/draft-imported-after-retry' &&
+        method === 'PUT'
+      ) {
+        return Promise.resolve(
+          reply({ ...draft, ...(init?.body ? JSON.parse(String(init.body)) as object : {}), draftId: 'draft-imported-after-retry', name: 'Imported after retry' }),
+        );
+      }
+      return base(input, init);
+    });
+
+    renderPage();
+    await screen.findByRole('button', { name: 'Import as draft' });
+    const bytes = new TextEncoder().encode('PK');
+    const file = new File([bytes], 'broken.zip', { type: 'application/zip' });
+    Object.defineProperty(file, 'arrayBuffer', {
+      value: async () =>
+        bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength),
+    });
+    const input = screen.getByLabelText(/Workflow package zip archive/i);
+    await userEvent.upload(input, file);
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Import as draft' }),
+    );
+
+    expect(
+      await screen.findByText(
+        'The package archive could not be read: missing workflow.yaml.',
+      ),
+    ).toBeInTheDocument();
+    expect((input as HTMLInputElement).files?.length).toBe(1);
+    expect(
+      screen.getByRole('button', { name: 'Import as draft' }),
+    ).toBeEnabled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Imported after retry' }),
+    ).toBeInTheDocument();
+    expect(importAttempts).toBe(2);
+  });
+
+  it('shows draft-test start failures with the refreshed validation diagnostics', async () => {
+    const state = {
+      drafts: [
+        {
+          draftId: draft.draftId,
+          id: draft.id,
+          name: draft.name,
+          version: draft.version,
+          description: draft.description,
+          createdAt: draft.createdAt,
+          updatedAt: draft.updatedAt,
+          publishedVersions: [],
+        },
+      ],
+      validation: {
+        valid: false,
+        diagnostics: [
+          {
+            code: 'step.config-missing',
+            severity: 'error',
+            message: "Step 'generate' needs configuration 'instruction'.",
+            stepId: 'generate',
+            modelId: null,
+            file: 'workflow.yaml',
+          },
+        ],
+      },
+    } as { drafts: unknown[]; validation?: unknown; published?: boolean };
+    baseFetch({ state });
+    const fetchStub = vi.mocked(globalThis.fetch);
+    const base = fetchStub.getMockImplementation()!;
+    fetchStub.mockImplementation((input, init) => {
+      const url = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (
+        url === `/api/workflow-builder/drafts/${draft.draftId}/test` &&
+        method === 'POST'
+      ) {
+        return Promise.resolve(
+          reply(
+            {
+              error: 'Draft test run could not start because validation failed.',
+              diagnostics: [
+                {
+                  code: 'step.config-missing',
+                  severity: 'error',
+                  message: "Step 'generate' needs configuration 'instruction'.",
+                  stepId: 'generate',
+                  modelId: null,
+                  file: 'workflow.yaml',
+                },
+              ],
+            },
+            400,
+          ),
+        );
+      }
+      return base(input, init);
+    });
+
+    renderPage(`/workflow-builder?draft=${draft.draftId}`);
+    await screen.findByLabelText(/^brief required/);
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Start draft test run' }),
+    );
+
+    expect(
+      await screen.findByText(
+        'Draft test run could not start because validation failed.',
+      ),
+    ).toBeInTheDocument();
+    expect(await screen.findAllByText('Validation failed')).toHaveLength(1);
+    expect(
+      screen.getAllByText(
+        /Step 'generate' needs configuration 'instruction'\./,
+      ).length,
+    ).toBeGreaterThanOrEqual(2);
+  });
+
+  it('confirms draft deletion, keeps the draft on failure and clears it on success', async () => {
+    const state = {
+      drafts: [
+        {
+          draftId: draft.draftId,
+          id: draft.id,
+          name: draft.name,
+          version: draft.version,
+          description: draft.description,
+          createdAt: draft.createdAt,
+          updatedAt: draft.updatedAt,
+          publishedVersions: [],
+        },
+      ],
+    } as { drafts: unknown[]; validation?: unknown; published?: boolean };
+    baseFetch({ state });
+    const fetchStub = vi.mocked(globalThis.fetch);
+    const base = fetchStub.getMockImplementation()!;
+    let deleteAttempts = 0;
+    fetchStub.mockImplementation((input, init) => {
+      const url = String(input);
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (
+        url === `/api/workflow-builder/drafts/${draft.draftId}` &&
+        method === 'DELETE'
+      ) {
+        deleteAttempts += 1;
+        if (deleteAttempts === 1) {
+          return Promise.resolve(
+            reply({ error: 'The draft could not be deleted. Try again.' }, 409),
+          );
+        }
+        state.drafts = [];
+        return Promise.resolve(reply(null, 204));
+      }
+      return base(input, init);
+    });
+
+    renderPage(`/workflow-builder?draft=${draft.draftId}`);
+    await screen.findByRole('heading', { name: 'Text workflow' });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Delete draft' }));
+    let dialog = await screen.findByRole('dialog', { name: 'Delete draft?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(
+      screen.queryByRole('dialog', { name: 'Delete draft?' }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Text workflow' })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Delete draft' }));
+    dialog = await screen.findByRole('dialog', { name: 'Delete draft?' });
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Delete draft' }),
+    );
+    expect(
+      await screen.findByText('The draft could not be deleted. Try again.'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Text workflow' })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Delete draft' }));
+    dialog = await screen.findByRole('dialog', { name: 'Delete draft?' });
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Delete draft' }),
+    );
+    expect(
+      await screen.findByText(
+        'Draft deleted. Published workflow versions are unchanged.',
+      ),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        'Create a draft, import a package archive, or select a saved draft to start authoring.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Text workflow' })).not.toBeInTheDocument();
+    expect(deleteAttempts).toBe(2);
   });
 });

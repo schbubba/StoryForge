@@ -12,6 +12,7 @@ import { BuilderCapabilitiesCard } from './BuilderCapabilitiesCard';
 import { BuilderDraftTestSection } from './BuilderDraftTestSection';
 import { BuilderInputsSection } from './BuilderInputsSection';
 import { BuilderOverview } from './BuilderOverview';
+import { BuilderProfileCard } from './BuilderProfileCard';
 import { BuilderPublishedVersions } from './BuilderPublishedVersions';
 import { BuilderPublishLifecycle } from './BuilderPublishLifecycle';
 import { BuilderSidebar } from './BuilderSidebar';
@@ -121,6 +122,9 @@ describe('workflow builder sections', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Create draft' }));
     expect(createDraft).toHaveBeenCalled();
     expect(screen.getByText('No saved drafts yet.')).toBeInTheDocument();
+    expect(
+      screen.getByText(/Supported files inside the archive are YAML, Markdown, JSON and/),
+    ).toBeInTheDocument();
   });
 
   it('renders overview actions and validation diagnostics', async () => {
@@ -146,6 +150,7 @@ describe('workflow builder sections', () => {
         busy={false}
         disabled={false}
         canWrite
+        hasUnsavedChanges
         saveDraft={vi.fn(() => Promise.resolve())}
         validateDraft={validateDraft}
         publishDraft={publishDraft}
@@ -155,6 +160,9 @@ describe('workflow builder sections', () => {
     );
 
     expect(screen.getByRole('heading', { name: 'Text workflow' })).toBeInTheDocument();
+    expect(
+      screen.getByText(/Unsaved changes\. Select Save draft to keep them/),
+    ).toBeInTheDocument();
     expect(
       screen.getAllByText(/Step 'generate' needs configuration 'instruction'\./)
         .length,
@@ -363,28 +371,132 @@ describe('workflow builder sections', () => {
     expect(startDraftTest).toHaveBeenCalled();
   });
 
-  it('wires publish lifecycle actions', async () => {
-    const saveDraft = vi.fn(() => Promise.resolve());
-    const validateDraft = vi.fn(() => Promise.resolve());
-    const publishDraft = vi.fn(() => Promise.resolve());
-    render(
-      <BuilderPublishLifecycle
-        pending={null}
+  it('asks for a project before a draft test run can start', () => {
+    renderWithRouter(
+      <BuilderDraftTestSection
+        draft={baseDraft()}
+        canRun
         busy={false}
-        disabled={false}
-        saveDraft={saveDraft}
-        validateDraft={validateDraft}
-        publishDraft={publishDraft}
+        pending={null}
+        projectId=""
+        setProjectId={vi.fn()}
+        projects={[
+          {
+            projectId: 'project_1',
+            name: 'First project',
+            description: null,
+            status: 'active',
+            runCount: 0,
+            createdAt: '2026-12-19T00:00:00Z',
+            updatedAt: '2026-12-19T00:00:00Z',
+          },
+        ]}
+        testInputs={{}}
+        setTestInputs={vi.fn()}
+        testErrors={{}}
+        setTestErrors={vi.fn()}
+        testRun={null}
+        startDraftTest={vi.fn(() => Promise.resolve())}
       />,
     );
 
-    await userEvent.click(screen.getByRole('button', { name: 'Save draft' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Validate draft' }));
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Publish new version' }),
+    expect(
+      screen.getByText('Select an active project to start a draft test run.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Start draft test run' }),
+    ).toBeDisabled();
+  });
+
+  it('warns when schema v1 still contains workflow inputs or outputs', () => {
+    render(
+      <BuilderProfileCard
+        draft={baseDraft({
+          schema: 'storyforge.workflow/v1',
+          inputs: [
+            {
+              name: 'brief',
+              model: 'models/request.yaml',
+              required: true,
+              description: '',
+            },
+          ],
+        })}
+        disabled={false}
+        applyDraft={vi.fn()}
+      />,
     );
-    expect(saveDraft).toHaveBeenCalled();
-    expect(validateDraft).toHaveBeenCalled();
-    expect(publishDraft).toHaveBeenCalled();
+
+    expect(
+      screen.getByText(
+        /Schema v1 does not allow workflow inputs or final outputs\./,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('allows models in schema v1 without a warning', () => {
+    render(
+      <BuilderProfileCard
+        draft={baseDraft({
+          schema: 'storyforge.workflow/v1',
+          models: [
+            {
+              id: 'request',
+              name: 'Request',
+              version: '1.0.0',
+              kind: 'object',
+              description: '',
+              path: 'models/request.yaml',
+              fields: [],
+            },
+          ],
+        })}
+        disabled={false}
+        applyDraft={vi.fn()}
+      />,
+    );
+
+    expect(
+      screen.queryByText(/Schema v1 does not allow/),
+    ).not.toBeInTheDocument();
+  });
+
+  it('warns when published versions belong to a previous workflow id', () => {
+    renderWithRouter(
+      <BuilderPublishedVersions
+        draft={baseDraft({ id: 'renamed-workflow' })}
+        versions={[summary]}
+        versionsId="text-workflow"
+        versionsLoading={false}
+        versionError={null}
+        versionDetail={null}
+        versionBusy={null}
+        loadVersions={vi.fn(() => Promise.resolve())}
+        viewVersion={vi.fn(() => Promise.resolve())}
+        exportVersion={vi.fn(() => Promise.resolve())}
+      />,
+    );
+
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Published versions below are for text-workflow. Select Refresh versions to load versions for renamed-workflow.',
+    );
+  });
+
+  it('describes the publish lifecycle without duplicating action buttons', () => {
+    render(<BuilderPublishLifecycle canWrite />);
+
+    expect(screen.getByText(/Save edits as a draft\./)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Use the Save draft, Validate and Publish version actions/),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('explains why a read-only session cannot save or publish', () => {
+    render(<BuilderPublishLifecycle canWrite={false} />);
+
+    expect(
+      screen.getByText(/This session is read-only, so it can validate and export/),
+    ).toBeInTheDocument();
   });
 });

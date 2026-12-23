@@ -234,10 +234,12 @@ model, permission names and built-in role matrix are in
 
 The UI uses the permissions returned by `GET /api/auth/me` to show or hide
 actions. The **Organizations** page manages organization creation, active
-organization switching, profiles, lifecycle, members and roles, invitations
-and ownership transfer. Human users can switch the active organization from
-the header selector; the active organization filters projects and work routes.
-Service-identity management is available through the API.
+organization switching, profiles, lifecycle, members and roles, invitations,
+ownership transfer, service identities and agents. Human users can switch the
+active organization from the header selector; the active organization filters
+projects and work routes. Service identities support create, profile and role
+updates, project roles, token rotation and revocation; agent-linked identities
+are managed in the Agents section.
 
 ## Change the owner password
 
@@ -335,10 +337,9 @@ is not a public service:
   shows recovery guidance; certificate rotation needs a new pairing.
 - The installation owner is the only account with installation and audit
   authority. Additional human users and service identities act through
-  organization and project roles. Organizations, membership, roles, invitations
-  and lifecycle are managed in the **Organizations** page; service-identity
-  management uses the API. There is no real-time shared editing or cloud
-  sharing.
+  organization and project roles. Organizations, membership, roles, invitations,
+  lifecycle, service identities and agents are managed in the **Organizations**
+  page. There is no real-time shared editing or cloud sharing.
 - The login limiter is in memory. A host restart clears every lockout; the
   authentication log keeps the earlier failures.
 - Network mode accepts `0.0.0.0` and `::` as a bind address. That listens on

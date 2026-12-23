@@ -113,15 +113,18 @@ function invitation(
   };
 }
 
-function renderPage() {
+function renderPage(sessionIdentity = identity) {
   return render(
-    <SessionPermissionsProvider identity={identity}>
+    <SessionPermissionsProvider identity={sessionIdentity}>
       <OrganizationsPage />
     </SessionPermissionsProvider>,
   );
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  window.localStorage.clear();
+});
 
 describe('OrganizationsPage', () => {
   it('accepts an invitation and switches the active organization', async () => {
@@ -198,6 +201,9 @@ describe('OrganizationsPage', () => {
         );
       }
       if (/\/api\/organizations\/[^/]+\/invitations$/.test(url)) {
+        return Promise.resolve(reply([]));
+      }
+      if (/\/api\/organizations\/[^/]+\/service-identities$/.test(url)) {
         return Promise.resolve(reply([]));
       }
       return Promise.resolve(reply({ error: 'not found' }, 404));
@@ -399,6 +405,9 @@ describe('OrganizationsPage', () => {
         member.roles = body.roles;
         return Promise.resolve(reply(member));
       }
+      if (/\/api\/organizations\/[^/]+\/service-identities$/.test(url)) {
+        return Promise.resolve(reply([]));
+      }
       return Promise.resolve(reply({ error: 'not found' }, 404));
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -420,6 +429,9 @@ describe('OrganizationsPage', () => {
       await screen.findByText(
         'Organization created. It is now the active organization.',
       ),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Organization setup' }),
     ).toBeInTheDocument();
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
@@ -534,6 +546,9 @@ describe('OrganizationsPage', () => {
         }));
         return Promise.resolve(reply(organizations[0]));
       }
+      if (/\/api\/organizations\/[^/]+\/service-identities$/.test(url)) {
+        return Promise.resolve(reply([]));
+      }
       return Promise.resolve(reply({ error: 'not found' }, 404));
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -543,11 +558,35 @@ describe('OrganizationsPage', () => {
     await user.click(
       await screen.findByRole('button', { name: 'Disable organization' }),
     );
+    const disableDialog = await screen.findByRole('dialog');
+    expect(disableDialog).toHaveTextContent(
+      'Members will lose access to this organization',
+    );
+    expect(disableDialog).toHaveTextContent('membership stay stored');
+    expect(
+      fetchMock.mock.calls.some(([input]) =>
+        String(input).endsWith('/disable'),
+      ),
+    ).toBe(false);
+    await user.click(
+      within(disableDialog).getByRole('button', {
+        name: 'Disable organization',
+      }),
+    );
     expect(
       await screen.findByText('Organization disabled.'),
     ).toBeInTheDocument();
     await user.click(
       await screen.findByRole('button', { name: 'Enable organization' }),
+    );
+    const enableDialog = await screen.findByRole('dialog');
+    expect(enableDialog).toHaveTextContent(
+      'Members regain access with their existing roles.',
+    );
+    await user.click(
+      within(enableDialog).getByRole('button', {
+        name: 'Enable organization',
+      }),
     );
     expect(
       await screen.findByText('Organization enabled.'),
@@ -618,6 +657,9 @@ describe('OrganizationsPage', () => {
         }
         return Promise.resolve(reply([]));
       }
+      if (/\/api\/organizations\/[^/]+\/service-identities$/.test(url)) {
+        return Promise.resolve(reply([]));
+      }
       return Promise.resolve(reply({ error: 'not found' }, 404));
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -632,6 +674,13 @@ describe('OrganizationsPage', () => {
     );
     await user.click(
       await screen.findByRole('button', { name: 'Remove organization' }),
+    );
+    const removeDialog = await screen.findByRole('dialog');
+    expect(removeDialog).toHaveTextContent(
+      'ends member access and makes its projects, workflows, runs, invitations and tokens unavailable',
+    );
+    await user.click(
+      within(removeDialog).getByRole('button', { name: 'Remove organization' }),
     );
     expect(
       await screen.findByText('Organization removed.'),
@@ -726,6 +775,9 @@ describe('OrganizationsPage', () => {
         );
       }
       if (/^\/api\/organizations\/[^/]+\/invitations$/.test(url)) {
+        return Promise.resolve(reply([]));
+      }
+      if (/\/api\/organizations\/[^/]+\/service-identities$/.test(url)) {
         return Promise.resolve(reply([]));
       }
       return Promise.resolve(reply({ error: 'not found' }, 404));
@@ -858,6 +910,9 @@ describe('OrganizationsPage', () => {
           ),
         );
       }
+      if (/\/api\/organizations\/[^/]+\/service-identities$/.test(url)) {
+        return Promise.resolve(reply([]));
+      }
       return Promise.resolve(reply({ error: 'not found' }, 404));
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -879,6 +934,15 @@ describe('OrganizationsPage', () => {
     await user.click(
       screen.getByRole('button', { name: 'Transfer ownership' }),
     );
+    const transferDialog = await screen.findByRole('dialog');
+    expect(transferDialog).toHaveTextContent(
+      'becomes the organization owner and gets full owner controls',
+    );
+    await user.click(
+      within(transferDialog).getByRole('button', {
+        name: 'Transfer ownership',
+      }),
+    );
     expect(
       await screen.findByText('Organization ownership transferred.'),
     ).toBeInTheDocument();
@@ -890,4 +954,448 @@ describe('OrganizationsPage', () => {
       }),
     );
   }, 15000);
+
+  it('cancels a lifecycle confirmation without calling the API and hides leave from the owner', async () => {
+    const user = userEvent.setup();
+    const organizations = [
+      organization('org_local', 'Local organization', { isActive: true }),
+    ];
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url === '/api/organizations' && method === 'GET') {
+        return Promise.resolve(reply(organizations));
+      }
+      if (url === '/api/invitations' && method === 'GET') {
+        return Promise.resolve(reply([]));
+      }
+      if (/\/api\/organizations\/[^/]+\/members$/.test(url)) {
+        return Promise.resolve(reply({ organizationId: 'org_local', members: [] }));
+      }
+      if (/\/api\/organizations\/[^/]+\/invitations$/.test(url)) {
+        return Promise.resolve(reply([]));
+      }
+      if (/\/api\/organizations\/[^/]+\/service-identities$/.test(url)) {
+        return Promise.resolve(reply([]));
+      }
+      return Promise.resolve(reply({ error: 'not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderPage();
+
+    expect(
+      await screen.findByText('Local organization — active (active)'),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Leave organization' }),
+    ).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Disable organization' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('tokens and API requests will be blocked');
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(([input]) => String(input).endsWith('/disable')),
+    ).toBe(false);
+    expect(
+      screen.getByText('Local organization — active (active)'),
+    ).toBeInTheDocument();
+  });
+
+  it('lets a non-owner member confirm and leave an organization', async () => {
+    const user = userEvent.setup();
+    let organizations = [
+      organization('org_local', 'Local organization', {
+        isActive: true,
+        ownerUserId: 'u_owner',
+        roles: ['viewer'],
+        permissions: ['organization.read', 'organization.members.read'],
+      }),
+    ];
+    const members: TestMember[] = [
+      {
+        organizationId: 'org_local',
+        userId: 'u_owner',
+        displayName: 'Owner',
+        loginName: 'owner',
+        status: 'active',
+        isOwner: true,
+        roles: ['owner'],
+      },
+      {
+        organizationId: 'org_local',
+        userId: 'u_member',
+        displayName: 'Member',
+        loginName: 'member',
+        status: 'active',
+        isOwner: false,
+        roles: ['viewer'],
+      },
+    ];
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url === '/api/organizations' && method === 'GET') {
+        return Promise.resolve(reply(organizations));
+      }
+      if (url === '/api/invitations' && method === 'GET') {
+        return Promise.resolve(reply([]));
+      }
+      if (/\/api\/organizations\/[^/]+\/members$/.test(url)) {
+        return Promise.resolve(
+          reply(
+            organizations.length === 0
+              ? { error: 'Organization not found.' }
+              : { organizationId: 'org_local', members },
+            organizations.length === 0 ? 404 : 200,
+          ),
+        );
+      }
+      if (/\/api\/organizations\/[^/]+\/invitations$/.test(url)) {
+        return Promise.resolve(reply([]));
+      }
+      if (
+        url === '/api/organizations/org_local/leave' &&
+        method === 'POST'
+      ) {
+        organizations = [];
+        return Promise.resolve(reply({}, 204));
+      }
+      if (/\/api\/organizations\/[^/]+\/service-identities$/.test(url)) {
+        return Promise.resolve(reply([]));
+      }
+      return Promise.resolve(reply({ error: 'not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderPage({
+      ...identity,
+      actor: 'member',
+      displayName: 'Member',
+      userId: 'u_member',
+      permissions: ['organization.read', 'organization.members.read'],
+    });
+
+    const leave = await screen.findByRole('button', {
+      name: 'Leave organization',
+    });
+    await user.click(leave);
+    const firstDialog = await screen.findByRole('dialog');
+    expect(firstDialog).toHaveTextContent(
+      'You will lose access to this organization and its projects',
+    );
+    expect(firstDialog).toHaveTextContent(
+      'Transfer any projects you own and ask an owner to transfer organization ownership',
+    );
+    await user.click(
+      within(firstDialog).getByRole('button', { name: 'Cancel' }),
+    );
+    expect(
+      fetchMock.mock.calls.some(([input]) =>
+        String(input).endsWith('/leave'),
+      ),
+    ).toBe(false);
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Leave organization' }),
+    );
+    const confirmDialog = await screen.findByRole('dialog');
+    await user.click(
+      within(confirmDialog).getByRole('button', {
+        name: 'Leave organization',
+      }),
+    );
+    expect(
+      await screen.findByText('You left Local organization.'),
+    ).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/organizations/org_local/leave',
+      expect.objectContaining({ method: 'POST' }),
+    );
+    expect(
+      await screen.findByText(
+        /No organization is selected\. Accept a pending invitation or create an organization/,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('keeps invitation and role input after failed saves and shows recovery hints', async () => {
+    const user = userEvent.setup();
+    const organizations = [
+      organization('org_local', 'Local organization', { isActive: true }),
+    ];
+    const members: TestMember[] = [
+      {
+        organizationId: 'org_local',
+        userId: 'u_owner',
+        displayName: 'Owner',
+        loginName: 'owner',
+        status: 'active',
+        isOwner: true,
+        roles: ['owner'],
+      },
+      {
+        organizationId: 'org_local',
+        userId: 'u_member',
+        displayName: 'Member',
+        loginName: 'member',
+        status: 'active',
+        isOwner: false,
+        roles: ['viewer'],
+      },
+    ];
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url === '/api/organizations' && method === 'GET') {
+        return Promise.resolve(reply(organizations));
+      }
+      if (url === '/api/invitations' && method === 'GET') {
+        return Promise.resolve(reply([]));
+      }
+      if (/\/api\/organizations\/[^/]+\/members$/.test(url)) {
+        return Promise.resolve(
+          reply({ organizationId: 'org_local', members }),
+        );
+      }
+      if (url === '/api/organizations/org_local/invitations' && method === 'POST') {
+        return Promise.resolve(
+          reply(
+            { error: 'A pending invitation already exists for this login.' },
+            409,
+          ),
+        );
+      }
+      if (url === '/api/organizations/org_local/invitations' && method === 'GET') {
+        return Promise.resolve(reply([]));
+      }
+      if (url === '/api/organizations/org_local/members/u_member' && method === 'PUT') {
+        return Promise.resolve(
+          reply({ error: 'You do not have permission to change member roles.' }, 403),
+        );
+      }
+      if (/\/api\/organizations\/[^/]+\/service-identities$/.test(url)) {
+        return Promise.resolve(reply([]));
+      }
+      return Promise.resolve(reply({ error: 'not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderPage();
+
+    const inviteInput = await screen.findByLabelText('Invite login name');
+    await user.type(inviteInput, 'taken-user');
+    await user.click(screen.getByRole('button', { name: 'Invite member' }));
+    expect(
+      await screen.findByText('A pending invitation already exists for this login.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /Check the login name, at least one invitation role and your organization\.members\.manage permission/,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Invite login name')).toHaveValue('taken-user');
+
+    const rolesGroup = await screen.findByRole('group', {
+      name: 'Member roles',
+    });
+    const manager = within(rolesGroup).getByLabelText('manager');
+    await user.click(manager);
+    await user.click(screen.getByRole('button', { name: 'Save roles' }));
+    expect(
+      await screen.findByText('You do not have permission to change member roles.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /Check that at least one role is selected and you have organization\.members\.manage/,
+      ),
+    ).toBeInTheDocument();
+    expect(within(rolesGroup).getByLabelText('manager')).toBeChecked();
+    expect(screen.getByLabelText('Invite login name')).toHaveValue('taken-user');
+  }, 15000);
+
+  it('keeps the active organization after a failed switch and reloads after a failed lifecycle change', async () => {
+    const user = userEvent.setup();
+    const local = organization('org_local', 'Local organization', {
+      isActive: true,
+    });
+    const second = organization('org_second', 'Second organization');
+    const organizations = [local, second];
+    let organizationListCalls = 0;
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url === '/api/organizations' && method === 'GET') {
+        organizationListCalls += 1;
+        return Promise.resolve(reply(organizations));
+      }
+      if (url === '/api/invitations' && method === 'GET') {
+        return Promise.resolve(reply([]));
+      }
+      if (/\/api\/organizations\/[^/]+\/members$/.test(url)) {
+        return Promise.resolve(reply({ organizationId: 'org_local', members: [] }));
+      }
+      if (/\/api\/organizations\/[^/]+\/invitations$/.test(url)) {
+        return Promise.resolve(reply([]));
+      }
+      if (url === '/api/organizations/active' && method === 'PUT') {
+        return Promise.resolve(
+          reply({ error: 'The organization is disabled.' }, 409),
+        );
+      }
+      if (url === '/api/organizations/org_local/disable' && method === 'POST') {
+        return Promise.resolve(reply({ error: 'Host storage failed.' }, 500));
+      }
+      if (/\/api\/organizations\/[^/]+\/service-identities$/.test(url)) {
+        return Promise.resolve(reply([]));
+      }
+      return Promise.resolve(reply({ error: 'not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderPage();
+
+    const secondItem = (
+      await screen.findByText('Second organization', { selector: 'strong' })
+    ).closest('li')!;
+    await user.click(
+      within(secondItem).getByRole('button', { name: 'Make active' }),
+    );
+    expect(
+      await screen.findByText('The organization is disabled.'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/The previous active organization stays unchanged/),
+    ).toBeInTheDocument();
+    const localItem = screen
+      .getByText('Local organization', { selector: 'strong' })
+      .closest('li')!;
+    expect(within(localItem).getByText('Active')).toBeInTheDocument();
+    expect(within(secondItem).queryByText('Active')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Disable organization' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Disable organization' }),
+    );
+    expect(await screen.findByText('Host storage failed.')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /Check your organization\.remove permission and the current lifecycle state/,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Local organization — active (active)'),
+    ).toBeInTheDocument();
+
+    const beforeReload = organizationListCalls;
+    await user.click(
+      screen.getByRole('button', { name: 'Reload organizations' }),
+    );
+    await waitFor(() =>
+      expect(organizationListCalls).toBeGreaterThan(beforeReload),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument(),
+    );
+  }, 15000);
+
+  it('shows empty and permission-denied recovery guidance without hidden organization data', async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url === '/api/organizations' && method === 'GET') {
+        return Promise.resolve(reply([]));
+      }
+      if (url === '/api/invitations' && method === 'GET') {
+        return Promise.resolve(reply([]));
+      }
+      if (/\/api\/organizations\/[^/]+\/service-identities$/.test(url)) {
+        return Promise.resolve(reply([]));
+      }
+      return Promise.resolve(reply({ error: 'not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderPage({
+      ...identity,
+      permissions: ['organization.read'],
+      scopes: ['read'],
+    });
+
+    expect(
+      await screen.findByText(
+        /You do not have access to any organizations\. Accept a pending invitation above/,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /No organization is selected\. Accept a pending invitation or create an organization/,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /Accept an invitation from an organization owner or use a human administrator session to create one/,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('explains disabled organization recovery without exposing lifecycle controls', async () => {
+    const disabled = organization('org_local', 'Local organization', {
+      isActive: true,
+      status: 'disabled',
+      ownerUserId: 'u_owner',
+      roles: ['viewer'],
+      permissions: ['organization.read', 'organization.members.read'],
+    });
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      if (url === '/api/organizations' && method === 'GET') {
+        return Promise.resolve(reply([disabled]));
+      }
+      if (url === '/api/invitations' && method === 'GET') {
+        return Promise.resolve(reply([]));
+      }
+      if (/\/api\/organizations\/[^/]+\/members$/.test(url)) {
+        return Promise.resolve(reply({ organizationId: 'org_local', members: [] }));
+      }
+      if (/\/api\/organizations\/[^/]+\/invitations$/.test(url)) {
+        return Promise.resolve(reply([]));
+      }
+      if (/\/api\/organizations\/[^/]+\/service-identities$/.test(url)) {
+        return Promise.resolve(reply([]));
+      }
+      return Promise.resolve(reply({ error: 'not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderPage({
+      ...identity,
+      userId: 'u_member',
+      actor: 'member',
+      permissions: ['organization.read', 'organization.members.read'],
+      scopes: ['read'],
+    });
+
+    expect(await screen.findByText('Organization disabled')).toBeInTheDocument();
+    expect(
+      screen.getByText(/Members cannot use this organization's projects, workflows or tokens while it is disabled/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Ask a member with organization\.remove to enable it/),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Enable organization' }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /Changing the organization lifecycle needs the organization\.remove permission/,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'Organization setup' }),
+    ).not.toBeInTheDocument();
+  });
 });

@@ -469,8 +469,9 @@ residual risk.
 - Host backup is on-demand and excludes runtime state, vault, certificates and
   audit; automatic schedules and retention are not built (#976). Project backup
   is one project at a time and excludes many review and operation tables.
-- Service-identity management and some organization lifecycle improvements
-  remain API-only or planned (#964, #965).
+- Project ownership transfer and some project membership actions remain
+  API-only. Organization onboarding, lifecycle, leave and service-identity
+  management are available in the Organizations page.
 - Code signing and verified update checks are not built (#979).
 - The production media path uses fake engines in automated tests; real effect
   and generative video engines are not implemented.

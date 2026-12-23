@@ -6,6 +6,7 @@ import {
   type SetStateAction,
 } from 'react';
 import {
+  ApiError,
   api,
   type ProjectSummary,
   type WorkflowDetail,
@@ -61,6 +62,7 @@ export function useBuilderWorkspace(options: BuilderWorkspaceOptions) {
   const [contracts, setContracts] = useState<WorkflowContracts | null>(null);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [draft, setDraft] = useState<BuilderDraft | null>(null);
+  const [savedContent, setSavedContent] = useState<string | null>(null);
   const [validation, setValidation] =
     useState<BuilderValidationResponse | null>(null);
 
@@ -75,6 +77,22 @@ export function useBuilderWorkspace(options: BuilderWorkspaceOptions) {
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const importInputRef = useRef<HTMLInputElement>(null);
+  const draftEtag = useRef<string | null>(null);
+
+  const rememberEtag = (etag: string | null) => {
+    draftEtag.current = etag;
+  };
+
+  const rememberSaved = (record: BuilderDraft | null) => {
+    setSavedContent(
+      record === null ? null : JSON.stringify(draftContent(record)),
+    );
+  };
+
+  const hasUnsavedChanges =
+    draft !== null &&
+    savedContent !== null &&
+    JSON.stringify(draftContent(draft)) !== savedContent;
 
   const loadInitial = async () => {
     setLoading(true);
@@ -118,9 +136,12 @@ export function useBuilderWorkspace(options: BuilderWorkspaceOptions) {
       }
       if (initialDraftId) {
         try {
-          const loaded = await workflowBuilderApi.getDraft(initialDraftId);
+          const { draft: loaded, etag } =
+            await workflowBuilderApi.getDraft(initialDraftId);
           if (alive.current) {
+            rememberEtag(etag);
             setDraft(loaded);
+            rememberSaved(loaded);
             setTestInputs(initialTestInputText(loaded));
             setValidation(null);
             void loadVersions(loaded.id);
@@ -174,11 +195,13 @@ export function useBuilderWorkspace(options: BuilderWorkspaceOptions) {
     setTestRun(null);
     setTestErrors({});
     try {
-      const loaded = await workflowBuilderApi.getDraft(draftId);
+      const { draft: loaded, etag } = await workflowBuilderApi.getDraft(draftId);
       if (!alive.current) {
         return;
       }
+      rememberEtag(etag);
       setDraft(loaded);
+      rememberSaved(loaded);
       setValidation(null);
       setTestInputs(initialTestInputText(loaded));
       void loadVersions(loaded.id);
@@ -202,18 +225,54 @@ export function useBuilderWorkspace(options: BuilderWorkspaceOptions) {
     setNotice(null);
   };
 
+  const reloadLatestDraft = async (draftId: string) => {
+    if (pending !== null) {
+      return;
+    }
+    setPending('Reloading draft…');
+    setError(null);
+    setNotice(null);
+    try {
+      const { draft: loaded, etag } = await workflowBuilderApi.getDraft(draftId);
+      if (!alive.current) {
+        return;
+      }
+      rememberEtag(etag);
+      setDraft(loaded);
+      rememberSaved(loaded);
+      setValidation(null);
+      setTestInputs(initialTestInputText(loaded));
+      void loadVersions(loaded.id);
+      setNotice({ tone: 'info', text: 'Loaded the latest saved draft.' });
+    } catch (cause) {
+      if (alive.current) {
+        setError(
+          workflowErrorState(cause, () => void reloadLatestDraft(draftId), 'draft'),
+        );
+      }
+    } finally {
+      if (alive.current) {
+        setPending(null);
+      }
+    }
+  };
+
   const persistDraft = async (
     draftToSave: BuilderDraft,
   ): Promise<BuilderDraft | null> => {
     try {
-      const saved = await workflowBuilderApi.updateDraft(
+      const result = await workflowBuilderApi.updateDraft(
         draftToSave.draftId,
         draftContent(draftToSave),
+        draftEtag.current,
       );
+      draftEtag.current = result.etag;
+      const saved = result.draft;
       if (!alive.current) {
         return saved;
       }
       setDraft(saved);
+      rememberSaved(saved);
       setDrafts((current) => {
         const summary = summaryOf(saved);
         const exists = current.some((item) => item.draftId === saved.draftId);
@@ -226,7 +285,15 @@ export function useBuilderWorkspace(options: BuilderWorkspaceOptions) {
       return saved;
     } catch (cause) {
       if (alive.current) {
-        setError(workflowErrorState(cause, undefined, 'draft'));
+        if (cause instanceof ApiError && cause.status === 412) {
+          setError({
+            message: `${cause.message} Your edits are still in the form; copy changes you want to keep, then select Try again to reload the latest draft.`,
+            requestId: cause.requestId,
+            retry: () => void reloadLatestDraft(draftToSave.draftId),
+          });
+        } else {
+          setError(workflowErrorState(cause, undefined, 'draft'));
+        }
       }
       return null;
     }
@@ -241,6 +308,9 @@ export function useBuilderWorkspace(options: BuilderWorkspaceOptions) {
     projects,
     draft,
     setDraft,
+    rememberEtag,
+    markSaved: rememberSaved,
+    hasUnsavedChanges,
     validation,
     setValidation,
     templateId,

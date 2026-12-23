@@ -1,0 +1,69 @@
+schema: storyforge.workflow/v2
+id: e2e-approval
+name: E2E approval workflow
+version: 1.0.0
+description: Deterministic test-only workflow with one text step and one human approval gate.
+category: example
+subcategory: test
+metadata:
+  domain: test
+  purpose: Exercise project runs, approval decisions and artifact review in browser E2E tests.
+  classification: test-fixture
+runtime:
+  contract: storyforge.workflow-runtime/v1
+requirements:
+  capabilities:
+    - text-generation@1.0.0
+    - approval@1.0.0
+inputs:
+  - name: brief
+    model: models/brief.yaml
+    required: true
+    description: Short brief for the deterministic draft.
+outputs:
+  - name: draft
+    model: models/draft.yaml
+    from: draft.text
+models:
+  - path: models/brief.yaml
+  - path: models/draft.yaml
+  - path: models/decision.yaml
+steps:
+  - id: draft
+    uses: text.generate@1.0.0
+    description: Generate a short draft from the brief.
+    metadata:
+      role: drafting
+    config:
+      instruction: Write a short draft from the brief.
+      format: text
+      template: |
+        {{instruction}}
+
+        Brief:
+        {{request}}
+    inputs:
+      - name: request
+        model: models/brief.yaml
+        from: inputs.brief
+    outputs:
+      - name: text
+        model: models/draft.yaml
+  - id: approve
+    uses: human.approval@1.0.0
+    description: Pause the run for a person to approve the draft.
+    metadata:
+      role: approval
+    depends-on:
+      - draft
+    config:
+      prompt: Approve the draft before completion?
+      allowReject: "true"
+      noteRequired: "false"
+    inputs:
+      - name: subject
+        model: models/brief.yaml
+        from: inputs.brief
+    outputs:
+      - name: decision
+        model: models/decision.yaml

@@ -13,7 +13,7 @@ Status: index checked against the documentation tree on 2026-12-23. See
 | Document | Use |
 |---|---|
 | [Getting started: end-user guide](getting-started.md) | First setup, projects, running workflows, approvals, artifacts, QA and export. |
-| [Administrator guide](admin-guide.md) | Organizations, members, invitations, roles, agents, API-managed service identities, projects and operations. |
+| [Administrator guide](admin-guide.md) | Organizations, onboarding and lifecycle, members, invitations, roles, agents, service identities, projects and operations. |
 | [Operator guide](operator-guide.md) | Install, run, Network mode, remote runtime, providers, backups, upgrades, rollback, diagnostics, TLS, signing and hardening. |
 | [Compatibility, deprecation and release notes](compatibility.md) | Contract versions, API v1 freeze trigger, deprecation window, package migration path and changelog process. |
 | [Maintainer handover](handover.md) | Ownership map, release checklist, incident escalation, external accounts, known risks and decision index. |
@@ -21,6 +21,7 @@ Status: index checked against the documentation tree on 2026-12-23. See
 | [Install, upgrade and roll back](install-and-upgrade.md) | Packaging, installation, runtime setup, MCP gateway, upgrade, rollback, signing and test limits. |
 | [Network security mode](security-network-mode.md) | Local and Network access modes, first setup, pairing, users, MCP OAuth and trust boundary. |
 | [Workflow builder](workflow-builder.md) | Creating, editing, validating, testing and publishing workflow packages in the app. |
+| [Workflow authoring guide](workflow-authoring.md) | Package layout, schema rules, step and model authoring, examples, validation and acceptance runs. |
 | [Python inference service](inference-service.md) | Runtime configuration, providers, wire contract, API, authentication and branch workflow. |
 | [Provider credentials](design/provider-credentials.md) | Managed credential vault and deprecated environment fallback. |
 | [Provider acceptance requirements](provider-acceptance-requirements.md) | What a provider or media engine must pass before it counts as supported. |
@@ -33,7 +34,7 @@ Status: index checked against the documentation tree on 2026-12-23. See
 | [UI icon system](reports/ui-icons.md) | Icon assets and brand icon report. |
 | [Workflow packages](../workflows/README.md) | Package index, evaluate step and archived package notes. |
 | [.NET application and CLI](../dotnet/README.md) | Host commands, API, configuration, storage and backup/restore details. |
-| [UI](../ui/README.md) | Web client and Capacitor shell development notes. |
+| [UI](../ui/README.md) | Web client, organization/builder UI notes, browser E2E suite and Capacitor shell development notes. |
 | [Changelog](../CHANGELOG.md) | Release notes and unreleased changes. |
 | [Licence](../LICENSE), [Notice](../NOTICE), [Contributing](../CONTRIBUTING.md) | Outbound licence, third-party notice and contribution/IP terms. |
 | [OpenAPI inference contract](../openapi.json), [application API contract](../openapi.app.json) | Checked-in machine contracts. |
@@ -90,6 +91,8 @@ operating guides; use the current guides for today's behavior.
 
 - [UI screenshots](reports/ui-screenshots.md) and [UI icon system](reports/ui-icons.md)
   are current UI reports.
+- [Workflow builder usability report](reports/workflow-builder-usability-2026-12-23.md)
+  records the authoring walkthrough, fixes and remaining limits.
 - [Baseline valuation, revision 1](reports/storyforge-baseline-valuation-2026-12-revision-1.md),
   [baseline valuation](reports/storyforge-baseline-valuation-2026-12.md) and
   [valuation improvement roadmap](reports/storyforge-valuation-improvement-roadmap-2026-12.md)

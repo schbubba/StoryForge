@@ -71,12 +71,12 @@ export function BuilderProfileCard({
               storyforge.workflow/v2 (models, inputs, outputs)
             </option>
             <option value="storyforge.workflow/v1">
-              storyforge.workflow/v1 (steps and outputs only)
+              storyforge.workflow/v1 (models and steps; no workflow inputs or outputs)
             </option>
           </select>
           <span className="muted small">
-            v2 supports models, workflow inputs and final outputs.
-            v1 rejects inputs, models and final outputs.
+            v2 supports workflow inputs and final outputs. v1 allows models
+            and steps but rejects workflow inputs and final outputs.
           </span>
         </label>
         <label className="field" htmlFor="builder-wf-category">
@@ -126,6 +126,16 @@ export function BuilderProfileCard({
           />
         </label>
       </div>
+      {draft.schema === 'storyforge.workflow/v1' &&
+        (draft.inputs.length > 0 || draft.outputs.length > 0) && (
+          <div className="notice notice-warning" role="status">
+            <p>
+              Schema v1 does not allow workflow inputs or final outputs.
+              Remove them or change the schema to storyforge.workflow/v2
+              before validating.
+            </p>
+          </div>
+        )}
       <details className="builder-advanced">
         <summary>Workflow metadata</summary>
         <KeyValueEditor

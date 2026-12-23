@@ -643,6 +643,168 @@ public sealed class OrganizationRbacTests
     }
 
     [Fact]
+    public async Task Member_can_leave_organization_after_transfers_and_keeps_other_memberships()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+
+        using var owner = Client(server);
+        var (_, ownerCsrf) = await LoginAsync(owner, "owner", "correct horse battery");
+        var project = await CreateProjectAsync(owner, ownerCsrf, "Owned by leaver");
+
+        using var createSecond = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            "/api/organizations",
+            new { name = "Second organization" },
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.Created, createSecond.StatusCode);
+        string secondOrgId;
+        using (var secondJson = JsonDocument.Parse(
+            await createSecond.Content.ReadAsStringAsync()))
+        {
+            secondOrgId = secondJson.RootElement
+                .GetProperty("organizationId").GetString()!;
+        }
+
+        using var switchBack = await SendAsync(
+            owner,
+            HttpMethod.Put,
+            "/api/organizations/active",
+            new { organizationId = OrganizationIds.LocalOrganization },
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.OK, switchBack.StatusCode);
+
+        var member = await CreateUserAsync(
+            owner,
+            ownerCsrf,
+            OrganizationIds.LocalOrganization,
+            "member1",
+            "member-pass-12345",
+            ["viewer"]);
+        var memberId = member.GetProperty("userId").GetString()!;
+        using var memberClient = Client(server);
+        var (_, memberCsrf) = await LoginAsync(
+            memberClient,
+            "member1",
+            "member-pass-12345");
+        using var outsideLeave = await SendAsync(
+            memberClient,
+            HttpMethod.Post,
+            $"/api/organizations/{secondOrgId}/leave",
+            null,
+            memberCsrf);
+        Assert.Equal(HttpStatusCode.NotFound, outsideLeave.StatusCode);
+
+        using var createService = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            $"/api/organizations/{OrganizationIds.LocalOrganization}/service-identities",
+            new
+            {
+                name = "leave-service",
+                roles = new[] { "viewer" },
+                scopes = new[] { "read" },
+            },
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.Created, createService.StatusCode);
+        using var serviceJson = JsonDocument.Parse(
+            await createService.Content.ReadAsStringAsync());
+        var serviceToken = serviceJson.RootElement.GetProperty("token").GetString()!;
+        using var serviceClient = Client(server);
+        serviceClient.DefaultRequestHeaders.Authorization =
+            new AuthenticationHeaderValue("Bearer", serviceToken);
+        Assert.Equal(
+            HttpStatusCode.Forbidden,
+            (await serviceClient.PostAsync(
+                $"/api/organizations/{OrganizationIds.LocalOrganization}/leave",
+                null)).StatusCode);
+
+        using var addToSecond = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            $"/api/organizations/{secondOrgId}/members",
+            new { userId = memberId, roles = new[] { "viewer" } },
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.OK, addToSecond.StatusCode);
+
+        using var assignManager = await SendAsync(
+            owner,
+            HttpMethod.Put,
+            $"/api/projects/{project}/members/{memberId}",
+            new { roles = new[] { "manager" } },
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.OK, assignManager.StatusCode);
+        using var transfer = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            $"/api/projects/{project}/transfer",
+            new { newOwnerUserId = memberId, previousOwnerRole = "viewer" },
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.OK, transfer.StatusCode);
+
+        using var ownerLeave = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            $"/api/organizations/{OrganizationIds.LocalOrganization}/leave",
+            null,
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.Conflict, ownerLeave.StatusCode);
+
+        using var blockedLeave = await SendAsync(
+            memberClient,
+            HttpMethod.Post,
+            $"/api/organizations/{OrganizationIds.LocalOrganization}/leave",
+            null,
+            memberCsrf);
+        Assert.Equal(HttpStatusCode.Conflict, blockedLeave.StatusCode);
+
+        using var transferBack = await SendAsync(
+            owner,
+            HttpMethod.Post,
+            $"/api/projects/{project}/transfer",
+            new { newOwnerUserId = UserIds.LocalOwner, previousOwnerRole = "viewer" },
+            ownerCsrf);
+        Assert.Equal(HttpStatusCode.OK, transferBack.StatusCode);
+
+        using var leave = await SendAsync(
+            memberClient,
+            HttpMethod.Post,
+            $"/api/organizations/{OrganizationIds.LocalOrganization}/leave",
+            null,
+            memberCsrf);
+        Assert.Equal(HttpStatusCode.NoContent, leave.StatusCode);
+
+        using (var list = await memberClient.GetAsync("/api/organizations"))
+        {
+            Assert.Equal(HttpStatusCode.OK, list.StatusCode);
+            using var json = JsonDocument.Parse(await list.Content.ReadAsStringAsync());
+            var items = json.RootElement.EnumerateArray().ToArray();
+            Assert.Single(items);
+            Assert.Equal(secondOrgId, items[0].GetProperty("organizationId").GetString());
+            Assert.True(items[0].GetProperty("isActive").GetBoolean());
+        }
+
+        Assert.Equal(
+            HttpStatusCode.NotFound,
+            (await memberClient.GetAsync($"/api/projects/{project}")).StatusCode);
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await memberClient.GetAsync($"/api/organizations/{secondOrgId}")).StatusCode);
+
+        using var audit = await owner.GetAsync(
+            "/api/audit/events?eventType=organization.member.removed");
+        Assert.Equal(HttpStatusCode.OK, audit.StatusCode);
+        using var auditJson = JsonDocument.Parse(await audit.Content.ReadAsStringAsync());
+        Assert.Contains(
+            auditJson.RootElement.GetProperty("items").EnumerateArray(),
+            item => item.GetProperty("action").GetString() == "leave_organization"
+                && item.GetProperty("metadata").GetRawText()
+                    .Contains(memberId, StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task Ownership_transfer_keeps_one_owner_and_audits_the_change()
     {
         using var data = new TempDirectory();

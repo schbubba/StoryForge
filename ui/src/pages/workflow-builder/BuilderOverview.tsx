@@ -16,6 +16,7 @@ interface BuilderOverviewProps {
   busy: boolean;
   disabled: boolean;
   canWrite: boolean;
+  hasUnsavedChanges?: boolean;
   saveDraft: () => Promise<void>;
   validateDraft: () => Promise<void>;
   publishDraft: () => Promise<void>;
@@ -32,6 +33,7 @@ export function BuilderOverview({
   busy,
   disabled,
   canWrite,
+  hasUnsavedChanges = false,
   saveDraft,
   validateDraft,
   publishDraft,
@@ -98,6 +100,12 @@ export function BuilderOverview({
           )}
         </div>
       </div>
+      {hasUnsavedChanges && (
+        <p className="notice notice-warning" role="status">
+          Unsaved changes. Select Save draft to keep them before you switch
+          drafts.
+        </p>
+      )}
       <div className="builder-validation" aria-live="polite">
         {validation === null ? (
           <p className="muted small">

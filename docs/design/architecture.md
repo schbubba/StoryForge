@@ -92,7 +92,7 @@ The facts below come from the repository at this design.
 | Conductor | Discovers and validates packages, stores runs, executes steps, pauses for approval, snapshots packages and stores artifacts under the project directory. | It runs one package at a time; there is no parallel scheduler. |
 | Python | FastAPI service for inference, media, providers, auth, admin settings and the workflow step runtime. It has an OpenAPI document and a generated C# client. | The text handlers have a real model run; the media handlers have fake-engine coverage only. |
 | Storage | SQLite `runs.db` for projects (with `owner_user_id` and `organization_id`), runs, steps, events, artifacts and approvals, `app.db` for users, organizations, role assignments, service identities, safe user preferences, the owner account and linked credentials, tokens, connection metadata and project connection grants, and `audit.db` as the separate append-only hash-chained security audit store. Artifact files and package snapshots live under `projects/<projectId>/`. A project backup is one zip. | The target per-project `project.db` and temporary run workspaces are not built. |
-| Security | `web` in `LocalOwner` mode is loopback only and checks Host and Origin. `Network` mode adds TLS, user login, sessions, CSRF, login limits and device pairing. Organization and project roles, service identities and narrowing credential scopes are enforced by RBAC; see [organization-rbac.md](organization-rbac.md). Bearer tokens have scopes, including separate `audit-read`, `audit-export` and `audit-admin` scopes. Every request resolves a user or service identity; other-organization or invisible resources return 404 and visible resources without permission return 403. A dedicated loopback audit API and hash-chained `audit.db` record security events; see [security-audit.md](security-audit.md). The Python service has optional Bearer keys and TLS rules. | The host has no CORS middleware; the Vite development server proxies `/api`. There is no general rate limit. The UI has an **Organizations** page for organization creation, active organization switching, lifecycle, profiles, members and roles, invitations and ownership transfer; service-identity management stays on the API. |
+| Security | `web` in `LocalOwner` mode is loopback only and checks Host and Origin. `Network` mode adds TLS, user login, sessions, CSRF, login limits and device pairing. Organization and project roles, service identities and narrowing credential scopes are enforced by RBAC; see [organization-rbac.md](organization-rbac.md). Bearer tokens have scopes, including separate `audit-read`, `audit-export` and `audit-admin` scopes. Every request resolves a user or service identity; other-organization or invisible resources return 404 and visible resources without permission return 403. A dedicated loopback audit API and hash-chained `audit.db` record security events; see [security-audit.md](security-audit.md). The Python service has optional Bearer keys and TLS rules. | The host has no CORS middleware; the Vite development server proxies `/api`. There is no general rate limit. The UI has an **Organizations** page for onboarding, organization creation, active organization switching, lifecycle confirmations and recovery, profiles, members and roles, invitations, ownership transfer, leave, service identities and agents. |
 | Packaging | `package.sh` and `package.ps1` build a folder distribution with a self-contained .NET runtime. `install.sh` and `install.ps1` install, upgrade and roll back. | No code signing key and no automatic update check. |
 | Workflow I/O | Packages declare workflow inputs and outputs; a run validates its inputs before any step runs, and a declared output marks the final artifact of its step. The workflow detail lists the declared outputs, and the run page shows output references with their declared output names. | Media playback depends on browser codec support; the artifact browser shows a clear message and download link for unsupported media. |
 | MCP gateway | `python -m inference.mcp` is an optional stdio gateway in the Python runtime, and also runs a loopback-only adapter bridge for Network mode. It calls host `/api` routes only with the caller credential (stdio) or a per-request short-lived delegation (HTTP): workflow, project and run reads; project creation; confirmed run start and cancel; artifact metadata and bounded content; resources, templates and the `run_workflow` prompt. It has no database, workflow catalog, execution engine, approval decisions or public HTTP listener. The host owns `/mcp` Streamable HTTP, OAuth 2.1/PKCE, audience-bound MCP tokens, metadata, limits and audit (#819, #821). | Workflow organization scoping is implemented per [`workflow-organization-scoping.md`](workflow-organization-scoping.md); the gateway relies on host-filtered catalogs and adds no filter. |
@@ -109,7 +109,7 @@ these route families today:
 | Auth | `POST /api/auth/setup`; `POST /api/auth/login`, `/logout`, `/password`; `GET /api/auth/me` (with identity, permissions and visible organizations); `GET` and `PATCH /api/user/preferences`; device list and revoke; API token list, create and revoke; pairing-code create; `GET` and `POST /pair` |
 | Workflows | `GET /api/workflows`, `/api/workflows/{id}/{version}`; `POST /api/workflows/validate`; `GET /api/workflow-contracts` |
 | Workflow builder | `GET /api/workflow-builder/templates`; drafts (`GET`, `POST`, `GET`, `PUT`, `DELETE`); `POST .../validate`, `.../test`, `.../publish`; draft export; import; published versions; workflow version export |
-| Organizations | `GET` and `POST /api/organizations`; `GET` and `PATCH /api/organizations/{organizationId}`; `GET` and `PUT /api/organizations/active`; disable, enable and remove; members and roles; invitations and accept/reject; ownership transfer; local users; service identities; project membership and transfer |
+| Organizations | `GET` and `POST /api/organizations`; `GET` and `PATCH /api/organizations/{organizationId}`; `GET` and `PUT /api/organizations/active`; disable, enable and remove; leave; members and roles; invitations and accept/reject; ownership transfer; local users; service identities; project membership and transfer |
 | Projects | `GET` and `POST /api/projects`; `GET` and `PATCH /api/projects/{projectId}` with `ETag` and `If-Match`; archive and restore; `GET /api/projects/{projectId}/approvals`; `POST /api/projects/{projectId}/uploads` and `GET /api/projects/{projectId}/uploads/{artifactId}`; `POST /api/projects/{projectId}/exports`; `GET /api/exports/{exportId}` |
 | Runs | `GET` and `POST /api/runs`; `GET /api/projects/{projectId}/runs`; `GET /api/runs/{runId}`; `GET /api/runs/{runId}/artifacts`; step attempts; step and run retry; `POST /api/runs/{runId}/cancel`; `POST /api/runs/{runId}/resume`; decision on one waiting step; `GET /api/runs/{runId}/events` (SSE) |
 | Batches | `GET` and `POST /api/batches`; `GET /api/batches/{batchId}`; `POST /api/batches/{batchId}/cancel` |
@@ -1489,8 +1489,11 @@ described in [`ui/README.md`](../../ui/README.md).
   `ui/package.json` today), with `@capacitor/barcode-scanner` for native QR
   scanning and the local `@storyforge/capacitor-native` plugin for dynamic leaf
   certificate pinning.
-- Vitest for unit tests. Playwright for one end-to-end smoke path (not built
-  yet; the `UI` job runs the generated-type drift check, Vitest and the build).
+- Vitest for component tests. Playwright browser end-to-end tests live in
+  `ui/e2e/`, run against a real loopback .NET host and deterministic mock
+  runtime, and run in CI as the `Browser E2E` job. The `UI` job runs the
+  generated-type drift check, Vitest and the build. See [`ui/README.md`](../../ui/README.md)
+  and [`CONTRIBUTING.md`](../../CONTRIBUTING.md).
 
 The UI is a static build. The host serves `ui/dist`. The Capacitor shell bundles
 only a connect screen that scans or accepts a pairing link, probes the host with
@@ -1720,7 +1723,7 @@ embedded distribution causes problems. The API and step contract do not change.
 | Host API | Real Kestrel on loopback with a fake runtime and temp data. |
 | Runtime contract | Python request/response schema, handler registry, error mapping. |
 | End to end | Start a package run, approve, produce an artifact, export. |
-| UI | Build, typecheck and Vitest component tests today; one Playwright smoke path is planned. |
+| UI | Build, typecheck and Vitest component tests; `Browser E2E` runs Playwright against a real loopback host with deterministic mock inference. Traces and screenshots are disabled and one-time tokens are redacted or dismissed before assertions, so failure artifacts contain no raw credentials; live provider and media behavior are outside this suite. |
 | Security | Host/Origin, non-loopback refusal, CSRF, scopes, pairing expiry, path escape. |
 
 ### 13.2 CI checks
@@ -1740,6 +1743,9 @@ Add:
 - `UI contract`: regenerate TypeScript types and fail on a diff.
 - `Workflow runtime contract`: Python OpenAPI includes the step endpoint and
   the C# client compiles against it.
+- `Browser E2E`: build the UI and host, install Chromium, run the Playwright
+  suite against fresh temporary data with traces and screenshots disabled and
+  raw tokens redacted.
 
 A red optional check is still a regression. The branch workflow stays as
 documented.

@@ -126,6 +126,21 @@
         }
       }
     },
+    "/api/organizations/{organizationId}/leave": {
+      "post": {
+        "tags": ["organizations"],
+        "operationId": "leaveOrganization",
+        "summary": "Leave an organization as the current human member",
+        "parameters": [{"name": "organizationId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "204": {"description": "The current user left the organization."},
+          "401": {"description": "Authentication is required.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "404": {"description": "The organization was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "409": {"description": "Transfer organization or project ownership before leaving.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
+    },
     "/api/organizations/{organizationId}/invitations": {
       "get": {
         "tags": ["organizations"],
@@ -5919,6 +5934,13 @@
                   "$ref": "#/components/schemas/WorkflowBuilderDraft"
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "400": {
@@ -5970,6 +5992,13 @@
                   "$ref": "#/components/schemas/WorkflowBuilderDraft"
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "404": {
@@ -5998,6 +6027,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": false,
+            "description": "The ETag of the draft the client read. A mismatch answers 412.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -6019,6 +6057,13 @@
                   "$ref": "#/components/schemas/WorkflowBuilderDraft"
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "400": {
@@ -6033,6 +6078,16 @@
           },
           "404": {
             "description": "The draft was not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkflowErrorResponse"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "The If-Match value is stale.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6294,6 +6349,13 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/WorkflowBuilderDraft"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }

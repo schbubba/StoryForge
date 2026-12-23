@@ -14,6 +14,26 @@ The failed evaluation feedback is rendered into the retried draft template with
 `{{feedback}}`. The evaluation result and retry controls are internal runtime
 metadata, not a package output model.
 
+## Inputs and outputs
+
+- Input: required `request` (object), for example
+  `{"request": {"prompt": "Describe a short onboarding checklist."}}`.
+- Output: `note` from `draft.plan` (`title`, `body`, `readinessScore`).
+
+## Deterministic run path
+
+Run the package end to end with the fake runtime:
+
+```bash
+dotnet test dotnet/tests/StoryForge.Tests/StoryForge.Tests.csproj \
+  --filter "FullyQualifiedName~Evaluate_retry_example_runs"
+```
+
+A real CLI run uses the same input with a configured provider and model. The
+conditions pass, or one retry runs with evaluation feedback. See the
+[workflow authoring guide](../../docs/workflow-authoring.md#validate-run-and-accept)
+for CLI commands and package acceptance details.
+
 All references are relative to this directory. Copy or move the directory and
 the package still loads. The package contains only YAML and documentation. It
 contains no executable code and no provider selection.

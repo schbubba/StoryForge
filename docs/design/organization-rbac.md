@@ -291,6 +291,10 @@ pending invitations, service identities and service tokens.
 - `GET/PUT /api/organizations/active`
 - `POST /api/organizations/{organizationId}/disable`, `.../enable`,
   `.../remove`
+- `POST /api/organizations/{organizationId}/leave` (human self-service; removes
+  only the caller's membership after ownership transfer checks; `409` while the
+  caller owns the organization or one of its projects; audited as
+  `organization.member.removed`)
 - `GET/POST /api/organizations/{organizationId}/invitations`,
   `DELETE /api/organizations/{organizationId}/invitations/{invitationId}`
 - `GET /api/invitations`, `POST /api/invitations/{invitationId}/accept`,
@@ -310,9 +314,12 @@ pending invitations, service identities and service tokens.
 `GET /api/auth/me` returns `permissions`, `principalType`,
 `serviceIdentityId`, `delegatedByUserId`, `activeOrganizationId` and visible
 `organizations`. The UI has an **Organizations** page for organization creation,
-active organization switching, profile and lifecycle actions, members and roles,
-invitations and ownership transfer. The header has an active organization
-selector for human users.
+active organization switching, an active-organization setup checklist, profile
+and confirmed lifecycle and leave actions, members and roles, invitations,
+ownership transfer, service identities (tokens, organization roles and project
+roles) and agents. Agent-linked service identities are read-only in the service
+identities section and link to the Agents section. The header has an active
+organization selector for human users.
 
 ## 10. Out of scope
 

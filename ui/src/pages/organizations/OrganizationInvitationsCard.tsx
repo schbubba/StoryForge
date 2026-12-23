@@ -104,7 +104,8 @@ export function OrganizationInvitationsCard({
         )
       ) : (
         <EmptyState>
-          You cannot read invitations for this organization.
+          You cannot read invitations for this organization. Ask an organization
+          administrator for the organization.members.read permission.
         </EmptyState>
       )}
     </section>

@@ -110,8 +110,8 @@ central route policy in `RbacAuthorization.cs` checks permission identifiers,
 not role names. Credential scopes narrow role permissions. Installation
 permissions belong only to the installation owner. There are still no custom
 roles, per-package permissions or step access classes. The UI has an
-Organizations page for organization, membership, role, invitation and lifecycle
-management; service-identity management remains on the API. A paired
+Organizations page for organization, membership, role, invitation, lifecycle,
+service-identity and agent management. A paired
 device defaults to `read` and `run`; the owner can grant `approve` or `admin` at
 pairing time.
 
@@ -147,11 +147,10 @@ exports, records run approval and artifact review decisions, shows host
 settings, manages devices and pairing, and has the workflow builder for
 organization-scoped drafts and portable package import/export. The
 **Organizations** page covers organization creation, active organization
-switching, lifecycle, members, roles, invitations and ownership transfer. It
-uses the permissions returned by `GET /api/auth/me` to show or hide actions. It
-has no publisher display, trust badge, service-identity management screen or
-per-step access display. Hiding a step in the UI would not stop a direct API
-call.
+switching, lifecycle, members, roles, invitations, ownership transfer, service
+identities and agents. It uses the permissions returned by `GET /api/auth/me`
+to show or hide actions. It has no publisher display, trust badge or per-step
+access display. Hiding a step in the UI would not stop a direct API call.
 
 ## 3. Concepts and trust boundaries
 
@@ -613,7 +612,7 @@ publisher tool.
 | The runtime endpoint requires `inference`. | `src/inference/api/routes.py`; `docs/design/declarative-workflows.md`. |
 | Packages are copied by the installer and unsigned. | `docs/install-and-upgrade.md`; `scripts/install.sh`; `scripts/install.ps1`. |
 | Runs, approvals and artifacts are in `runs.db`. | `WorkflowRunRecords`; `docs/design/declarative-workflows.md`. |
-| The UI has role-gated organization management on `/organizations` but no package trust controls or service-identity screen. | `ui/src/pages/OrganizationsPage.tsx`; `ui/src/pages`; `docs/design/architecture.md`. |
+| The UI has role-gated organization management on `/organizations`, including service identities and agents, but no package trust controls. | `ui/src/pages/OrganizationsPage.tsx`; `ui/src/pages`; `docs/design/architecture.md`. |
 | Local owner can read the data directory. | `docs/design/architecture.md` §5.1; `docs/security-network-mode.md` trust boundary. |
 
 ## 14. Recommendation

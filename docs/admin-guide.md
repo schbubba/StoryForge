@@ -56,6 +56,22 @@ Open **Organizations** in the navigation.
     organization's business operations rows in one transaction. Only an Owner
     can remove an organization; `org_local` cannot be removed.
 
+## Onboarding checklist and recovery
+
+When the selected organization is active, the **Organizations** page shows an
+**Organization setup** checklist. Each step uses live data and links to the
+related section, Settings or Workflows. The checklist tracks the profile
+description, another member or pending invitation, member or service identity
+roles, host readiness, and whether a project or workflow run exists. Dismissal
+is stored in the browser for that organization only. A disabled organization
+hides the checklist.
+
+Destructive lifecycle actions (disable, enable, remove) and ownership transfer
+show a confirmation dialog with the consequences and a cancel action. Leave
+organization also requires confirmation. Error notices give a recovery hint
+to check the current state and retry. Failed form saves keep your entries and
+failed organization switches keep the previous active organization.
+
 ## Members, users and invitations
 
 The **Organizations** page manages membership for the active organization.
@@ -72,6 +88,13 @@ The **Organizations** page manages membership for the active organization.
   without an Owner.
 - **Transfer organization ownership:** only an Owner can transfer ownership to
   another active member. The transfer is audited.
+- **Leave an organization:** a non-owner member can leave from the profile card
+  after confirmation. The member must transfer owned projects first, and the
+  organization Owner must transfer organization ownership before leaving. The
+  route is `POST /api/organizations/{organizationId}/leave`; it returns `409`
+  while ownership transfer is needed and `204` after the member leaves. Leaving
+  revokes the member's roles in that organization only and writes a member
+  removal audit event. An administrator must invite the user again to return.
 - **Pending invitations:** an invitation stays pending until accepted,
   rejected, revoked by the organization, or the organization is removed.
   Pending invitations for a disabled organization stay hidden until it is
@@ -158,14 +181,22 @@ and SHA-256 hashes.
 
 See [Declarative agents](design/declarative-agents.md).
 
-## Service identities (API-managed)
+## Service identities
 
 Organization-owned service identities are non-human principals with a token
-prefixed `sf_svc_...`. Owners and Administrators manage them through the host
-API; the Organizations page does not create or edit them in this release.
+prefixed `sf_svc_...`. Owners and Administrators manage them in the
+**Organizations** page or through the host API.
 
 - **Create** with `POST /api/organizations/{organizationId}/service-identities`
   and a body such as `{"name":"workflow-runner","roles":["manager"],"scopes":["read","run"],"expiresInDays":90}`.
+- **Organizations page:** Owners and Administrators manage service identities in
+  the **Service identities** section (`organization.service_identities.read` and
+  `organization.service_identities.manage`). The card lists identities, creates
+  one with organization roles, token scopes and expiry, edits name and
+  description, updates organization roles, assigns or removes project roles,
+  rotates a token and revokes the identity after confirmation. A new or rotated
+  token is shown once; **Dismiss token** removes it from the page. Agent-linked
+  identities are read-only here and link to the Agents section.
 - **Scopes:** service identities support only `read`, `run` and `approve` (default
   `read run`). They cannot receive `admin` or audit scopes and cannot use
   human-only routes such as token management, pairing, preferences,
@@ -176,8 +207,10 @@ API; the Organizations page does not create or edit them in this release.
   role for existing projects only.
 - **Rotate** with `POST /api/organizations/{organizationId}/service-identities/{serviceIdentityId}/rotate`.
   The response returns the new token once and revokes the previous token.
-- **Revoke** with `DELETE /api/organizations/{organizationId}/service-identities/{serviceIdentityId}`;
-  authentication fails on the next host request. Tokens expire (default 90 days).
+- **Revoke** with `DELETE /api/organizations/{organizationId}/service-identities/{serviceIdentityId}`
+  or from the Organizations page; authentication fails on the next host request.
+  Revoked identities cannot be changed or re-enabled. Tokens expire (default 90
+  days).
 - A run started by a service token records the delegating human separately from
   the service identity. Agents link to a service identity for their tokens.
 
@@ -218,10 +251,6 @@ and keeps project and run data. See the
 
 The following planned work is not complete; do not rely on it yet:
 
-- Organization onboarding, lifecycle and recovery UX improvements beyond the
-  current Organizations page flow (tracked by issue #965).
-- Service-identity management from the Organizations UI; use the API as
-  described above (tracked by issue #964).
 - Full-instance backup scheduling and retention from the UI; host backup is an
   on-demand action today (tracked by issue #976).
 - Signed release artifacts and verified update checks (tracked by issue #979).

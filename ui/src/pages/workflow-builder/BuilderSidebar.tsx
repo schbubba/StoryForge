@@ -148,8 +148,8 @@ export function BuilderSidebar({
         <p className="muted small">
           Imports a package zip as a draft in this organization.
           Publishing makes it available to this organization only.
-          Supported files are YAML, Markdown and text files within the
-          archive limits.
+          Supported files inside the archive are YAML, Markdown, JSON and
+          text files within the archive limits.
         </p>
         <div className="actions">
           <BusyButton

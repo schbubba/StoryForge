@@ -143,3 +143,12 @@ public sealed class WorkflowBuilderConflictException : InvalidOperationException
     {
     }
 }
+
+/// <summary>A draft save used an If-Match value that no longer matches the stored draft.</summary>
+public sealed class WorkflowBuilderPreconditionException : InvalidOperationException
+{
+    public WorkflowBuilderPreconditionException(string message)
+        : base(message)
+    {
+    }
+}

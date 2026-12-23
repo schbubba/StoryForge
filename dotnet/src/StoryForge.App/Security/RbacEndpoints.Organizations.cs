@@ -468,6 +468,70 @@ internal static partial class RbacEndpoints
             });
 
         app.MapPost(
+            "/api/organizations/{organizationId}/leave",
+            (string organizationId, HttpContext context) =>
+            {
+                if (AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
+                {
+                    return unavailable;
+                }
+
+                var principal = RbacEndpointSupport.Principal(context);
+                var userId = RbacEndpointSupport.UserId(context);
+                if (principal is null || userId is null)
+                {
+                    return RbacEndpointSupport.Forbidden();
+                }
+
+                var organization = rbac.Store.GetOrganization(organizationId);
+                if (organization is null || !rbac.CanSeeOrganization(principal, organizationId))
+                {
+                    return OrganizationNotFound(organizationId);
+                }
+
+                if (string.Equals(organization.OwnerUserId, userId, StringComparison.Ordinal))
+                {
+                    return Results.Conflict(new
+                    {
+                        error = "Transfer organization ownership before leaving the organization.",
+                    });
+                }
+
+                if (rbac.UserOwnsProjectsInOrganization(organizationId, userId))
+                {
+                    return Results.Conflict(new
+                    {
+                        error = "Transfer project ownership before leaving this organization.",
+                    });
+                }
+
+                var previous = rbac.Store.GetActiveOrganizationRoles(
+                    organizationId,
+                    RbacPrincipal.UserType,
+                    userId);
+                var previousProjectRoles = SnapshotProjectRoles(rbac, organizationId, userId);
+                rbac.Store.RemoveOrganizationMember(organizationId, userId);
+                AuditEndpointSupport.Record(
+                    context,
+                    audit,
+                    "organization.member.removed",
+                    "administration",
+                    "leave_organization",
+                    "success",
+                    "info",
+                    "organization",
+                    organizationId,
+                    new { userId },
+                    rollback: () => RestoreOrganizationMemberRoles(
+                        rbac,
+                        organizationId,
+                        userId,
+                        previous,
+                        previousProjectRoles));
+                return Results.NoContent();
+            });
+
+        app.MapPost(
             "/api/organizations/{organizationId}/users",
             (string organizationId, OrganizationUserCreateRequest request, HttpContext context) =>
             {

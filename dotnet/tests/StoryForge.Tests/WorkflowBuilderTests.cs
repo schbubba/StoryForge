@@ -330,6 +330,79 @@ public sealed class WorkflowBuilderTests
     }
 
     [Fact]
+    public async Task Host_builder_draft_update_rejects_stale_if_match()
+    {
+        using var temp = new BuilderTemp();
+        await using var server = await new WebCommand().StartAsync(new WebCommandOptions
+        {
+            Host = "127.0.0.1",
+            Port = 0,
+            WorkflowsDirectory = temp.Workflows,
+            DataDirectory = temp.Data,
+            UiDirectory = Path.Combine(temp.Root, "no-ui"),
+        });
+        using var client = server.CreateClient();
+
+        using var create = await client.PostAsJsonAsync(
+            "/api/workflow-builder/drafts",
+            new { template = "text-generation" });
+        Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+        var created = await create.Content.ReadFromJsonAsync<WorkflowBuilderDraftDto>(
+            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        Assert.NotNull(created);
+        var createEtag = create.Headers.ETag?.ToString();
+        Assert.False(string.IsNullOrWhiteSpace(createEtag));
+
+        using var read = await client.GetAsync(
+            $"/api/workflow-builder/drafts/{created!.DraftId}");
+        Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+        var currentEtag = read.Headers.ETag?.ToString();
+        Assert.Equal(createEtag, currentEtag);
+
+        var firstContent = ToContent(created) with { Description = "First session edit" };
+        using (var firstSave = await PutDraftAsync(
+            client,
+            created.DraftId,
+            firstContent,
+            createEtag))
+        {
+            Assert.Equal(HttpStatusCode.OK, firstSave.StatusCode);
+            var updatedEtag = firstSave.Headers.ETag?.ToString();
+            Assert.False(string.IsNullOrWhiteSpace(updatedEtag));
+            Assert.NotEqual(createEtag, updatedEtag);
+            currentEtag = updatedEtag;
+        }
+
+        var staleContent = firstContent with { Description = "Second session edit" };
+        using (var staleSave = await PutDraftAsync(
+            client,
+            created.DraftId,
+            staleContent,
+            createEtag))
+        {
+            Assert.Equal(HttpStatusCode.PreconditionFailed, staleSave.StatusCode);
+            var error = await staleSave.Content.ReadAsStringAsync();
+            Assert.Contains("changed since you read it", error, StringComparison.Ordinal);
+        }
+
+        using var preserved = await GetJsonAsync(
+            client,
+            $"/api/workflow-builder/drafts/{created.DraftId}");
+        Assert.Equal(
+            "First session edit",
+            preserved.RootElement.GetProperty("description").GetString());
+
+        using (var retrySave = await PutDraftAsync(
+            client,
+            created.DraftId,
+            staleContent,
+            currentEtag))
+        {
+            Assert.Equal(HttpStatusCode.OK, retrySave.StatusCode);
+        }
+    }
+
+    [Fact]
     public async Task Host_draft_test_run_executes_and_stays_distinct_from_published_versions()
     {
         using var temp = new BuilderTemp();
@@ -527,6 +600,26 @@ public sealed class WorkflowBuilderTests
         using var response = await client.GetAsync(path);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+    }
+
+    private static Task<HttpResponseMessage> PutDraftAsync(
+        HttpClient client,
+        string draftId,
+        WorkflowBuilderDraftContentDto content,
+        string? ifMatch)
+    {
+        var request = new HttpRequestMessage(
+            HttpMethod.Put,
+            $"/api/workflow-builder/drafts/{draftId}")
+        {
+            Content = JsonContent.Create(content),
+        };
+        if (!string.IsNullOrWhiteSpace(ifMatch))
+        {
+            request.Headers.TryAddWithoutValidation("If-Match", ifMatch);
+        }
+
+        return client.SendAsync(request);
     }
 
     private static WorkflowBuilderDraftContentDto ToContent(WorkflowBuilderDraftDto draft) =>

@@ -20,7 +20,10 @@ export function OrganizationsCard({
         Your organizations
       </h2>
       {organizations.length === 0 ? (
-        <EmptyState>You do not have access to any organizations.</EmptyState>
+        <EmptyState>
+          You do not have access to any organizations. Accept a pending invitation
+          above, or create an organization below if your role allows.
+        </EmptyState>
       ) : (
         <ul className="list">
           {organizations.map((organization) => (

@@ -18,6 +18,7 @@ npm run build     # typecheck and write dist/
 npm run preview   # serve the built UI locally
 npm run build:shell # build the mobile connect screen into dist-connect
 npm run generate  # regenerate types from ../openapi.app.json
+npm run test:e2e  # Playwright browser tests against a real local host
 ```
 
 `npm run generate` writes `src/api/generated/schema.d.ts`. That file is
@@ -27,6 +28,78 @@ committed file.
 Coverage reports are sanitized and checked against the repository
 [coverage baseline](../docs/quality/coverage.md). The coverage command writes
 raw Vitest output under `../coverage/raw/ui`; `coverage/` is ignored by git.
+
+## Organization and workflow builder UI
+
+The **Organizations** page shows an **Organization setup** checklist for the
+active organization. It uses live data, links to real sections, Settings and
+Workflows, and stores dismissal in the browser for that organization only. Each
+lifecycle action, ownership transfer and leave action shows a confirmation
+dialog with consequences; failed actions show a recovery hint and keep safe
+entries or the previous active organization. The **Service identities**
+section uses `organization.service_identities.read` and `.manage` permissions.
+It lists identities with status, roles and token metadata, and supports create,
+update, organization roles, project roles, token rotation with one-time reveal,
+and revoke. Tokens stay in component state only, never browser storage or the
+URL, and **Dismiss token** removes the token text. Agent-linked identities are
+read-only here and link to the Agents section.
+
+The **Workflow builder** guards unsaved changes, protects stale versions,
+warns about schema v1 limits and shows actionable recovery for validation,
+import, draft test, provider, publish and delete errors. See the [workflow builder guide](../docs/workflow-builder.md) and
+[workflow authoring guide](../docs/workflow-authoring.md).
+
+## Browser end-to-end tests
+
+Playwright tests live in `e2e/` and run against a real .NET host serving the
+built UI, with the deterministic mock inference runtime. They do not call a
+real provider, the internet or a real user account.
+
+The harness starts all processes on loopback with fresh temporary data:
+
+- the mock runtime from `e2e/support/mock_runtime.py`, with its SQLite runtime
+  configuration enabled and a deterministic mock provider;
+- a local-mode host used only to test the first-run setup page;
+- a Network-mode host with an automatically generated local certificate for
+  sign-in, organization, authoring, project, approval, artifact, operations and
+  failure-path journeys.
+
+The test owner account and password are fixed test-only values created in the
+temporary data directory. The host and runtime are stopped and the temporary
+directory is removed when the worker finishes. The browser ignores the
+self-signed local certificate only for these loopback tests. Tests run with one
+worker and no retries; browser traces and screenshots are disabled so one-time
+tokens, login credentials and response bodies are not stored in failure
+artifacts. Playwright keeps only text failure output, and tests redact one-time
+tokens. Temporary test data stays under the system temp folder (not the browser
+console or committed data).
+
+Run it locally from the repository root after building the UI and host:
+
+```bash
+dotnet build dotnet/src/StoryForge.App/StoryForge.App.csproj -c Release
+cd ui
+npm ci
+npx playwright install chromium
+npm run build
+npm run typecheck:e2e
+npm run test:e2e
+```
+
+Optional environment variables: `E2E_PYTHON` (Python executable for the mock
+runtime), `E2E_HOST_DLL` (path to a built `StoryForge.App.dll`) and
+`E2E_KEEP_TEMP=1` (keep temporary host data and logs for debugging).
+
+The suite covers first-run setup, sign-in/logout, organizations and service
+identities, workflow builder authoring, project upload/run/approval/review/export
+and operations journeys. One-time service-identity tokens are redacted, dismissed
+in a `finally` block immediately after creation or rotation, and assertions
+compare token lengths and hashes instead of raw values. Browser traces and
+screenshots are disabled, so failure output does not contain a raw token. The CI
+job `Browser E2E` runs the E2E typecheck and browser suite on Linux for pull
+requests and uploads any files under `ui/test-results/` only on failure, with a
+seven-day retention. `ui/test-results/` and `ui/playwright-report/` are ignored
+by git.
 
 ## Toolchain compatibility
 
@@ -178,12 +251,17 @@ back to `index.html`. An unmatched `/api` path stays a 404.
   available.
 - `/organizations`: pending invitations with accept/reject; the organization
   list with active badge, status, roles and **Make active** or **Manage**
-  actions; create organization form; organization profile and lifecycle actions
-  (disable, enable and remove; `org_local` cannot be removed); members and roles
-  with per-member role save and removal; create local user form; organization
-  invitations with create and revoke; and ownership transfer. Action controls
-  follow the selected organization's permissions; viewers see only what their
-  role allows. Service identity management stays on the API. See the
+  actions; create organization form; onboarding checklist; organization profile
+  and lifecycle actions with confirmations and recovery messages (disable,
+  enable and remove; `org_local` cannot be removed); leave action for non-owner
+  members; members and roles with per-member role save and removal; create
+  local user form; organization invitations with create and revoke; ownership
+  transfer; service identities with create, one-time token reveal, profile and
+  organization-role edits, project-role assignment, rotation and revocation;
+  and agents. Agent-linked service identities are read-only here and link to
+  the Agents section. Action controls follow the selected organization's
+  permissions; viewers see only what their role allows. Service-identity routes
+  also remain available in the host API. See the
   [organization and RBAC model](../docs/design/organization-rbac.md).
 - `/settings`: host mode and readiness; safe host settings with restart status;
   provider list, endpoint verification/save, write-only credential set/remove,
