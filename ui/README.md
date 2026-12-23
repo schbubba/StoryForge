@@ -13,6 +13,7 @@ cd ui
 npm ci
 npm run dev       # Vite dev server with a proxy to http://127.0.0.1:5180
 npm test          # component tests
+npm run test:coverage # component tests with raw coverage under ../coverage/raw/ui
 npm run build     # typecheck and write dist/
 npm run preview   # serve the built UI locally
 npm run build:shell # build the mobile connect screen into dist-connect
@@ -22,6 +23,10 @@ npm run generate  # regenerate types from ../openapi.app.json
 `npm run generate` writes `src/api/generated/schema.d.ts`. That file is
 committed. CI regenerates it and fails when the result differs from the
 committed file.
+
+Coverage reports are sanitized and checked against the repository
+[coverage baseline](../docs/quality/coverage.md). The coverage command writes
+raw Vitest output under `../coverage/raw/ui`; `coverage/` is ignored by git.
 
 ## Toolchain compatibility
 

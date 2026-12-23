@@ -110,6 +110,51 @@ def test_ci_builds_and_smoke_installs_the_package() -> None:
     assert 'scripts/check_shipped_catalog.py' in job
 
 
+def test_ci_collects_checks_and_publishes_coverage() -> None:
+    jobs = {
+        "python": _job("tests"),
+        "dotnet": _job("client"),
+        "ui": _job("ui"),
+    }
+    for stack, job in jobs.items():
+        assert f"--stack {stack}" in job
+        assert "--baseline docs/quality/coverage-baseline.json" in job
+        assert '--summary-file "$GITHUB_STEP_SUMMARY"' in job
+        assert '--source-revision "$GITHUB_SHA"' in job
+        assert f"name: coverage-{stack}" in job
+        assert f"path: coverage/{stack}" in job
+        assert "actions/upload-artifact@" in job
+        assert "if: always()" in job
+        assert "if-no-files-found: error" in job
+
+    assert "python -m pytest -q --cov" in jobs["python"]
+    assert "coverage/raw/python/coverage.json" in jobs["python"]
+    assert "coverage/raw/python/junit.xml" in jobs["python"]
+    assert "sudo apt-get install -y --no-install-recommends ffmpeg" in jobs["python"]
+    assert '--collect:"XPlat Code Coverage"' in jobs["dotnet"]
+    for name in ("client", "stub", "contract", "host"):
+        assert f"coverage/raw/dotnet/{name}" in jobs["dotnet"]
+        assert f"trx;LogFileName={name}.trx" in jobs["dotnet"]
+    assert "npm run test:coverage" in jobs["ui"]
+    assert "coverage/raw/ui" in jobs["ui"]
+
+
+def test_coverage_policy_is_documented_and_linked() -> None:
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    ui_readme = (ROOT / "ui" / "README.md").read_text(encoding="utf-8")
+    dotnet_readme = (ROOT / "dotnet" / "README.md").read_text(encoding="utf-8")
+    policy = (ROOT / "docs" / "quality" / "coverage.md").read_text(
+        encoding="utf-8"
+    )
+
+    assert "docs/quality/coverage.md" in readme
+    assert "coverage-baseline.json" in policy
+    assert "../docs/quality/coverage.md" in ui_readme
+    assert "../docs/quality/coverage.md" in dotnet_readme
+    assert "not a claim of full coverage" in policy.lower()
+    assert "tolerance" in policy
+
+
 def test_ci_generates_the_sbom_and_licence_inventory() -> None:
     job = _job("sbom")
     readme = (ROOT / "README.md").read_text(encoding="utf-8")

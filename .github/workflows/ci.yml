@@ -43,10 +43,41 @@ jobs:
       - name: Check the pinned set is internally consistent
         run: python -m pip check
 
+      # The episode assembly tests drive the real media renderer. Install the
+      # same ffmpeg dependency as the Windows and C# client jobs so the Linux
+      # coverage run exercises the media tests instead of skipping them.
+      - name: Install ffmpeg for the assembly tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+
       # The suite imports the service from ``src`` via pytest's pythonpath
       # setting, so the package itself is never built or installed here.
-      - name: Run the test suite
-        run: python -m pytest -q
+      - name: Run the test suite with coverage
+        run: |
+          mkdir -p coverage/raw/python
+          python -m pytest -q --cov \
+            --cov-report=json:coverage/raw/python/coverage.json \
+            --junitxml=coverage/raw/python/junit.xml
+
+      - name: Summarize Python coverage and check the baseline
+        if: always()
+        run: >-
+          python scripts/coverage_summary.py
+          --stack python
+          --input coverage/raw/python
+          --output coverage/python
+          --baseline docs/quality/coverage-baseline.json
+          --summary-file "$GITHUB_STEP_SUMMARY"
+          --source-revision "$GITHUB_SHA"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.3
+        if: always()
+        with:
+          name: coverage-python
+          path: coverage/python
+          if-no-files-found: error
+          retention-days: 30
 
   lint:
     name: Ruff
@@ -236,13 +267,41 @@ jobs:
         working-directory: dotnet
         run: dotnet build InferencePlatform.sln --configuration Release --nologo
 
-      - name: Offline C# test suites
+      - name: Offline C# test suites with coverage
         working-directory: dotnet
         run: |
-          dotnet test tests/InferencePlatform.Client.Tests --configuration Release --no-build --nologo
-          dotnet test tests/InferencePlatform.Client.StubServerTests --configuration Release --no-build --nologo
-          dotnet test tests/InferencePlatform.Client.ContractTests --configuration Release --no-build --nologo
-          dotnet test tests/StoryForge.Tests --configuration Release --no-build --nologo
+          mkdir -p ../coverage/raw/dotnet/{client,stub,contract,host}
+          dotnet test tests/InferencePlatform.Client.Tests --configuration Release --no-build --nologo \
+            --collect:"XPlat Code Coverage" --results-directory ../coverage/raw/dotnet/client \
+            --logger "trx;LogFileName=client.trx"
+          dotnet test tests/InferencePlatform.Client.StubServerTests --configuration Release --no-build --nologo \
+            --collect:"XPlat Code Coverage" --results-directory ../coverage/raw/dotnet/stub \
+            --logger "trx;LogFileName=stub.trx"
+          dotnet test tests/InferencePlatform.Client.ContractTests --configuration Release --no-build --nologo \
+            --collect:"XPlat Code Coverage" --results-directory ../coverage/raw/dotnet/contract \
+            --logger "trx;LogFileName=contract.trx"
+          dotnet test tests/StoryForge.Tests --configuration Release --no-build --nologo \
+            --collect:"XPlat Code Coverage" --results-directory ../coverage/raw/dotnet/host \
+            --logger "trx;LogFileName=host.trx"
+
+      - name: Summarize .NET coverage and check the baseline
+        if: always()
+        run: >-
+          python scripts/coverage_summary.py
+          --stack dotnet
+          --input coverage/raw/dotnet
+          --output coverage/dotnet
+          --baseline docs/quality/coverage-baseline.json
+          --summary-file "$GITHUB_STEP_SUMMARY"
+          --source-revision "$GITHUB_SHA"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.3
+        if: always()
+        with:
+          name: coverage-dotnet
+          path: coverage/dotnet
+          if-no-files-found: error
+          retention-days: 30
 
   ui:
     name: UI
@@ -255,6 +314,10 @@ jobs:
           node-version: "24"
           cache: npm
           cache-dependency-path: ui/package-lock.json
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.11"
 
       - name: Install the UI dependencies
         working-directory: ui
@@ -272,9 +335,30 @@ jobs:
             exit 1
           fi
 
-      - name: Test the UI
+      - name: Test the UI with coverage
         working-directory: ui
-        run: npm test
+        run: |
+          mkdir -p ../coverage/raw/ui
+          npm run test:coverage
+
+      - name: Summarize UI coverage and check the baseline
+        if: always()
+        run: >-
+          python scripts/coverage_summary.py
+          --stack ui
+          --input coverage/raw/ui
+          --output coverage/ui
+          --baseline docs/quality/coverage-baseline.json
+          --summary-file "$GITHUB_STEP_SUMMARY"
+          --source-revision "$GITHUB_SHA"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.3
+        if: always()
+        with:
+          name: coverage-ui
+          path: coverage/ui
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Build the UI
         working-directory: ui

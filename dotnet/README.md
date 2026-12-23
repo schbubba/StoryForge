@@ -454,6 +454,12 @@ store, approval pause and resume, the workflow command, the workflow API, the
 host usage text and the inference client. It uses no network and no model. The mock harness always serves without authentication:
 it has no API-key store, so it needs no key.
 
+CI runs the offline suites with `coverlet.collector` and checks production
+coverage under `dotnet/src` against the repository
+[coverage baseline](../docs/quality/coverage.md). The coverage command writes
+raw Cobertura and TRX files under `coverage/raw/dotnet`; `coverage/` is ignored
+by git.
+
 ## Package format
 
 The package format, step-type contracts, prompt templates and validation rules

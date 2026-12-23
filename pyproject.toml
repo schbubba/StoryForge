@@ -26,6 +26,7 @@ dev = [
     "packaging>=24,<27",
     "pytest>=8.0,<10",
     "pytest-asyncio>=0.23,<2.0",
+    "pytest-cov>=7.0,<8.0",
     "ruff>=0.4,<1.0",
 ]
 mcp = ["mcp==2.3.0"]
@@ -35,6 +36,18 @@ packages = ["src/inference"]
 # The definitions are authored at the repository root and installed inside the
 # package, so a wheel can load its own catalog without the checkout.
 force-include = { "integrations" = "inference/integrations/catalog" }
+
+[tool.coverage.run]
+source = ["src/inference"]
+relative_files = true
+data_file = "coverage/raw/python/.coverage"
+
+[tool.coverage.report]
+exclude_lines = [
+    "pragma: no cover",
+    "if TYPE_CHECKING:",
+    "if __name__ == .__main__.:",
+]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
