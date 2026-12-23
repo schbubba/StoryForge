@@ -179,13 +179,14 @@ def test_document_links_resolve() -> None:
 
 def test_notice_paths_resolve() -> None:
     notice = _read("NOTICE")
-    candidates = set(
-        re.findall(
+    candidates = {
+        path.rstrip(".,;:")
+        for path in re.findall(
             r"(?:LICENSE|NOTICE|CONTRIBUTING\.md|docs/[A-Za-z0-9_./-]+|"
             r"integrations/[A-Za-z0-9_./-]+)",
             notice,
         )
-    )
+    }
     assert candidates
     missing = sorted(path for path in candidates if not (ROOT / path).exists())
     assert missing == []
