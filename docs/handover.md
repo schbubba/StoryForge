@@ -42,9 +42,9 @@ package it started from.
 Key decisions already recorded in the repository:
 
 - **Product brand:** retain StoryForge and clean legacy user-visible names;
-  keep compatibility identifiers (`storivara` data roots, env keys, storage
-  keys and wire IDs). See [brand decision](design/brand-decision.md) (owner
-  decision, 2026-12-23).
+  keep legacy compatibility identifiers for data roots, environment keys,
+  storage keys and wire IDs. See [brand decision](design/brand-decision.md)
+  (owner decision, 2026-12-23).
 - **Story production scope:** archive `short-drama-episode` and
   `short-drama-production` from the default distribution while preserving
   identities and run snapshots. See
