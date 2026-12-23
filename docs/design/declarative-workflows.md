@@ -29,16 +29,19 @@ versions. A package author or tool can use it instead of reading C# source.
 `workflow validate` also prints every diagnostic and exits 3 when any package is
 invalid or no package is found.
 
-The repository contains seven example packages. `workflows/example-story` is the
-minimal reference. `workflows/statement-of-work` is the provider-neutral
-professional-services pilot that turns typed intake into a draft.
-`workflows/short-drama-episode` expresses one short-drama
-production sequence with general step types and package-local data models.
-`workflows/short-drama-production` adds the production stages,
+The default distribution contains five example packages.
+`workflows/example-story` is the minimal reference.
+`workflows/statement-of-work` is the provider-neutral professional-services
+pilot that turns typed intake into a draft.
 `workflows/freelancer-onboarding-kit` shows approvals and document bundling,
 `workflows/evaluate-retry-example` shows the generic evaluate step, and
 `workflows/workflow-idea-research` shows a plan, generate, review, merge and
 report sequence that researches ideas for additional platform workflows.
+
+Two historical story examples, `short-drama-episode` and
+`short-drama-production`, are archived under `archive/workflows/`. They are not
+part of the default distribution (issue #989). Their identities and versions are
+preserved. See [the story-production scope decision](story-production-scope.md).
 
 ## Removed short-drama path
 
@@ -47,12 +50,14 @@ removed. That path owned brief validation, context assembly, planning, outline
 approval, scene plans, drafting, lint and repair, assembly, QA, revisions,
 shots and stills, voice, music, effects, timelines, exports, jobs and batches.
 The workflow host now covers text, shots, media, timelines, rendering and
-approval. `short-drama-production` composes them into the full path.
+approval as general platform steps. The archived `short-drama-production`
+example composes them into a reference path; it is not shipped by default, and
+a full media run with real effect and video engines is not verified.
 
 ## Package layout
 
 ```text
-workflows/
+workflows/                  default distribution packages
   example-story/
     workflow.yaml
     models/
@@ -69,26 +74,6 @@ workflows/
     examples/
       intake.json
     README.md
-  short-drama-episode/
-    workflow.yaml
-    models/
-      episode-brief.yaml
-      cast-member.yaml
-      story-context.yaml
-      story-character.yaml
-      story-location.yaml
-      canon-fact.yaml
-      prior-event.yaml
-      episode-outline.yaml
-      episode-act.yaml
-      episode-scene.yaml
-      episode-draft.yaml
-      qa-review.yaml
-    README.md
-  short-drama-production/
-    workflow.yaml
-    models/
-    README.md
   freelancer-onboarding-kit/
     workflow.yaml
     models/
@@ -104,6 +89,15 @@ workflows/
     models/
     examples/
       brief.json
+    README.md
+archive/workflows/          archived story packages, not shipped by default
+  short-drama-episode/
+    workflow.yaml
+    models/
+    README.md
+  short-drama-production/
+    workflow.yaml
+    models/
     README.md
 ```
 
@@ -605,10 +599,11 @@ A new step type is added in C# as a `WorkflowStepTypeDefinition`, and its
 behaviour is added in Python. A workflow author cannot add a step type by
 putting code or a route in YAML.
 
-## Short-drama example
+## Archived short-drama example
 
-`workflows/short-drama-episode` uses the general step types for one production
-sequence:
+`archive/workflows/short-drama-episode` uses the general step types for one
+historical production sequence. The package is archived and is not shipped in
+the default distribution:
 
 | Step | Step type | Purpose |
 |---|---|---|
@@ -624,9 +619,11 @@ outline, draft and review prompts are package content. Workflow and step
 execution.
 
 This package covers the text outline, draft and review stages. The separate
-`short-drama-production` package adds approval gates, shots, stills, voice,
-music, effects, a timeline and a render. It plans shots with `plan.generate`
-and its own `shot-plan` model. Its arrays declare item schemas: `cast`
+archived `short-drama-production` package adds approval gates, shots, stills,
+voice, music, effects, a timeline and a render. It needs image, speech, music
+and effect engines; tests use fake media engines, which do not produce real
+generative video or effects. It plans shots with `plan.generate` and its own
+`shot-plan` model. Its arrays declare item schemas: `cast`
 uses `cast-member`, `acts` uses `episode-act`, scenes use `episode-scene`, and
 the story-context arrays use their own item models.
 
@@ -884,7 +881,7 @@ package `schema` version. A discovery diagnostic names its package in `package`,
 with the same relative path.
 
 `POST /api/workflows/validate` takes
-`{ "path": "short-drama-episode", "scope": "installation" }`. `scope` defaults
+`{ "path": "example-story", "scope": "installation" }`. `scope` defaults
 to `installation` and may select the active organization's root. An unknown
 scope, an unavailable root, absolute paths, inner `.` or `..` segments, and
 paths that leave the selected root return `400`.
@@ -982,5 +979,7 @@ The automated tests cover discovery, loading, relative references, package
 copying, unsupported step types, unsupported capabilities and versions,
 metadata validation, port compatibility, required configuration, dependencies,
 cycles, connections, model constraints, model references and runtime
-compatibility. The short-drama package is copied and loaded from another
-directory, and the console host validates all example packages.
+compatibility. The archived short-drama package is copied and loaded from
+another directory, and the console host validates all default example packages.
+Default discovery excludes the archived story packages, while the archived
+packages still validate and load from `archive/workflows/`.

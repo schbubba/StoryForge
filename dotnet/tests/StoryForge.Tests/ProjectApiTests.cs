@@ -468,8 +468,7 @@ public sealed class ProjectApiTests
         return JsonDocument.Parse(await response.Content.ReadAsStringAsync());
     }
 
-    private static string WorkflowsDirectory() =>
-        Path.Combine(RepositoryRoot(), "workflows");
+    private static string WorkflowsDirectory() => TestWorkflowPackages.AllDirectory;
 
     private static string RepositoryRoot()
     {

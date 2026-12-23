@@ -115,10 +115,39 @@ public sealed class WorkflowPackageLoaderTests
     }
 
     [Fact]
+    public void Default_discovery_excludes_archived_story_packages()
+    {
+        var result = Loader.Discover(Path.Combine(RepositoryRoot(), "workflows"));
+
+        Assert.True(result.IsValid, Describe(result.Diagnostics));
+        Assert.Equal(5, result.Packages.Count);
+        Assert.DoesNotContain(
+            result.Packages,
+            package => package.Id.StartsWith("short-drama", StringComparison.Ordinal));
+        Assert.Contains(result.Packages, package => package.Id == "example-story");
+    }
+
+    [Fact]
+    public void Archived_story_packages_validate_from_archive_directory()
+    {
+        var result = Loader.Discover(
+            Path.Combine(RepositoryRoot(), "archive", "workflows"));
+
+        Assert.True(result.IsValid, Describe(result.Diagnostics));
+        Assert.Equal(2, result.Packages.Count);
+        Assert.Contains(
+            result.Packages,
+            package => package.Id == "short-drama-episode" && package.Version == "1.0.0");
+        Assert.Contains(
+            result.Packages,
+            package => package.Id == "short-drama-production" && package.Version == "1.0.0");
+    }
+
+    [Fact]
     public void Short_drama_package_loads_with_general_step_types()
     {
         var result = Loader.Load(
-            Path.Combine(RepositoryRoot(), "workflows", "short-drama-episode"));
+            Path.Combine(RepositoryRoot(), "archive", "workflows", "short-drama-episode"));
 
         Assert.True(result.IsValid, Describe(result.Diagnostics));
         var package = result.Package!;
@@ -170,7 +199,7 @@ public sealed class WorkflowPackageLoaderTests
     public void Production_shot_plan_model_accepts_a_complete_shot()
     {
         var result = Loader.Load(
-            Path.Combine(RepositoryRoot(), "workflows", "short-drama-production"));
+            Path.Combine(RepositoryRoot(), "archive", "workflows", "short-drama-production"));
 
         Assert.True(result.IsValid, Describe(result.Diagnostics));
         var package = result.Package!;
@@ -227,7 +256,7 @@ public sealed class WorkflowPackageLoaderTests
     {
         using var package = new PackageDirectory(
             TemporaryDirectory(),
-            Path.Combine("workflows", "short-drama-episode"));
+            Path.Combine("archive", "workflows", "short-drama-episode"));
 
         var result = Loader.Load(package.Path);
 
@@ -339,7 +368,7 @@ public sealed class WorkflowPackageLoaderTests
     {
         using var package = new PackageDirectory(
             TemporaryDirectory(),
-            Path.Combine("workflows", "short-drama-episode"));
+            Path.Combine("archive", "workflows", "short-drama-episode"));
         package.Replace(
             "models:\n",
             "outputs:\n"
@@ -362,7 +391,7 @@ public sealed class WorkflowPackageLoaderTests
     {
         using var package = new PackageDirectory(
             TemporaryDirectory(),
-            Path.Combine("workflows", "short-drama-episode"));
+            Path.Combine("archive", "workflows", "short-drama-episode"));
         package.Replace(
             "models:\n",
             "outputs:\n"
@@ -873,7 +902,7 @@ public sealed class WorkflowPackageLoaderTests
     {
         using var nonArray = new PackageDirectory(
             TemporaryDirectory(),
-            Path.Combine("workflows", "short-drama-episode"));
+            Path.Combine("archive", "workflows", "short-drama-episode"));
         nonArray.ReplaceIn(
             "models/episode-brief.yaml",
             "    constraints:\n      min-length: 1\n      max-length: 200",
@@ -885,7 +914,7 @@ public sealed class WorkflowPackageLoaderTests
 
         using var missing = new PackageDirectory(
             TemporaryDirectory(),
-            Path.Combine("workflows", "short-drama-episode"));
+            Path.Combine("archive", "workflows", "short-drama-episode"));
         missing.ReplaceIn(
             "models/episode-brief.yaml",
             "models/cast-member.yaml",
@@ -897,7 +926,7 @@ public sealed class WorkflowPackageLoaderTests
 
         using var self = new PackageDirectory(
             TemporaryDirectory(),
-            Path.Combine("workflows", "short-drama-episode"));
+            Path.Combine("archive", "workflows", "short-drama-episode"));
         self.ReplaceIn(
             "models/episode-act.yaml",
             "models/episode-scene.yaml",
@@ -909,7 +938,7 @@ public sealed class WorkflowPackageLoaderTests
 
         using var unsupported = new PackageDirectory(
             TemporaryDirectory(),
-            Path.Combine("workflows", "short-drama-episode"));
+            Path.Combine("archive", "workflows", "short-drama-episode"));
         unsupported.ReplaceIn(
             "models/episode-scene.yaml",
             "    items:\n      type: string",
@@ -921,7 +950,7 @@ public sealed class WorkflowPackageLoaderTests
 
         using var text = new PackageDirectory(
             TemporaryDirectory(),
-            Path.Combine("workflows", "short-drama-episode"));
+            Path.Combine("archive", "workflows", "short-drama-episode"));
         text.ReplaceIn(
             "models/episode-brief.yaml",
             "models/cast-member.yaml",

@@ -4,16 +4,20 @@ StoryForge runs declarative workflow packages. A package describes a process as
 steps, data models and prompts. The C# host discovers, validates and runs the
 package, and the Python inference service calls the model.
 
-The repository contains six packages. `workflows/short-drama-episode` plans
-one short-drama episode from a brief and story context, drafts it and reviews
-the draft. `workflows/short-drama-production` adds approval gates, shots,
-stills, voice, music, effects, a timeline and a rendered video.
+The default distribution contains five general workflow packages.
+`workflows/example-story` is the minimal reference.
+`workflows/statement-of-work` drafts a statement of work from typed intake.
 `workflows/freelancer-onboarding-kit` drafts, reviews and bundles a set of
 client documents. `workflows/evaluate-retry-example` shows the generic evaluate
 step with bounded retry routing and structured feedback.
 `workflows/workflow-idea-research` turns a research brief into ranked ideas for
-additional platform workflows. `workflows/example-story` is the minimal
-reference.
+additional platform workflows.
+
+The short-drama packages (`short-drama-episode` and `short-drama-production`)
+are archived under `archive/workflows/` and are not part of the default
+distribution. See the
+[story-production scope decision](docs/design/story-production-scope.md) for the
+reason and compatibility notes.
 
 Model inference runs through a separate Python service with provider-neutral
 contracts, so the same workflow can use a deterministic mock harness
@@ -21,13 +25,17 @@ contracts, so the same workflow can use a deterministic mock harness
 OpenAI-compatible API without changing the package.
 
 **Status:** the text workflow path runs end to end through the Python runtime.
-A real run of `short-drama-episode` produced an outline, a draft and a review
-against a local LM Studio model. Runs are durable and can pause for approval.
+A recorded run of the archived `short-drama-episode` text example produced an
+outline, a draft and a review against a local LM Studio model. Runs are durable
+and can pause for approval.
 An approval step can ask for changes: the host then re-opens the earlier
-approval in the same set for a new round. The production package validates, but
-a full media run needs an image, speech, music and effect engine; the automated
-suites use fake media engines. The old short-drama CLI and its review page are
-not part of the current host. The host supports organizations, local users,
+approval in the same set for a new round. The archived `short-drama-production`
+package validates, but it is not shipped in the default distribution and a full
+media run is not verified. It needs an image, speech, music and effect engine;
+the automated suites use fake media engines, which do not produce real
+generative video or effects. Core 1.0 scope is the workflow builder,
+organizations and general workflows. The old short-drama CLI and its review
+page are not part of the current host. The host supports organizations, local users,
 built-in roles, invitations, service identities and organization agents as
 described below. Agents can start runs, and each run records the executing agent
 id, display-name snapshot, instruction revision and instruction SHA-256. The
@@ -404,7 +412,7 @@ Start a run, list it and approve a waiting step:
 
 ```bash
 dotnet run --project dotnet/src/StoryForge.App -- workflow run \
-  --id short-drama-production --version 1.0.0 --inputs inputs.json \
+  --id example-story --version 1.0.0 --inputs inputs.json \
   --project <projectId> --data data
 dotnet run --project dotnet/src/StoryForge.App -- workflow runs --data data
 dotnet run --project dotnet/src/StoryForge.App -- workflow approve <runId> <stepId> \
@@ -421,7 +429,8 @@ integrations/           Shipped declarative inference and media definitions
 schemas/                JSON schema for declarative integrations
 scripts/                OpenAPI export, mock service, install and CI helpers
 tests/                  Python unit, integration and mock tests
-workflows/              Declarative workflow packages
+workflows/              Declarative workflow packages shipped by default
+archive/workflows/      Archived story packages excluded from default distributions
 docs/                   Design, service and historical milestone documentation
 openapi.json            Checked-in inference wire contract
 openapi.app.json        Checked-in application API contract

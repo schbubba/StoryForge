@@ -1,8 +1,15 @@
-# Short-drama production
+# Short-drama production (archived)
 
-This package describes one short-drama episode end to end. It validates, but a
-full run needs an image, speech, music and effect engine; that run is not yet
-verified.
+> **Archived (issue #989, 2026-12-23).** This package is not part of the
+default distribution. It is preserved under `archive/workflows/` with the same
+identity and version for compatibility. See the
+[archive README](../README.md) and the
+[story-production scope decision](../../../docs/design/story-production-scope.md).
+
+This package describes one historical short-drama episode end to end. It
+validates, but it is not shipped by default and a full run needs an image,
+speech, music and effect engine; that run is not verified. Automated tests use
+fake media engines, which do not produce real generative video or effects.
 
 ## Stages
 
@@ -44,8 +51,11 @@ render step read them by id.
 
 ## Run it
 
+Run the archived package from the repository root:
+
 ```bash
 dotnet run --project dotnet/src/StoryForge.App -- workflow run \
+  --workflows archive/workflows \
   --id short-drama-production --version 1.0.0 \
   --inputs inputs.json --project <projectId> --data data
 ```

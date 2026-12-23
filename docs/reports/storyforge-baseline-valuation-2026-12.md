@@ -17,6 +17,15 @@ opinion or investment recommendation. Market data, comparable multiples and
 pricing are third-party estimates that change over time. All projections are
 uncertain.
 
+> **Update 2026-12-23 (#989):** The owner selected Option 3 for story-production
+> scope: the `short-drama-episode` and `short-drama-production` packages are
+> archived under `archive/workflows/` and excluded from default distributions,
+> with identities and compatibility notes preserved. Core 1.0 remains the
+> workflow builder, organizations and general workflows. No story routes or
+> real effect/video engines were added, and no valuation reset is implied. See
+> [the story-production scope decision](../design/story-production-scope.md).
+> The baseline figures in this report remain the Revision 2 snapshot.
+
 **Evidence labels used in this report:**
 
 - **Verified:** The capability exists in the repository and passes automated
@@ -231,7 +240,7 @@ paths work; it does not prove every production path.
 
 | Capability | What exists | Verification gap |
 | --- | --- | --- |
-| Full media production | `short-drama-production` package validates; real image, speech and music definitions and adapters exist; timeline renderer builds an MP4 with ffmpeg. | No automated live run against real engines; fake engines cover the step contracts. Full episode production (architecture Phase 7) is planned. |
+| Full media production | `short-drama-production` package validates; real image, speech and music definitions and adapters exist; timeline renderer builds an MP4 with ffmpeg. | No automated live run against real engines; fake engines cover the step contracts. Full episode production (architecture Phase 7) is out of scope unless separately funded; the package was archived under #989 (2026-12-23). |
 | Live model and provider behavior | Provider adapters, streaming, reasoning/log probabilities, usage and cost handling. | Automated suites use mock services and fake media engines. Provider-specific acceptance is manual/documented, not a CI gate. |
 | Real-device mobile use | Capacitor connect shell, QR pairing, native TLS pin plugin, component tests. | End-to-end Android and iOS device verification is open backlog work; no device lab or CI device tests. |
 | Remote runtime and distributed setup | Host can call an HTTPS runtime endpoint with token and trusted certificate; runtime can require auth and TLS. | Remote runtime cannot reach the loopback audit listener; admin changes may be unaudited in that topology. Separate runtime key roles and multiple runtimes are future work. |
@@ -1082,6 +1091,11 @@ status.
 | Documentation and UI quality | **Strong volume and design memory:** 51 docs, 24 designs; 453 UI tests; screenshot reports. | Browser E2E tests, accessibility pass, user onboarding and admin guides, resolve rebrand decision, align stale/historical docs. | 3.0–4.0 |
 | Business operations (M12) | **Complete through Phase 7:** operations kernel, work items, commitments, rules/triggers, calendars/risk, resources/reservations, integrations, saved views/reports/exports, operations UI, 12 permissions, generic MCP tools and hardening proofs. | Production connectors beyond reference adapters, live vendor acceptance, browser E2E for operations pages, cloud/multi-tenancy. Optional post-M12 hardening. | 0 for M12; 4–8 optional |
 | **Core 1.0 readiness subtotal** | | | **16.0–24.0** |
+
+> Decision update (2026-12-23, #989): the owner selected Option 3. The
+> conditional items below stay outside core 1.0 and are not funded unless a
+> separate future decision reverses this. Effort ranges and totals remain the
+> Revision 2 baseline.
 
 **Conditional target-v1 items (only if the story-production scope stays in 1.0):**
 

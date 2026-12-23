@@ -83,10 +83,10 @@ The Python step runtime for workflow packages.
 
 - `src/inference/workflow`: step handlers, the handler registry, the step
   runtime contract and its capabilities route.
-- Shipped packages under `workflows/` (`example-story`, `short-drama-episode`,
-  `short-drama-production`, `freelancer-onboarding-kit`,
-  `evaluate-retry-example` and `workflow-idea-research`) and the package and
-  data-model formats.
+- Default packages under `workflows/` (`example-story`, `statement-of-work`,
+  `freelancer-onboarding-kit`, `evaluate-retry-example` and
+  `workflow-idea-research`), archived packages under `archive/workflows/`, and
+  the package and data-model formats.
 - The agreement between `WorkflowStepTypeCatalog` in C# and the Python handler
   registry.
 - Step handlers in `handlers.py`, `text_handlers.py`, `packaging_handlers.py`

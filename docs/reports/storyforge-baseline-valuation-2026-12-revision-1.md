@@ -17,6 +17,13 @@ opinion or investment recommendation. Market data, comparable multiples and
 pricing are third-party estimates that change over time. All projections are
 uncertain.
 
+> **Update 2026-12-23 (#989):** The owner selected Option 3 for story-production
+> scope: the `short-drama-episode` and `short-drama-production` packages are
+> archived under `archive/workflows/` and excluded from default distributions,
+> with identities and compatibility notes preserved. The historical baseline
+> text in this archived revision is kept unchanged; see
+> [the story-production scope decision](../design/story-production-scope.md).
+
 **Evidence labels used in this report:**
 
 - **Verified:** The capability exists in the repository and passes automated

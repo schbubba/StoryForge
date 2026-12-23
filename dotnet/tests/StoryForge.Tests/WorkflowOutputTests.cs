@@ -18,7 +18,7 @@ public sealed class WorkflowOutputTests
         {
             var packageRoot = Path.Combine(root, "episode");
             CopyDirectory(
-                Path.Combine(RepositoryRoot(), "workflows", "short-drama-episode"),
+                Path.Combine(RepositoryRoot(), "archive", "workflows", "short-drama-episode"),
                 packageRoot);
             var manifest = Path.Combine(packageRoot, "workflow.yaml");
             var text = File.ReadAllText(manifest).Replace("\r\n", "\n");

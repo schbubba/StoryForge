@@ -16,17 +16,19 @@ boundary are documented in
 provider-neutral professional-services pilot that drafts a statement of work from
 typed intake; its [README](statement-of-work/README.md) maps the pilot sample
 records and operation fields to the workflow input and shows the work-item run
-path. `short-drama-episode`
-expresses the text sequence: outline, draft and review. `short-drama-production`
-adds two approval gates, a shot list, stills, voice, music, effects, a timeline
-and one rendered MP4. It needs an image, speech, music and effect engine, and
-ffmpeg for the render. `freelancer-onboarding-kit` drafts a set of client
+path. `freelancer-onboarding-kit` drafts a set of client
 documents, validates their word ranges, invites a change request at one
 approval and bundles the result. `evaluate-retry-example` drafts a product note,
 evaluates declared model fields with generic deterministic conditions, and
 routes back to the draft with structured feedback once before failing.
 `workflow-idea-research` turns a research brief into ranked ideas for additional
 platform workflows and writes a research report.
+
+The two short-drama packages (`short-drama-episode` and
+`short-drama-production`) are archived under `archive/workflows/`. They are not
+part of the default distribution. Their identities and versions are preserved,
+and [the archive README](../archive/workflows/README.md) explains how to load
+them. See [the story-production scope decision](../docs/design/story-production-scope.md).
 
 Packages may declare optional `category` and `subcategory` slugs at the top of
 `workflow.yaml` for catalog grouping and future filtering. They are descriptive

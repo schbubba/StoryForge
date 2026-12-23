@@ -2681,7 +2681,7 @@ public sealed class OperationsRunOutboxTests
             Host = "127.0.0.1",
             Port = 0,
             DataDirectory = data,
-            WorkflowsDirectory = RepositoryPath("workflows"),
+            WorkflowsDirectory = TestWorkflowPackages.AllDirectory,
             UiDirectory = Path.Combine(data, "no-ui"),
         });
         using var client = local.CreateClient();
@@ -2706,7 +2706,7 @@ public sealed class OperationsRunOutboxTests
             Mode = SecurityMode.Network,
             CreateCertificate = true,
             DataDirectory = data,
-            WorkflowsDirectory = RepositoryPath("workflows"),
+            WorkflowsDirectory = TestWorkflowPackages.AllDirectory,
             UiDirectory = Path.Combine(data, "no-ui"),
             RuntimeHttpClient = new HttpClient(runtime, disposeHandler: false),
             ProviderTimeout = TimeSpan.FromSeconds(2),

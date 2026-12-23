@@ -603,8 +603,7 @@ public sealed class SystemApiTests
         });
     }
 
-    private static string WorkflowsDirectory() =>
-        Path.Combine(RepositoryRoot(), "workflows");
+    private static string WorkflowsDirectory() => TestWorkflowPackages.AllDirectory;
 
     private static string RepositoryRoot()
     {

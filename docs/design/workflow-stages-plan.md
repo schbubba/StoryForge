@@ -1,20 +1,25 @@
 # Plan: shots, media, approvals and jobs as workflow stages
 
-> **Status: implemented.** All five phases are in the host. Two choices differ
-> from the first draft: `human.approval` takes its question as configuration
-> (the package format has no literal step inputs), and `workflow batch` is a
-> host command that queues generic runs (packages have no loop). The
-> production package validates, and the platform ships real image, speech and
-> music engine definitions that it can use; effect and video stages still need
-> real engines. The real text run is recorded in `.experiments/workflow-run-e2e-runtime/`.
+> **Status: implemented step types; story packages archived.** All five phases
+> are in the host as general step types. Two choices differ from the first
+> draft: `human.approval` takes its question as configuration (the package
+> format has no literal step inputs), and `workflow batch` is a host command
+> that queues generic runs (packages have no loop). The platform ships real
+> image, speech and music engine definitions; effect and video stages still
+> need real engines. The `short-drama-episode` and `short-drama-production`
+> packages are archived under `archive/workflows/` and are not shipped in the
+> default distribution (issue #989). Automated tests use fake media engines,
+> which do not produce real generative video or effects. The real text run is
+> recorded in `.experiments/workflow-run-e2e-runtime/`.
 >
 > **Update:** `shots.plan` was removed from the platform step catalog. The
 > production package now plans shots with `plan.generate` and
 > `models/shot-plan.yaml`.
 
 The removal of `StoryForge.ShortDrama` deleted assembly, shots, media, approvals
-and jobs. This document plans how to bring those stages back as workflow
-packages and step types. It adds no C# domain project.
+and jobs. This document plans how to bring those stages back as general
+workflow step types. It adds no C# domain project. Story production remains
+outside core 1.0 scope.
 
 ## 1. What is missing
 
@@ -53,9 +58,9 @@ unchanged.
 
 ### 3.1 Shots
 
-Shots are a package concern. `short-drama-production` plans them with the
-general `plan.generate` step and `models/shot-plan.yaml`. The platform has no
-`shots.plan` step.
+Shots are a package concern. The archived `archive/workflows/short-drama-production`
+package plans them with the general `plan.generate` step and
+`models/shot-plan.yaml`. The platform has no `shots.plan` step.
 
 ### 3.2 `media.generate` 1.0.0
 
@@ -156,15 +161,18 @@ file with `storyforge.data-model/v1`.
 The shot model keeps the fields the old `ShotPlan` had, so the creative output
 does not change.
 
-## 5. Packages
+## 5. Archived packages
 
-### 5.1 `short-drama-episode` 1.0.0
+These packages are archived under `archive/workflows/` and are not part of the
+default distribution (issue #989). Their identities and versions are preserved.
 
-Keep it as the text fast path: outline, draft, review. No change.
+### 5.1 `archive/workflows/short-drama-episode` 1.0.0
 
-### 5.2 `short-drama-production` 1.0.0
+Keep it as the historical text path: outline, draft, review. No change.
 
-The full path. Steps in order:
+### 5.2 `archive/workflows/short-drama-production` 1.0.0
+
+The historical full path, which is not shipped by default. Steps in order:
 
 1. `outline` — `plan.generate`
 2. `outline-approval` — `human.approval`
@@ -180,16 +188,9 @@ The full path. Steps in order:
 12. `render` — `timeline.render`
 13. `export` — `export.package`
 
-The package repeats the three text steps from `short-drama-episode`. That is
-accepted duplication until packages can share steps. Package composition is a
-separate decision.
-
-### 5.3 Batch runs
-
-Implemented as the host command `workflow batch`, not a package. The package
-format has no loop, so the command reads `{ "runs": [...] }`. Each run names a
-package `id`, a `version` and its `inputs`. Each run pauses at its own approvals.
-A failed run does not stop the batch; `batch.json` records each status.
+The archived production package repeats the three text steps from the archived
+`short-drama-episode` package. That is accepted duplication until packages can
+share steps. Package composition is a separate decision.
 
 ## 6. Host work: runs, approvals and jobs
 
@@ -238,6 +239,13 @@ Update `openapi.app.json` and the route test.
   and `workflow cancel <runId>`.
 - `workflow run` executes until a pause or the end. There is no separate
   wait flag; a queued run is resumed by the host or by `workflow approve`.
+
+### 6.5 Batch runs
+
+Implemented as the host command `workflow batch`, not a package. The package
+format has no loop, so the command reads `{ "runs": [...] }`. Each run names a
+package `id`, a `version` and its `inputs`. Each run pauses at its own approvals.
+A failed run does not stop the batch; `batch.json` records each status.
 
 ## 7. Runtime work: Python
 

@@ -190,7 +190,7 @@ public sealed class ProjectStorageTests
             var data = Path.Combine(root, "data");
             var live = Path.Combine(root, "live");
             CopyDirectory(
-                Path.Combine(RepositoryRoot(), "workflows", "short-drama-episode"),
+                Path.Combine(RepositoryRoot(), "archive", "workflows", "short-drama-episode"),
                 live);
             var loader = new WorkflowPackageLoader(WorkflowStepTypeCatalog.Platform);
             var loaded = loader.Load(live);
@@ -598,7 +598,7 @@ public sealed class ProjectStorageTests
     {
         var root = RepositoryRoot();
         var loader = new WorkflowPackageLoader(WorkflowStepTypeCatalog.Platform);
-        var loaded = loader.Load(Path.Combine(root, "workflows", "short-drama-episode"));
+        var loaded = loader.Load(Path.Combine(root, "archive", "workflows", "short-drama-episode"));
         Assert.True(loaded.IsValid, string.Join("; ", loaded.Diagnostics.Select(d => d.Message)));
         return loaded.Package!;
     }

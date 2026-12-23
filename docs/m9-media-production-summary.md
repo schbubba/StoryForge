@@ -8,9 +8,11 @@ default engines, which are deterministic fakes behind the real contract.
 
 The old C# production commands (`episode shots`, `voice cast`, `voice lexicon`,
 `music plan`/`music render`, `sfx` and `episode assemble`) and their project
-pipeline were later removed. Current media production uses workflow packages
-such as `workflows/short-drama-production` with `media.generate`,
-`timeline.build`, `timeline.render` and `export.package` steps.
+pipeline were later removed. The general workflow step types now support
+`media.generate`, `timeline.build`, `timeline.render` and `export.package`.
+The former `short-drama-production` example is archived under
+`archive/workflows/short-drama-production` and is not part of the default
+distribution (#989).
 
 ## What M9 delivered (historical)
 
