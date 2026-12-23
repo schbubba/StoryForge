@@ -57,6 +57,7 @@ public static class BusinessEventTypes
         "run.changes_requested",
         "run.retry_requested",
         "run.resume_requested",
+        "integration.event.received",
         "run.reconciled",
         "trigger.fired",
         "trigger.slot_skipped",

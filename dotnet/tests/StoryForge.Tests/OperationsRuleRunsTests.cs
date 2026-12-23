@@ -359,6 +359,36 @@ public sealed class OperationsRuleRunsTests
             Assert.Equal(HttpStatusCode.OK, enable.StatusCode);
         }
 
+        string integrationConnectionId;
+        using (var connection = await SendAsync(
+                   client, HttpMethod.Post, "/api/operations/integrations/connections",
+                   new
+                   {
+                       name = "Rule notification hook",
+                       adapterKind = "signed_webhook",
+                       secretReference = "vault://integrations/rule-hook",
+                       status = "active",
+                   }, "rule-hook-connection"))
+        {
+            Assert.Equal(HttpStatusCode.Created, connection.StatusCode);
+            using var body = JsonDocument.Parse(await connection.Content.ReadAsStringAsync());
+            integrationConnectionId = body.RootElement.GetProperty("connectionId").GetString()!;
+        }
+
+        using (var grant = await SendAsync(
+                   client, HttpMethod.Post,
+                   $"/api/operations/integrations/connections/{integrationConnectionId}/grants",
+                   new
+                   {
+                       granteeType = "rule",
+                       granteeId = ruleId,
+                       operations = new[] { "notification.deliver" },
+                       status = "active",
+                   }, "rule-hook-grant"))
+        {
+            Assert.Equal(HttpStatusCode.Created, grant.StatusCode);
+        }
+
         string workItemId;
         using (var workItem = await SendAsync(
                    client, HttpMethod.Post, "/api/operations/work-items",
@@ -409,6 +439,17 @@ public sealed class OperationsRuleRunsTests
             Assert.Contains(
                 body.RootElement.GetProperty("items").EnumerateArray(),
                 item => item.GetProperty("subjectId").GetString() == workItemId);
+        }
+
+        using (var integrations = await client.GetAsync("/api/operations/integrations"))
+        {
+            Assert.Equal(HttpStatusCode.OK, integrations.StatusCode);
+            using var body = JsonDocument.Parse(await integrations.Content.ReadAsStringAsync());
+            var queued = Assert.Single(
+                body.RootElement.GetProperty("actions").EnumerateArray(),
+                item => item.GetProperty("operation").GetString() == "notification.deliver"
+                    && item.GetProperty("ruleId").GetString() == ruleId);
+            Assert.StartsWith("notif:", queued.GetProperty("idempotencyKey").GetString());
         }
 
         using (var executed = await client.GetAsync(

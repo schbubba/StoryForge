@@ -34,6 +34,7 @@ public sealed class OperationsFoundationTests
         "operations.rules.manage",
         "operations.resources.manage",
         "operations.reservations.write",
+        "operations.integrations.manage",
     ];
 
     [Fact]
@@ -94,7 +95,7 @@ public sealed class OperationsFoundationTests
         reopened.Initialize();
 
         var migrations = reopened.AppliedMigrations();
-        Assert.Equal(12, migrations.Count);
+        Assert.Equal(13, migrations.Count);
         Assert.Equal(1, migrations[0].Version);
         Assert.Equal("operations_foundation", migrations[0].Name);
         Assert.Equal(2, migrations[1].Version);
@@ -119,12 +120,14 @@ public sealed class OperationsFoundationTests
         Assert.Equal("operations_calendars_and_risk", migrations[10].Name);
         Assert.Equal(12, migrations[11].Version);
         Assert.Equal("operations_resources_and_reservations", migrations[11].Name);
+        Assert.Equal(13, migrations[12].Version);
+        Assert.Equal("operations_integrations", migrations[12].Name);
         using (var connection = new SqliteConnection($"Data Source={database}"))
         {
             connection.Open();
             using var command = connection.CreateCommand();
             command.CommandText = "SELECT COUNT(*) FROM schema_migrations;";
-            Assert.Equal(12L, (long)command.ExecuteScalar()!);
+            Assert.Equal(13L, (long)command.ExecuteScalar()!);
         }
 
         Assert.True(reopened.TryGetIdempotency("org_a", "key-1", out var record));
@@ -188,14 +191,7 @@ public sealed class OperationsFoundationTests
             .OrderBy(permission => permission, StringComparer.Ordinal)
             .ToArray();
         Assert.Equal(expected, actual);
-
-        foreach (var deferred in new[]
-                 {
-                     "operations.integrations.manage",
-                 })
-        {
-            Assert.DoesNotContain(deferred, RbacPermissions.All);
-        }
+        Assert.Contains(RbacPermissions.OperationsIntegrationsManage, RbacPermissions.All);
 
         Assert.Contains(RbacPermissions.OperationsWorkWrite, RbacPermissions.ProjectScoped);
         Assert.DoesNotContain(
@@ -717,7 +713,7 @@ public sealed class OperationsFoundationTests
             connection.Open();
             using var command = connection.CreateCommand();
             command.CommandText = "SELECT COUNT(*) FROM schema_migrations;";
-            Assert.Equal(12L, (long)command.ExecuteScalar()!);
+            Assert.Equal(13L, (long)command.ExecuteScalar()!);
         }
 
         var existingData = Path.Combine(root.Path, "existing-host");

@@ -51,6 +51,18 @@ public static class OperationsIds
 
     public static string NewRuleRunAction() => New("ract");
 
+    public static string NewIntegrationConnection() => New("conn");
+
+    public static string NewIntegrationGrant() => New("grant");
+
+    public static string NewIntegrationEndpoint() => New("inend");
+
+    public static string NewIntegrationReceipt() => New("inrcpt");
+
+    public static string NewIntegrationAction() => New("iact");
+
+    public static string NewIntegrationException() => New("iexc");
+
     private static string New(string prefix) =>
         $"{prefix}_{Guid.NewGuid():N}";
 }

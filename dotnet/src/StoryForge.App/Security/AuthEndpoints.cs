@@ -47,7 +47,13 @@ internal static class AuthEndpoints
             var path = context.Request.Path.Value ?? "/";
             // Routing is case-insensitive, so the gate must be too.
             var isApi = path.StartsWith("/api", StringComparison.OrdinalIgnoreCase);
-            if (!isApi || PublicPaths.Contains(path, StringComparer.OrdinalIgnoreCase))
+            var isInboundCallback = context.Request.Method.Equals(
+                    "POST", StringComparison.OrdinalIgnoreCase)
+                && path.StartsWith(
+                    "/api/operations/integrations/inbound/",
+                    StringComparison.OrdinalIgnoreCase);
+            if (!isApi || isInboundCallback
+                || PublicPaths.Contains(path, StringComparer.OrdinalIgnoreCase))
             {
                 await next(context).ConfigureAwait(false);
                 return;

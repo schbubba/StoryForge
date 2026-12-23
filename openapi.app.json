@@ -7546,6 +7546,242 @@
         }
       }
     },
+    "/api/operations/integrations": {
+      "get": {
+        "tags": ["operations"],
+        "operationId": "getIntegrationsOverview",
+        "summary": "List integration connections, grants, endpoints, actions, exceptions and receipts",
+        "responses": {
+          "200": {
+            "description": "Integrations overview.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntegrationOverview"}}}
+          },
+          "403": {"description": "Forbidden; integrations management is human-only."}
+        }
+      }
+    },
+    "/api/operations/integrations/connections": {
+      "post": {
+        "tags": ["operations"],
+        "operationId": "createIntegrationConnection",
+        "summary": "Create an org-scoped integration connection with a vault secret reference",
+        "parameters": [{"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntegrationConnectionWriteRequest"}}}
+        },
+        "responses": {
+          "201": {"description": "Connection created.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntegrationConnection"}}}},
+          "400": {"description": "Invalid request."},
+          "403": {"description": "Forbidden; integrations management is human-only."},
+          "409": {"description": "Conflict."}
+        }
+      }
+    },
+    "/api/operations/integrations/connections/{connectionId}": {
+      "get": {
+        "tags": ["operations"],
+        "operationId": "getIntegrationConnection",
+        "summary": "Get an integration connection and its grants",
+        "parameters": [{"name": "connectionId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "Connection detail.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntegrationConnectionDetail"}}}},
+          "404": {"description": "Not found."}
+        }
+      },
+      "patch": {
+        "tags": ["operations"],
+        "operationId": "updateIntegrationConnection",
+        "summary": "Update an integration connection using ETag and idempotency",
+        "parameters": [
+          {"name": "connectionId", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string"}},
+          {"name": "If-Match", "in": "header", "required": false, "schema": {"type": "string"}}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntegrationConnectionWriteRequest"}}}
+        },
+        "responses": {
+          "200": {"description": "Connection updated.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntegrationConnection"}}}},
+          "412": {"description": "Precondition failed."}
+        }
+      }
+    },
+    "/api/operations/integrations/connections/{connectionId}/grants": {
+      "post": {
+        "tags": ["operations"],
+        "operationId": "createIntegrationGrant",
+        "summary": "Create a connection grant",
+        "parameters": [
+          {"name": "connectionId", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string"}}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntegrationGrantWriteRequest"}}}
+        },
+        "responses": {
+          "201": {"description": "Grant created.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntegrationGrant"}}}},
+          "400": {"description": "Invalid request."},
+          "409": {"description": "Conflict."}
+        }
+      }
+    },
+    "/api/operations/integrations/grants/{grantId}": {
+      "patch": {
+        "tags": ["operations"],
+        "operationId": "updateIntegrationGrant",
+        "summary": "Update or revoke a connection grant",
+        "parameters": [
+          {"name": "grantId", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string"}},
+          {"name": "If-Match", "in": "header", "required": false, "schema": {"type": "string"}}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntegrationGrantWriteRequest"}}}
+        },
+        "responses": {
+          "200": {"description": "Grant updated.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntegrationGrant"}}}},
+          "412": {"description": "Precondition failed."}
+        }
+      }
+    },
+    "/api/operations/integrations/endpoints": {
+      "post": {
+        "tags": ["operations"],
+        "operationId": "createIntegrationEndpoint",
+        "summary": "Create an inbound integration endpoint",
+        "parameters": [{"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntegrationEndpointWriteRequest"}}}
+        },
+        "responses": {
+          "201": {"description": "Endpoint created.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntegrationEndpoint"}}}},
+          "400": {"description": "Invalid request."},
+          "409": {"description": "Conflict."}
+        }
+      }
+    },
+    "/api/operations/integrations/endpoints/{endpointId}": {
+      "patch": {
+        "tags": ["operations"],
+        "operationId": "updateIntegrationEndpoint",
+        "summary": "Update an inbound integration endpoint",
+        "parameters": [
+          {"name": "endpointId", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string"}},
+          {"name": "If-Match", "in": "header", "required": false, "schema": {"type": "string"}}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntegrationEndpointWriteRequest"}}}
+        },
+        "responses": {
+          "200": {"description": "Endpoint updated.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntegrationEndpoint"}}}},
+          "412": {"description": "Precondition failed."}
+        }
+      }
+    },
+    "/api/operations/integrations/actions": {
+      "get": {
+        "tags": ["operations"],
+        "operationId": "listIntegrationActions",
+        "summary": "List integration action outbox rows",
+        "parameters": [{"name": "status", "in": "query", "required": false, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "Action rows.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntegrationActionList"}}}}
+        }
+      },
+      "post": {
+        "tags": ["operations"],
+        "operationId": "enqueueIntegrationAction",
+        "summary": "Queue a closed-catalogue integration action",
+        "parameters": [{"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntegrationActionEnqueueRequest"}}}
+        },
+        "responses": {
+          "200": {"description": "Existing action replayed.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntegrationAction"}}}},
+          "202": {"description": "Action queued.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntegrationAction"}}}},
+          "409": {"description": "Grant required or connection disabled."}
+        }
+      }
+    },
+    "/api/operations/integrations/actions/{actionId}": {
+      "get": {
+        "tags": ["operations"],
+        "operationId": "getIntegrationAction",
+        "summary": "Get one integration action",
+        "parameters": [{"name": "actionId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "Action.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntegrationAction"}}}},
+          "404": {"description": "Not found."}
+        }
+      }
+    },
+    "/api/operations/integrations/actions/{actionId}/retry": {
+      "post": {
+        "tags": ["operations"],
+        "operationId": "retryIntegrationAction",
+        "summary": "Retry a failed action; unknown outcomes are never retried",
+        "parameters": [
+          {"name": "actionId", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "Action queued again.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntegrationAction"}}}},
+          "409": {"description": "Unknown outcome or action is not failed."}
+        }
+      }
+    },
+    "/api/operations/integrations/exceptions/{exceptionId}/resolve": {
+      "post": {
+        "tags": ["operations"],
+        "operationId": "resolveIntegrationException",
+        "summary": "Resolve an unknown-outcome exception and its work item",
+        "parameters": [
+          {"name": "exceptionId", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string"}}
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntegrationResolveRequest"}}}
+        },
+        "responses": {
+          "200": {"description": "Exception resolved.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IntegrationException"}}}},
+          "404": {"description": "Not found."}
+        }
+      }
+    },
+    "/api/operations/integrations/inbound/{endpointId}": {
+      "post": {
+        "tags": ["operations"],
+        "operationId": "receiveIntegrationInbound",
+        "summary": "Host-owned inbound callback with adapter verification, limits and mandatory audit",
+        "parameters": [
+          {"name": "endpointId", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "X-StoryForge-Event-Id", "in": "header", "required": true, "schema": {"type": "string"}},
+          {"name": "X-StoryForge-Timestamp", "in": "header", "required": true, "schema": {"type": "string"}},
+          {"name": "X-StoryForge-Signature", "in": "header", "required": true, "schema": {"type": "string"}},
+          {"name": "X-StoryForge-Event-Type", "in": "header", "required": false, "schema": {"type": "string"}}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object"}}}},
+        "responses": {
+          "200": {"description": "Duplicate accepted idempotently."},
+          "202": {"description": "Inbound event accepted."},
+          "400": {"description": "Rejected payload or verification."},
+          "401": {"description": "Signature rejected."},
+          "403": {"description": "Endpoint or grant disabled."},
+          "413": {"description": "Payload too large."},
+          "429": {"description": "Rate limited."},
+          "503": {"description": "Adapter or mandatory audit unavailable."}
+        }
+      }
+    },
     "/api/operations/failures": {
       "get": {
         "tags": [
@@ -24429,6 +24665,196 @@
           "type": "string",
           "format": "date-time"
         }
+      }
+    },
+    "IntegrationConnection": {
+      "type": "object",
+      "required": ["organizationId", "connectionId", "name", "adapterKind", "status", "secretReference", "configJson", "version", "createdAt", "updatedAt"],
+      "properties": {
+        "organizationId": {"type": "string"},
+        "connectionId": {"type": "string"},
+        "name": {"type": "string"},
+        "adapterKind": {"type": "string", "enum": ["webhook", "signed_webhook"]},
+        "status": {"type": "string", "enum": ["active", "disabled"]},
+        "secretReference": {"type": "string"},
+        "configJson": {"type": "string"},
+        "version": {"type": "integer"},
+        "createdAt": {"type": "string", "format": "date-time"},
+        "updatedAt": {"type": "string", "format": "date-time"}
+      }
+    },
+    "IntegrationConnectionWriteRequest": {
+      "type": "object",
+      "properties": {
+        "name": {"type": "string"},
+        "adapterKind": {"type": "string", "enum": ["webhook", "signed_webhook"]},
+        "secretReference": {"type": "string"},
+        "status": {"type": "string", "enum": ["active", "disabled"]},
+        "config": {"type": "object", "additionalProperties": {"type": "string"}}
+      }
+    },
+    "IntegrationGrant": {
+      "type": "object",
+      "required": ["organizationId", "grantId", "connectionId", "granteeType", "granteeId", "operationsJson", "status", "version", "createdAt", "updatedAt"],
+      "properties": {
+        "organizationId": {"type": "string"},
+        "grantId": {"type": "string"},
+        "connectionId": {"type": "string"},
+        "granteeType": {"type": "string", "enum": ["endpoint", "rule"]},
+        "granteeId": {"type": "string"},
+        "operationsJson": {"type": "string"},
+        "status": {"type": "string", "enum": ["active", "revoked"]},
+        "version": {"type": "integer"},
+        "createdAt": {"type": "string", "format": "date-time"},
+        "updatedAt": {"type": "string", "format": "date-time"}
+      }
+    },
+    "IntegrationGrantWriteRequest": {
+      "type": "object",
+      "properties": {
+        "granteeType": {"type": "string", "enum": ["endpoint", "rule"]},
+        "granteeId": {"type": "string"},
+        "operations": {"type": "array", "items": {"type": "string", "enum": ["inbound.receive", "notification.deliver", "webhook.post"]}},
+        "status": {"type": "string", "enum": ["active", "revoked"]}
+      }
+    },
+    "IntegrationEndpoint": {
+      "type": "object",
+      "required": ["organizationId", "endpointId", "connectionId", "name", "mappingType", "mappingConfigJson", "status", "maxBodyBytes", "rateLimitPerMinute", "replayWindowSeconds", "version", "createdAt", "updatedAt"],
+      "properties": {
+        "organizationId": {"type": "string"},
+        "endpointId": {"type": "string"},
+        "connectionId": {"type": "string"},
+        "name": {"type": "string"},
+        "mappingType": {"type": "string", "enum": ["event.record", "work_item.create"]},
+        "mappingConfigJson": {"type": "string"},
+        "status": {"type": "string", "enum": ["active", "disabled"]},
+        "maxBodyBytes": {"type": "integer"},
+        "rateLimitPerMinute": {"type": "integer"},
+        "replayWindowSeconds": {"type": "integer"},
+        "version": {"type": "integer"},
+        "createdAt": {"type": "string", "format": "date-time"},
+        "updatedAt": {"type": "string", "format": "date-time"}
+      }
+    },
+    "IntegrationEndpointWriteRequest": {
+      "type": "object",
+      "properties": {
+        "connectionId": {"type": "string"},
+        "name": {"type": "string"},
+        "mappingType": {"type": "string", "enum": ["event.record", "work_item.create"]},
+        "mappingConfig": {"type": "object", "additionalProperties": {"type": "string"}},
+        "status": {"type": "string", "enum": ["active", "disabled"]},
+        "maxBodyBytes": {"type": "integer"},
+        "rateLimitPerMinute": {"type": "integer"},
+        "replayWindowSeconds": {"type": "integer"}
+      }
+    },
+    "IntegrationReceipt": {
+      "type": "object",
+      "properties": {
+        "organizationId": {"type": "string"},
+        "receiptId": {"type": "string"},
+        "endpointId": {"type": "string"},
+        "connectionId": {"type": "string"},
+        "providerEventId": {"type": "string", "nullable": true},
+        "status": {"type": "string", "enum": ["accepted", "rejected", "duplicate"]},
+        "reasonCode": {"type": "string", "nullable": true},
+        "dedupeKey": {"type": "string", "nullable": true},
+        "payloadHash": {"type": "string", "nullable": true},
+        "payloadBytes": {"type": "integer"},
+        "receivedAt": {"type": "string", "format": "date-time"}
+      }
+    },
+    "IntegrationAction": {
+      "type": "object",
+      "required": ["organizationId", "actionId", "connectionId", "operation", "sourceType", "sourceId", "targetJson", "requestJson", "idempotencyKey", "status", "attempts", "timeoutSeconds", "createdAt", "updatedAt"],
+      "properties": {
+        "organizationId": {"type": "string"},
+        "actionId": {"type": "string"},
+        "connectionId": {"type": "string"},
+        "operation": {"type": "string", "enum": ["notification.deliver", "webhook.post"]},
+        "ruleId": {"type": "string", "nullable": true},
+        "sourceEventId": {"type": "string", "nullable": true},
+        "sourceType": {"type": "string"},
+        "sourceId": {"type": "string"},
+        "targetJson": {"type": "string"},
+        "requestJson": {"type": "string"},
+        "idempotencyKey": {"type": "string"},
+        "status": {"type": "string", "enum": ["pending", "dispatching", "succeeded", "failed", "unknown"]},
+        "attempts": {"type": "integer"},
+        "timeoutSeconds": {"type": "integer"},
+        "leaseOwner": {"type": "string", "nullable": true},
+        "leaseExpiresAt": {"type": "string", "format": "date-time", "nullable": true},
+        "nextAttemptAt": {"type": "string", "format": "date-time", "nullable": true},
+        "lastErrorCode": {"type": "string", "nullable": true},
+        "lastError": {"type": "string", "nullable": true},
+        "externalId": {"type": "string", "nullable": true},
+        "externalFreshnessAt": {"type": "string", "format": "date-time", "nullable": true},
+        "responseJson": {"type": "string", "nullable": true},
+        "exceptionWorkItemId": {"type": "string", "nullable": true},
+        "createdAt": {"type": "string", "format": "date-time"},
+        "updatedAt": {"type": "string", "format": "date-time"},
+        "completedAt": {"type": "string", "format": "date-time", "nullable": true}
+      }
+    },
+    "IntegrationActionList": {
+      "type": "object",
+      "required": ["items"],
+      "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/IntegrationAction"}}}
+    },
+    "IntegrationActionEnqueueRequest": {
+      "type": "object",
+      "required": ["connectionId", "operation", "idempotencyKey"],
+      "properties": {
+        "connectionId": {"type": "string"},
+        "operation": {"type": "string", "enum": ["notification.deliver", "webhook.post"]},
+        "ruleId": {"type": "string"},
+        "idempotencyKey": {"type": "string"},
+        "payload": {"type": "object"}
+      }
+    },
+    "IntegrationException": {
+      "type": "object",
+      "required": ["organizationId", "exceptionId", "actionId", "connectionId", "workItemId", "status", "reasonCode", "detail", "createdAt", "updatedAt"],
+      "properties": {
+        "organizationId": {"type": "string"},
+        "exceptionId": {"type": "string"},
+        "actionId": {"type": "string"},
+        "connectionId": {"type": "string"},
+        "workItemId": {"type": "string"},
+        "status": {"type": "string", "enum": ["open", "resolved"]},
+        "reasonCode": {"type": "string"},
+        "detail": {"type": "string"},
+        "resolutionNote": {"type": "string", "nullable": true},
+        "createdAt": {"type": "string", "format": "date-time"},
+        "updatedAt": {"type": "string", "format": "date-time"},
+        "resolvedAt": {"type": "string", "format": "date-time", "nullable": true}
+      }
+    },
+    "IntegrationResolveRequest": {
+      "type": "object",
+      "properties": {"resolutionNote": {"type": "string"}}
+    },
+    "IntegrationConnectionDetail": {
+      "type": "object",
+      "required": ["connection", "grants"],
+      "properties": {
+        "connection": {"$ref": "#/components/schemas/IntegrationConnection"},
+        "grants": {"type": "array", "items": {"$ref": "#/components/schemas/IntegrationGrant"}}
+      }
+    },
+    "IntegrationOverview": {
+      "type": "object",
+      "required": ["connections", "grants", "endpoints", "actions", "exceptions", "receipts", "asOf"],
+      "properties": {
+        "connections": {"type": "array", "items": {"$ref": "#/components/schemas/IntegrationConnection"}},
+        "grants": {"type": "array", "items": {"$ref": "#/components/schemas/IntegrationGrant"}},
+        "endpoints": {"type": "array", "items": {"$ref": "#/components/schemas/IntegrationEndpoint"}},
+        "actions": {"type": "array", "items": {"$ref": "#/components/schemas/IntegrationAction"}},
+        "exceptions": {"type": "array", "items": {"$ref": "#/components/schemas/IntegrationException"}},
+        "receipts": {"type": "array", "items": {"$ref": "#/components/schemas/IntegrationReceipt"}},
+        "asOf": {"type": "string", "format": "date-time"}
       }
     },
     "RuleRunList": {

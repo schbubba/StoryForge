@@ -837,6 +837,13 @@ public sealed class WebCommand
             ruleRunner,
             OperationsTimerLoop.ResolveInterval(
                 Environment.GetEnvironmentVariable("STORYFORGE_OPERATIONS_TIMER_SECONDS")));
+        var integrationService = new OperationsIntegrationService(
+            operationsStore,
+            new OperationsAuditRecorder(auditTrail),
+            [
+                new WebhookIntegrationAdapter(kind: IntegrationAdapterKinds.Webhook),
+                new WebhookIntegrationAdapter(kind: IntegrationAdapterKinds.SignedWebhook),
+            ]);
         _ = OperationsEndpoints.Map(
             app,
             operationsStore,
@@ -846,7 +853,8 @@ public sealed class WebCommand
             auditTrail,
             hostRunStarter,
             outboxDispatcher,
-            new WorkflowCatalog(options.WorkflowsDirectory, options.DataDirectory));
+            new WorkflowCatalog(options.WorkflowsDirectory, options.DataDirectory),
+            integrationService);
         WorkflowRunEndpoints.Map(
             app,
             runApi,
@@ -917,6 +925,26 @@ public sealed class WebCommand
                 try
                 {
                     await outboxDispatcher.RunLoopAsync(
+                            TimeSpan.FromSeconds(1),
+                            app.Lifetime.ApplicationStopping)
+                        .ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    // Normal shutdown.
+                }
+                catch (Exception exception)
+                {
+                    RecordHostLoopFailure(store, exception);
+                }
+            },
+            app.Lifetime.ApplicationStopping);
+        _ = Task.Run(
+            async () =>
+            {
+                try
+                {
+                    await integrationService.RunLoopAsync(
                             TimeSpan.FromSeconds(1),
                             app.Lifetime.ApplicationStopping)
                         .ConfigureAwait(false);

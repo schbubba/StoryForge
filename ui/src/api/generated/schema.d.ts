@@ -2687,6 +2687,212 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/operations/integrations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List integration connections, grants, endpoints, actions, exceptions and receipts */
+        get: operations["getIntegrationsOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operations/integrations/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create an org-scoped integration connection with a vault secret reference */
+        post: operations["createIntegrationConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operations/integrations/connections/{connectionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get an integration connection and its grants */
+        get: operations["getIntegrationConnection"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update an integration connection using ETag and idempotency */
+        patch: operations["updateIntegrationConnection"];
+        trace?: never;
+    };
+    "/api/operations/integrations/connections/{connectionId}/grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a connection grant */
+        post: operations["createIntegrationGrant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operations/integrations/grants/{grantId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update or revoke a connection grant */
+        patch: operations["updateIntegrationGrant"];
+        trace?: never;
+    };
+    "/api/operations/integrations/endpoints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create an inbound integration endpoint */
+        post: operations["createIntegrationEndpoint"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operations/integrations/endpoints/{endpointId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update an inbound integration endpoint */
+        patch: operations["updateIntegrationEndpoint"];
+        trace?: never;
+    };
+    "/api/operations/integrations/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List integration action outbox rows */
+        get: operations["listIntegrationActions"];
+        put?: never;
+        /** Queue a closed-catalogue integration action */
+        post: operations["enqueueIntegrationAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operations/integrations/actions/{actionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get one integration action */
+        get: operations["getIntegrationAction"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operations/integrations/actions/{actionId}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry a failed action; unknown outcomes are never retried */
+        post: operations["retryIntegrationAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operations/integrations/exceptions/{exceptionId}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resolve an unknown-outcome exception and its work item */
+        post: operations["resolveIntegrationException"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operations/integrations/inbound/{endpointId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Host-owned inbound callback with adapter verification, limits and mandatory audit */
+        post: operations["receiveIntegrationInbound"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/operations/failures": {
         parameters: {
             query?: never;
@@ -6508,6 +6714,187 @@ export interface components {
             failedRuleRuns: components["schemas"]["RuleRun"][];
             failedTriggers: components["schemas"]["RuleTrigger"][];
             failedOutboxRequests: components["schemas"]["OutboxRunRequest"][];
+            /** Format: date-time */
+            asOf: string;
+        };
+        IntegrationConnection: {
+            organizationId: string;
+            connectionId: string;
+            name: string;
+            /** @enum {string} */
+            adapterKind: "webhook" | "signed_webhook";
+            /** @enum {string} */
+            status: "active" | "disabled";
+            secretReference: string;
+            configJson: string;
+            version: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        IntegrationConnectionWriteRequest: {
+            name?: string;
+            /** @enum {string} */
+            adapterKind?: "webhook" | "signed_webhook";
+            secretReference?: string;
+            /** @enum {string} */
+            status?: "active" | "disabled";
+            config?: {
+                [key: string]: string;
+            };
+        };
+        IntegrationGrant: {
+            organizationId: string;
+            grantId: string;
+            connectionId: string;
+            /** @enum {string} */
+            granteeType: "endpoint" | "rule";
+            granteeId: string;
+            operationsJson: string;
+            /** @enum {string} */
+            status: "active" | "revoked";
+            version: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        IntegrationGrantWriteRequest: {
+            /** @enum {string} */
+            granteeType?: "endpoint" | "rule";
+            granteeId?: string;
+            operations?: ("inbound.receive" | "notification.deliver" | "webhook.post")[];
+            /** @enum {string} */
+            status?: "active" | "revoked";
+        };
+        IntegrationEndpoint: {
+            organizationId: string;
+            endpointId: string;
+            connectionId: string;
+            name: string;
+            /** @enum {string} */
+            mappingType: "event.record" | "work_item.create";
+            mappingConfigJson: string;
+            /** @enum {string} */
+            status: "active" | "disabled";
+            maxBodyBytes: number;
+            rateLimitPerMinute: number;
+            replayWindowSeconds: number;
+            version: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        IntegrationEndpointWriteRequest: {
+            connectionId?: string;
+            name?: string;
+            /** @enum {string} */
+            mappingType?: "event.record" | "work_item.create";
+            mappingConfig?: {
+                [key: string]: string;
+            };
+            /** @enum {string} */
+            status?: "active" | "disabled";
+            maxBodyBytes?: number;
+            rateLimitPerMinute?: number;
+            replayWindowSeconds?: number;
+        };
+        IntegrationReceipt: {
+            organizationId?: string;
+            receiptId?: string;
+            endpointId?: string;
+            connectionId?: string;
+            providerEventId?: string | null;
+            /** @enum {string} */
+            status?: "accepted" | "rejected" | "duplicate";
+            reasonCode?: string | null;
+            dedupeKey?: string | null;
+            payloadHash?: string | null;
+            payloadBytes?: number;
+            /** Format: date-time */
+            receivedAt?: string;
+        };
+        IntegrationAction: {
+            organizationId: string;
+            actionId: string;
+            connectionId: string;
+            /** @enum {string} */
+            operation: "notification.deliver" | "webhook.post";
+            ruleId?: string | null;
+            sourceEventId?: string | null;
+            sourceType: string;
+            sourceId: string;
+            targetJson: string;
+            requestJson: string;
+            idempotencyKey: string;
+            /** @enum {string} */
+            status: "pending" | "dispatching" | "succeeded" | "failed" | "unknown";
+            attempts: number;
+            timeoutSeconds: number;
+            leaseOwner?: string | null;
+            /** Format: date-time */
+            leaseExpiresAt?: string | null;
+            /** Format: date-time */
+            nextAttemptAt?: string | null;
+            lastErrorCode?: string | null;
+            lastError?: string | null;
+            externalId?: string | null;
+            /** Format: date-time */
+            externalFreshnessAt?: string | null;
+            responseJson?: string | null;
+            exceptionWorkItemId?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /** Format: date-time */
+            completedAt?: string | null;
+        };
+        IntegrationActionList: {
+            items: components["schemas"]["IntegrationAction"][];
+        };
+        IntegrationActionEnqueueRequest: {
+            connectionId: string;
+            /** @enum {string} */
+            operation: "notification.deliver" | "webhook.post";
+            ruleId?: string;
+            idempotencyKey: string;
+            payload?: Record<string, never>;
+        };
+        IntegrationException: {
+            organizationId: string;
+            exceptionId: string;
+            actionId: string;
+            connectionId: string;
+            workItemId: string;
+            /** @enum {string} */
+            status: "open" | "resolved";
+            reasonCode: string;
+            detail: string;
+            resolutionNote?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /** Format: date-time */
+            resolvedAt?: string | null;
+        };
+        IntegrationResolveRequest: {
+            resolutionNote?: string;
+        };
+        IntegrationConnectionDetail: {
+            connection: components["schemas"]["IntegrationConnection"];
+            grants: components["schemas"]["IntegrationGrant"][];
+        };
+        IntegrationOverview: {
+            connections: components["schemas"]["IntegrationConnection"][];
+            grants: components["schemas"]["IntegrationGrant"][];
+            endpoints: components["schemas"]["IntegrationEndpoint"][];
+            actions: components["schemas"]["IntegrationAction"][];
+            exceptions: components["schemas"]["IntegrationException"][];
+            receipts: components["schemas"]["IntegrationReceipt"][];
             /** Format: date-time */
             asOf: string;
         };
@@ -14656,6 +15043,536 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["OperationsProblem"];
                 };
+            };
+        };
+    };
+    getIntegrationsOverview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Integrations overview. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationOverview"];
+                };
+            };
+            /** @description Forbidden; integrations management is human-only. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createIntegrationConnection: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IntegrationConnectionWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description Connection created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationConnection"];
+                };
+            };
+            /** @description Invalid request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Forbidden; integrations management is human-only. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getIntegrationConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Connection detail. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationConnectionDetail"];
+                };
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateIntegrationConnection: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "If-Match"?: string;
+            };
+            path: {
+                connectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IntegrationConnectionWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description Connection updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationConnection"];
+                };
+            };
+            /** @description Precondition failed. */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createIntegrationGrant: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                connectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IntegrationGrantWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description Grant created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationGrant"];
+                };
+            };
+            /** @description Invalid request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateIntegrationGrant: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "If-Match"?: string;
+            };
+            path: {
+                grantId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IntegrationGrantWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description Grant updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationGrant"];
+                };
+            };
+            /** @description Precondition failed. */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createIntegrationEndpoint: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IntegrationEndpointWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description Endpoint created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationEndpoint"];
+                };
+            };
+            /** @description Invalid request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Conflict. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateIntegrationEndpoint: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "If-Match"?: string;
+            };
+            path: {
+                endpointId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IntegrationEndpointWriteRequest"];
+            };
+        };
+        responses: {
+            /** @description Endpoint updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationEndpoint"];
+                };
+            };
+            /** @description Precondition failed. */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listIntegrationActions: {
+        parameters: {
+            query?: {
+                status?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Action rows. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationActionList"];
+                };
+            };
+        };
+    };
+    enqueueIntegrationAction: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IntegrationActionEnqueueRequest"];
+            };
+        };
+        responses: {
+            /** @description Existing action replayed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationAction"];
+                };
+            };
+            /** @description Action queued. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationAction"];
+                };
+            };
+            /** @description Grant required or connection disabled. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getIntegrationAction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                actionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Action. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationAction"];
+                };
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    retryIntegrationAction: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                actionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Action queued again. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationAction"];
+                };
+            };
+            /** @description Unknown outcome or action is not failed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    resolveIntegrationException: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                exceptionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["IntegrationResolveRequest"];
+            };
+        };
+        responses: {
+            /** @description Exception resolved. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationException"];
+                };
+            };
+            /** @description Not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    receiveIntegrationInbound: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-StoryForge-Event-Id": string;
+                "X-StoryForge-Timestamp": string;
+                "X-StoryForge-Signature": string;
+                "X-StoryForge-Event-Type"?: string;
+            };
+            path: {
+                endpointId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": Record<string, never>;
+            };
+        };
+        responses: {
+            /** @description Duplicate accepted idempotently. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Inbound event accepted. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Rejected payload or verification. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Signature rejected. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Endpoint or grant disabled. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Payload too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Rate limited. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Adapter or mandatory audit unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

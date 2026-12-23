@@ -26,7 +26,8 @@ internal static partial class OperationsEndpoints
         AuditTrail? audit,
         IHostRunStarter? hostRunStarter = null,
         OperationsOutboxDispatcher? outboxDispatcher = null,
-        WorkflowCatalog? workflowCatalog = null)
+        WorkflowCatalog? workflowCatalog = null,
+        OperationsIntegrationService? integrationService = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(store);
@@ -56,6 +57,14 @@ internal static partial class OperationsEndpoints
         MapTriggerRuntime(group, store, rbac, auditRecorder);
         MapRuleRuns(group, store, rbac, auditRecorder);
         MapRuleFailures(group, store, rbac);
+        integrationService ??= new OperationsIntegrationService(
+            store,
+            auditRecorder,
+            [
+                new WebhookIntegrationAdapter(kind: IntegrationAdapterKinds.Webhook),
+                new WebhookIntegrationAdapter(kind: IntegrationAdapterKinds.SignedWebhook),
+            ]);
+        MapIntegrations(group, store, rbac, auditRecorder, integrationService);
         if (hostRunStarter is not null)
         {
             MapRunStart(group, store, rbac, auditRecorder, hostRunStarter);
