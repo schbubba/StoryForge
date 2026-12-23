@@ -73,6 +73,16 @@ public sealed class OperationsAuditTests
                 "reservation.created",
                 "reservation.changed",
                 "reservation.cancelled",
+                "integration.connection.changed",
+                "integration.grant.changed",
+                "integration.endpoint.changed",
+                "integration.event.accepted",
+                "integration.event.rejected",
+                "integration.action.queued",
+                "integration.action.succeeded",
+                "integration.action.failed",
+                "integration.action.unknown",
+                "integration.action.exception.resolved",
             ],
             OperationsAuditEvents.All);
     }
@@ -833,6 +843,115 @@ public sealed class OperationsAuditTests
                     ["status"] = "cancelled",
                     ["reasonCode"] = "customer_request",
                     ["version"] = 3,
+                }),
+            OperationsAuditEvents.IntegrationConnectionChanged => new(
+                eventType, "org_a", "create", "integration_connection", "conn_1",
+                new Dictionary<string, object?>
+                {
+                    ["connectionId"] = "conn_1",
+                    ["changeType"] = "created",
+                    ["adapterKind"] = "webhook",
+                    ["changedFields"] = new[] { "name" },
+                    ["version"] = 1,
+                }),
+            OperationsAuditEvents.IntegrationGrantChanged => new(
+                eventType, "org_a", "create", "integration_grant", "grant_1",
+                new Dictionary<string, object?>
+                {
+                    ["grantId"] = "grant_1",
+                    ["connectionId"] = "conn_1",
+                    ["changeType"] = "created",
+                    ["granteeType"] = "rule",
+                    ["granteeId"] = "rule_1",
+                    ["changedFields"] = new[] { "operations" },
+                    ["version"] = 1,
+                }),
+            OperationsAuditEvents.IntegrationEndpointChanged => new(
+                eventType, "org_a", "create", "integration_endpoint", "inend_1",
+                new Dictionary<string, object?>
+                {
+                    ["endpointId"] = "inend_1",
+                    ["connectionId"] = "conn_1",
+                    ["changeType"] = "created",
+                    ["mappingType"] = "work_item.create",
+                    ["changedFields"] = new[] { "name" },
+                    ["version"] = 1,
+                }),
+            OperationsAuditEvents.IntegrationEventAccepted => new(
+                eventType, "org_a", "receive", "integration_endpoint", "inend_1",
+                new Dictionary<string, object?>
+                {
+                    ["endpointId"] = "inend_1",
+                    ["connectionId"] = "conn_1",
+                    ["receiptId"] = "inrcpt_1",
+                    ["outcome"] = "accepted",
+                    ["providerEventId"] = "evt_provider_1",
+                    ["businessEventId"] = "evt_1",
+                    ["mappingType"] = "work_item.create",
+                }),
+            OperationsAuditEvents.IntegrationEventRejected => new(
+                eventType, "org_a", "receive", "integration_endpoint", "inend_1",
+                new Dictionary<string, object?>
+                {
+                    ["reasonCode"] = "signature.invalid",
+                    ["endpointId"] = "inend_1",
+                    ["connectionId"] = "conn_1",
+                    ["receiptId"] = "inrcpt_2",
+                }),
+            OperationsAuditEvents.IntegrationActionQueued => new(
+                eventType, "org_a", "queue", "integration_action", "iact_1",
+                new Dictionary<string, object?>
+                {
+                    ["actionId"] = "iact_1",
+                    ["connectionId"] = "conn_1",
+                    ["operation"] = "notification.deliver",
+                    ["idempotencyKey"] = "notif:cond:work_item:wi_1",
+                    ["ruleId"] = "rule_1",
+                    ["sourceType"] = "business_event",
+                    ["sourceId"] = "wi_1",
+                }),
+            OperationsAuditEvents.IntegrationActionSucceeded => new(
+                eventType, "org_a", "execute", "integration_action", "iact_1",
+                new Dictionary<string, object?>
+                {
+                    ["actionId"] = "iact_1",
+                    ["connectionId"] = "conn_1",
+                    ["operation"] = "notification.deliver",
+                    ["attempts"] = 1,
+                    ["externalId"] = "ext_1",
+                    ["freshnessAt"] = "2026-12-23T00:00:00Z",
+                    ["responseStatus"] = 200,
+                }),
+            OperationsAuditEvents.IntegrationActionFailed => new(
+                eventType, "org_a", "execute", "integration_action", "iact_1",
+                new Dictionary<string, object?>
+                {
+                    ["actionId"] = "iact_1",
+                    ["connectionId"] = "conn_1",
+                    ["operation"] = "notification.deliver",
+                    ["reasonCode"] = "provider.unavailable",
+                    ["attempts"] = 2,
+                    ["final"] = "false",
+                }),
+            OperationsAuditEvents.IntegrationActionUnknown => new(
+                eventType, "org_a", "execute", "integration_action", "iact_1",
+                new Dictionary<string, object?>
+                {
+                    ["actionId"] = "iact_1",
+                    ["connectionId"] = "conn_1",
+                    ["operation"] = "notification.deliver",
+                    ["reasonCode"] = "timeout",
+                    ["exceptionWorkItemId"] = "wi_exc_1",
+                    ["attempts"] = 1,
+                }),
+            OperationsAuditEvents.IntegrationActionExceptionResolved => new(
+                eventType, "org_a", "resolve", "integration_exception", "iexc_1",
+                new Dictionary<string, object?>
+                {
+                    ["exceptionId"] = "iexc_1",
+                    ["actionId"] = "iact_1",
+                    ["workItemId"] = "wi_exc_1",
+                    ["resolutionCode"] = "acknowledged",
                 }),
             _ => throw new InvalidOperationException(
                 $"No sample event for '{eventType}'."),

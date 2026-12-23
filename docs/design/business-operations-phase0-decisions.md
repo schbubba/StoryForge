@@ -1281,3 +1281,147 @@ and free text remain rejected.
   `operations.reservations.write` and the `reservation.request` rule action.
   P5.4 (#935) implements the minimal `/operations/resources` UI and the Phase 5
   exit proof. Phase 5 is complete after these slices.
+
+## Phase 6 gate decisions (approved 2026-12-23)
+
+### 1. Scope and ownership
+
+Phase 6 adds host-owned integration connections, grants, inbound endpoints and
+an action outbox inside the existing operations kernel. Connections belong to
+one organization and store only safe metadata plus a `vault://` secret
+reference. Secret values are resolved at runtime by the host secret-injection
+boundary and never enter `operations.db`, API responses, logs or audit.
+
+Out of scope and not built in Phase 6: vendor connectors, external calendar
+sync, holiday import, a public webhook product, money movement, messaging
+products, systems-of-record replacement and agent business writes.
+
+### 2. Schema (migration 13)
+
+- `integration_connections`: org-scoped connection metadata, adapter kind
+  (`webhook` or `signed_webhook`), status, `secret_reference`, safe JSON
+  `config_json`, version and timestamps. Unique per organization name.
+- `integration_connection_grants`: org-scoped grant to `endpoint` or `rule`,
+  closed operations list, status (`active`/`revoked`), version and timestamps.
+- `integration_inbound_endpoints`: org-scoped endpoint linked to a connection,
+  mapping type (`event.record` or `work_item.create`), safe mapping config,
+  status, `max_body_bytes` (256-1,048,576), `rate_limit_per_minute` (1-600),
+  `replay_window_seconds` (30-86,400), version and timestamps.
+- `integration_inbound_receipts`: accepted and rejected receipts with optional
+  provider event id, reason code, dedupe key and payload hash; no raw payload.
+  Unique `(organization_id, endpoint_id, dedupe_key)` supplies provider
+  idempotency dedupe.
+- `integration_action_outbox`: closed operation (`notification.deliver` or
+  `webhook.post`), source, deterministic idempotency key unique per connection,
+  status (`pending`/`dispatching`/`succeeded`/`failed`/`unknown`), attempts,
+  timeout (1-60 seconds), lease, next attempt, last safe error code, external id,
+  freshness, response summary, exception work-item id and timestamps.
+- `integration_action_exceptions`: one visible exception per unknown-outcome
+  action, linked to a real `work_items` row of kind `integration_exception`.
+
+All tables are additive, organization-scoped and included in organization purge
+and reset.
+
+### 3. Closed runtime adapter contract
+
+`IIntegrationAdapter` is the closed host contract: `VerifyInboundAsync` checks
+provider authenticity/replay headers and `DispatchAsync` performs one closed
+operation. Runtime adapter resolution is by connection `adapter_kind`; unknown
+adapters fail visibly. `IIntegrationSecretResolver` resolves a vault reference
+only at the host boundary. The default host resolver and webhook adapter are
+replaceable; the Phase 6 exit proof uses a fake adapter and fake secret resolver.
+A production vault-backed resolver can replace the host injection resolver
+without schema or API change.
+
+### 4. Inbound contract
+
+- Host-owned route: `POST /api/operations/integrations/inbound/{endpointId}`.
+  The endpoint id is public routing metadata; authentication is provider
+  signature verification, not a human session.
+- Checks run in order: endpoint exists and is active, connection is active,
+  active endpoint grant includes `inbound.receive`, adapter exists and secret is
+  available, adapter verifies headers/body/replay window, provider event id is
+  present, duplicate receipt short-circuits idempotently, rate limit applies,
+  then safe mapping commits atomically with the receipt.
+- Default signed webhook verification requires `X-StoryForge-Event-Id`,
+  `X-StoryForge-Timestamp` (epoch seconds inside the endpoint replay window)
+  and `X-StoryForge-Signature` (HMAC-SHA256 over `timestamp.body`). Invalid
+  signatures, expired timestamps, oversized bodies, rate limits, disabled
+  endpoints/connections and missing grants reject without mapping.
+- Safe mappings are closed: `event.record` emits only
+  `integration.event.received`; `work_item.create` creates one `task` work item
+  with approved `kind`/`priority` config and emits the same safe event. Provider
+  payloads are not stored in full; only safe identifiers, hashes and metadata.
+- Accepted, duplicate and rejected inbound events always write mandatory
+  `integration.event.accepted` or `integration.event.rejected` audit. Unknown
+  endpoint ids return 404 because no organization exists to audit against.
+
+### 5. Action contract
+
+- Closed operation catalogue: `notification.deliver` and `webhook.post`.
+  `inbound.receive` is a grant-only capability and is not an action.
+- `integration.action` is not added to the Phase 3 rule action catalogue in
+  Phase 6. `notification.requested` business events emitted by `event.emit` are
+  queued deterministically for each active connection with an active rule grant
+  covering `notification.deliver`.
+- Grants are checked at queue time and again at dispatch time. Revoking a grant
+  before dispatch fails the action visibly without calling the adapter.
+- Each action has deterministic idempotency per connection and operation; a
+  duplicate enqueue returns the existing action. Dispatch claims use a lease,
+  attempt counter and exponential retry delay (max 3 attempts by default).
+- Adapter success records safe external id, freshness timestamp and response
+  summary. A response timeout or transport error creates `unknown`: the action
+  is never retried automatically or by manual retry, creates a visible
+  `integration_exception` work item and an open exception record. Resolving the
+  exception completes the work item; it does not replay the action.
+- Admin queue and retry routes require `operations.integrations.manage`,
+  `Idempotency-Key`, ETag/If-Match where a resource version exists, and mandatory
+  audit. Failed actions may be manually retried; unknown actions return a
+  conflict with code `integration.action.unknown`.
+
+### 6. Permissions and role placement
+
+Add only `operations.integrations.manage` to the central RBAC catalog and
+route map. It is organization-scoped, human-only and assigned to Administrator
+and Owner (Manager and Viewer/Contributor do not receive it). All admin
+integration routes use it; reads inside the admin surface also require it.
+Inbound callback is the only public operations path and is verified by adapter
+signature, never by a human or agent session.
+
+### 7. Audit contract
+
+Phase 6 uses the existing operations audit category, fail-closed preflight and
+safe metadata validator. New approved events: `integration.connection.changed`,
+`integration.grant.changed`, `integration.endpoint.changed`,
+`integration.event.accepted`, `integration.event.rejected`,
+`integration.action.queued`, `integration.action.succeeded`,
+`integration.action.failed`, `integration.action.unknown` and
+`integration.action.exception.resolved`. Metadata contains identifiers, safe
+state/operation/reason codes, changed field names, counts and timestamps only;
+no secret, payload, free text or personal data. Audit fails closed when
+unavailable.
+
+### 8. UI and exit proof
+
+`/operations/integrations` is a minimal human-only UI showing connections,
+vault references (never secrets), grants, inbound endpoints, action outbox,
+open unknown-outcome exceptions and recent receipts, with create/toggle/retry/
+resolve controls hidden without permission. OpenAPI and generated UI types cover
+the routes. The Phase 6 exit proof uses a fake adapter and fake resolver to show
+organization isolation, vault-only references, signature/rate/size/replay/dedupe/
+mapping behavior, mandatory accepted/rejected audit, action queue/dispatch grant
+checks, deterministic idempotency, unknown-outcome exception work item and no
+blind retry, and that secrets do not appear in the database or audit trail.
+
+### 9. Alignment with build slices
+
+- P6.0 (#945): gate decisions recorded here and in the layer document.
+- P6.1 (#946): migration 13 connections, grants, vault references, CRUD routes,
+  ETag/If-Match, idempotency, organization isolation and audit.
+- P6.2 (#947): host-owned inbound endpoints, adapter verification, rate/size/
+  replay/dedupe limits, safe mappings and mandatory accepted/rejected audit.
+- P6.3 (#948): action outbox, closed catalogue, grants at queue and dispatch,
+  deterministic idempotency, timeouts, external ids/freshness, unknown-outcome
+  exceptions and `notification.requested` delivery.
+- P6.4 (#949): minimal `/operations/integrations` UI, OpenAPI/generated types,
+  docs and Phase 6 exit proof. Phase 6 is complete after these slices.

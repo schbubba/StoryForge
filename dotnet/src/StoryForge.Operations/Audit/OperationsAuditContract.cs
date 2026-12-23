@@ -155,7 +155,9 @@ public static partial class OperationsAuditContract
             }
 
             if (string.Equals(pair.Key, "atRiskLeadSeconds", StringComparison.Ordinal)
-                || string.Equals(pair.Key, "resourceCount", StringComparison.Ordinal))
+                || string.Equals(pair.Key, "resourceCount", StringComparison.Ordinal)
+                || string.Equals(pair.Key, "attempts", StringComparison.Ordinal)
+                || string.Equals(pair.Key, "responseStatus", StringComparison.Ordinal))
             {
                 normalized[pair.Key] = ValidateNonNegativeInt(pair.Key, pair.Value);
                 continue;

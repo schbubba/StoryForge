@@ -817,10 +817,18 @@ public sealed partial class OperationsStore
                     ["ruleId"] = ruleId,
                     ["ruleRunId"] = ruleRunId,
                 }, OperationsJson.Options);
-                InsertBusinessEvent(
+                var notificationEventId = InsertBusinessEvent(
                     connection, transaction, org, "notification.requested",
                     subjectType, subjectId, BusinessEventSources.Internal,
                     ruleRunId, eventKey, payloadJson, now);
+                if (notificationEventId is not null)
+                {
+                    QueueNotificationActionsInTransaction(
+                        connection, transaction, org, ruleId,
+                        notificationEventId, eventKey, subjectType, subjectId,
+                        payloadJson, now);
+                }
+
                 targetType = subjectType;
                 targetId = subjectId;
                 operationId = ResultString(target, "operationId");

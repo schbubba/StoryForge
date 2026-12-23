@@ -1039,13 +1039,193 @@ public sealed class OperationsApiTests
         }
     }
 
+    [Fact]
+    public async Task Host_integration_routes_store_vault_references_enforce_rbac_etag_idempotency_and_audit()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+        using var owner = Client(server);
+        var (_, csrf) = await LoginAsync(owner, "owner", "correct horse battery");
+
+        using (var rawSecret = await SendNetworkAsync(owner, HttpMethod.Post,
+                   "/api/operations/integrations/connections", new
+                   {
+                       name = "Raw secret",
+                       adapterKind = "signed_webhook",
+                       secretReference = "raw-secret-value",
+                       status = "active",
+                   }, csrf, "conn-raw-secret"))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, rawSecret.StatusCode);
+        }
+
+        string connectionId;
+        string etag;
+        using (var create = await SendNetworkAsync(owner, HttpMethod.Post,
+                   "/api/operations/integrations/connections", new
+                   {
+                       name = "Owner webhook",
+                       adapterKind = "signed_webhook",
+                       secretReference = "vault://integrations/owner-hook",
+                       status = "active",
+                       config = new Dictionary<string, string>
+                       {
+                           ["endpointUrl"] = "https://example.test/hook",
+                       },
+                   }, csrf, "conn-create-1"))
+        {
+            Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+            etag = create.Headers.ETag?.Tag ?? string.Empty;
+            Assert.False(string.IsNullOrWhiteSpace(etag));
+            var text = await create.Content.ReadAsStringAsync();
+            Assert.DoesNotContain("raw-secret-value", text, StringComparison.Ordinal);
+            using var body = JsonDocument.Parse(text);
+            connectionId = body.RootElement.GetProperty("connectionId").GetString()!;
+            Assert.Equal(
+                "vault://integrations/owner-hook",
+                body.RootElement.GetProperty("secretReference").GetString());
+        }
+
+        using (var replay = await SendNetworkAsync(owner, HttpMethod.Post,
+                   "/api/operations/integrations/connections", new
+                   {
+                       name = "Different body",
+                       adapterKind = "webhook",
+                       secretReference = "vault://integrations/owner-hook",
+                       status = "active",
+                   }, csrf, "conn-create-1"))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, replay.StatusCode);
+        }
+
+        using (var stale = await SendNetworkAsync(owner, HttpMethod.Patch,
+                   $"/api/operations/integrations/connections/{connectionId}",
+                   new { name = "Stale rename" }, csrf, "conn-patch-stale", ifMatch: "\"stale\""))
+        {
+            Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+        }
+
+        string endpointId;
+        using (var endpoint = await SendNetworkAsync(owner, HttpMethod.Post,
+                   "/api/operations/integrations/endpoints", new
+                   {
+                       connectionId,
+                       name = "Owner inbound",
+                       mappingType = "work_item.create",
+                       mappingConfig = new Dictionary<string, string>
+                       {
+                           ["priority"] = "high",
+                           ["kind"] = "task",
+                       },
+                       status = "active",
+                       maxBodyBytes = 4096,
+                       rateLimitPerMinute = 10,
+                       replayWindowSeconds = 120,
+                   }, csrf, "endpoint-create-1"))
+        {
+            Assert.Equal(HttpStatusCode.Created, endpoint.StatusCode);
+            using var body = JsonDocument.Parse(await endpoint.Content.ReadAsStringAsync());
+            endpointId = body.RootElement.GetProperty("endpointId").GetString()!;
+        }
+
+        using (var grant = await SendNetworkAsync(owner, HttpMethod.Post,
+                   $"/api/operations/integrations/connections/{connectionId}/grants", new
+                   {
+                       granteeType = "endpoint",
+                       granteeId = endpointId,
+                       operations = new[] { "inbound.receive" },
+                       status = "active",
+                   }, csrf, "grant-create-1"))
+        {
+            Assert.Equal(HttpStatusCode.Created, grant.StatusCode);
+        }
+
+        using (var ensureActionGrant = await SendNetworkAsync(owner, HttpMethod.Post,
+                   $"/api/operations/integrations/connections/{connectionId}/grants", new
+                   {
+                       granteeType = "rule",
+                       granteeId = "rule_owner",
+                       operations = new[] { "notification.deliver" },
+                       status = "active",
+                   }, csrf, "grant-create-2"))
+        {
+            Assert.Equal(HttpStatusCode.Created, ensureActionGrant.StatusCode);
+        }
+
+        using (var overview = await owner.GetAsync("/api/operations/integrations"))
+        {
+            Assert.Equal(HttpStatusCode.OK, overview.StatusCode);
+            var text = await overview.Content.ReadAsStringAsync();
+            Assert.Contains("vault://integrations/owner-hook", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("raw-secret-value", text, StringComparison.Ordinal);
+            using var body = JsonDocument.Parse(text);
+            Assert.Equal(1, body.RootElement.GetProperty("connections").GetArrayLength());
+            Assert.Equal(2, body.RootElement.GetProperty("grants").GetArrayLength());
+            Assert.Equal(1, body.RootElement.GetProperty("endpoints").GetArrayLength());
+        }
+
+        using (var enqueueMissingGrant = await SendNetworkAsync(owner, HttpMethod.Post,
+                   "/api/operations/integrations/actions", new
+                   {
+                       connectionId,
+                       operation = "webhook.post",
+                       ruleId = "rule_owner",
+                       idempotencyKey = "hook-post-1",
+                       payload = new { eventKey = "evt_1" },
+                   }, csrf, "action-missing-grant"))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, enqueueMissingGrant.StatusCode);
+        }
+
+        using (var enqueue = await SendNetworkAsync(owner, HttpMethod.Post,
+                   "/api/operations/integrations/actions", new
+                   {
+                       connectionId,
+                       operation = "notification.deliver",
+                       ruleId = "rule_owner",
+                       idempotencyKey = "notif-owner-1",
+                       payload = new
+                       {
+                           conditionKey = "overdue",
+                           attentionType = "deadline",
+                           severity = "high",
+                           ruleId = "rule_owner",
+                       },
+                   }, csrf, "action-create-1"))
+        {
+            Assert.Equal(HttpStatusCode.Accepted, enqueue.StatusCode);
+            using var body = JsonDocument.Parse(await enqueue.Content.ReadAsStringAsync());
+            Assert.Equal("pending", body.RootElement.GetProperty("status").GetString());
+        }
+
+        using (var rejected = await owner.PostAsync(
+                   $"/api/operations/integrations/inbound/{endpointId}",
+                   JsonContent.Create(new { })))
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, rejected.StatusCode);
+        }
+
+        using (var audit = await owner.GetAsync(
+                   "/api/audit/events?eventType=integration.event.rejected&limit=10"))
+        {
+            Assert.Equal(HttpStatusCode.OK, audit.StatusCode);
+            using var body = JsonDocument.Parse(await audit.Content.ReadAsStringAsync());
+            Assert.Contains(
+                body.RootElement.GetProperty("items").EnumerateArray(),
+                item => item.GetProperty("metadata").GetProperty("reasonCode").GetString()
+                    == "secret.unavailable");
+        }
+    }
+
     private static async Task<HttpResponseMessage> SendNetworkAsync(
         HttpClient client,
         HttpMethod method,
         string path,
         object? body,
         string csrf,
-        string? idempotencyKey = null)
+        string? idempotencyKey = null,
+        string? ifMatch = null)
     {
         using var request = new HttpRequestMessage(method, path);
         if (body is not null)
@@ -1057,6 +1237,11 @@ public sealed class OperationsApiTests
         if (idempotencyKey is not null)
         {
             request.Headers.Add("Idempotency-Key", idempotencyKey);
+        }
+
+        if (ifMatch is not null)
+        {
+            request.Headers.TryAddWithoutValidation("If-Match", ifMatch);
         }
 
         return await client.SendAsync(request);

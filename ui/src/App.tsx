@@ -18,6 +18,7 @@ import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { OperationDetailPage } from './pages/OperationDetailPage';
 import { OperationsCalendarsPage } from './pages/OperationsCalendarsPage';
+import { OperationsIntegrationsPage } from './pages/OperationsIntegrationsPage';
 import { OperationsResourcesPage } from './pages/OperationsResourcesPage';
 import { OperationsTodayPage } from './pages/OperationsTodayPage';
 import { OrganizationsPage } from './pages/OrganizationsPage';
@@ -141,6 +142,10 @@ function AppContent() {
             <Route
               path="operations/resources"
               element={<OperationsResourcesPage />}
+            />
+            <Route
+              path="operations/integrations"
+              element={<OperationsIntegrationsPage />}
             />
             <Route
               path="operations/:operationId"

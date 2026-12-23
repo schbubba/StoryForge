@@ -48,6 +48,7 @@ public static class RbacPermissions
     public const string OperationsRulesManage = "operations.rules.manage";
     public const string OperationsResourcesManage = "operations.resources.manage";
     public const string OperationsReservationsWrite = "operations.reservations.write";
+    public const string OperationsIntegrationsManage = "operations.integrations.manage";
 
     public const string InstallationRead = "installation.read";
     public const string InstallationManage = "installation.manage";
@@ -100,6 +101,7 @@ public static class RbacPermissions
         OperationsRulesManage,
         OperationsResourcesManage,
         OperationsReservationsWrite,
+        OperationsIntegrationsManage,
         InstallationRead,
         InstallationManage,
         AuthManage,
@@ -170,6 +172,7 @@ public static class RbacPermissions
             OperationsRulesManage,
             OperationsResourcesManage,
             OperationsReservationsWrite,
+            OperationsIntegrationsManage,
             ProjectCreate,
         ],
         StringComparer.Ordinal);

@@ -50,6 +50,16 @@ public static class OperationsAuditEvents
     public const string ReservationCreated = "reservation.created";
     public const string ReservationChanged = "reservation.changed";
     public const string ReservationCancelled = "reservation.cancelled";
+    public const string IntegrationConnectionChanged = "integration.connection.changed";
+    public const string IntegrationGrantChanged = "integration.grant.changed";
+    public const string IntegrationEndpointChanged = "integration.endpoint.changed";
+    public const string IntegrationEventAccepted = "integration.event.accepted";
+    public const string IntegrationEventRejected = "integration.event.rejected";
+    public const string IntegrationActionQueued = "integration.action.queued";
+    public const string IntegrationActionSucceeded = "integration.action.succeeded";
+    public const string IntegrationActionFailed = "integration.action.failed";
+    public const string IntegrationActionUnknown = "integration.action.unknown";
+    public const string IntegrationActionExceptionResolved = "integration.action.exception.resolved";
 
     public static readonly IReadOnlyList<string> All =
     [
@@ -85,6 +95,16 @@ public static class OperationsAuditEvents
         ReservationCreated,
         ReservationChanged,
         ReservationCancelled,
+        IntegrationConnectionChanged,
+        IntegrationGrantChanged,
+        IntegrationEndpointChanged,
+        IntegrationEventAccepted,
+        IntegrationEventRejected,
+        IntegrationActionQueued,
+        IntegrationActionSucceeded,
+        IntegrationActionFailed,
+        IntegrationActionUnknown,
+        IntegrationActionExceptionResolved,
     ];
 
     public static readonly IReadOnlyDictionary<string, OperationsAuditEventDefinition> Definitions =
@@ -254,6 +274,56 @@ public static class OperationsAuditEvents
                 ReservationCancelled,
                 ["reservationSetId", "priorStatus", "status"],
                 ["reasonCode", "version", "operationId", "commitmentId", "workItemId"],
+                []),
+            new OperationsAuditEventDefinition(
+                IntegrationConnectionChanged,
+                ["changeType"],
+                ["connectionId", "adapterKind", "changedFields", "version"],
+                ["changedFields"]),
+            new OperationsAuditEventDefinition(
+                IntegrationGrantChanged,
+                ["changeType", "grantId", "connectionId"],
+                ["granteeType", "granteeId", "changedFields", "version"],
+                ["changedFields"]),
+            new OperationsAuditEventDefinition(
+                IntegrationEndpointChanged,
+                ["changeType", "endpointId", "connectionId"],
+                ["mappingType", "changedFields", "version"],
+                ["changedFields"]),
+            new OperationsAuditEventDefinition(
+                IntegrationEventAccepted,
+                ["endpointId", "connectionId", "receiptId", "outcome"],
+                ["providerEventId", "businessEventId", "mappingType"],
+                []),
+            new OperationsAuditEventDefinition(
+                IntegrationEventRejected,
+                ["reasonCode"],
+                ["endpointId", "connectionId", "providerEventId", "receiptId"],
+                []),
+            new OperationsAuditEventDefinition(
+                IntegrationActionQueued,
+                ["actionId", "connectionId", "operation", "idempotencyKey"],
+                ["ruleId", "sourceType", "sourceId"],
+                []),
+            new OperationsAuditEventDefinition(
+                IntegrationActionSucceeded,
+                ["actionId", "connectionId", "operation", "attempts"],
+                ["externalId", "freshnessAt", "responseStatus"],
+                []),
+            new OperationsAuditEventDefinition(
+                IntegrationActionFailed,
+                ["actionId", "connectionId", "operation", "reasonCode", "attempts"],
+                ["final", "exceptionWorkItemId"],
+                []),
+            new OperationsAuditEventDefinition(
+                IntegrationActionUnknown,
+                ["actionId", "connectionId", "operation", "reasonCode", "exceptionWorkItemId"],
+                ["attempts"],
+                []),
+            new OperationsAuditEventDefinition(
+                IntegrationActionExceptionResolved,
+                ["exceptionId", "actionId", "workItemId", "resolutionCode"],
+                [],
                 []),
         };
 

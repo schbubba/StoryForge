@@ -513,6 +513,34 @@ internal static class RbacRoutePolicy
         Any("DELETE", "/api/operations/queues/{queueId}",
             RbacPermissions.OperationsWorkAssign);
 
+        // Integrations administration (human-only) and public inbound callback.
+        Any("GET", "/api/operations/integrations",
+            RbacPermissions.OperationsIntegrationsManage, humanOnly: true);
+        Any("POST", "/api/operations/integrations/connections",
+            RbacPermissions.OperationsIntegrationsManage, humanOnly: true);
+        Any("GET", "/api/operations/integrations/connections/{connectionId}",
+            RbacPermissions.OperationsIntegrationsManage, humanOnly: true);
+        Any("PATCH", "/api/operations/integrations/connections/{connectionId}",
+            RbacPermissions.OperationsIntegrationsManage, humanOnly: true);
+        Any("POST", "/api/operations/integrations/connections/{connectionId}/grants",
+            RbacPermissions.OperationsIntegrationsManage, humanOnly: true);
+        Any("PATCH", "/api/operations/integrations/grants/{grantId}",
+            RbacPermissions.OperationsIntegrationsManage, humanOnly: true);
+        Any("POST", "/api/operations/integrations/endpoints",
+            RbacPermissions.OperationsIntegrationsManage, humanOnly: true);
+        Any("PATCH", "/api/operations/integrations/endpoints/{endpointId}",
+            RbacPermissions.OperationsIntegrationsManage, humanOnly: true);
+        Any("GET", "/api/operations/integrations/actions",
+            RbacPermissions.OperationsIntegrationsManage, humanOnly: true);
+        Any("POST", "/api/operations/integrations/actions",
+            RbacPermissions.OperationsIntegrationsManage, humanOnly: true);
+        Any("GET", "/api/operations/integrations/actions/{actionId}",
+            RbacPermissions.OperationsIntegrationsManage, humanOnly: true);
+        Any("POST", "/api/operations/integrations/actions/{actionId}/retry",
+            RbacPermissions.OperationsIntegrationsManage, humanOnly: true);
+        Any("POST", "/api/operations/integrations/exceptions/{exceptionId}/resolve",
+            RbacPermissions.OperationsIntegrationsManage, humanOnly: true);
+
         // Host and installation administration.
         Any("GET", "/api/health/ready", RbacPermissions.InstallationRead);
         Any("GET", "/api/settings", RbacPermissions.InstallationRead);
@@ -565,6 +593,7 @@ internal static class RbacAccess
 {
     private static readonly string[] PublicPaths =
     [
+        "/api/operations/integrations/inbound",
         "/api/auth/login",
         "/api/auth/setup",
         "/api/health",
@@ -585,7 +614,10 @@ internal static class RbacAccess
         app.Use(async (context, next) =>
         {
             var path = context.Request.Path.Value ?? "/";
+            var isInbound = context.Request.Method.Equals("POST", StringComparison.OrdinalIgnoreCase)
+                && path.StartsWith("/api/operations/integrations/inbound/", StringComparison.OrdinalIgnoreCase);
             if (!path.StartsWith("/api", StringComparison.OrdinalIgnoreCase)
+                || isInbound
                 || PublicPaths.Contains(path, StringComparer.OrdinalIgnoreCase))
             {
                 await next(context).ConfigureAwait(false);

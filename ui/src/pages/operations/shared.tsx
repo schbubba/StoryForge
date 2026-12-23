@@ -14,6 +14,7 @@ const sections = [
   { to: '/operations/rules', label: 'Rules & failures' },
   { to: '/operations/calendars', label: 'Calendars & time zone' },
   { to: '/operations/resources', label: 'Resources & reservations' },
+  { to: '/operations/integrations', label: 'Integrations' },
   { to: '/operations/definitions', label: 'Definitions' },
 ];
 
