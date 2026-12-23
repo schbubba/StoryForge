@@ -330,6 +330,18 @@ async def test_bridge_mcp_client_same_surface_and_confirmed_write():
                         "cancel_run",
                         "list_run_artifacts",
                         "get_artifact",
+                        "list_operations",
+                        "get_operation",
+                        "list_work_items",
+                        "get_work_item",
+                        "list_queues",
+                        "get_queue",
+                        "list_calendars",
+                        "get_resource_availability",
+                        "list_events",
+                        "create_work_item",
+                        "update_work_item",
+                        "request_reservation",
                     ]
                     resources = await client.list_resources()
                     uris = [resource.uri for resource in resources.resources]

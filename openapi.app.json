@@ -9301,6 +9301,135 @@
         }
       }
     },
+    "/api/operations/home": {
+      "get": {
+        "tags": ["operations"],
+        "operationId": "getOperationsHome",
+        "summary": "Read current attention counts with explicit asOf",
+        "parameters": [{"name": "asOf", "in": "query", "required": false, "schema": {"type": "string", "format": "date-time"}}],
+        "responses": {
+          "200": {"description": "Operations home attention summary.", "content": {"application/json": {"schema": {"type": "object", "properties": {"asOf": {"type": "string", "format": "date-time"}, "timeZone": {"type": "string"}, "counts": {"$ref": "#/components/schemas/OperationsCounts"}}}}}},
+          "400": {"description": "Invalid request."},
+          "403": {"description": "Not permitted; requires operations.read."}
+        }
+      }
+    },
+    "/api/operations/reports/summary": {
+      "get": {
+        "tags": ["operations"],
+        "operationId": "getOperationsReportSummary",
+        "summary": "Read accessible current-state summary report with explicit asOf",
+        "parameters": [{"name": "asOf", "in": "query", "required": false, "schema": {"type": "string", "format": "date-time"}}],
+        "responses": {
+          "200": {"description": "Operations summary report.", "content": {"application/json": {"schema": {"type": "object", "properties": {"asOf": {"type": "string", "format": "date-time"}, "timeZone": {"type": "string"}, "counts": {"$ref": "#/components/schemas/OperationsCounts"}, "aging": {"type": "array", "items": {"type": "object", "additionalProperties": true}}, "byQueue": {"type": "array", "items": {"type": "object", "additionalProperties": true}}}}}}},
+          "400": {"description": "Invalid request."},
+          "403": {"description": "Not permitted; requires operations.read."}
+        }
+      }
+    },
+    "/api/operations/related": {
+      "get": {
+        "tags": ["operations"],
+        "operationId": "listRelatedOperations",
+        "summary": "List operations linked to a run, artifact or project",
+        "parameters": [
+          {"name": "targetType", "in": "query", "required": true, "schema": {"type": "string", "enum": ["run", "artifact", "project"]}},
+          {"name": "targetId", "in": "query", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "Related operations visible to the caller.", "content": {"application/json": {"schema": {"type": "object", "properties": {"items": {"type": "array", "items": {"type": "object", "properties": {"operationId": {"type": "string"}, "title": {"type": "string"}, "state": {"type": "string"}, "relation": {"type": "string"}, "linkId": {"type": "string"}}}}}}}}},
+          "400": {"description": "Invalid request."},
+          "403": {"description": "Not permitted; requires operations.read."}
+        }
+      }
+    },
+    "/api/operations/saved-views": {
+      "get": {
+        "tags": ["operations"],
+        "operationId": "listSavedViews",
+        "summary": "List own and shared saved views",
+        "parameters": [{"name": "viewType", "in": "query", "required": false, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "Saved views.", "content": {"application/json": {"schema": {"type": "object", "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/SavedView"}}}}}}},
+          "403": {"description": "Not permitted; requires operations.read."}
+        }
+      },
+      "post": {
+        "tags": ["operations"],
+        "operationId": "createSavedView",
+        "summary": "Create a saved view",
+        "parameters": [{"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SavedViewWriteRequest"}}}},
+        "responses": {
+          "201": {"description": "Created saved view.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SavedView"}}}},
+          "400": {"description": "Invalid request."},
+          "403": {"description": "Not permitted; requires operations.read."},
+          "409": {"description": "Idempotency conflict."}
+        }
+      }
+    },
+    "/api/operations/saved-views/{viewId}": {
+      "get": {
+        "tags": ["operations"],
+        "operationId": "getSavedView",
+        "summary": "Read one own or shared saved view",
+        "parameters": [{"name": "viewId", "in": "path", "required": true, "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "Saved view.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SavedView"}}}},
+          "404": {"description": "Not found or not visible."}
+        }
+      },
+      "patch": {
+        "tags": ["operations"],
+        "operationId": "updateSavedView",
+        "summary": "Update an owned saved view",
+        "parameters": [
+          {"name": "viewId", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string"}},
+          {"name": "If-Match", "in": "header", "required": false, "schema": {"type": "string"}}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SavedViewWriteRequest"}}}},
+        "responses": {
+          "200": {"description": "Updated saved view.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SavedView"}}}},
+          "404": {"description": "Not found."},
+          "412": {"description": "Precondition failed."}
+        }
+      },
+      "delete": {
+        "tags": ["operations"],
+        "operationId": "deleteSavedView",
+        "summary": "Delete an owned saved view",
+        "parameters": [
+          {"name": "viewId", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "Idempotency-Key", "in": "header", "required": true, "schema": {"type": "string"}},
+          {"name": "If-Match", "in": "header", "required": false, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "204": {"description": "Deleted."},
+          "404": {"description": "Not found."},
+          "412": {"description": "Precondition failed."}
+        }
+      }
+    },
+    "/api/operations/export": {
+      "get": {
+        "tags": ["operations"],
+        "operationId": "exportOperationsData",
+        "summary": "Export bounded operational data as JSON or CSV with mandatory audit",
+        "parameters": [
+          {"name": "dataset", "in": "query", "required": true, "schema": {"type": "string", "enum": ["operations", "work_items", "commitments", "reservations", "resources", "events"]}},
+          {"name": "format", "in": "query", "required": false, "schema": {"type": "string", "enum": ["json", "csv"]}},
+          {"name": "from", "in": "query", "required": false, "schema": {"type": "string", "format": "date-time"}},
+          {"name": "to", "in": "query", "required": false, "schema": {"type": "string", "format": "date-time"}},
+          {"name": "limit", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 1, "maximum": 5000}}
+        ],
+        "responses": {
+          "200": {"description": "Export data as JSON or CSV.", "content": {"application/json": {"schema": {"type": "object", "properties": {"dataset": {"type": "string"}, "format": {"type": "string"}, "asOf": {"type": "string", "format": "date-time"}, "truncated": {"type": "boolean"}, "columns": {"type": "array", "items": {"type": "string"}}, "rows": {"type": "array", "items": {"type": "object", "additionalProperties": true}}}}}, "text/csv": {"schema": {"type": "string"}}}},
+          "400": {"description": "Invalid request."},
+          "403": {"description": "Not permitted; requires operations.read."}
+        }
+      }
+    },
     "/api/operations/views/at-risk": {
       "get": {
         "tags": ["operations"],
@@ -21113,6 +21242,48 @@
             },
             "nullable": true
           }
+        }
+      },
+      "OperationsCounts": {
+        "type": "object",
+        "properties": {
+          "dueToday": {"type": "integer"},
+          "overdueWorkItems": {"type": "integer"},
+          "openWorkItems": {"type": "integer"},
+          "atRiskCommitments": {"type": "integer"},
+          "breachedCommitments": {"type": "integer"},
+          "waitingDecisions": {"type": "integer"},
+          "failedRuleRuns": {"type": "integer"},
+          "failedIntegrationActions": {"type": "integer"},
+          "reservationConflicts": {"type": "integer"},
+          "unclaimedQueueWork": {"type": "integer"},
+          "failedLinkedRuns": {"type": "integer"}
+        }
+      },
+      "SavedView": {
+        "type": "object",
+        "properties": {
+          "viewId": {"type": "string"},
+          "organizationId": {"type": "string"},
+          "ownerUserId": {"type": "string"},
+          "name": {"type": "string"},
+          "viewType": {"type": "string"},
+          "filters": {"type": "object", "additionalProperties": true},
+          "display": {"type": "object", "additionalProperties": true},
+          "shared": {"type": "boolean"},
+          "version": {"type": "integer"},
+          "createdAt": {"type": "string", "format": "date-time"},
+          "updatedAt": {"type": "string", "format": "date-time"}
+        }
+      },
+      "SavedViewWriteRequest": {
+        "type": "object",
+        "properties": {
+          "name": {"type": "string"},
+          "viewType": {"type": "string"},
+          "filters": {"type": "object", "additionalProperties": true},
+          "display": {"type": "object", "additionalProperties": true},
+          "shared": {"type": "boolean"}
         }
       },
       "OperationsProblem": {

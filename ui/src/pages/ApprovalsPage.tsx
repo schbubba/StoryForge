@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { SessionPermissionsBoundary } from '../lib/sessionPermissions';
+import { Link, useSearchParams } from 'react-router-dom';
+import { operationsApi, type DecisionInboxItem } from '../api/operationsApi';
+import { RecordDecisionForm } from './operations/RecordDecisionForm';
+import {
+  SessionPermissionsBoundary,
+  useSessionPermissions,
+} from '../lib/sessionPermissions';
 import type {
   ApprovalOutcome,
   ApprovedDecision,
@@ -32,7 +37,13 @@ export function ApprovalsPage() {
 }
 
 function ApprovalsPageContent() {
+  const { can } = useSessionPermissions();
+  const canReadOperations = can('operations.read');
+  const canDecideOperations = can('operations.decision.review');
   const [searchParams, setSearchParams] = useSearchParams();
+  const [standaloneDecisions, setStandaloneDecisions] = useState<DecisionInboxItem[]>([]);
+  const [decisionsLoading, setDecisionsLoading] = useState(false);
+  const [decisionsError, setDecisionsError] = useState<string | null>(null);
   const [items, setItems] = useState<ApprovalItem[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<ApprovalOutcome | null>(null);
@@ -156,6 +167,33 @@ function ApprovalsPageContent() {
     }
   };
 
+  const loadStandaloneDecisions = async () => {
+    if (!alive.current || !canReadOperations) {
+      setStandaloneDecisions([]);
+      setDecisionsLoading(false);
+      return;
+    }
+    setDecisionsLoading(true);
+    try {
+      const result = await operationsApi.operationDecisions({
+        status: 'open',
+        limit: 100,
+      });
+      if (alive.current) {
+        setStandaloneDecisions(result.items);
+        setDecisionsError(null);
+      }
+    } catch {
+      if (alive.current) {
+        setDecisionsError('Standalone decisions are unavailable.');
+      }
+    } finally {
+      if (alive.current) {
+        setDecisionsLoading(false);
+      }
+    }
+  };
+
   useEffect(() => {
     alive.current = true;
     void loadQueue();
@@ -163,8 +201,12 @@ function ApprovalsPageContent() {
       alive.current = false;
       loadRequest.current += 1;
     };
-    // The queue loads once on entry and on explicit refresh.
+    // The queues load once on entry and on explicit refresh.
   }, []);
+
+  useEffect(() => {
+    void loadStandaloneDecisions();
+  }, [canReadOperations]);
 
   const handleDecided = (result: ApprovedDecision) => {
     const id = approvalId(
@@ -218,9 +260,12 @@ function ApprovalsPageContent() {
         description="Waiting approvals across all projects, oldest first."
         actions={
           <BusyButton
-            busy={loading}
+            busy={loading || decisionsLoading}
             busyLabel="Refreshing…"
-            onClick={() => void loadQueue()}
+            onClick={() => {
+              void loadQueue();
+              void loadStandaloneDecisions();
+            }}
           >
             Refresh
           </BusyButton>
@@ -240,30 +285,100 @@ function ApprovalsPageContent() {
         </div>
       )}
 
-      {loading && items.length === 0 && loadError === null && (
-        <LoadingState label="Loading approvals…" />
-      )}
-      {!loading && items.length === 0 && loadError === null && (
-        <EmptyState>No approvals are waiting.</EmptyState>
-      )}
+      <section className="card" aria-labelledby="workflow-approvals-heading">
+        <h2 id="workflow-approvals-heading">Workflow approvals</h2>
+        <p className="muted small">
+          Workflow approvals come from waiting runs. Their run remains the
+          authority for each decision.
+        </p>
+        {loading && items.length === 0 && loadError === null && (
+          <LoadingState label="Loading approvals…" />
+        )}
+        {!loading && items.length === 0 && loadError === null && (
+          <EmptyState>No approvals are waiting.</EmptyState>
+        )}
 
-      {(items.length > 0 || outcome !== null) && (
-        <div className="approvals-layout">
-          <ApprovalQueueCard
-            items={items}
-            selectedId={outcome === null ? selectedId : null}
-            onSelect={select}
-          />
-          <ApprovalWorkspace
-            ref={reviewPaneRef}
-            outcome={outcome}
-            selectedItem={selectedItem}
-            onDismiss={() => setOutcome(null)}
-            onDecided={handleDecided}
-            onClosed={handleClosed}
-          />
-        </div>
-      )}
+        {(items.length > 0 || outcome !== null) && (
+          <div className="approvals-layout">
+            <ApprovalQueueCard
+              items={items}
+              selectedId={outcome === null ? selectedId : null}
+              onSelect={select}
+            />
+            <ApprovalWorkspace
+              ref={reviewPaneRef}
+              outcome={outcome}
+              selectedItem={selectedItem}
+              onDismiss={() => setOutcome(null)}
+              onDecided={handleDecided}
+              onClosed={handleClosed}
+            />
+          </div>
+        )}
+      </section>
+
+      <section className="card" aria-labelledby="standalone-decisions-heading">
+        <h2 id="standalone-decisions-heading">
+          Standalone operations decisions
+        </h2>
+        <p className="muted small">
+          Standalone decisions belong to operations work items and are separate
+          from workflow approval gates.
+        </p>
+        {!canReadOperations && (
+          <p className="muted small">
+            Viewing standalone decisions needs the operations.read permission.
+          </p>
+        )}
+        {canReadOperations && decisionsLoading && standaloneDecisions.length === 0 && (
+          <LoadingState label="Loading standalone decisions…" />
+        )}
+        {canReadOperations && decisionsError && standaloneDecisions.length === 0 && (
+          <p className="muted small">{decisionsError}</p>
+        )}
+        {canReadOperations &&
+          !decisionsLoading &&
+          !decisionsError &&
+          standaloneDecisions.length === 0 && (
+            <EmptyState>No standalone decisions are open.</EmptyState>
+          )}
+        {standaloneDecisions.length > 0 && (
+          <ul className="operations-list">
+            {standaloneDecisions.map((item) => (
+              <li key={item.decision.decisionId}>
+                <p>
+                  <strong>{item.decision.prompt}</strong> ·{' '}
+                  <span className="badge">{item.decision.status}</span>
+                  {item.decision.dueAt ? ` · due ${item.decision.dueAt}` : ''}
+                </p>
+                <p className="small">
+                  Work item:{' '}
+                  <Link
+                    to={`/operations/work-items/${encodeURIComponent(item.decision.workItemId)}`}
+                  >
+                    {item.workItemTitle}
+                  </Link>{' '}
+                  ({item.workItemStatus})
+                  {item.decision.note ? ` · ${item.decision.note}` : ''}
+                </p>
+                {item.decision.status === 'open' && canDecideOperations && (
+                  <RecordDecisionForm
+                    workItemId={item.decision.workItemId}
+                    decisionId={item.decision.decisionId}
+                    onRecorded={() => void loadStandaloneDecisions()}
+                  />
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {canReadOperations && !canDecideOperations && (
+          <p className="muted small">
+            Recording standalone decisions needs the
+            operations.decision.review permission.
+          </p>
+        )}
+      </section>
     </section>
   );
 }

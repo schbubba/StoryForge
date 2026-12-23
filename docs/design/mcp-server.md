@@ -3,7 +3,7 @@
 Status: implemented for issue #811. This document records the architecture and
 the implementation sequence. The stdio gateway, host-generated workflow JSON
 Schema and MCP-exposed write idempotency are implemented by #814, #815, #817,
-#820 and #818. The host OAuth 2.1 foundation and the Network-mode Streamable
+#820 and #818. Generic operations tools are implemented by P7.3 (#953). The host OAuth 2.1 foundation and the Network-mode Streamable
 HTTP `/mcp` endpoint are implemented by #819 and #821. Workflow organization
 scoping (#816) is implemented on the host; the gateway passes through the
 host-filtered catalog and resources without a gateway filter. MCP remains out
@@ -296,6 +296,25 @@ scopes are the minimum credential gates. Linked agent tokens use the host's
 | `create_project` | `POST /api/projects` | `run` | Uses the host's active organization; sends `Idempotency-Key`. |
 | `start_run` | `POST /api/runs` | `run` | Sends `Idempotency-Key`; requires user confirmation; returns run id and status. |
 | `cancel_run` | `POST /api/runs/{runId}/cancel` | `run` | Requires user confirmation. |
+| `list_operations` | `GET /api/operations` | `read` | Bounded filters and limit (maximum 100). |
+| `get_operation` | `GET /api/operations/{operationId}` | `read` | One operation in the active organization. |
+| `list_work_items` | `GET /api/operations/work-items` | `read` | Bounded filters and limit (maximum 100). |
+| `get_work_item` | `GET /api/operations/work-items/{workItemId}` | `read` | One work item in the active organization. |
+| `list_queues` | `GET /api/operations/queues` | `read` | Bounded list (limit maximum 100). |
+| `get_queue` | `GET /api/operations/queues/{queueId}` | `read` | One queue in the active organization. |
+| `list_calendars` | `GET /api/operations/calendars` | `read` | Business calendars in the active organization. |
+| `get_resource_availability` | `GET /api/operations/resources/{resourceId}/availability` | `read` | Requires `from` and `to`; optional `asOf`. |
+| `list_events` | `GET /api/operations/events` | `read` | Bounded filters and limit (maximum 100). |
+| `create_work_item` | `POST /api/operations/work-items` | `read` + operations role permission | Requires user confirmation; sends `Idempotency-Key`. |
+| `update_work_item` | `PATCH /api/operations/work-items/{workItemId}` | `read` + operations role permission | Requires user confirmation; supports `expectedVersion`. |
+| `request_reservation` | `POST /api/operations/reservations` | `read` + operations role permission | Requires user confirmation; sends `Idempotency-Key`. |
+
+Operations tools call only generic host `/api/operations` routes. The host decides
+permission from the caller's roles, credential scopes and active organization.
+They never expose approval decisions, rule or definition administration,
+integration administration, batches, retries, builder writes or audit exports.
+Agent scopes are not widened; the existing scope gates and any future named
+operations scope remain host decisions.
 
 Not exposed in the first slice:
 
@@ -311,12 +330,13 @@ Read-only tools set `readOnlyHint: true`. Write tools set appropriate
 annotations (`readOnlyHint: false`, `destructiveHint`, `idempotentHint`,
 `openWorldHint`), but annotations are hints and are not security controls.
 
-`start_run` and `cancel_run` require explicit user consent using the revision
+`start_run`, `cancel_run`, `create_work_item`, `update_work_item` and
+`request_reservation` require explicit user consent using the revision
 `2026-07-28` input-required flow. The request names the workflow, version,
-project, and a short input summary. If the client cannot ask the user for input,
-the gateway fails closed and tells the user to use the StoryForge UI or a client
-with elicitation support. A confirmation argument the model can set is not user
-consent.
+project, work item or reservation details as applicable and a short summary. If
+the client cannot ask the user for input, the gateway fails closed and tells the
+user to use the StoryForge UI or a client with elicitation support. A
+confirmation argument the model can set is not user consent.
 
 `create_project` is a normal write tool protected by host permissions and the
 host idempotency key. It does not change data outside StoryForge.

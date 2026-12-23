@@ -1906,9 +1906,9 @@ industry modules.
 
 Phase 0 is complete: the architectural decisions are recorded in the
 [Phase 0 decision record](business-operations-phase0-decisions.md). Phases 1, 2,
-3, 4, 5 and 6 are complete in M12, and the Phase 3, Phase 4, Phase 5 and Phase 6
-gate decisions are recorded in the same decision record. Phase 7 remains
-uncommitted; each later phase starts with a gate issue before implementation.
+3, 4, 5, 6 and 7 are complete in M12, and the Phase 3, Phase 4, Phase 5, Phase 6
+and Phase 7 gate decisions are recorded in the same decision record. Each later
+phase starts with a gate issue before implementation.
 Every phase
 needs its own issue or milestone with acceptance criteria, tests, documentation,
 independent review and the repository's normal process.
@@ -1929,7 +1929,7 @@ rule pipeline is proven internal. Keep each phase independently valuable.
 | 4. Calendars and commitment risk | **Complete (2026-12-22):** Phase 4 decisions are recorded in the [decision record](business-operations-phase0-decisions.md#phase-4-gate-decisions-approved-2026-12-22). P4.1-P4.3 are implemented: organization default IANA time zone, calendar CRUD with weekly windows/date overrides/dated exceptions/closures, DST-safe business-day and business-hour deadlines, service windows, per-organization/operation-type risk policy, at-risk and breach timers, permanent breach facts, shared `asOf` at-risk/today/overdue/bottleneck views, minimal calendars/time-zone/attention UI and the Phase 4 exit proof. | Time-zone user preference for display; timer loop from Phase 3 | Resource booking, external calendar sync | "Deliver within N business days" and service windows are correct across DST and holidays; at-risk work appears in views and triggers escalation; calendar changes are audited |
 | 5. Resources and reservations | **Complete (2026-12-22):** Phase 5 decisions are recorded in the [decision record](business-operations-phase0-decisions.md#phase-5-gate-decisions-approved-2026-12-22). P5.1-P5.4 are implemented: configurable resource types and resources with `calendar_time`, `quantity` and `external_slot` shapes, calendar/recurring availability rules with exceptions and buffers, availability and separate alternatives reads, immediate-transaction conflict detection with indexed reservation intervals, reservation sets and hold/confirm/move/cancel/fulfill/no-show commands with hold expiry, the `reservation.request` rule action, reservation events/timeline/audit, `operations.reservations.write`, the minimal `/operations/resources` calendar UI and the Phase 5 exit proof. | Audited rules and timers, operation/commitment links, permissions from Phase 1 | External supplier booking, external calendar sync, advanced optimization/solver, notification delivery, move/update rule action, full Phase 7 UI | Concurrent reservation attempts produce exactly one confirmation; multi-resource sets are atomic; moves and holds release and claim correctly; availability respects calendars, exceptions, buffers and quantity; reservation events reach rules without granting permission or starting work |
 | 6. Inbound and action integrations | **Complete (2026-12-23):** Phase 6 decisions are recorded in the [decision record](business-operations-phase0-decisions.md#phase-6-gate-decisions-approved-2026-12-23). P6.1-P6.4 are implemented: org-scoped connections with vault references, connection grants, host-owned inbound endpoints with adapter verification/rate/size/replay/dedupe and safe mappings, mandatory accepted/rejected audit, action outbox with closed operations, grants at queue and dispatch, deterministic idempotency, timeout/unknown-outcome exception work items, `notification.requested` delivery, human-only `operations.integrations.manage`, minimal `/operations/integrations` UI and the Phase 6 exit proof with fake adapter and secret resolver. | Existing connection metadata, runtime vault, integration catalog ideas, audit and rate-limit patterns | Systems-of-record replacement, money movement, outbound public webhook product, vendor connectors, calendar sync, holiday import, `integration.action` rule action | Signed external events create/reconcile operations once; invalid/duplicate events rejected safely; actions use granted connections only; unknown-outcome actions become human exceptions; no secret in records or logs |
-| 7. Operational UI, MCP and hardening | Full UI (Operations home, queues, calendar, resources, rules/failures, expanded inbox), saved views, export, accessible reporting; optional generic MCP tools per §6.6; backup/restore including operations, performance indexes, migration tests, retention and reset policy. | Existing UI shell, OpenAPI generation, MCP gateway patterns, backup CLI patterns | Autonomous agent loop, custom role builder, industry modules, general workflow editor for rules | End-to-end industry examples pass on a real host; MCP catalog never grants more than host RBAC; backup/restore and upgrade tests pass; documentation aligned |
+| 7. Operational UI, MCP and hardening | **Complete (2026-12-23):** Phase 7 decisions are recorded in the [decision record](business-operations-phase0-decisions.md#phase-7-gate-decisions-approved-2026-12-23). P7.1-P7.4 are implemented: full operations navigation and home attention counts, expanded approval inbox separating workflow approvals from standalone decisions, related operation links, saved views (migration 14), bounded JSON/CSV exports with mandatory `operations.data.exported` audit, accessible summary reports, generic operations MCP tools through the existing gateway, hardening/migration/recovery proof and the Phase 7 exit proof. | Existing UI shell, OpenAPI generation, MCP gateway patterns, backup CLI patterns | Autonomous agent loop, custom role builder, industry modules, general workflow editor for rules | Industry examples pass with the fake adapter and real host Phase 7 API tests; MCP catalog never grants more than host RBAC; backup/restore and upgrade tests pass; documentation aligned |
 
 **Cross-cutting requirements in every phase:** permissions and audit for new
 actions, organization isolation tests, migration of an existing `operations.db`
@@ -2029,7 +2029,7 @@ question numbers and records all detail.
 | 12 | Teams and queues | Teams are groups of human users; queues are routing destinations and shared views; work items may be assigned to a person, team or queue; membership never grants RBAC authority. | None; Phase 1. |
 | 13 | Definitions and sample data | API writes and lifecycle; read-only UI; versioned repository sample location `samples/business-operations/professional-services/v1/`; explicit import; no automatic seeding of new organizations. | None; Phase 1. |
 | 14 | Pilot | Professional-services intake: operation type `engagement`; record types `client`, `engagement`, `engagement_intake`, `statement_of_work`; Phase 1 and Phase 2 exit proofs in the decision record. | None; Phase 1-2. |
-| 15 | Later-phase directions | Automation identity, closed rules/actions, trigger-only scheduling, organization time zone/manual calendars, reservation transaction model, host-owned inbound, organization-scoped connections, notification events, deferred webhooks, single-host SQLite and built-in roles accepted with phase-gate reviews. | Phase 3, Phase 4, Phase 5 and Phase 6 gates complete; review before Phase 7 and later phases. |
+| 15 | Later-phase directions | Automation identity, closed rules/actions, trigger-only scheduling, organization time zone/manual calendars, reservation transaction model, host-owned inbound, organization-scoped connections, notification events, deferred webhooks, single-host SQLite and built-in roles accepted with phase-gate reviews. | Phase 3, Phase 4, Phase 5, Phase 6 and Phase 7 gates complete. |
 
 **Deferred decisions not settled by Phase 0:** operational visibility computation
 (old design item 17) remains a later-phase decision; review before Phase 4/7.
@@ -2058,15 +2058,16 @@ API writes and a read-only UI; first-class kernel commitments (manual in Phase
 the `operations` audit category/events; teams/queues semantics;
 backup/reset/retention requirements; the professional-services pilot and its
 sample definitions; cursor-paginated timelines with typed links; today and
-overdue views; and the later-phase directions in decision 15; the Phase 3, Phase 4, Phase 5 and Phase 6 gates
-are complete and Phase 7 remains later work. See §11.5 for the implemented
-Phase 1 surface, §11.9 for Phase 5 and §11.10 for Phase 6.
+overdue views; and the later-phase directions in decision 15; the Phase 3, Phase 4, Phase 5, Phase 6 and Phase 7 gates
+are complete. See §11.5 for the implemented
+Phase 1 surface, §11.9 for Phase 5, §11.10 for Phase 6 and §11.11 for Phase 7.
 
-**Proposed later-phase work (Phase 7):**
-operations subsystem capabilities beyond Phases 1-6. Phases 1-6 are complete in
-M12 and Phase 7 remains uncommitted.
-Implementation follows the phase issues and gate reviews; full operational UI,
-MCP tools and hardening remain in Phase 7.
+**Phase 7 implemented:**
+operations M12 is complete through Phase 7: full operational UI and approval
+inbox separation, saved views, bounded exports and accessible summary reports,
+generic operations MCP tools under host RBAC, and hardening, migration and
+recovery proof. See §11.11. Public outbound webhooks, custom roles, agent
+business-data writes and a second analytics store remain out of scope.
 
 **Decisions still requiring review:** the items in the decision record's open
 items and §11.3 deferred note: mandatory audit names for record, party, team,
@@ -2390,6 +2391,60 @@ is recorded in §11.10.
   vault-only references, signature/size/rate/replay/dedupe/mapping, mandatory
   audit, action dispatch grant checks, unknown-outcome exception and secret
   absence from the database and audit trail. Phase 6 is complete.
+
+### 11.11 Phase 7 gate status (M12)
+
+- **P7.0 implemented (gate):** Phase 7 decisions are recorded in the
+  [decision record](business-operations-phase0-decisions.md#phase-7-gate-decisions-approved-2026-12-23).
+  Visibility uses direct current-state reads with explicit `asOf`; no second
+  analytics or alert-state store is added.
+- **P7.1 implemented:** Operations home/today shows attention counts and
+  filtered entry links from `/api/operations/home`; navigation covers home,
+  operations, queues, work items, calendars, resources, rules and failures,
+  integrations and reports. `/api/operations/related` returns organization-scoped
+  operation links for run, artifact and project pages after an
+  `operations.read` check. The approval inbox shows workflow approvals and
+  standalone operations decisions in separate sections; workflow approval
+  authority stays in the existing workspace. Existing Phase 4 and Phase 5 pages
+  are extended, not duplicated.
+- **P7.2 implemented:** migration 14 adds `operations_saved_views`. Saved views
+  are personal or shared read-only within the organization, store bounded
+  `filters`/`display` JSON objects only, use `Idempotency-Key`, ETag/If-Match,
+  Problem Details and organization scope, and never grant access. Routes are
+  `/api/operations/saved-views` (list/create), `/api/operations/saved-views/{viewId}`
+  (read/update/delete). Bounded exports use `/api/operations/export` with
+  datasets `operations`, `work_items`, `commitments`, `reservations`, `resources`
+  and `events`, formats `json`/`csv`, limit default 1000 maximum 5000 and
+  optional ISO `from`/`to`. Columns are allowlisted; personal/contact/assignee
+  fields and oversized event payloads are omitted; mandatory
+  `operations.data.exported` audit records safe metadata only. Accessible summary
+  reporting uses `/api/operations/reports/summary` with explicit `asOf`,
+  current-state counts, aging buckets and queue summaries, plus the
+  `/operations/reports` UI for reports, saved views and exports.
+- **P7.3 implemented:** the generic MCP gateway exposes read tools
+  `list_operations`, `get_operation`, `list_work_items`, `get_work_item`,
+  `list_queues`, `get_queue`, `list_calendars`, `get_resource_availability`,
+  `list_events` and confirmed write tools `create_work_item`, `update_work_item`,
+  `request_reservation`. All calls forward the caller credential through host
+  `/api`, pass host RBAC, scopes and organization isolation, keep typed bounded
+  inputs and return safe errors. No approval, rule/definition/integration admin,
+  batch, retry, builder, audit export or export tools are exposed, and agent
+  scopes are not widened.
+- **P7.4 implemented:** hardening and proof cover older-layout migration tests
+  preserving operations data and links, host backup/restore with `operations.db`
+  and link/organization checks, saved-view and organization purge checks,
+  bounded queries only, and real host HTTP tests for the new Phase 7 routes
+  (home/reports with explicit `asOf`, related links, saved-view idempotency and
+  `If-Match`, JSON/CSV exports with `from`/`to`, mandatory
+  `operations.data.exported` audit and cross-organization isolation). Two
+  industry examples run through the real `OperationsStore` and
+  `OperationsIntegrationService` with the fake adapter and secret resolver,
+  covering visible failures and exceptions, restart recovery, evidence,
+  reservations, safe audit metadata and no-secret checks. Existing Phase 1
+  retention, `--reset-owner` and idempotency-pruning tests remain the coverage
+  for those reset paths; the industry flows do not launch the host inference
+  runtime. Remaining limits are recorded in the Phase 7 decision record and
+  proof notes; Phase 7 completes M12.
 
 ## 12. Sources reviewed
 

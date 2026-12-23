@@ -83,6 +83,7 @@ public sealed class OperationsAuditTests
                 "integration.action.failed",
                 "integration.action.unknown",
                 "integration.action.exception.resolved",
+                "operations.data.exported",
             ],
             OperationsAuditEvents.All);
     }
@@ -952,6 +953,16 @@ public sealed class OperationsAuditTests
                     ["actionId"] = "iact_1",
                     ["workItemId"] = "wi_exc_1",
                     ["resolutionCode"] = "acknowledged",
+                }),
+            OperationsAuditEvents.OperationsDataExported => new(
+                eventType, "org_a", "export", "operations_data", "work_items",
+                new Dictionary<string, object?>
+                {
+                    ["dataset"] = "work_items",
+                    ["format"] = "csv",
+                    ["rowCount"] = 2,
+                    ["truncated"] = false,
+                    ["limit"] = 1000,
                 }),
             _ => throw new InvalidOperationException(
                 $"No sample event for '{eventType}'."),

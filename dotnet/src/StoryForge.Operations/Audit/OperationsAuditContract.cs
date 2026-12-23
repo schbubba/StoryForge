@@ -157,13 +157,16 @@ public static partial class OperationsAuditContract
             if (string.Equals(pair.Key, "atRiskLeadSeconds", StringComparison.Ordinal)
                 || string.Equals(pair.Key, "resourceCount", StringComparison.Ordinal)
                 || string.Equals(pair.Key, "attempts", StringComparison.Ordinal)
-                || string.Equals(pair.Key, "responseStatus", StringComparison.Ordinal))
+                || string.Equals(pair.Key, "responseStatus", StringComparison.Ordinal)
+                || string.Equals(pair.Key, "rowCount", StringComparison.Ordinal)
+                || string.Equals(pair.Key, "limit", StringComparison.Ordinal))
             {
                 normalized[pair.Key] = ValidateNonNegativeInt(pair.Key, pair.Value);
                 continue;
             }
 
-            if (string.Equals(pair.Key, "requireIncompleteWork", StringComparison.Ordinal))
+            if (string.Equals(pair.Key, "requireIncompleteWork", StringComparison.Ordinal)
+                || string.Equals(pair.Key, "truncated", StringComparison.Ordinal))
             {
                 normalized[pair.Key] = ValidateBool(pair.Key, pair.Value);
                 continue;

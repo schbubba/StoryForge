@@ -181,7 +181,9 @@ def run_workflow_prompt_text(detail: Any) -> str:
         "approve or reject it.\n"
         "5. To stop a run, call cancel_run after the user asks; that tool also "
         "asks for confirmation.\n"
-        "6. Use list_run_artifacts and get_artifact to inspect outputs. Never "
+        "6. Use list_run_artifacts and get_artifact to inspect outputs. Operations "
+        "tools follow the same host permissions; confirm work item and reservation "
+        "writes and never change approval decisions, rules or integrations. Never "
         "invent artifact content or workflow metadata."
     )
 

@@ -390,6 +390,15 @@ internal static class RbacRoutePolicy
             RbacPermissions.OperationsRulesManage, humanOnly: true);
         Any("GET", "/api/operations/views/at-risk", RbacPermissions.OperationsRead);
         Any("GET", "/api/operations/views/bottlenecks", RbacPermissions.OperationsRead);
+        Any("GET", "/api/operations/home", RbacPermissions.OperationsRead);
+        Any("GET", "/api/operations/reports/summary", RbacPermissions.OperationsRead);
+        Any("GET", "/api/operations/related", RbacPermissions.OperationsRead);
+        Any("GET", "/api/operations/saved-views", RbacPermissions.OperationsRead);
+        Any("POST", "/api/operations/saved-views", RbacPermissions.OperationsRead);
+        Any("GET", "/api/operations/saved-views/{viewId}", RbacPermissions.OperationsRead);
+        Any("PATCH", "/api/operations/saved-views/{viewId}", RbacPermissions.OperationsRead);
+        Any("DELETE", "/api/operations/saved-views/{viewId}", RbacPermissions.OperationsRead);
+        Any("GET", "/api/operations/export", RbacPermissions.OperationsRead);
         Any("GET", "/api/operations/today", RbacPermissions.OperationsRead);
         Any("GET", "/api/operations/overdue", RbacPermissions.OperationsRead);
         Any("GET", "/api/operations/decisions", RbacPermissions.OperationsRead);

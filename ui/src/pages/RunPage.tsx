@@ -30,6 +30,7 @@ import { RunSummaryCard } from '../components/RunSummaryCard';
 import { SectionNav } from '../components/SectionNav';
 import { StatusBadge } from '../components/StatusBadge';
 import { oneLine, when } from '../lib/format';
+import { RelatedOperations } from './operations/shared';
 import { attemptsFromSteps, recoveryFor } from '../lib/runs';
 import {
   SessionPermissionsBoundary,
@@ -306,6 +307,8 @@ function RunPageContent({ runId }: { runId: string }) {
       >
         The run will stop. Its current step may not finish.
       </ConfirmDialog>
+
+      <RelatedOperations targetType="run" targetId={runId} />
 
       <SectionNav label="Run sections" items={sections} />
 

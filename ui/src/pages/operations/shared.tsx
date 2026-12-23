@@ -1,10 +1,14 @@
+import { useEffect, useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import { EmptyState } from '../../components/Feedback';
-import type {
-  ArtifactEvidence,
-  LinkedRunsResponse,
-  OperationsTimelineEntry,
+import {
+  operationsApi,
+  type ArtifactEvidence,
+  type LinkedRunsResponse,
+  type OperationsTimelineEntry,
+  type RelatedOperation,
 } from '../../api/operationsApi';
+import { useSessionPermissions } from '../../lib/sessionPermissions';
 
 const sections = [
   { to: '/operations', label: 'Today', end: true },
@@ -15,6 +19,7 @@ const sections = [
   { to: '/operations/calendars', label: 'Calendars & time zone' },
   { to: '/operations/resources', label: 'Resources & reservations' },
   { to: '/operations/integrations', label: 'Integrations' },
+  { to: '/operations/reports', label: 'Reports & saved views' },
   { to: '/operations/definitions', label: 'Definitions' },
 ];
 
@@ -34,6 +39,63 @@ export function OperationsNav() {
         </NavLink>
       ))}
     </nav>
+  );
+}
+
+export function RelatedOperations({
+  targetType,
+  targetId,
+}: {
+  targetType: 'run' | 'artifact' | 'project';
+  targetId: string;
+}) {
+  const { permissions } = useSessionPermissions();
+  const canRead =
+    Array.isArray(permissions) && permissions.includes('operations.read');
+  const [items, setItems] = useState<RelatedOperation[]>([]);
+
+  useEffect(() => {
+    if (!canRead || !targetId) {
+      setItems([]);
+      return;
+    }
+    let active = true;
+    operationsApi
+      .relatedOperations(targetType, targetId)
+      .then((result) => {
+        if (active) {
+          setItems(result.items ?? []);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setItems([]);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [canRead, targetId, targetType]);
+
+  if (!canRead || items.length === 0) {
+    return null;
+  }
+
+  return (
+    <section className="card" aria-labelledby={`related-operations-${targetType}`}>
+      <h2 id={`related-operations-${targetType}`}>Related operations</h2>
+      <ul className="operations-list">
+        {items.map((item) => (
+          <li key={item.linkId}>
+            <Link to={`/operations/${encodeURIComponent(item.operationId)}`}>
+              {item.title}
+            </Link>{' '}
+            · <span className="badge">{item.state}</span>
+            {item.relation ? ` · ${item.relation}` : ''}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

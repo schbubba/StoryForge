@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { operationsApi } from '../api/operationsApi';
 import {
   EmptyState,
@@ -29,7 +29,11 @@ function WorkItemsContent() {
   const canRead = can('operations.read');
   const canWrite = can('operations.work.write');
   const navigate = useNavigate();
-  const [view, setView] = useState<'all' | 'overdue'>('all');
+  const [searchParams] = useSearchParams();
+  const initialView = searchParams.get('view');
+  const [view, setView] = useState<'all' | 'overdue' | 'unclaimed'>(
+    initialView === 'overdue' || initialView === 'unclaimed' ? initialView : 'all',
+  );
   const [status, setStatus] = useState('');
   const load = () =>
     Promise.all([
@@ -40,7 +44,13 @@ function WorkItemsContent() {
         : operationsApi.workItems({ status: status || undefined }),
       operationsApi.queues(),
     ]).then(([items, queues]) => ({
-      items: items.items,
+      items:
+        view === 'unclaimed'
+          ? items.items.filter(
+              (item) =>
+                item.status === 'open' && !!item.queueId && !item.assigneeId,
+            )
+          : items.items,
       queues: queues.items,
     }));
   const { data, error, busy, reload } = useAsyncLoad(load, canRead);
@@ -114,19 +124,20 @@ function WorkItemsContent() {
           <select
             value={view}
             onChange={(event) => {
-              setView(event.target.value as 'all' | 'overdue');
+              setView(event.target.value as 'all' | 'overdue' | 'unclaimed');
               reload();
             }}
           >
             <option value="all">All work items</option>
             <option value="overdue">Overdue only</option>
+            <option value="unclaimed">Unclaimed queue work</option>
           </select>
         </label>
         <label className="field inline">
           <span>Status</span>
           <select
             value={status}
-            disabled={view === 'overdue'}
+            disabled={view !== 'all'}
             onChange={(event) => {
               setStatus(event.target.value);
               reload();

@@ -196,6 +196,18 @@ def test_tool_catalog_is_deterministic_and_has_no_decision_or_admin_tools():
         "cancel_run",
         "list_run_artifacts",
         "get_artifact",
+        "list_operations",
+        "get_operation",
+        "list_work_items",
+        "get_work_item",
+        "list_queues",
+        "get_queue",
+        "list_calendars",
+        "get_resource_availability",
+        "list_events",
+        "create_work_item",
+        "update_work_item",
+        "request_reservation",
     ]
     assert [tool.model_dump(by_alias=True, exclude_none=True) for tool in first] == [
         tool.model_dump(by_alias=True, exclude_none=True) for tool in second
@@ -216,6 +228,15 @@ def test_tool_catalog_is_deterministic_and_has_no_decision_or_admin_tools():
             "get_run",
             "list_run_artifacts",
             "get_artifact",
+            "list_operations",
+            "get_operation",
+            "list_work_items",
+            "get_work_item",
+            "list_queues",
+            "get_queue",
+            "list_calendars",
+            "get_resource_availability",
+            "list_events",
         ):
             assert tool.annotations.read_only_hint is True
         else:
