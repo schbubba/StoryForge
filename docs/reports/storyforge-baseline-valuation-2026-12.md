@@ -8,7 +8,7 @@
 
 **Currency:** US dollars (USD), unless stated otherwise.
 
-**Revision note:** Revision 2 replaces the earlier design-only assumption for the business operations layer (milestone 12, Phases 0–7) with implemented and verified evidence at commit `9b7c242`. It restates repository metrics, adds subsystem 11, and updates replacement-cost, asset-value and scenario-A and scenario-B ranges while keeping the same method and labor rates as revision 1. Scenario B increases because the implemented IP base is larger, not because customer or revenue assumptions changed.
+**Revision note:** Revision 2 replaces the earlier design-only assumption for the business operations layer (milestone 12, Phases 0–7) with implemented and verified evidence at commit `9b7c242`. It restates repository metrics, adds subsystem 11, and updates replacement-cost, asset-value and scenario-A and scenario-B ranges while keeping the same method and labor rates as revision 1. Scenario B increases because the implemented IP base is larger, not because customer or revenue assumptions changed. The original report is archived separately as [revision 1](storyforge-baseline-valuation-2026-12-revision-1.md).
 
 **Scope and status:** This is a research and documentation report. It does not
 change application code, database schemas, configuration or behavior, and it
