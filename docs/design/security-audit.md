@@ -627,9 +627,11 @@ Automated coverage in this change:
 - `auth.owner.reset` runs in the local recovery CLI before the audit service is
   started. It remains an optional `auth.log` record and reaches the audit store
   only when a writer is attached; do not treat it as a tamper-evident audit
-  event. Owner: full-instance recovery follow-up #976.
-- Encrypt or externally checkpoint audit backups and add automatic retention
-  scheduling configured by policy. Owner: full-instance backup issue #976.
+  event. Encrypted full-instance backups cover `audit.db`, but local recovery
+  still does not turn this event into a tamper-evident audit record.
+- Standalone `audit backup` files remain unencrypted; the encrypted
+  full-instance backup includes `audit.db` and supports schedule/retention, and
+  `audit purge` keeps the controlled retention path.
 - Delegated operator metadata is advisory (`X-StoryForge-Delegated-Actor`) and
   cannot be independently verified by the runtime beyond the admin credential;
   do not treat it as a non-repudiation guarantee for the delegated name.

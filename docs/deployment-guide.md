@@ -272,11 +272,13 @@ delegated human, agent or service subject. Never copy
 Before an upgrade or certificate change:
 
 1. Run the preflight checks for the current deployment and record the output.
-2. Back up host data (`<data>`), runtime state under `INFERENCE_DATABASE_PATH`,
-   the vault directory and artifact root separately, and keep host and runtime
-   backups off the machine where possible. Project backups and full-instance
-   backup limits are documented in the install guide; do not label a project
-   backup as a full-instance backup.
+2. Back up the installation with the encrypted full-instance backup
+   (`StoryForge.App backup create`) or back up host data (`<data>`), runtime
+   state under `INFERENCE_DATABASE_PATH`, the vault and artifact root
+   separately, and keep backups off the machine where possible. Use the
+   passphrase-protected vault export for moves between OS users/machines. Project
+   backups and partial host backups are not full-instance backups; see
+   [Full-instance backup and restore](install-and-upgrade.md#full-instance-backup-and-restore).
 3. Install the new package with the existing installer `--no-start` or
    `-NoStart` option, or the documented package upgrade flow, then restart the
    host and runtime through the service manager.

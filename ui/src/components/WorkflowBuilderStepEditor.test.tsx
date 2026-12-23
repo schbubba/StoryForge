@@ -400,10 +400,10 @@ describe('WorkflowBuilderStepEditor', () => {
     const draft = makeDraft({ steps: [makeStep(), makeSecondStep()] });
     const { onMoveDown, onRemove } = renderEditor(draft);
     expect(
-      screen.getByRole('button', { name: 'Move step generate up' }),
+      screen.getByRole('button', { name: 'Move up step generate' }),
     ).toBeDisabled();
     const moveDown = screen.getByRole('button', {
-      name: 'Move step generate down',
+      name: 'Move down step generate',
     });
     expect(moveDown).toBeEnabled();
     await userEvent.click(moveDown);
@@ -418,10 +418,10 @@ describe('WorkflowBuilderStepEditor', () => {
     const draft = makeDraft({ steps: [makeStep(), makeSecondStep()] });
     renderEditor(draft, { disabled: true });
     expect(
-      screen.getByRole('button', { name: 'Move step generate up' }),
+      screen.getByRole('button', { name: 'Move up step generate' }),
     ).toBeDisabled();
     expect(
-      screen.getByRole('button', { name: 'Move step generate down' }),
+      screen.getByRole('button', { name: 'Move down step generate' }),
     ).toBeDisabled();
     expect(
       screen.getByRole('button', { name: 'Remove step generate' }),

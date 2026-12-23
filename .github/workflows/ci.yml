@@ -583,3 +583,144 @@ jobs:
           path: ui/test-results
           if-no-files-found: ignore
           retention-days: 7
+
+  upgrade-rollback:
+    name: Upgrade rollback (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: 8.0.x
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.11"
+
+      - uses: actions/setup-node@1e60f620b9541d16bece96c5465dc8ee9832be0b # v4.0.3
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Build the UI
+        working-directory: ui
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Install, upgrade, fail and roll back a real package (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          bash scripts/upgrade-rollback.sh \
+            --python-runtime "$(python -c 'import sys; print(sys.prefix)')"
+
+      - name: Install, upgrade, fail and roll back a real package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $pythonRuntime = python -c "import sys; print(sys.prefix)"
+          ./scripts/upgrade-rollback.ps1 -PythonRuntime $pythonRuntime
+
+  full-backup-acceptance:
+    name: Full backup acceptance (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: 8.0.x
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements-ci.txt
+
+      - uses: actions/setup-node@1e60f620b9541d16bece96c5465dc8ee9832be0b # v4.0.3
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Build the UI
+        working-directory: ui
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Install, back up and restore a real package (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          bash scripts/full-backup-acceptance.sh \
+            --python-runtime "$(python -c 'import sys; print(sys.prefix)')"
+
+      - name: Install, back up and restore a real package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $pythonRuntime = python -c "import sys; print(sys.prefix)"
+          ./scripts/full-backup-acceptance.ps1 -PythonRuntime $pythonRuntime
+
+  release-signing-smoke:
+    name: Release signing smoke (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: 8.0.x
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements-ci.txt
+
+      - uses: actions/setup-node@1e60f620b9541d16bece96c5465dc8ee9832be0b # v4.0.3
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Install the pinned Python dependency set
+        run: python -m pip install --require-hashes -r requirements-ci.txt
+
+      - name: Build the UI
+        working-directory: ui
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Sign, verify and reject tampered package (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          export STORYFORGE_SIGN_PYTHON="$(python -c 'import sys; print(sys.executable)')"
+          bash scripts/release-signing-smoke.sh \
+            --python-runtime "$(python -c 'import sys; print(sys.prefix)')"
+
+      - name: Sign, verify and reject tampered package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:STORYFORGE_SIGN_PYTHON = python -c "import sys; print(sys.executable)"
+          $pythonRuntime = python -c "import sys; print(sys.prefix)"
+          ./scripts/release-signing-smoke.ps1 -PythonRuntime $pythonRuntime

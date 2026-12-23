@@ -34,6 +34,21 @@ function Stop-Package {
     exit 2
 }
 
+$signingKey = $env:STORYFORGE_RELEASE_SIGNING_KEY_FILE
+$signPfx = $env:STORYFORGE_SIGN_CERT_PFX
+$signPfxPassword = $env:STORYFORGE_SIGN_CERT_PASSWORD
+if ($signingKey -and -not (Test-Path -LiteralPath $signingKey -PathType Leaf)) {
+    Stop-Package 'STORYFORGE_RELEASE_SIGNING_KEY_FILE does not point to a private key file.'
+}
+if ($signPfx) {
+    if (-not (Test-Path -LiteralPath $signPfx -PathType Leaf)) {
+        Stop-Package 'STORYFORGE_SIGN_CERT_PFX does not point to a PFX file.'
+    }
+    if (-not $signPfxPassword) {
+        Stop-Package 'STORYFORGE_SIGN_CERT_PASSWORD is required when STORYFORGE_SIGN_CERT_PFX is set.'
+    }
+}
+
 if (-not (Test-Path -LiteralPath $PythonRuntime -PathType Container)) {
     Stop-Package "the Python runtime '$PythonRuntime' is not a directory."
 }
@@ -127,6 +142,50 @@ Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'install.sh') -Destination $stag
 Set-Content -LiteralPath (Join-Path $stage 'VERSION') -Value $Version -NoNewline
 Add-Content -LiteralPath (Join-Path $stage 'VERSION') -Value "`n"
 
+$authenticodeSigned = $false
+if ($signPfx) {
+    try {
+        $flags = [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]::EphemeralKeySet
+        $cert = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new(
+            $signPfx,
+            $signPfxPassword,
+            $flags
+        )
+        if (-not $cert.HasPrivateKey) {
+            throw 'the PFX does not contain a private key.'
+        }
+        $exe = Join-Path $stage 'app/StoryForge.App.exe'
+        $signParameters = @{ FilePath = $exe; Certificate = $cert }
+        if ($env:STORYFORGE_SIGN_TIMESTAMP_URL) {
+            $signParameters.TimestampServer = $env:STORYFORGE_SIGN_TIMESTAMP_URL
+        }
+        $signature = Set-AuthenticodeSignature @signParameters
+        if ($signature.Status -eq 'NotSigned' -or $null -eq $signature.SignerCertificate) {
+            throw 'Authenticode signing did not produce a signer certificate.'
+        }
+        $authenticodeSigned = $true
+    }
+    catch {
+        Stop-Package "Windows Authenticode signing failed: $($_.Exception.Message)"
+    }
+}
+
+$signingLines = @()
+if ($signingKey -or $authenticodeSigned) {
+    $signingLines += 'status: signed'
+}
+else {
+    $signingLines += 'status: unsigned-local-build'
+    $signingLines += 'note: local build without a release signing key or signing certificate'
+}
+if ($authenticodeSigned) {
+    $signingLines += 'authenticode: windows-authenticode'
+}
+if ($signingKey) {
+    $signingLines += 'signature: detached-ecdsa-p256'
+}
+Set-Content -LiteralPath (Join-Path $stage 'SIGNING.txt') -Value ($signingLines -join "`n")
+
 $evidence = Join-Path $repoRoot 'dist/supply-chain'
 if (Test-Path -LiteralPath $evidence -PathType Container) {
     $evidenceStage = Join-Path $stage 'supply-chain'
@@ -158,6 +217,34 @@ if (Test-Path -LiteralPath $evidence -PathType Container) {
         "$hash  $($item.Name)"
     }
     Set-Content -LiteralPath $checksumFile -Value $lines
+}
+if ($signingKey) {
+    $python = $env:STORYFORGE_SIGN_PYTHON
+    if (-not $python) {
+        foreach ($name in @('python3', 'python')) {
+            $found = Get-Command $name -ErrorAction SilentlyContinue
+            if ($found) {
+                $python = $found.Source
+                break
+            }
+        }
+    }
+    if (-not $python) {
+        Remove-Item -LiteralPath $archive, "$archive.sig" -Force -ErrorAction SilentlyContinue
+        Stop-Package 'signing was requested but no Python interpreter was found; set STORYFORGE_SIGN_PYTHON.'
+    }
+    & $python (Join-Path $PSScriptRoot 'sign_release.py') sign `
+        --key $signingKey `
+        --file $archive `
+        --signature "$archive.sig"
+    if ($LASTEXITCODE -ne 0) {
+        Remove-Item -LiteralPath $archive, "$archive.sig" -Force -ErrorAction SilentlyContinue
+        Stop-Package 'release archive signing failed.'
+    }
+    Write-Host "signing: signed $archive (detached ECDSA P-256 signature: $archive.sig)"
+}
+else {
+    Write-Host 'signing: unsigned local build (no release signing key supplied)'
 }
 Write-Host "package: $archive"
 Write-Host "folder:  $stage"

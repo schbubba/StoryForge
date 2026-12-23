@@ -2165,6 +2165,13 @@ ul.outputs {
   overflow-wrap: anywhere;
 }
 
+.deliverable-versions li > a,
+.export-lineage li > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+}
+
 .export-controls {
   display: flex;
   flex-direction: column;

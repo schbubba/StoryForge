@@ -417,8 +417,10 @@ Rules:
 - Credentials never go into a URL, a query string, a workflow package, a
   diagnostics bundle, a log line or a client configuration file that is checked
   in.
-- Backups: host and project backups exclude `inference.db`, the vault and its
-  key material. The operator backs up the runtime state and vault separately.
+- Backups: partial host and project backups exclude `inference.db`, the vault
+  and its key material. The operator backs up runtime state and vault separately
+  or uses the encrypted full-instance backup, which includes them inside its
+  passphrase-protected archive.
 - Diagnostics redact `Authorization`, cookies, provider keys, setup tokens and
   pairing codes, and remove absolute home paths.
 
@@ -457,14 +459,14 @@ mitigation is required for the first release that enables the topology.
 | R6 | Certificate rotation locks out or misleads users | T3, native clients | Medium / Medium | Rotation needs a new pairing; clear recovery guidance; stale pin never silently accepted | Re-pair after rotation | Initial; done |
 | R7 | Remote runtime cannot reach the loopback audit listener | T2, T5 | Medium / Medium | Loopback listener remains the default. Network mode can enable the authenticated HTTPS listener with the host TLS certificate, configured Host header, Origin rejection and runtime producer token. The runtime verifies TLS with a CA file and refuses redirects. Separate OS process/account isolation remains deferred. | Fail closed for mandatory admin changes when audit is configured | Remote TLS transport implemented; separate process deferred |
 | R8 | Audit service or runtime unavailable hides a security event | T2, T5, host | Low / High | Mandatory admin mutations preflight audit and fail closed with 503; host denies security-sensitive operations when the audit store is down | Fail closed | Initial; done |
-| R9 | Token or key leaks into logs, diagnostics or client files | All | Medium / High | Redaction in logs and diagnostics; write-only credential routes; tokens shown once; backups exclude vault and key files | Secrets off the host and out of files | Initial; done |
+| R9 | Token or key leaks into logs, diagnostics or client files | All | Medium / High | Redaction in logs and diagnostics; write-only credential routes; tokens shown once; partial backups exclude vault and key files; encrypted full-instance backups protect them with a passphrase | Secrets off the host and out of files | Initial; done |
 | R10 | Brute-force login or pairing on a reachable host | T3, T4 | Medium / Medium | Login and pairing limiter per address stored as hashed keys in `data/rate-limits.db`, shared across processes and persistent across restarts; pairing codes expire in 2 minutes and work once; rate limits on `/pair`, `/mcp` and operations inbound routes | Rate limits on | Restart persistence implemented; general `/api` limiter is per process in memory |
 | R11 | Hostile LAN device spoofs the host or runtime | T2, T3, T4 | Low / High | TLS verification against OS trust; native leaf pin; QR fingerprint confirm; users verify fingerprints in Settings | Certificate verification on | Initial; done |
 | R12 | Compromised host redirects the runtime through a malicious proxy or DNS | T2, T5 | Low / High | Hostname verification with OS trust; pin or private CA on the host machine; shared capability signing key limits spoofed step calls | Verified TLS only | Initial; document firewall/DNS control |
 | R13 | Resource abuse through large bodies, uploads, streams or concurrent runs | All | Medium / Medium | 1 MiB JSON default, 25 MiB upload cap, response body cap, admission queue and concurrency limits in runtime, step timeout, general host `/api` limiter with separate expensive/streaming budgets (defaults 600 and 60 per minute) returning 429 Problem Details and `Retry-After` | Conservative limits | General host rate limit implemented; per-user quotas deferred |
 | R14 | Retry storm or unexpected provider cost after an outage | T2, T5 | Medium / Medium | No automatic step retry or provider fallback; explicit retry by a user; provider admission limits; readiness shows outage | No silent retry | Initial; done |
 | R15 | Old host mixed with newer runtime, or the reverse | All | Medium / Medium | Contract version check in readiness, diagnostics and before a step; upgrade host and runtime together | Fail early | Initial; done |
-| R16 | Unsigned packages or compromised Python dependency | All | Medium / High | Pinned hashed Python lock files, dependency audit CI, package smoke test, operator-supplied Python runtime, no automatic update | Hash-pinned installs | Initial; code signing and signed updates deferred |
+| R16 | Unsigned packages or compromised Python dependency | All | Medium / High | Pinned hashed Python lock files, dependency audit CI, package smoke and signing smoke tests, operator-supplied Python runtime, no automatic update; optional external signing hooks and a manual verified update check exist, with no production certificate | Hash-pinned installs | Initial; production signing key and automatic updates deferred |
 | R17 | Reverse proxy forwards plain HTTP or trusts spoofed headers | T4 | Medium / Medium | Host does not accept `X-Forwarded-*`; proxy must forward HTTPS; host/origin checks use the host certificate name; sample HTTPS nginx config added | HTTPS end to end to the host | Sample config documented and checked |
 | R18 | Device or token keeps access after loss | T3, T4 | Medium / High | Device revoke, token revoke, 90-day token default, 12-hour owner session, 30-day device session, audit trail | Explicit revoke and expiry | Initial; done |
 | R19 | Host follows a redirect from the runtime and sends its bearer token or step data elsewhere | Host step client, T2, T5 | Low / High | The reusable inference client, provider settings transport, diagnostics runtime client, MCP bridge, workflow step client and runtime audit emitter refuse automatic redirects; tests cover the step and admin transports. Treat the runtime as a trusted origin, use HTTPS verification and restrict its port to the host | Trusted runtime origin | Fixed and tested |
@@ -483,7 +485,7 @@ Unresolved risks:
 - R10: the general `/api` limiter is per process in memory; login and pairing
   state is persistent in SQLite, but distributed quotas across several host
   processes are not enforced.
-- R16: no code signing key, no automatic update check and no signed updates.
+- R16: no production code signing key/certificate; local builds are marked unsigned. Signing hooks and a manual verified update-check CLI exist, but there is no automatic background update or automatic install.
 - R20: Network mode still accepts an all-interface bind (`0.0.0.0` or `::`);
   it now warns at startup and in preflight instead of blocking it.
 - Public internet exposure, a public CA, and multi-tenant cloud hosting are out

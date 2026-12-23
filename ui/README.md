@@ -323,6 +323,17 @@ browser pass and remaining unverified device/media items. The current
 screenshot and responsive baseline is in
 [`docs/reports/ui-screenshots.md`](../docs/reports/ui-screenshots.md).
 
+Automated accessibility checks live in `e2e/accessibility.spec.ts` and run in
+the **Browser E2E** CI job. `@axe-core/playwright` scans the workflow catalog and
+detail, workflow builder and its delete dialog, projects and project detail,
+runs and run detail, approvals, operations, organizations (including its
+confirmation dialog), and settings in light and dark themes with WCAG 2.2 AA
+rules, and fails on serious or critical violations. The same spec checks skip
+link and dialog focus behaviour, required-field error alerts, focus-visible
+outlines, reduced-motion handling, and horizontal overflow at 320, 360, 768 and
+1280 px widths. Verification evidence and the remaining manual checks are in
+[`docs/reports/accessibility-verification.md`](../docs/reports/accessibility-verification.md).
+
 ## Mobile shell
 
 `capacitor.config.ts` defines the shell. `npm run build:shell` builds only the

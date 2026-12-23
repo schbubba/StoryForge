@@ -129,9 +129,10 @@ tests also redact one-time tokens and avoid raw token assertion operands. Never
 commit `ui/test-results/` or real secrets. The suite
 covers setup, sign-in/logout, organizations and service identities, workflow
 builder authoring, project runs/approvals/artifacts/export and operations,
-including failure paths. It does not prove live provider quality, media
-rendering, performance or full accessibility. The `Browser E2E` CI job runs the
-same suite on Linux and uploads any files under `ui/test-results/` on failure for
+including failure paths, plus automated WCAG 2.2 AA axe scans and keyboard/focus
+checks. It does not prove live provider quality, media rendering, performance
+or a manual screen-reader walkthrough. The `Browser E2E` CI job runs the same
+suite on Linux and uploads any files under `ui/test-results/` on failure for
 seven days. See
 [`ui/README.md`](ui/README.md) for harness details.
 

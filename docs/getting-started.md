@@ -151,9 +151,10 @@ Open **Settings** for your own preferences and connections:
 - Business operations stay on one host with SQLite. Outbound public webhooks,
   custom roles, field-level permissions and agent business-data writes are out
   of scope in this release.
-- Code signing and automatic update checks are not built; packages are
-  unsigned. Ask your operator for the release evidence and verify the package
-  source. See [Install, upgrade and roll back](install-and-upgrade.md#signing).
+- There is no production signing certificate and no automatic update service;
+  local builds are marked as unsigned and the update check is a manual CLI
+  command. Ask your operator for the release evidence and verify the package
+  source. See [Signing and update checks](install-and-upgrade.md#signing-and-update-checks).
 
 For setup, backups, upgrades and recovery, see the
 [operator guide](operator-guide.md). For members, invitations and roles, see

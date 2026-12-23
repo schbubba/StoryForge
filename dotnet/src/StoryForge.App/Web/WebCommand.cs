@@ -138,6 +138,9 @@ public sealed record WebCommandOptions
     /// <summary>General host API rate limit settings for this server.</summary>
     public HostRateLimitOptions RateLimit { get; init; } = new();
 
+    /// <summary>Optional full-instance backup policy for this server.</summary>
+    internal BackupPolicy BackupPolicy { get; init; } = new();
+
     internal TimeSpan McpRequestTimeout { get; init; } = TimeSpan.FromSeconds(60);
 
     internal bool McpAutoStartBridge { get; init; } = true;
@@ -806,6 +809,10 @@ public sealed class WebCommand
             maxUploadBytes);
         SettingsEndpoints.Map(app, hostSettings, auditTrail);
         AuditEndpoints.Map(app, auditTrail);
+        var fullInstanceBackups = new FullInstanceBackupService(
+            options.DataDirectory,
+            options.BackupPolicy,
+            app.Services.GetService<ILoggerFactory>()?.CreateLogger("StoryForge.Host.Backup"));
         HostBackupEndpoints.Map(
             app,
             new HostBackupService(options.DataDirectory),
@@ -1077,6 +1084,30 @@ public sealed class WebCommand
                 catch (Exception exception)
                 {
                     RecordHostLoopFailure(store, exception);
+                }
+            },
+            app.Lifetime.ApplicationStopping);
+
+        _ = Task.Run(
+            async () =>
+            {
+                try
+                {
+                    await fullInstanceBackups
+                        .RunScheduleLoopAsync(app.Lifetime.ApplicationStopping)
+                        .ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    // Normal shutdown.
+                }
+                catch (Exception exception)
+                {
+                    app.Services.GetService<ILoggerFactory>()?.CreateLogger(
+                            "StoryForge.Host.Backup")
+                        ?.LogWarning(
+                            "Full-instance backup schedule loop stopped: {Type}",
+                            exception.GetType().Name);
                 }
             },
             app.Lifetime.ApplicationStopping);

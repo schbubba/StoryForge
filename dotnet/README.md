@@ -61,6 +61,11 @@ StoryForge.App audit verify [--data <dir>] [--json]
 StoryForge.App audit backup --to <file> [--data <dir>] [--json]
 StoryForge.App audit restore <file> [--data <dir>] [--force] [--json]
 StoryForge.App audit purge --before <timestamp> [--data <dir>] [--json]
+StoryForge.App backup create --data <dir> [--output <dir>] [--passphrase-file <path>] [--json]
+StoryForge.App backup list --data <dir> [--json]
+StoryForge.App backup status --data <dir> [--json]
+StoryForge.App backup restore <archive> --data <dir> [--passphrase-file <path>] [--json]
+StoryForge.App update check [--artifact <file>] [--json]
 StoryForge.App web [--workflows <dir>] [--data <dir>] [--ui <dir>]
     [--mode local|network] [--host <addr>] [--port <n>]
     [--cert <pfx>] [--cert-password-file <path>] [--create-cert]
@@ -229,8 +234,19 @@ the host starts. For a packaged install, see
 a standalone audit backup, `restore` verifies a backup before replacing the live
 database (requires `--force` when it exists), and `purge --before <UTC time>`
 deletes the oldest prefix through the controlled retention path and appends a
-retention event. Audit backups are not part of a host backup; see
-[Platform security audit service](../docs/design/security-audit.md).
+retention event. Audit backups are excluded from the partial Settings host backup
+and included in the encrypted full-instance backup; see
+[Platform security audit service](../docs/design/security-audit.md) and
+[Full-instance backup and restore](../docs/install-and-upgrade.md#full-instance-backup-and-restore).
+
+`backup` creates and restores the passphrase-encrypted full-instance archive
+(`.sfbackup`), lists stored full-instance archives and reports the latest
+scheduled backup status. The passphrase comes only from
+`STORYFORGE_BACKUP_PASSPHRASE` or an owner-only file, never a command-line
+argument. `restore` refuses a live or non-empty data directory and validates the
+archive in a staging directory before committing. `update check` is the explicit
+opt-in verified update check; it never runs at host startup and never installs an
+update.
 
 `web` serves the workflow API. The default `--mode local` stays on a loopback
 address: the workflow API has no authentication, so it refuses a non-loopback
