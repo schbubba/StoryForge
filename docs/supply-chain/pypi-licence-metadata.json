@@ -62,6 +62,11 @@
       "version": "0.4.6"
     },
     {
+      "licence": "Apache-2.0",
+      "name": "coverage",
+      "version": "7.18.0"
+    },
+    {
       "licence": "Apache-2.0 OR BSD-3-Clause",
       "name": "cryptography",
       "version": "51.0.1"
@@ -275,6 +280,11 @@
       "licence": "Apache-2.0",
       "name": "pytest-asyncio",
       "version": "1.5.0"
+    },
+    {
+      "licence": "MIT",
+      "name": "pytest-cov",
+      "version": "7.1.0"
     },
     {
       "licence": "BSD-3-Clause",
