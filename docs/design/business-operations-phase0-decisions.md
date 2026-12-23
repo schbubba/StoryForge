@@ -306,7 +306,7 @@ The former 21 unresolved questions map to the approved decisions as follows:
 | 14 Notification delivery | 15; Phase 3 emission boundary settled; delivery remains Phase 6 |
 | 15 Outbound webhooks/API | 15; deferred |
 | 16 Standalone decisions vs workflow approvals | 7 |
-| 17 Operational visibility computation | Open item 2 (deferred) |
+| 17 Operational visibility computation | 15; settled in the Phase 7 gate (direct queries over current state with `asOf`) |
 | 18 Backup, export and retention coverage | 8 |
 | 19 Custom roles and field-level permissions | 15 (deferred) |
 | 20 Multi-host / server database | 15 |
@@ -346,6 +346,137 @@ not treat them as already decided.
    event model and audit contract are settled in the Phase 3 gate decisions
    below. Exact inbound adapter contracts still require review before Phase 6
    implementation.
+
+## Phase 7 gate decisions (approved 2026-12-23)
+
+**Status:** approved Phase 7 gate decisions for M12 issue #950. They settle the
+remaining visibility, UI, export, MCP and hardening review points from decision
+15 and the decision-record open items. They add no implementation; the P7.1-P7.4
+slices implement them.
+
+### Phase 7 boundary
+
+Phase 7 completes the operations operator surface and closes M12 with saved
+views, bounded exports, accessible summary reporting, generic operations MCP
+tools and hardening proof. It adds no second analytics store, custom roles,
+agent business-data writes, industry modules, general rule editor or public
+outbound webhooks.
+
+### 1. Visibility computation
+
+Operational visibility uses direct indexed reads over current `operations.db`
+state with an explicit `asOf` and one shared read contract. No separate
+analytics or reporting store is added; no alert state is stored. Home attention
+counts and report summaries are derived from current state, so a stale
+condition disappears automatically when the underlying state clears. Measured
+query plans or representative data volumes decide any later index or projection
+change.
+
+### 2. Full UI and approval inbox
+
+The full operations navigation covers Operations home/today, operations and
+work items, queues, calendars and resources (extending the existing Phase 4
+and Phase 5 pages, not duplicating them), rules and failures, integrations and
+reports/saved views. Home shows attention counts and filtered entry links for
+overdue work, at-risk and breached commitments, unclaimed queue work, waiting
+decisions, failed rules or outbox actions, failed linked runs and reservation
+conflicts, derived from current state and `asOf`.
+
+The approval inbox shows existing workflow approvals and standalone operations
+decisions in one inbox with clear separate sections. Workflow approvals remain
+authoritative in the existing approval workspace and routes; standalone
+decisions use the existing operations decision routes and permission. The API
+check decides each action and who may decide.
+
+Run, artifact and project pages gain related operation links only after an
+`operations.read` API visibility check; they do not embed operation data without
+that check. The accessibility target is keyboard operation, visible focus,
+semantic headings and tables, meaningful labels, screen-reader text and
+controls hidden by returned permissions. The API stays authoritative.
+
+### 3. Saved views
+
+Saved views are personal by default and may be shared read-only within the same
+organization. Approved view types are `today`, `overdue`, `work_items`,
+`queues`, `operations`, `commitments`, `resources`, `reservations` and `events`.
+They store only bounded `filters` and `display` JSON objects; no arbitrary code
+or query. Only the owner may update or delete a view. Writes use
+`Idempotency-Key`, `ETag`/`If-Match`, Problem Details and organization scope;
+cross-organization ids return 404. A saved view never grants access or changes
+RBAC. No new permission is added: `operations.read` gates reads and owner
+writes.
+
+### 4. Exports and accessible reporting
+
+Approved export datasets are `operations`, `work_items`, `commitments`,
+`reservations`, `resources` and `events`; approved formats are `json` and `csv`.
+Exports are bounded: default limit 1000, maximum 5000, with optional ISO 8601
+`from` and `to` range. They require `operations.read`. Exports use safe
+allowlisted columns that omit free text, personal fields and hidden
+identifiers; event payloads recursively remove personal, contact and assignee
+keys and drop oversized payloads. Every export writes mandatory
+`operations.data.exported` audit with safe metadata only: `dataset`, `format`,
+`rowCount`, `truncated`, `limit` and optional `from`/`to`; it never contains
+export content, secrets or personal fields.
+
+Accessible summary reporting uses an explicit `asOf` and returns current-state
+counts, work-item aging buckets and queue summaries with semantic tables,
+headings, labels and values. It stores no second alert-state source and no
+hidden personal data. It is not a BI or analytics product.
+
+### 5. Generic operations MCP tools
+
+Approved generic operations MCP tools through the existing host `/api` gateway
+are:
+
+- Read-only: `list_operations`, `get_operation`, `list_work_items`,
+  `get_work_item`, `list_queues`, `get_queue`, `list_calendars`,
+  `get_resource_availability`, `list_events`.
+- Writes: `create_work_item`, `update_work_item`, `request_reservation`.
+
+All calls pass host RBAC, credential scopes and organization isolation per call
+and return safe Problem Details on denial or missing data. Tools stay bounded
+and typed; no arbitrary query, endpoint or bulk action is added. Writes require
+explicit user confirmation through the existing confirmation pattern and
+idempotency keys where the host route requires them. Never add approval
+decision, rule or definition administration, integration administration,
+batch, retry, builder, audit export or export tools. Agent scopes are not
+widened; decision 6 still blocks agent business-data writes, and any future
+agent work-item write scope needs a separate security review.
+
+### 6. Hardening and proof
+
+P7.4 verifies host backup and restore with `operations.db`, link checks,
+organization isolation, ownership and snapshot consistency; tests migrations
+from older `operations.db` layouts through the latest additive migration without
+data or link loss; adds indexes or query bounds only with measurement or clear
+need; and checks retention and reset policy for idempotency pruning,
+organization removal, `--reset-owner`, audit spool behavior and bounded events,
+diagnostics and exports. No stale secret or personal data may remain after
+reset or removal. End-to-end industry examples run on a real host with the fake
+runtime and adapter, covering professional-services intake and a second example
+such as incident response, with visible failure or exception, restart recovery,
+organization isolation, permissions, safe audit metadata and no-secret checks.
+Remaining limitations are recorded in the layer document.
+
+### 7. Out of scope
+
+Custom roles, field-level permissions, autonomous agent loops, industry modules,
+a general workflow editor for rules, a second analytics store without measured
+need, public outbound webhooks and agent business-data writes remain out of
+scope.
+
+### 8. Alignment with build slices
+
+- P7.0 (#950): these Phase 7 gate decisions recorded in the decision record and
+  layer document; no implementation.
+- P7.1 (#951): full operations navigation, home attention view, expanded
+  approval inbox separation and related operation links.
+- P7.2 (#952): saved views (migration 14), bounded exports with
+  `operations.data.exported` audit, accessible summary reports and UI.
+- P7.3 (#953): generic operations MCP tools through the existing gateway.
+- P7.4 (#954): hardening, migration and recovery proof, industry examples and
+  the Phase 7 exit proof. Phase 7 completes M12 after these slices.
 
 ## Impact of the Phase 0 decisions on existing design sections and M12 issues
 

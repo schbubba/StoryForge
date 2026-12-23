@@ -43,13 +43,15 @@ function OperationsTodayContent() {
       operationsApi.bottlenecks(),
       operationsApi.operations(),
       operationsApi.parties(),
-    ]).then(([today, overdue, atRisk, bottlenecks, operations, parties]) => ({
+      operationsApi.operationsHome().catch(() => null),
+    ]).then(([today, overdue, atRisk, bottlenecks, operations, parties, home]) => ({
       today,
       overdue,
       atRisk,
       bottlenecks,
       operations: operations.items,
       parties: parties.items,
+      home,
     }));
   const { data, error, busy, reload } = useAsyncLoad(load, canRead);
   const [operationTypeKey, setOperationTypeKey] = useState('engagement');
@@ -147,6 +149,97 @@ function OperationsTodayContent() {
       )}
       {data && (
         <div className="operations-stack">
+          {data.home && (
+            <section className="card" aria-labelledby="attention-heading">
+              <h2 id="attention-heading">Attention now</h2>
+              <p className="muted small">
+                {data.home.timeZone} · as of {formatDateTime(data.home.asOf)}
+              </p>
+              <div className="table-wrap">
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>Signal</th>
+                      <th>Count</th>
+                      <th>Open</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <th scope="row">Overdue work</th>
+                      <td>{data.home.counts.overdueWorkItems}</td>
+                      <td>
+                        <Link to="/operations/work-items?view=overdue">View overdue work</Link>
+                      </td>
+                    </tr>
+                    <tr>
+                      <th scope="row">At-risk commitments</th>
+                      <td>{data.home.counts.atRiskCommitments}</td>
+                      <td>
+                        <Link to="/operations#at-risk-heading">View at-risk commitments</Link>
+                      </td>
+                    </tr>
+                    <tr>
+                      <th scope="row">Breached commitments</th>
+                      <td>{data.home.counts.breachedCommitments}</td>
+                      <td>
+                        <Link to="/operations#at-risk-heading">View breached commitments</Link>
+                      </td>
+                    </tr>
+                    <tr>
+                      <th scope="row">Unclaimed queue work</th>
+                      <td>{data.home.counts.unclaimedQueueWork}</td>
+                      <td>
+                        <Link to="/operations/work-items?view=unclaimed">View unclaimed queue work</Link>
+                      </td>
+                    </tr>
+                    <tr>
+                      <th scope="row">Failed linked runs</th>
+                      <td>{data.home.counts.failedLinkedRuns}</td>
+                      <td>
+                        <Link to="/operations/work-items">Review linked work items</Link>
+                      </td>
+                    </tr>
+                    <tr>
+                      <th scope="row">Waiting decisions</th>
+                      <td>{data.home.counts.waitingDecisions}</td>
+                      <td>
+                        <Link to="/operations/decisions">Review decisions</Link>
+                      </td>
+                    </tr>
+                    <tr>
+                      <th scope="row">Failed rules</th>
+                      <td>{data.home.counts.failedRuleRuns}</td>
+                      <td>
+                        <Link to="/operations/rules">View rule failures</Link>
+                      </td>
+                    </tr>
+                    <tr>
+                      <th scope="row">Failed outbox actions</th>
+                      <td>{data.home.counts.failedIntegrationActions}</td>
+                      <td>
+                        <Link to="/operations/integrations">View integration failures</Link>
+                      </td>
+                    </tr>
+                    <tr>
+                      <th scope="row">Reservation conflicts</th>
+                      <td>{data.home.counts.reservationConflicts}</td>
+                      <td>
+                        <Link to="/operations/resources">View reservations</Link>
+                      </td>
+                    </tr>
+                    <tr>
+                      <th scope="row">Open work items</th>
+                      <td>{data.home.counts.openWorkItems}</td>
+                      <td>
+                        <Link to="/operations/work-items">View all work items</Link>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
           <section className="card" aria-labelledby="today-due-heading">
             <h2 id="today-due-heading">Due today</h2>
             <p className="muted small">

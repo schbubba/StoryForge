@@ -1064,6 +1064,31 @@ public sealed partial class OperationsStore
             CREATE INDEX IF NOT EXISTS integration_exceptions_org_status
                 ON integration_action_exceptions (organization_id, status, created_at);
             """),
+        new(
+            14,
+            "operations_saved_views",
+            """
+            CREATE TABLE IF NOT EXISTS operations_saved_views (
+                organization_id TEXT NOT NULL,
+                view_id TEXT NOT NULL,
+                owner_user_id TEXT NOT NULL,
+                name TEXT NOT NULL,
+                view_type TEXT NOT NULL CHECK (
+                    view_type IN ('today', 'overdue', 'work_items', 'queues',
+                        'operations', 'commitments', 'resources', 'reservations', 'events')),
+                filters_json TEXT NOT NULL,
+                display_json TEXT NOT NULL,
+                shared INTEGER NOT NULL CHECK (shared IN (0, 1)),
+                version INTEGER NOT NULL CHECK (version > 0),
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (organization_id, view_id)
+            );
+            CREATE INDEX IF NOT EXISTS operations_saved_views_org_type
+                ON operations_saved_views (organization_id, view_type, shared, updated_at DESC);
+            CREATE INDEX IF NOT EXISTS operations_saved_views_org_owner
+                ON operations_saved_views (organization_id, owner_user_id, updated_at DESC);
+            """),
     ];
 
     private readonly string _connectionString;
@@ -1349,6 +1374,7 @@ public sealed partial class OperationsStore
 
     private static readonly string[] OrganizationTables =
     [
+        "operations_saved_views",
         "integration_action_exceptions",
         "integration_action_outbox",
         "integration_inbound_receipts",

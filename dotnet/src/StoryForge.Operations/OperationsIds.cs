@@ -63,6 +63,8 @@ public static class OperationsIds
 
     public static string NewIntegrationException() => New("iexc");
 
+    public static string NewSavedView() => New("view");
+
     private static string New(string prefix) =>
         $"{prefix}_{Guid.NewGuid():N}";
 }

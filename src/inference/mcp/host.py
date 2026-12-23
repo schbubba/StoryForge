@@ -244,6 +244,22 @@ class HostClient:
             request_timeout=request_timeout,
         )
 
+    async def patch_json(
+        self,
+        path: str,
+        payload: dict[str, Any] | None = None,
+        *,
+        idempotency_key: str | None = None,
+        request_timeout: float | None = None,
+    ) -> Any:
+        return await self._send(
+            "PATCH",
+            path,
+            payload=payload,
+            idempotency_key=idempotency_key,
+            request_timeout=request_timeout,
+        )
+
     async def get_artifact_content(
         self,
         project_id: str,

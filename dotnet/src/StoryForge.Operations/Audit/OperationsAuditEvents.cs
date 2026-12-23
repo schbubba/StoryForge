@@ -60,6 +60,7 @@ public static class OperationsAuditEvents
     public const string IntegrationActionFailed = "integration.action.failed";
     public const string IntegrationActionUnknown = "integration.action.unknown";
     public const string IntegrationActionExceptionResolved = "integration.action.exception.resolved";
+    public const string OperationsDataExported = "operations.data.exported";
 
     public static readonly IReadOnlyList<string> All =
     [
@@ -105,6 +106,7 @@ public static class OperationsAuditEvents
         IntegrationActionFailed,
         IntegrationActionUnknown,
         IntegrationActionExceptionResolved,
+        OperationsDataExported,
     ];
 
     public static readonly IReadOnlyDictionary<string, OperationsAuditEventDefinition> Definitions =
@@ -324,6 +326,11 @@ public static class OperationsAuditEvents
                 IntegrationActionExceptionResolved,
                 ["exceptionId", "actionId", "workItemId", "resolutionCode"],
                 [],
+                []),
+            new OperationsAuditEventDefinition(
+                OperationsDataExported,
+                ["dataset", "format", "rowCount", "truncated"],
+                ["limit", "from", "to"],
                 []),
         };
 

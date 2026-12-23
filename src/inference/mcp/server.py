@@ -97,6 +97,18 @@ class StoryForgeGateway:
                 "cancel_run": lambda value: self._cancel_run(ctx, params, value),
                 "list_run_artifacts": self._list_run_artifacts,
                 "get_artifact": self._get_artifact,
+                "list_operations": self._list_operations,
+                "get_operation": self._get_operation,
+                "list_work_items": self._list_work_items,
+                "get_work_item": self._get_work_item,
+                "list_queues": self._list_queues,
+                "get_queue": self._get_queue,
+                "list_calendars": lambda _arguments: self._list_calendars(),
+                "get_resource_availability": self._get_resource_availability,
+                "list_events": self._list_events,
+                "create_work_item": lambda value: self._create_work_item(ctx, params, value),
+                "update_work_item": lambda value: self._update_work_item(ctx, params, value),
+                "request_reservation": lambda value: self._request_reservation(ctx, params, value),
             }
             handler = handlers.get(name)
             if handler is None:
@@ -277,6 +289,263 @@ class StoryForgeGateway:
                 artifact.content,
                 artifact.media_type,
             )
+        )
+
+    @staticmethod
+    def _bounded_limit(
+        arguments: dict[str, Any], name: str, *, maximum: int = 100
+    ) -> int | None:
+        value = optional_int(arguments, name, minimum=1)
+        if value is not None and value > maximum:
+            raise ToolArgumentError(f"'{name}' must be at most {maximum}.")
+        return value
+
+    @staticmethod
+    def _optional_string_list(arguments: dict[str, Any], name: str) -> list[str] | None:
+        if name not in arguments or arguments[name] is None:
+            return None
+        value = arguments[name]
+        if not isinstance(value, list) or len(value) > 50:
+            raise ToolArgumentError(f"'{name}' must be an array of at most 50 strings.")
+        if any(not isinstance(item, str) or not item.strip() for item in value):
+            raise ToolArgumentError(f"'{name}' must contain non-empty strings.")
+        return [item.strip() for item in value]
+
+    @staticmethod
+    def _copy_strings(
+        arguments: dict[str, Any], names: tuple[str, ...]
+    ) -> dict[str, Any]:
+        payload: dict[str, Any] = {}
+        for name in names:
+            value = optional_str(arguments, name)
+            if value is not None:
+                payload[name] = value
+        return payload
+
+    async def _list_operations(self, arguments: dict[str, Any]) -> CallToolResult:
+        params = self._copy_strings(arguments, ("state", "operationTypeKey"))
+        limit = self._bounded_limit(arguments, "limit")
+        if limit is not None:
+            params["limit"] = limit
+        offset = optional_int(arguments, "offset", minimum=0)
+        if offset is not None:
+            params["offset"] = offset
+        return json_result(await self.host.get_json("/api/operations", params=params))
+
+    async def _get_operation(self, arguments: dict[str, Any]) -> CallToolResult:
+        operation_id = require_str(arguments, "operationId")
+        data = await self.host.get_json(
+            f"/api/operations/{quote_segment(operation_id)}"
+        )
+        return json_result(data)
+
+    async def _list_work_items(self, arguments: dict[str, Any]) -> CallToolResult:
+        params = self._copy_strings(
+            arguments,
+            (
+                "queueId",
+                "assigneeType",
+                "assigneeId",
+                "status",
+                "operationId",
+                "dueBefore",
+                "dueAfter",
+            ),
+        )
+        limit = self._bounded_limit(arguments, "limit")
+        if limit is not None:
+            params["limit"] = limit
+        offset = optional_int(arguments, "offset", minimum=0)
+        if offset is not None:
+            params["offset"] = offset
+        return json_result(
+            await self.host.get_json("/api/operations/work-items", params=params)
+        )
+
+    async def _get_work_item(self, arguments: dict[str, Any]) -> CallToolResult:
+        work_item_id = require_str(arguments, "workItemId")
+        data = await self.host.get_json(
+            f"/api/operations/work-items/{quote_segment(work_item_id)}"
+        )
+        return json_result(data)
+
+    async def _list_queues(self, arguments: dict[str, Any]) -> CallToolResult:
+        params = self._copy_strings(arguments, ("status",))
+        limit = self._bounded_limit(arguments, "limit")
+        if limit is not None:
+            params["limit"] = limit
+        offset = optional_int(arguments, "offset", minimum=0)
+        if offset is not None:
+            params["offset"] = offset
+        return json_result(
+            await self.host.get_json("/api/operations/queues", params=params)
+        )
+
+    async def _get_queue(self, arguments: dict[str, Any]) -> CallToolResult:
+        queue_id = require_str(arguments, "queueId")
+        data = await self.host.get_json(
+            f"/api/operations/queues/{quote_segment(queue_id)}"
+        )
+        return json_result(data)
+
+    async def _list_calendars(self) -> CallToolResult:
+        return json_result(await self.host.get_json("/api/operations/calendars"))
+
+    async def _get_resource_availability(
+        self, arguments: dict[str, Any]
+    ) -> CallToolResult:
+        resource_id = require_str(arguments, "resourceId")
+        params: dict[str, Any] = {
+            "from": require_str(arguments, "from"),
+            "to": require_str(arguments, "to"),
+        }
+        as_of = optional_str(arguments, "asOf")
+        if as_of is not None and as_of.strip():
+            params["asOf"] = as_of.strip()
+        data = await self.host.get_json(
+            f"/api/operations/resources/{quote_segment(resource_id)}/availability",
+            params=params,
+        )
+        return json_result(data)
+
+    async def _list_events(self, arguments: dict[str, Any]) -> CallToolResult:
+        params = self._copy_strings(
+            arguments,
+            (
+                "type",
+                "subjectType",
+                "subjectId",
+                "source",
+                "occurredAfter",
+                "occurredBefore",
+                "cursor",
+            ),
+        )
+        limit = self._bounded_limit(arguments, "limit")
+        if limit is not None:
+            params["limit"] = limit
+        return json_result(
+            await self.host.get_json("/api/operations/events", params=params)
+        )
+
+    async def _create_work_item(
+        self, ctx: Any, params: Any, arguments: dict[str, Any]
+    ) -> CallToolResult | InputRequiredResult:
+        payload = self._copy_strings(
+            arguments,
+            (
+                "title",
+                "kind",
+                "description",
+                "priority",
+                "operationId",
+                "queueId",
+                "dueAt",
+            ),
+        )
+        title = require_str(arguments, "title")
+        payload["title"] = title
+        for name in ("completionCriteria", "dependsOnWorkItemIds"):
+            values = self._optional_string_list(arguments, name)
+            if values is not None:
+                payload[name] = values
+
+        async def execute(state: ConfirmationState) -> CallToolResult:
+            data = await self.host.post_json(
+                "/api/operations/work-items",
+                payload,
+                idempotency_key=state.idempotency_key,
+            )
+            return json_result(data)
+
+        return await self._confirmed(
+            ctx,
+            params,
+            action="create_work_item",
+            arguments=payload,
+            execute=execute,
+        )
+
+    async def _update_work_item(
+        self, ctx: Any, params: Any, arguments: dict[str, Any]
+    ) -> CallToolResult | InputRequiredResult:
+        work_item_id = require_str(arguments, "workItemId")
+        payload = self._copy_strings(
+            arguments,
+            (
+                "title",
+                "kind",
+                "description",
+                "priority",
+                "queueId",
+                "dueAt",
+            ),
+        )
+        for name in ("completionCriteria", "dependsOnWorkItemIds"):
+            values = self._optional_string_list(arguments, name)
+            if values is not None:
+                payload[name] = values
+        expected_version = optional_int(arguments, "expectedVersion", minimum=1)
+        if expected_version is not None:
+            payload["expectedVersion"] = expected_version
+        if not payload:
+            raise ToolArgumentError("At least one field to update is required.")
+        normalised = {"workItemId": work_item_id, **payload}
+
+        async def execute(state: ConfirmationState) -> CallToolResult:
+            del state
+            data = await self.host.patch_json(
+                f"/api/operations/work-items/{quote_segment(work_item_id)}",
+                payload,
+            )
+            return json_result(data)
+
+        return await self._confirmed(
+            ctx,
+            params,
+            action="update_work_item",
+            arguments=normalised,
+            execute=execute,
+        )
+
+    async def _request_reservation(
+        self, ctx: Any, params: Any, arguments: dict[str, Any]
+    ) -> CallToolResult | InputRequiredResult:
+        payload = {
+            "resourceId": require_str(arguments, "resourceId"),
+            "startAt": require_str(arguments, "startAt"),
+            "endAt": require_str(arguments, "endAt"),
+        }
+        payload.update(
+            self._copy_strings(
+                arguments, ("operationId", "commitmentId", "workItemId")
+            )
+        )
+        quantity = optional_int(arguments, "quantity", minimum=1)
+        if quantity is not None:
+            if quantity > 100000:
+                raise ToolArgumentError("'quantity' must be at most 100000.")
+            payload["quantity"] = quantity
+        hold_minutes = optional_int(arguments, "holdMinutes", minimum=1)
+        if hold_minutes is not None:
+            if hold_minutes > 1440:
+                raise ToolArgumentError("'holdMinutes' must be at most 1440.")
+            payload["holdMinutes"] = hold_minutes
+
+        async def execute(state: ConfirmationState) -> CallToolResult:
+            data = await self.host.post_json(
+                "/api/operations/reservations",
+                payload,
+                idempotency_key=state.idempotency_key,
+            )
+            return json_result(data)
+
+        return await self._confirmed(
+            ctx,
+            params,
+            action="request_reservation",
+            arguments=payload,
+            execute=execute,
         )
 
     async def on_list_resources(self, ctx: Any, params: Any) -> ListResourcesResult:

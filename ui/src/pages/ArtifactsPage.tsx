@@ -20,6 +20,7 @@ import { PageHeader } from '../components/PageHeader';
 import { loadProjectFamilies } from '../lib/artifactFamilies';
 import { focusDetailElement } from '../lib/detailFocus';
 import { SessionPermissionsBoundary } from '../lib/sessionPermissions';
+import { RelatedOperations } from './operations/shared';
 
 export function ArtifactsPage() {
   return (
@@ -215,6 +216,10 @@ function ArtifactsPageContent() {
       />
 
       {projectsError !== null && <ErrorNotice error={projectsError} />}
+
+      {projectId && selectedArtifact && (
+        <RelatedOperations targetType="artifact" targetId={selectedArtifact} />
+      )}
 
       <ArtifactFilters
         projectId={projectId}

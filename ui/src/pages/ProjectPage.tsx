@@ -26,6 +26,7 @@ import { ProjectQaPanel } from '../components/ProjectQaPanel';
 import { ProjectRunsSection } from '../components/ProjectRunsSection';
 import { ProjectUploads } from '../components/ProjectUploads';
 import { SectionNav } from '../components/SectionNav';
+import { RelatedOperations } from './operations/shared';
 import { StatusBadge } from '../components/StatusBadge';
 import {
   artifactVersionCount,
@@ -223,6 +224,7 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
 
       {project && (
         <>
+          <RelatedOperations targetType="project" targetId={projectId} />
           <SectionNav
             label="Project sections"
             items={[

@@ -48,6 +48,7 @@ internal static partial class OperationsEndpoints
         MapCalendars(group, store, rbac, auditRecorder);
         MapResources(group, store, rbac, auditRecorder);
         MapViews(group, store, rbac);
+        MapPhase7(group, store, rbac, auditRecorder);
         MapEvents(group, store, rbac);
         MapLinks(group, store, rbac, auditRecorder, resolver);
         MapEvidence(group, store, rbac, resolver);

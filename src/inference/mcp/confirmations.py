@@ -25,6 +25,7 @@ from .errors import error_result
 
 CONFIRMATION_TTL_SECONDS = 300
 CONFIRMATION_FIELD = "confirm"
+IDEMPOTENCY_ACTIONS = frozenset({"start_run", "create_work_item", "request_reservation"})
 
 
 def _b64_text(value: str) -> str:
@@ -158,6 +159,27 @@ def confirmation_message(action: str, arguments: dict[str, Any]) -> str:
             f"Inputs: {summary}\n"
             "Confirm only if you want the StoryForge host to start this run."
         )
+    if action == "create_work_item":
+        return (
+            "Create operations work item?\n"
+            f"Title: {arguments.get('title')}\n"
+            f"Priority: {arguments.get('priority', 'default')}\n"
+            "Confirm only if you want the StoryForge host to create this work item."
+        )
+    if action == "update_work_item":
+        return (
+            "Update operations work item?\n"
+            f"Work item: {arguments.get('workItemId')}\n"
+            "Confirm only if you want the StoryForge host to update this work item."
+        )
+    if action == "request_reservation":
+        return (
+            "Request resource reservation?\n"
+            f"Resource: {arguments.get('resourceId')}\n"
+            f"Start: {arguments.get('startAt')}\n"
+            f"End: {arguments.get('endAt')}\n"
+            "Confirm only if you want the StoryForge host to create this reservation hold."
+        )
     return (
         f"Cancel workflow run?\nRun: {arguments.get('runId')}\n"
         "Confirm only if you want the StoryForge host to cancel this run."
@@ -198,7 +220,7 @@ async def run_confirmed(
                 "This MCP client cannot ask the user for confirmation. "
                 "Use a client with form elicitation to start or cancel a run.",
             )
-        idempotency_key = uuid.uuid4().hex if action == "start_run" else None
+        idempotency_key = uuid.uuid4().hex if action in IDEMPOTENCY_ACTIONS else None
         token = confirmations.issue(
             action,
             arguments,

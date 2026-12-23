@@ -85,12 +85,32 @@ async def test_read_only_discovery_resources_templates_and_prompt():
                 "cancel_run",
                 "list_run_artifacts",
                 "get_artifact",
+                "list_operations",
+                "get_operation",
+                "list_work_items",
+                "get_work_item",
+                "list_queues",
+                "get_queue",
+                "list_calendars",
+                "get_resource_availability",
+                "list_events",
+                "create_work_item",
+                "update_work_item",
+                "request_reservation",
             ]
             assert all(tool.input_schema["additionalProperties"] is False for tool in tools.tools)
             assert all(
                 tool.annotations.read_only_hint is True
                 for tool in tools.tools
-                if tool.name not in ("create_project", "start_run", "cancel_run")
+                if tool.name
+                not in (
+                    "create_project",
+                    "start_run",
+                    "cancel_run",
+                    "create_work_item",
+                    "update_work_item",
+                    "request_reservation",
+                )
             )
 
             workflows = await call_json(client, "list_workflows")
@@ -770,7 +790,7 @@ def test_stdout_is_protocol_only_and_logs_do_not_contain_the_token():
             process.stdin.flush()
             second = json.loads(process.stdout.readline())
             assert second["id"] == 2
-            assert len(second["result"]["tools"]) == 11
+            assert len(second["result"]["tools"]) == 23
             process.stdin.close()
             process.wait(timeout=15)
             stderr = process.stderr.read()
