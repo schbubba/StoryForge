@@ -5,7 +5,7 @@ historical material. For a task, start with the current guides; use design
 records for engineering detail and treat historical summaries and valuation
 snapshots as records, not current instructions.
 
-Status: index checked against the documentation tree on 2026-12-23. See
+Status: index checked against the documentation tree on 2026-12-24. See
 `scripts/check_docs_links.py` for the relative-link and anchor check.
 
 ## Current guides and policies
