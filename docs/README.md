@@ -113,6 +113,9 @@ operating guides; use the current guides for today's behavior.
   records the #990 snapshot resolution and remaining rolling findings.
 - [Workflow builder usability report](reports/workflow-builder-usability-2026-12-23.md)
   records the authoring walkthrough, fixes and remaining limits.
+- [PDF renderer decision](reports/pdf-renderer-decision-2026-12-24.md)
+  records the R9 WeasyPrint and Playwright/Chromium comparison, measured
+  Windows results, Linux packaging review, licence findings and R10 limits.
 - [Baseline valuation, revision 1](reports/storyforge-baseline-valuation-2026-12-revision-1.md),
   [revision 2](reports/storyforge-baseline-valuation-2026-12-revision-2.md),
   [revision 3 (current baseline)](reports/storyforge-baseline-valuation-2026-12.md) and

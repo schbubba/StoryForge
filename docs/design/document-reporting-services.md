@@ -480,7 +480,11 @@ template edits use version checks.
   and output bytes. Initial proposed limits for review: 5,000 rows per table,
   25 MB generated output, 60 seconds per render, 512 MB worker memory and
   configured image limits. Limits return an explicit error or visible
-  truncation, never a partial artifact version.
+  truncation, never a partial artifact version. The R9 PDF spike measured 501 MB
+  process-tree memory for one Chromium context, so R10 requires a **768 MB
+  process-tree PDF limit** pending owner approval; the 512 MB default is too
+  tight for the selected Chromium adapter. See the [R9 decision
+  report](../reports/pdf-renderer-decision-2026-12-24.md).
 - No renderer may access the network. HTML-to-PDF adapters disable JavaScript,
   remote requests, local file reads and browser extensions, and run in a
   separate bounded process with an isolated temporary profile. PDFs and DOCX
@@ -526,8 +530,8 @@ the repository SBOM/licence gate and be recorded in the provenance review.
 | Option | Licence and deployment | Strengths | Costs and limits | Verdict |
 | --- | --- | --- | --- | --- |
 | QuestPDF | Code-first .NET layout; Community licence (not OSI) free for individuals and organizations under USD 1,000,000 annual gross revenue, charities, eligible academic/open-source projects; public-sector and publicly traded organizations excluded; Professional/Enterprise paid licences (from USD 1,999/year at time of check) | Pure .NET, no browser, strong paged table/layout API, easy Windows/Linux deployment. | Revenue/eligibility conditions, no SPDX allowlist entry, and a buyer may not qualify. Requires an owner licence decision and a recorded supply-chain exception or purchased licence. | Not the default for the proprietary transferable build unless the owner accepts the licence and distribution conditions. It remains a candidate adapter behind the renderer boundary. |
-| Playwright for .NET with Chromium | Apache-2.0 wrapper, BSD-style Chromium plus third-party notices; cross-platform | High-fidelity HTML/CSS printing, paged tables, headers/footers, CSS fonts, good match to UI templates. | Large browser binaries and OS dependencies (hundreds of MB), process lifecycle, sandbox hardening, update cadence and broader CVE surface. Must run isolated and offline. | **Recommended PDF candidate when HTML/CSS fidelity is required**, subject to packaging, SBOM and security review. The repository already uses Playwright for UI E2E, but the .NET server would need its own managed browser distribution. |
-| WeasyPrint | BSD-3-Clause Python library; depends on native Pango/Cairo libraries | Print-oriented HTML/CSS with paged media, no JavaScript, no browser binary; can run in the existing Python runtime boundary if packaged with native libraries. | Native library installation (especially on Windows) and operator/runtime packaging burden; CSS support differs from Chromium; not a pure .NET dependency. | **Recommended open-licensed alternative for a packaging spike**; select if Windows/Linux install and native licence review pass. |
+| Playwright for .NET with Chromium | `Microsoft.Playwright` MIT, bundled Playwright driver Apache-2.0, Node.js MIT, Chromium BSD-3-Clause plus third-party notices; cross-platform | High-fidelity HTML/CSS printing, paged tables, headers/footers through Playwright templates, CSS fonts, good match to UI templates. | Large browser binaries and OS dependencies (about 437 MB driver plus headless shell on win-x64 in the R9 spike), process lifecycle, memory near 500 MB for one context, sandbox hardening, update cadence and broader CVE surface. Must run isolated and offline. | **Selected for R10**; the R9 spike verified clean Windows packaging, allowed wrapper/driver licences, and deterministic output after normalizing Chromium dates. See [the R9 decision report](../reports/pdf-renderer-decision-2026-12-24.md). |
+| WeasyPrint | BSD-3-Clause Python library; depends on native Pango/Cairo libraries | Print-oriented HTML/CSS with paged media, CSS margin boxes, no JavaScript, low memory (161 MB cold in the R9 spike); can run in the existing Python runtime boundary if packaged with native libraries. | Clean Windows pip install succeeded but import failed without MSYS2/Pango DLLs; Pyphen and Pillow fail the current licence allowlist and native libraries need review; slower warm render (about 4.4 s); output bytes differed across runs; CSS support differs from Chromium. | **Fallback only** if the owner accepts native-library packaging and licence exceptions and resolves deterministic output. See [the R9 decision report](../reports/pdf-renderer-decision-2026-12-24.md). |
 | PuppeteerSharp | MIT; cross-platform | Headless Chrome/Firefox control; similar HTML-to-PDF approach. | Same browser footprint and hardening work as Playwright; smaller ecosystem in this repository. | Fallback only if Playwright is not suitable. |
 | iText pdfHTML | AGPL or commercial licence | Feature-rich PDF/HTML, PDF/A and tagging options. | AGPL conflicts with the proprietary outbound licence unless a commercial licence is bought; complex licensing. | Reject unless a commercial licence and legal review exist. |
 | PDFsharp | MIT; cross-platform | Lightweight low-level PDF drawing. | No modern HTML/CSS layout engine; tables, pagination and fonts need substantial custom work. | Not recommended for report documents. |
@@ -538,10 +542,14 @@ the repository SBOM/licence gate and be recorded in the provenance review.
    report definitions or stored contracts.
 2. Use **ClosedXML** for XLSX and **Open XML SDK** for DOCX first. Both are
    permissively licensed, cross-platform and fit the existing SBOM policy.
-3. For PDF, run a short packaging and licence spike comparing **WeasyPrint** in
-   the Python runtime boundary with **Playwright/Chromium** in the host. Choose
-   the one that passes Windows and Linux package checks, offline rendering,
-   resource limits, font coverage and SBOM/licence review. Do not add QuestPDF
+3. For PDF, the R9 spike selected **Playwright for .NET 1.66.1 with Chromium
+   headless shell 161.0.8219.4** for R10. PDF remains an adapter slot by
+   default until the owner approves the roughly 437 MB win-x64 package growth
+   and a 768 MB PDF worker process-tree limit. If either is rejected, keep PDF
+   as an adapter slot and ship XLSX/DOCX first. WeasyPrint 70.0 is the fallback
+   only if native Pango/Cairo packaging and the Pyphen and Pillow licence
+   blockers are accepted and resolved. See the [R9 decision
+   report](../reports/pdf-renderer-decision-2026-12-24.md). Do not add QuestPDF
    to the core distribution without an explicit owner licence decision and
    recorded exception or paid licence; keep it as an optional adapter option
    only. Do not use AGPL or commercial-only PDF libraries.
@@ -769,10 +777,13 @@ release.
 
 ## 11. Risks and open decisions
 
-1. **PDF licence and packaging:** the owner must choose between open-licensed
-   browser/native dependencies and a paid/copyleft-free PDF library. Without a
-   decision, PDF may remain an adapter slot after XLSX/DOCX rather than a shipped
-   format.
+1. **PDF licence and packaging:** R9 selected the open-licensed
+   Playwright/Chromium headless-shell adapter for R10 after the comparison in
+   the [R9 decision report](../reports/pdf-renderer-decision-2026-12-24.md).
+   The owner still must approve the added package size and 768 MB PDF worker
+   limit; without that approval, PDF remains an adapter slot after XLSX/DOCX
+   rather than a shipped format. A paid/copyleft-free PDF library is not
+   selected.
 2. **Organization document ownership:** extending the artifact owner model
    needs approval and a migration plan. Keeping organization reports in a
    project would risk exposing them to project members and is rejected.
