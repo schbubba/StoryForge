@@ -122,6 +122,20 @@ internal sealed class LoginLimiter
         }
     }
 
+    internal int FailureCount(string key)
+    {
+        var hash = KeyHash(key);
+        var now = _clock();
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var transaction = connection.BeginTransaction();
+            var (failures, _) = ReadState(connection, transaction, hash);
+            transaction.Commit();
+            return failures.Count(value => value >= now - FailureWindow);
+        }
+    }
+
     /// <summary>Clear every limiter key; used by owner reset and local recovery.</summary>
     public void Reset()
     {

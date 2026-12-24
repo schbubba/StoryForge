@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
@@ -104,16 +105,36 @@ internal sealed class WebhookIntegrationAdapter : IIntegrationAdapter
 {
     private readonly HttpClient _http;
     private readonly Func<DateTimeOffset> _clock;
+    private readonly Func<string, CancellationToken, Task<IReadOnlyList<IPAddress>>> _addressResolver;
 
     public WebhookIntegrationAdapter(
         HttpClient? http = null,
         Func<DateTimeOffset>? clock = null,
-        string kind = IntegrationAdapterKinds.SignedWebhook)
+        string kind = IntegrationAdapterKinds.SignedWebhook,
+        Func<string, CancellationToken, Task<IReadOnlyList<IPAddress>>>? addressResolver = null)
     {
-        _http = http ?? new HttpClient();
+        _addressResolver = addressResolver ?? WebhookDestinationPolicy.DefaultResolver;
+        _http = http ?? CreateDefaultClient(_addressResolver);
         _clock = clock ?? (() => DateTimeOffset.UtcNow);
         Kind = kind;
     }
+
+    internal static SocketsHttpHandler CreateDefaultHandler(
+        Func<string, CancellationToken, Task<IReadOnlyList<IPAddress>>> resolver) =>
+        new()
+        {
+            AllowAutoRedirect = false,
+            ConnectCallback = (context, cancellationToken) =>
+                new ValueTask<Stream>(WebhookDestinationPolicy.ConnectPublicAsync(
+                    context.DnsEndPoint.Host,
+                    context.DnsEndPoint.Port,
+                    resolver,
+                    cancellationToken)),
+        };
+
+    internal static HttpClient CreateDefaultClient(
+        Func<string, CancellationToken, Task<IReadOnlyList<IPAddress>>> resolver) =>
+        new(CreateDefaultHandler(resolver));
 
     public string Kind { get; }
 
@@ -189,7 +210,17 @@ internal sealed class WebhookIntegrationAdapter : IIntegrationAdapter
                     "config.missing", "endpointUrl is not configured.");
             }
 
-            endpointUrl = new Uri(urlElement.GetString()!);
+            if (!IntegrationValidation.TryParseOutboundEndpointUrl(
+                    urlElement.GetString(),
+                    out var parsed,
+                    out _))
+            {
+                return IntegrationAdapterResult.Failure(
+                    "destination.blocked",
+                    "The webhook destination is not a public https address.");
+            }
+
+            endpointUrl = parsed!;
         }
         catch (Exception)
         {
@@ -199,28 +230,48 @@ internal sealed class WebhookIntegrationAdapter : IIntegrationAdapter
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(request.TimeoutSeconds, 1, 60)));
-        using var message = new HttpRequestMessage(HttpMethod.Post, endpointUrl)
-        {
-            Content = new StringContent(request.PayloadJson, Encoding.UTF8, "application/json"),
-        };
-        var timestamp = _clock().ToUnixTimeSeconds()
-            .ToString(System.Globalization.CultureInfo.InvariantCulture);
-        using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(request.Secret ?? string.Empty));
-        var signature = Convert.ToHexString(hmac.ComputeHash(
-                Encoding.UTF8.GetBytes($"{timestamp}.{request.PayloadJson}")))
-            .ToLowerInvariant();
-        message.Headers.TryAddWithoutValidation("Idempotency-Key", request.IdempotencyKey);
-        message.Headers.TryAddWithoutValidation(
-            "X-StoryForge-Operation", request.Action.Operation);
-        message.Headers.TryAddWithoutValidation("X-StoryForge-Timestamp", timestamp);
-        message.Headers.TryAddWithoutValidation(
-            "X-StoryForge-Signature", $"sha256={signature}");
+        var sent = false;
         try
         {
+            if (!await WebhookDestinationPolicy.IsAllowedForDispatchAsync(
+                    endpointUrl, _addressResolver, timeout.Token)
+                .ConfigureAwait(false))
+            {
+                return IntegrationAdapterResult.Failure(
+                    "destination.blocked",
+                    "The webhook destination is not a public address.");
+            }
+
+            using var message = new HttpRequestMessage(HttpMethod.Post, endpointUrl)
+            {
+                Content = new StringContent(request.PayloadJson, Encoding.UTF8, "application/json"),
+            };
+            var timestamp = _clock().ToUnixTimeSeconds()
+                .ToString(System.Globalization.CultureInfo.InvariantCulture);
+            using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(request.Secret ?? string.Empty));
+            var signature = Convert.ToHexString(hmac.ComputeHash(
+                    Encoding.UTF8.GetBytes($"{timestamp}.{request.PayloadJson}")))
+                .ToLowerInvariant();
+            message.Headers.TryAddWithoutValidation("Idempotency-Key", request.IdempotencyKey);
+            message.Headers.TryAddWithoutValidation(
+                "X-StoryForge-Operation", request.Action.Operation);
+            message.Headers.TryAddWithoutValidation("X-StoryForge-Timestamp", timestamp);
+            message.Headers.TryAddWithoutValidation(
+                "X-StoryForge-Signature", $"sha256={signature}");
+            sent = true;
             using var response = await _http.SendAsync(
                 message, HttpCompletionOption.ResponseHeadersRead, timeout.Token)
                 .ConfigureAwait(false);
             var status = (int)response.StatusCode;
+            if (status is >= 300 and < 400)
+            {
+                return IntegrationAdapterResult.Failure(
+                    "provider.redirect",
+                    "The provider redirect was refused.",
+                    retryable: false,
+                    responseStatus: status);
+            }
+
             if (status is >= 200 and < 300)
             {
                 var externalId = response.Headers.TryGetValues("X-External-Id", out var ids)
@@ -259,8 +310,22 @@ internal sealed class WebhookIntegrationAdapter : IIntegrationAdapter
                 "provider.rejected", $"Provider returned HTTP {status}.",
                 retryable: false, responseStatus: status);
         }
+        catch (WebhookDestinationBlockedException)
+        {
+            return IntegrationAdapterResult.Failure(
+                "destination.blocked",
+                "The webhook destination is not a public address.");
+        }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
+            if (!sent)
+            {
+                return IntegrationAdapterResult.Failure(
+                    "timeout",
+                    "The webhook destination could not be validated before the action timeout.",
+                    retryable: true);
+            }
+
             return IntegrationAdapterResult.UnknownOutcome(
                 "timeout", "The provider outcome is unknown after the action timeout.");
         }

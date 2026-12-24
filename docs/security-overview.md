@@ -51,10 +51,13 @@ Host and Origin checks accept only loopback, the machine hostname and machine
 addresses, and the accepted port. `X-Forwarded-*` headers are not trusted.
 
 Rate limits include persistent login/pairing counters in `data/rate-limits.db`
-(hashed keys, five failures per minute per address then a one-minute lock) and
+(hashed keys; login failures tracked per normalized account-and-address bucket
+plus a separate address-wide throttle, five failures per minute then a
+one-minute lock, with a successful login clearing only its account bucket) and
 a general `/api` limiter (default 600 ordinary and 60 expensive/streaming
 requests per 60 seconds per authenticated principal or accepted socket
-address). Throttling returns HTTP 429 with Problem Details, code `rate_limited`
+address, plus a default cap of 4 concurrent operations event streams per
+principal). Throttling returns HTTP 429 with Problem Details, code `rate_limited`
 and `Retry-After`; sustained rejections write a safe optional
 `rate_limit.exceeded` audit event. Static UI, health, OpenAPI, login/pairing,
 operations inbound and `/mcp` keep their own explicit policies. `0.0.0.0` and
@@ -267,7 +270,8 @@ names match the current host and runtime.
   passphrase-protected export CLI and rotate the vault key when needed, and
   limit outbound network access to required provider endpoints.
 - [ ] **Rate limits and preflight:** keep `StoryForge:RateLimiting` enabled,
-  tune `RequestsPerMinute`, `ExpensiveRequestsPerMinute`, `WindowSeconds` and
+  tune `RequestsPerMinute`, `ExpensiveRequestsPerMinute`,
+  `MaxConcurrentStreamsPerPrincipal`, `WindowSeconds` and
   `AuditAfterRejections` for expected load, and run `python scripts/preflight.py`
   before start, upgrade and firewall changes. Resolve every `FAIL`; review every
   `WARN`.

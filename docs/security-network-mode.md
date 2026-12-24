@@ -53,7 +53,7 @@ Network mode is stricter:
   `sf_csrf` cookie and the session.
 - JSON request bodies are limited to 1 MiB by default. File uploads are
   limited to 25 MiB.
-- Failed login and pairing attempts are limited per client address. Five failures in one minute lock that key for one minute; successful login clears its login failures. Counters are stored in `data/rate-limits.db` and survive a host restart (see [Rate limits and abuse controls](#rate-limits-and-abuse-controls)).
+- Failed login attempts are limited separately per normalized account-and-address bucket and by client address. Five failures in one minute lock that key for one minute. A successful login clears only that account's failures and never clears the address-wide throttle. Failed pairing attempts are limited per client address. Counters are stored in `data/rate-limits.db` and survive a host restart (see [Rate limits and abuse controls](#rate-limits-and-abuse-controls)).
 - Responses carry HSTS, and HTML also carries `X-Content-Type-Options: nosniff`,
   `X-Frame-Options: DENY` and a CSP that blocks framing, objects and foreign
   scripts.
@@ -70,16 +70,20 @@ headers. Exact defaults and settings:
 | `StoryForge:RateLimiting:Enabled` (`STORYFORGE__RATELIMITING__ENABLED`) | `true` | Turns the general limiter on or off. |
 | `RequestsPerMinute` (`STORYFORGE__RATELIMITING__REQUESTSPERMINUTE`) | `600` | Ordinary API requests per window for one key. Between 1 and 100000. |
 | `ExpensiveRequestsPerMinute` (`STORYFORGE__RATELIMITING__EXPENSIVEREQUESTSPERMINUTE`) | `60` | Requests per window for expensive and streaming routes. Between 1 and 100000. |
+| `MaxConcurrentStreamsPerPrincipal` (`STORYFORGE__RATELIMITING__MAXCONCURRENTSTREAMSPERPRINCIPAL`) | `4` | Concurrent `GET /api/operations/events/stream` responses for one principal. Between 1 and 100. |
 | `WindowSeconds` (`STORYFORGE__RATELIMITING__WINDOWSECONDS`) | `60` | Fixed window length in seconds. Between 1 and 3600. |
 | `AuditAfterRejections` (`STORYFORGE__RATELIMITING__AUDITAFTERREJECTIONS`) | `5` | Rejected requests in one key window before a safe warning log and optional `rate_limit.exceeded` audit event are written. Between 1 and 1000. |
 
 The general and expensive budgets are separate buckets per key. Expensive
 routes include `POST /api/runs`, `POST /api/batches`, upload and export
-creation, run retry/resume/cancel, run SSE events, artifact content reads,
-export downloads and project upload downloads. A rejected request returns
-HTTP 429 with `Content-Type: application/problem+json`, code `rate_limited`
-and a `Retry-After` header in seconds. The response uses RFC 9457 Problem
-Details fields (`type`, `title`, `status`, `detail`, `code`, `traceId`).
+creation, run retry/resume/cancel, run SSE events, the operations event stream
+`GET /api/operations/events/stream`, artifact content reads, export downloads
+and project upload downloads. The operations event stream also has a
+per-principal concurrent connection cap; excess connections return a bounded
+429 response with a `Retry-After` header. A rejected request returns HTTP 429
+with `Content-Type: application/problem+json`, code `rate_limited` and a
+`Retry-After` header in seconds. The response uses RFC 9457 Problem Details
+fields (`type`, `title`, `status`, `detail`, `code`, `traceId`).
 
 Exemptions keep their existing explicit policies:
 

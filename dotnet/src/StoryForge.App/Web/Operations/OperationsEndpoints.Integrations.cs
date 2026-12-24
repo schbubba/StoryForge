@@ -76,6 +76,12 @@ internal static partial class OperationsEndpoints
                 return parseError!;
             }
 
+            var config = ElementValue(body, "config");
+            if (await ValidateWebhookConfigAsync(context, config) is { } invalid)
+            {
+                return invalid;
+            }
+
             return OperationsEndpointSupport.Execute(context, () =>
             {
                 var input = new IntegrationConnectionWriteInput(
@@ -83,7 +89,7 @@ internal static partial class OperationsEndpoints
                     StringValue(body, "adapterKind"),
                     StringValue(body, "secretReference"),
                     StringValue(body, "status"),
-                    ElementValue(body, "config"));
+                    config);
                 if (audit.Preflight() is { } unavailable)
                 {
                     return unavailable;
@@ -176,9 +182,12 @@ internal static partial class OperationsEndpoints
                 return parseError!;
             }
 
-            return OperationsEndpointSupport.Execute(context, () =>
+            var config = ElementValue(body, "config");
+            IntegrationConnectionRecord? current;
+            DateTimeOffset? expected = null;
+            try
             {
-                var current = store.GetConnection(scope.OrganizationId, connectionId);
+                current = store.GetConnection(scope.OrganizationId, connectionId);
                 if (current is null)
                 {
                     return OperationsProblems.NotFound(
@@ -187,17 +196,29 @@ internal static partial class OperationsEndpoints
 
                 if (OperationsEndpointSupport.CheckIfMatch(
                         context, current.ConnectionId, current.UpdatedAt,
-                        out var expected) is { } precondition)
+                        out expected) is { } precondition)
                 {
                     return precondition;
                 }
+            }
+            catch (OperationsValidationException exception)
+            {
+                return OperationsProblems.Validation(context, exception.Message);
+            }
 
+            if (await ValidateWebhookConfigAsync(context, config) is { } invalid)
+            {
+                return invalid;
+            }
+
+            return OperationsEndpointSupport.Execute(context, () =>
+            {
                 var input = new IntegrationConnectionWriteInput(
                     OptionalStringValue(body, "name"),
                     OptionalStringValue(body, "adapterKind"),
                     OptionalStringValue(body, "secretReference"),
                     OptionalStringValue(body, "status"),
-                    ElementValue(body, "config"));
+                    config);
                 if (audit.Preflight() is { } unavailable)
                 {
                     return unavailable;
@@ -205,7 +226,7 @@ internal static partial class OperationsEndpoints
 
                 var result = store.UpdateConnection(
                     scope.OrganizationId, connectionId, input,
-                    expected ?? current.UpdatedAt, DateTimeOffset.UtcNow);
+                    expected ?? current!.UpdatedAt, DateTimeOffset.UtcNow);
                 var updated = result.Current;
                 if (result.ChangedFields.Count > 0)
                 {
@@ -922,6 +943,22 @@ internal static partial class OperationsEndpoints
                 _ => throw new OperationsValidationException($"{name} must be a string."),
             }
             : null;
+    }
+
+    private static async Task<IResult?> ValidateWebhookConfigAsync(
+        HttpContext context,
+        JsonElement? config)
+    {
+        try
+        {
+            await WebhookDestinationPolicy.ValidateForSaveAsync(
+                config, context.RequestAborted);
+            return null;
+        }
+        catch (OperationsValidationException exception)
+        {
+            return OperationsProblems.Validation(context, exception.Message);
+        }
     }
 
     private static JsonElement? ElementValue(JsonElement body, string name)

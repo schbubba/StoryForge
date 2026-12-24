@@ -182,6 +182,69 @@ public sealed class OAuthMcpTests
     }
 
     [Fact]
+    public async Task OAuth_viewer_login_does_not_clear_owner_failed_login_lockout()
+    {
+        using var data = new TempDirectory();
+        WriteClientConfig(data.Path, ["read", "run"]);
+        await SetupOwnerAsync(data.Path);
+        var (salt, hash) = PasswordHash.Create("viewer password 12345");
+        new SecurityStore(Path.Combine(data.Path, "app.db"))
+            .CreateUserAccount("Viewer", "viewer", salt, hash);
+        await using var server = await StartHostAsync(data.Path);
+        var flow = await BeginAuthorizationAsync(server, ["read", "run"], "read");
+        using var client = flow.Client;
+
+        Dictionary<string, string> LoginForm(string name, string password) => new()
+        {
+            ["response_type"] = "code",
+            ["client_id"] = ClientId,
+            ["redirect_uri"] = RedirectUri,
+            ["code_challenge"] = flow.CodeChallenge,
+            ["code_challenge_method"] = "S256",
+            ["scope"] = "read",
+            ["state"] = "state-123",
+            ["resource"] = Issuer(server) + "/mcp",
+            ["name"] = name,
+            ["password"] = password,
+        };
+
+        for (var attempt = 0; attempt < 4; attempt++)
+        {
+            using var failed = await client.PostAsync(
+                "/oauth/login",
+                Form(LoginForm("owner", "wrong password")));
+            Assert.Equal(HttpStatusCode.Unauthorized, failed.StatusCode);
+        }
+
+        using (var viewerLogin = await client.PostAsync(
+                   "/oauth/login",
+                   Form(LoginForm("viewer", "viewer password 12345"))))
+        {
+            Assert.Equal(HttpStatusCode.Redirect, viewerLogin.StatusCode);
+        }
+
+        using (var ownerFailedAgain = await client.PostAsync(
+                   "/oauth/login",
+                   Form(LoginForm("owner", "wrong password"))))
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, ownerFailedAgain.StatusCode);
+            Assert.Contains(
+                "wrong",
+                await ownerFailedAgain.Content.ReadAsStringAsync(),
+                StringComparison.OrdinalIgnoreCase);
+        }
+
+        using var locked = await client.PostAsync(
+            "/oauth/login",
+            Form(LoginForm("owner", "wrong password")));
+        Assert.Equal(HttpStatusCode.Unauthorized, locked.StatusCode);
+        Assert.Contains(
+            "Too many",
+            await locked.Content.ReadAsStringAsync(),
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task OAuth_validates_redirect_scope_consent_csrf_and_pkce_and_consumes_codes()
     {
         using var data = new TempDirectory();

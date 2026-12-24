@@ -258,13 +258,7 @@ public sealed class ConductorDiagnosticsTests
 
         public int FailedListings { get; private set; }
 
-        public override IReadOnlyList<WorkflowRunRecord> ListRuns(
-            int limit = 50,
-            int offset = 0,
-            string? projectId = null,
-            string? status = null,
-            string? workflowId = null,
-            string? workflowVersion = null)
+        public override IReadOnlyList<WorkflowRunRecord> ListResumableRuns()
         {
             if (FailedListings == 0)
             {
@@ -272,13 +266,7 @@ public sealed class ConductorDiagnosticsTests
                 throw new IOException("The run database is locked.");
             }
 
-            return base.ListRuns(
-                limit,
-                offset,
-                projectId,
-                status,
-                workflowId,
-                workflowVersion);
+            return base.ListResumableRuns();
         }
     }
 

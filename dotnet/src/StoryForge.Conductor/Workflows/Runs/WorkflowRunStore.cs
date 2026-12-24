@@ -747,6 +747,31 @@ public partial class WorkflowRunStore
     }
 
     /// <summary>
+    /// Runs that start or resume work, oldest first. Terminal and waiting runs
+    /// are excluded in SQL so a large completed history cannot hide them.
+    /// </summary>
+    public virtual IReadOnlyList<WorkflowRunRecord> ListResumableRuns()
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT * FROM runs
+            WHERE status IN ($queued, $running)
+            ORDER BY created_at ASC, rowid ASC;
+            """;
+        command.Parameters.AddWithValue("$queued", WorkflowRunStatuses.Queued);
+        command.Parameters.AddWithValue("$running", WorkflowRunStatuses.Running);
+        using var reader = command.ExecuteReader();
+        var runs = new List<WorkflowRunRecord>();
+        while (reader.Read())
+        {
+            runs.Add(ReadRun(reader));
+        }
+
+        return runs;
+    }
+
+    /// <summary>
     /// Refuses a new run in an archived project in the run's own transaction,
     /// so a run cannot land in a project that was just archived.
     /// </summary>

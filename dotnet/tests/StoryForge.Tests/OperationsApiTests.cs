@@ -1040,6 +1040,65 @@ public sealed class OperationsApiTests
     }
 
     [Fact]
+    public async Task Host_integration_connections_reject_non_public_webhook_destinations_on_save()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(data.Path);
+        using var owner = Client(server);
+        var (_, csrf) = await LoginAsync(owner, "owner", "correct horse battery");
+
+        foreach (var (url, index) in new[]
+                 {
+                     "https://127.0.0.1/hook",
+                     "https://169.254.169.254/latest/meta-data",
+                     "https://[::ffff:127.0.0.1]/hook",
+                     "https://localhost/hook",
+                 }.Select((url, index) => (url, index)))
+        {
+            using var blocked = await SendNetworkAsync(owner, HttpMethod.Post,
+                "/api/operations/integrations/connections", new
+                {
+                    name = $"Blocked {index}",
+                    adapterKind = "signed_webhook",
+                    secretReference = "vault://integrations/blocked",
+                    status = "active",
+                    config = new Dictionary<string, string> { ["endpointUrl"] = url },
+                }, csrf, $"blocked-connection-{index}");
+            Assert.Equal(HttpStatusCode.BadRequest, blocked.StatusCode);
+        }
+
+        string connectionId;
+        using (var create = await SendNetworkAsync(owner, HttpMethod.Post,
+                   "/api/operations/integrations/connections", new
+                   {
+                       name = "Public webhook",
+                       adapterKind = "signed_webhook",
+                       secretReference = "vault://integrations/public",
+                       status = "active",
+                       config = new Dictionary<string, string>
+                       {
+                           ["endpointUrl"] = "https://93.184.216.34/hook",
+                       },
+                   }, csrf, "public-connection"))
+        {
+            Assert.Equal(HttpStatusCode.Created, create.StatusCode);
+            using var body = JsonDocument.Parse(await create.Content.ReadAsStringAsync());
+            connectionId = body.RootElement.GetProperty("connectionId").GetString()!;
+        }
+
+        using var patch = await SendNetworkAsync(owner, HttpMethod.Patch,
+            $"/api/operations/integrations/connections/{connectionId}", new
+            {
+                config = new Dictionary<string, string>
+                {
+                    ["endpointUrl"] = "https://10.0.0.5/hook",
+                },
+            }, csrf, "blocked-connection-patch");
+        Assert.Equal(HttpStatusCode.BadRequest, patch.StatusCode);
+    }
+
+    [Fact]
     public async Task Host_integration_routes_store_vault_references_enforce_rbac_etag_idempotency_and_audit()
     {
         using var data = new TempDirectory();
