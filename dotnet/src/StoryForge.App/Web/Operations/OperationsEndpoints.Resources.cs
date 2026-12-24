@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -604,9 +603,9 @@ internal static partial class OperationsEndpoints
 
             return OperationsEndpointSupport.Execute(context, () =>
             {
-                var from = ParseQueryTimestamp(context.Request.Query["from"].ToString(), "from", required: true)!.Value;
-                var to = ParseQueryTimestamp(context.Request.Query["to"].ToString(), "to", required: true)!.Value;
-                var asOf = ParseQueryTimestamp(context.Request.Query["asOf"].ToString(), "asOf", required: false)
+                var from = OperationsRequestValues.RequiredQueryTimestamp(context.Request.Query["from"].ToString(), "from");
+                var to = OperationsRequestValues.RequiredQueryTimestamp(context.Request.Query["to"].ToString(), "to");
+                var asOf = OperationsRequestValues.OptionalQueryTimestamp(context.Request.Query["asOf"].ToString(), "asOf")
                     ?? DateTimeOffset.UtcNow;
                 var availability = store.GetResourceAvailability(
                     scope.OrganizationId, resourceId, from, to, asOf);
@@ -630,12 +629,12 @@ internal static partial class OperationsEndpoints
 
             return OperationsEndpointSupport.Execute(context, () =>
             {
-                var from = ParseQueryTimestamp(context.Request.Query["from"].ToString(), "from", required: true)!.Value;
-                var to = ParseQueryTimestamp(context.Request.Query["to"].ToString(), "to", required: true)!.Value;
-                var asOf = ParseQueryTimestamp(context.Request.Query["asOf"].ToString(), "asOf", required: false)
+                var from = OperationsRequestValues.RequiredQueryTimestamp(context.Request.Query["from"].ToString(), "from");
+                var to = OperationsRequestValues.RequiredQueryTimestamp(context.Request.Query["to"].ToString(), "to");
+                var asOf = OperationsRequestValues.OptionalQueryTimestamp(context.Request.Query["asOf"].ToString(), "asOf")
                     ?? DateTimeOffset.UtcNow;
-                var quantity = ParseQueryInt(context.Request.Query["quantity"].ToString(), "quantity") ?? 1;
-                var limit = ParseQueryInt(context.Request.Query["limit"].ToString(), "limit") ?? 5;
+                var quantity = OperationsRequestValues.OptionalQueryInt(context.Request.Query["quantity"].ToString(), "quantity") ?? 1;
+                var limit = OperationsRequestValues.OptionalQueryInt(context.Request.Query["limit"].ToString(), "limit") ?? 5;
                 if (limit < 1 || limit > 20)
                 {
                     throw new OperationsValidationException("limit must be between 1 and 20.");
@@ -660,11 +659,11 @@ internal static partial class OperationsEndpoints
             {
                 var query = context.Request.Query;
                 var resourceId = query["resourceId"].ToString();
-                var from = ParseQueryTimestamp(query["from"].ToString(), "from", required: false);
-                var to = ParseQueryTimestamp(query["to"].ToString(), "to", required: false);
-                var asOf = ParseQueryTimestamp(query["asOf"].ToString(), "asOf", required: false);
+                var from = OperationsRequestValues.OptionalQueryTimestamp(query["from"].ToString(), "from");
+                var to = OperationsRequestValues.OptionalQueryTimestamp(query["to"].ToString(), "to");
+                var asOf = OperationsRequestValues.OptionalQueryTimestamp(query["asOf"].ToString(), "asOf");
                 var status = query["status"].ToString();
-                var limit = ParseQueryInt(query["limit"].ToString(), "limit") ?? 200;
+                var limit = OperationsRequestValues.OptionalQueryInt(query["limit"].ToString(), "limit") ?? 200;
                 if (asOf is null)
                 {
                     store.ExpireReservationHolds(scope.OrganizationId, DateTimeOffset.UtcNow);
@@ -790,8 +789,8 @@ internal static partial class OperationsEndpoints
                     allowEmpty: false,
                     body => new ReservationCommandCall(
                         "move",
-                        RequiredTimestamp(body, "startAt"),
-                        RequiredTimestamp(body, "endAt"),
+                        OperationsRequestValues.RequiredBodyTimestamp(body, "startAt"),
+                        OperationsRequestValues.RequiredBodyTimestamp(body, "endAt"),
                         OperationsEndpointSupport.OptionalInt(body, "holdMinutes"),
                         null)));
 
@@ -1029,8 +1028,8 @@ internal static partial class OperationsEndpoints
         var commitmentId = OperationsEndpointSupport.OptionalString(body, "commitmentId");
         var workItemId = OperationsEndpointSupport.OptionalString(body, "workItemId");
         var holdMinutes = OperationsEndpointSupport.OptionalInt(body, "holdMinutes");
-        DateTimeOffset? topStart = OptionalTimestamp(body, "startAt");
-        DateTimeOffset? topEnd = OptionalTimestamp(body, "endAt");
+        DateTimeOffset? topStart = OperationsRequestValues.OptionalBodyTimestamp(body, "startAt");
+        DateTimeOffset? topEnd = OperationsRequestValues.OptionalBodyTimestamp(body, "endAt");
         var topQuantity = OperationsEndpointSupport.OptionalInt(body, "quantity");
         var items = new List<ReservationItemInput>();
         if (body.TryGetProperty("items", out var itemsElement))
@@ -1050,8 +1049,8 @@ internal static partial class OperationsEndpoints
 
                 items.Add(new ReservationItemInput(
                     OperationsEndpointSupport.OptionalString(item, "resourceId"),
-                    OptionalTimestamp(item, "startAt") ?? topStart,
-                    OptionalTimestamp(item, "endAt") ?? topEnd,
+                    OperationsRequestValues.OptionalBodyTimestamp(item, "startAt") ?? topStart,
+                    OperationsRequestValues.OptionalBodyTimestamp(item, "endAt") ?? topEnd,
                     OperationsEndpointSupport.OptionalInt(item, "quantity") ?? topQuantity));
             }
         }
@@ -1070,76 +1069,6 @@ internal static partial class OperationsEndpoints
             commitmentId,
             workItemId,
             holdMinutes);
-    }
-
-    private static DateTimeOffset? OptionalTimestamp(JsonElement body, string name)
-    {
-        if (!body.TryGetProperty(name, out var value)
-            || value.ValueKind == JsonValueKind.Null)
-        {
-            return null;
-        }
-
-        if (value.ValueKind != JsonValueKind.String
-            || !DateTimeOffset.TryParse(
-                value.GetString(),
-                CultureInfo.InvariantCulture,
-                DateTimeStyles.RoundtripKind,
-                out var parsed))
-        {
-            throw new OperationsValidationException(
-                $"{name} must be an ISO 8601 timestamp.");
-        }
-
-        return parsed.ToUniversalTime();
-    }
-
-    private static DateTimeOffset RequiredTimestamp(JsonElement body, string name) =>
-        OptionalTimestamp(body, name)
-        ?? throw new OperationsValidationException($"{name} is required.");
-
-    private static DateTimeOffset? ParseQueryTimestamp(string? value, string name, bool required)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            if (required)
-            {
-                throw new OperationsValidationException($"{name} is required.");
-            }
-
-            return null;
-        }
-
-        if (!DateTimeOffset.TryParse(
-                value,
-                CultureInfo.InvariantCulture,
-                DateTimeStyles.RoundtripKind,
-                out var parsed))
-        {
-            throw new OperationsValidationException(
-                $"{name} must be an ISO 8601 timestamp.");
-        }
-
-        return parsed.ToUniversalTime();
-    }
-
-    private static int? ParseQueryInt(string? value, string name)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return null;
-        }
-
-        if (!int.TryParse(
-                value,
-                NumberStyles.Integer,
-                CultureInfo.InvariantCulture,
-                out var parsed))
-        {
-            throw new OperationsValidationException($"{name} must be an integer.");
-        }
-
-        return parsed;
     }
 
     private static IReadOnlyList<string> NonEmpty(IReadOnlyList<string> values) =>

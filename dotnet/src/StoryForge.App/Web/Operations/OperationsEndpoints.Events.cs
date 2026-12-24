@@ -68,9 +68,9 @@ internal static partial class OperationsEndpoints
                     subjectType: query["subjectType"].ToString(),
                     subjectId: query["subjectId"].ToString(),
                     source: query["source"].ToString(),
-                    occurredAfter: ParseEventTime(
+                    occurredAfter: OperationsRequestValues.OptionalQueryTimestamp(
                         query["occurredAfter"].ToString(), "occurredAfter"),
-                    occurredBefore: ParseEventTime(
+                    occurredBefore: OperationsRequestValues.OptionalQueryTimestamp(
                         query["occurredBefore"].ToString(), "occurredBefore"),
                     afterSequence: afterSequence,
                     limit: ParseEventLimit(query["limit"].ToString()));
@@ -194,26 +194,6 @@ internal static partial class OperationsEndpoints
             OperationsDtoMapper.ParseJson(record.PayloadJson),
             record.OccurredAt,
             record.CreatedAt);
-
-    private static DateTimeOffset? ParseEventTime(string? value, string name)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return null;
-        }
-
-        if (!DateTimeOffset.TryParse(
-                value.Trim(),
-                CultureInfo.InvariantCulture,
-                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
-                out var parsed))
-        {
-            throw new OperationsValidationException(
-                $"{name} must be an ISO 8601 date-time with an optional offset.");
-        }
-
-        return parsed;
-    }
 
     private static int ParseEventLimit(string? value)
     {

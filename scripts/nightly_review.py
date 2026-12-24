@@ -21,19 +21,31 @@ import json
 import os
 import re
 import sys
-import urllib.error
-import urllib.request
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Protocol
 
-API_URL = "https://api.github.com"
-API_VERSION = "2022-11-28"
-TIMEOUT_SECONDS = 30.0
-PAGE_SIZE = 100
-MAX_ISSUE_PAGES = 20
+try:
+    from scripts.github_review import (
+        API_URL,
+        MAX_ISSUE_PAGES,
+        PAGE_SIZE,
+        GitHubBackendBase,
+        iter_issue_pages,
+        write_step_summary,
+    )
+except ModuleNotFoundError:  # ``python scripts/nightly_review.py``
+    from github_review import (
+        API_URL,
+        MAX_ISSUE_PAGES,
+        PAGE_SIZE,
+        GitHubBackendBase,
+        iter_issue_pages,
+        write_step_summary,
+    )
+
 REPORT_TITLE = "[nightly-review] Rolling maintainability report"
 REPORT_MARKER = "<!-- storyforge-nightly-review:report -->"
 DEFAULT_BASELINE = ".github/nightly-review-baseline.json"
@@ -503,53 +515,25 @@ def render_summary(outcome: PublishOutcome, report: Report) -> str:
     )
 
 
-class GitHubBackend:
-    """The GitHub REST calls, with no third-party client."""
+class GitHubBackend(GitHubBackendBase):
+    """The nightly review GitHub REST calls, with no third-party client."""
 
-    def __init__(self, repository: str, token: str, api_url: str = API_URL) -> None:
-        self.repository = repository
-        self.api_url = api_url.rstrip("/")
-        self._token = token
-
-    def _request(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
-        request = urllib.request.Request(
-            f"{self.api_url}{path}",
-            method=method,
-            data=None if body is None else json.dumps(body).encode("utf-8"),
-            headers={
-                "Accept": "application/vnd.github+json",
-                "Authorization": f"Bearer {self._token}",
-                "Content-Type": "application/json",
-                "User-Agent": "storyforge-nightly-review",
-                "X-GitHub-Api-Version": API_VERSION,
-            },
-        )
-        try:
-            with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
-                raw = response.read()
-        except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", "replace")[:500]
-            raise NightlyError(f"{method} {path} failed: HTTP {exc.code} {detail}") from exc
-        except urllib.error.URLError as exc:
-            raise NightlyError(f"{method} {path} failed: {exc.reason}") from exc
-        if not raw:
-            return None
-        try:
-            return json.loads(raw.decode("utf-8"))
-        except ValueError as exc:
-            raise NightlyError(f"{method} {path} returned invalid JSON") from exc
+    user_agent = "storyforge-nightly-review"
+    error_type: type[Exception] = NightlyError
 
     def find_open_report(self) -> Issue | None:
         """Find the open issue with the exact rolling report title."""
-        for page in range(1, MAX_ISSUE_PAGES + 1):
-            batch = (
-                self._request(
-                    "GET",
-                    f"/repos/{self.repository}/issues"
-                    f"?state=open&per_page={PAGE_SIZE}&page={page}",
-                )
-                or []
-            )
+        for batch in iter_issue_pages(
+            self._request,
+            self.repository,
+            "open",
+            page_size=PAGE_SIZE,
+            max_pages=MAX_ISSUE_PAGES,
+            error_type=NightlyError,
+            overflow_message=(
+                f"the repository has more than {MAX_ISSUE_PAGES * PAGE_SIZE} open issues"
+            ),
+        ):
             for issue in batch:
                 if "pull_request" in issue:
                     continue
@@ -563,14 +547,7 @@ class GitHubBackend:
                     url=issue.get("html_url") or self._issue_url(number),
                     body=issue.get("body") or "",
                 )
-            if len(batch) < PAGE_SIZE:
-                return None
-        raise NightlyError(
-            f"the repository has more than {MAX_ISSUE_PAGES * PAGE_SIZE} open issues"
-        )
-
-    def _issue_url(self, number: int) -> str:
-        return f"https://github.com/{self.repository}/issues/{number}"
+        return None
 
     def create_report(self, body: str) -> Issue:
         created = self._request(
@@ -598,15 +575,6 @@ class GitHubBackend:
             url=updated.get("html_url") or self._issue_url(number),
             body=updated.get("body") or body,
         )
-
-
-def write_step_summary(markdown: str) -> None:
-    """Append the summary to the Actions step summary, when one is configured."""
-    path = os.environ.get("GITHUB_STEP_SUMMARY")
-    if not path:
-        return
-    with open(path, "a", encoding="utf-8") as handle:
-        handle.write(markdown)
 
 
 def build_parser() -> argparse.ArgumentParser:

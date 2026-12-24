@@ -31,8 +31,8 @@ internal static partial class OperationsEndpoints
                 var items = store.ListQueues(
                     scope.OrganizationId,
                     query["status"].ToString(),
-                    ParseQueryInt(query["limit"].ToString(), 100, "limit"),
-                    ParseQueryInt(query["offset"].ToString(), 0, "offset"));
+                    OperationsRequestValues.QueryIntOrDefault(query["limit"].ToString(), 100, "limit"),
+                    OperationsRequestValues.QueryIntOrDefault(query["offset"].ToString(), 0, "offset"));
                 return OperationsEndpointSupport.Json(new
                 {
                     items = items.Select(OperationsWorkDtoMapper.Queue).ToArray(),
@@ -156,7 +156,7 @@ internal static partial class OperationsEndpoints
                     scope.OrganizationId,
                     queueId,
                     OperationsEndpointSupport.OptionalString(body, "name"),
-                    PatchText(body, "description"),
+                    OperationsRequestValues.PatchText(body, "description"),
                     members,
                     membersSpecified,
                     expected,

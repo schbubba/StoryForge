@@ -193,10 +193,10 @@ internal static partial class OperationsEndpoints
 
                 var input = new OperationUpdateInput(
                     OperationsEndpointSupport.OptionalString(body, "title"),
-                    PatchText(body, "description"),
+                    OperationsRequestValues.PatchText(body, "description"),
                     OperationsEndpointSupport.OptionalString(body, "priority"),
-                    PatchText(body, "coordinatorUserId"),
-                    PatchText(body, "partyId"),
+                    OperationsRequestValues.PatchText(body, "coordinatorUserId"),
+                    OperationsRequestValues.PatchText(body, "partyId"),
                     OperationsEndpointSupport.OptionalObject(body, "fields"));
                 OperationsEndpointSupport.ValidateCoordinator(rbac, scope, input.CoordinatorUserId);
                 var actor = OperationsEndpointSupport.Actor(context);
@@ -266,7 +266,7 @@ internal static partial class OperationsEndpoints
                 var page = store.ListTimelinePage(
                     scope.OrganizationId,
                     operationId,
-                    ParseQueryInt(query["limit"].ToString(), 100, "limit"),
+                    OperationsRequestValues.QueryIntOrDefault(query["limit"].ToString(), 100, "limit"),
                     ParseQueryCursor(query["cursor"].ToString()));
                 return OperationsEndpointSupport.Json(new
                 {

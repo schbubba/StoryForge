@@ -41,10 +41,10 @@ internal static partial class OperationsEndpoints
                     AssigneeId: NullIfBlank(query["assigneeId"].ToString()),
                     Status: NullIfBlank(status),
                     OperationId: NullIfBlank(query["operationId"].ToString()),
-                    DueBefore: ParseQueryDate(query["dueBefore"].ToString(), "dueBefore"),
-                    DueAfter: ParseQueryDate(query["dueAfter"].ToString(), "dueAfter"),
-                    Limit: ParseQueryInt(query["limit"].ToString(), 100, "limit"),
-                    Offset: ParseQueryInt(query["offset"].ToString(), 0, "offset"));
+                    DueBefore: OperationsRequestValues.OptionalQueryTimestamp(query["dueBefore"].ToString(), "dueBefore"),
+                    DueAfter: OperationsRequestValues.OptionalQueryTimestamp(query["dueAfter"].ToString(), "dueAfter"),
+                    Limit: OperationsRequestValues.QueryIntOrDefault(query["limit"].ToString(), 100, "limit"),
+                    Offset: OperationsRequestValues.QueryIntOrDefault(query["offset"].ToString(), 0, "offset"));
                 var items = store.ListWorkItems(scope.OrganizationId, filter)
                     .Select(item => ToWorkItemDto(store, scope, item))
                     .ToArray();
@@ -101,7 +101,7 @@ internal static partial class OperationsEndpoints
                     OperationsEndpointSupport.OptionalString(body, "priority"),
                     operationId,
                     queueId,
-                    OptionalDateTime(body, "dueAt"),
+                    OperationsRequestValues.OptionalBodyTimestamp(body, "dueAt"),
                     OptionalStringList(body, "completionCriteria", out _),
                     OptionalStringList(body, "dependsOnWorkItemIds", out _));
                 if (input.DependsOnWorkItemIds is { } dependencyIds)
@@ -264,7 +264,7 @@ internal static partial class OperationsEndpoints
                 var input = new WorkItemUpdateInput(
                     OperationsEndpointSupport.OptionalString(body, "kind"),
                     OperationsEndpointSupport.OptionalString(body, "title"),
-                    PatchText(body, "description"),
+                    OperationsRequestValues.PatchText(body, "description"),
                     OperationsEndpointSupport.OptionalString(body, "priority"),
                     queueId,
                     queueSpecified,

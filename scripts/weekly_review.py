@@ -17,26 +17,21 @@ manually; the marker proves the dispatch was sent. See
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import re
 import sys
-import urllib.error
-import urllib.request
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Protocol
 
-API_URL = "https://api.github.com"
-API_VERSION = "2022-11-28"
+try:
+    from scripts.github_review import API_URL, GitHubBackendBase, write_step_summary
+except ModuleNotFoundError:  # ``python scripts/weekly_review.py``
+    from github_review import API_URL, GitHubBackendBase, write_step_summary
+
 DISPATCH_EVENT = "storyforge-review-cycle"
 HANDOFF_MARKER_PREFIX = "<!-- storyforge-review-handoff:"
-TIMEOUT_SECONDS = 30.0
-PAGE_SIZE = 100
-# The issue list is bounded so an unexpected repository state fails loudly
-# instead of scanning without end. 2,000 issues is many years of cycles.
-MAX_ISSUE_PAGES = 20
 CYCLE_PATTERN = re.compile(r"^\d{4}-W\d{2}$")
 TITLE_PREFIX = "[review-cycle "
 CYCLE_IN_TITLE = re.compile(r"^\[review-cycle (\d{4}-W\d{2})\]")
@@ -621,60 +616,11 @@ def report_status(backend: Backend, cycle: str, *, strict: bool = True) -> int:
     return 1 if strict and problems else 0
 
 
-class GitHubBackend:
-    """The GitHub REST calls, with no third-party client."""
+class GitHubBackend(GitHubBackendBase):
+    """The weekly review GitHub REST calls, with no third-party client."""
 
-    def __init__(self, repository: str, token: str, api_url: str = API_URL) -> None:
-        self.repository = repository
-        self.api_url = api_url.rstrip("/")
-        self._token = token
-
-    def _request(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
-        request = urllib.request.Request(
-            f"{self.api_url}{path}",
-            method=method,
-            data=None if body is None else json.dumps(body).encode("utf-8"),
-            headers={
-                "Accept": "application/vnd.github+json",
-                "Authorization": f"Bearer {self._token}",
-                "Content-Type": "application/json",
-                "User-Agent": "storyforge-weekly-review",
-                "X-GitHub-Api-Version": API_VERSION,
-            },
-        )
-        try:
-            with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
-                raw = response.read()
-        except urllib.error.HTTPError as exc:
-            detail = exc.read().decode("utf-8", "replace")[:500]
-            raise CycleError(f"{method} {path} failed: HTTP {exc.code} {detail}") from exc
-        except urllib.error.URLError as exc:
-            raise CycleError(f"{method} {path} failed: {exc.reason}") from exc
-        if not raw:
-            return None
-        try:
-            return json.loads(raw.decode("utf-8"))
-        except ValueError as exc:
-            raise CycleError(f"{method} {path} returned invalid JSON") from exc
-
-    def _issues(self, state: str) -> list[dict[str, Any]]:
-        """List issues in one state, newest first, without pull requests."""
-        issues: list[dict[str, Any]] = []
-        for page in range(1, MAX_ISSUE_PAGES + 1):
-            batch = (
-                self._request(
-                    "GET",
-                    f"/repos/{self.repository}/issues"
-                    f"?state={state}&per_page={PAGE_SIZE}&page={page}",
-                )
-                or []
-            )
-            issues.extend(issue for issue in batch if "pull_request" not in issue)
-            if len(batch) < PAGE_SIZE:
-                return issues
-        raise CycleError(
-            f"the repository has more than {MAX_ISSUE_PAGES * PAGE_SIZE} issues in state {state}"
-        )
+    user_agent = "storyforge-weekly-review"
+    error_type: type[Exception] = CycleError
 
     def open_cycles(self) -> set[str]:
         cycles: set[str] = set()
@@ -709,9 +655,6 @@ class GitHubBackend:
             )
         return cycles
 
-    def _issue_url(self, number: int) -> str:
-        return f"https://github.com/{self.repository}/issues/{number}"
-
     def create_issue(self, title: str, body: str) -> Issue:
         created = self._request(
             "POST", f"/repos/{self.repository}/issues", {"title": title, "body": body}
@@ -724,25 +667,6 @@ class GitHubBackend:
             "POST",
             f"/repos/{self.repository}/dispatches",
             {"event_type": DISPATCH_EVENT, "client_payload": payload},
-        )
-
-    def _comments(self, number: int) -> list[dict[str, Any]]:
-        """Every comment on one issue."""
-        comments: list[dict[str, Any]] = []
-        for page in range(1, MAX_ISSUE_PAGES + 1):
-            batch = (
-                self._request(
-                    "GET",
-                    f"/repos/{self.repository}/issues/{number}/comments"
-                    f"?per_page={PAGE_SIZE}&page={page}",
-                )
-                or []
-            )
-            comments.extend(batch)
-            if len(batch) < PAGE_SIZE:
-                return comments
-        raise CycleError(
-            f"issue {number} has more than {MAX_ISSUE_PAGES * PAGE_SIZE} comments"
         )
 
     def handoff_recorded(self, cycle: str, issues: Sequence[Issue]) -> bool:
@@ -773,15 +697,6 @@ class GitHubBackend:
                 f"/repos/{self.repository}/issues/{issue.number}/comments",
                 {"body": body},
             )
-
-
-def write_step_summary(markdown: str) -> None:
-    """Append the summary to the Actions step summary, when one is configured."""
-    path = os.environ.get("GITHUB_STEP_SUMMARY")
-    if not path:
-        return
-    with open(path, "a", encoding="utf-8") as handle:
-        handle.write(markdown)
 
 
 def build_parser() -> argparse.ArgumentParser:

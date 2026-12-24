@@ -31,7 +31,7 @@ internal static partial class OperationsEndpoints
                 var query = context.Request.Query;
                 var page = store.ListOrganizationTimelinePage(
                     scope.OrganizationId,
-                    ParseQueryInt(query["limit"].ToString(), 50, "limit"),
+                    OperationsRequestValues.QueryIntOrDefault(query["limit"].ToString(), 50, "limit"),
                     ParseQueryCursor(query["cursor"].ToString()),
                     NullIfBlank(query["operationId"].ToString()));
                 return OperationsEndpointSupport.Json(new
@@ -68,8 +68,8 @@ internal static partial class OperationsEndpoints
                 var items = store.ListTeams(
                     scope.OrganizationId,
                     query["status"].ToString(),
-                    ParseQueryInt(query["limit"].ToString(), 100, "limit"),
-                    ParseQueryInt(query["offset"].ToString(), 0, "offset"));
+                    OperationsRequestValues.QueryIntOrDefault(query["limit"].ToString(), 100, "limit"),
+                    OperationsRequestValues.QueryIntOrDefault(query["offset"].ToString(), 0, "offset"));
                 return OperationsEndpointSupport.Json(new
                 {
                     items = items.Select(OperationsWorkDtoMapper.Team).ToArray(),
@@ -193,7 +193,7 @@ internal static partial class OperationsEndpoints
                     scope.OrganizationId,
                     teamId,
                     OperationsEndpointSupport.OptionalString(body, "name"),
-                    PatchText(body, "description"),
+                    OperationsRequestValues.PatchText(body, "description"),
                     members,
                     membersSpecified,
                     expected,

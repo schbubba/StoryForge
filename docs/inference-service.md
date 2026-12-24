@@ -98,14 +98,23 @@ python -m venv .venv
 # macOS/Linux: use .venv/bin/python for the same three commands.
 # The third command adds the package itself; the hatchling build backend and its
 # transitive dependencies are pinned and hash-verified in requirements-build.txt.
-# For test and development tooling, install requirements-ci.txt with
-# --require-hashes instead of requirements-runtime.txt; it includes the dev
-# and mcp extras.
 
 # on macOS/Linux use .venv/bin/python in place of .venv/Scripts/python
 .venv/Scripts/python -m uvicorn inference.main:app --host 127.0.0.1 --port 8080
 # or, which binds INFERENCE_HOST / INFERENCE_PORT
 .venv/Scripts/python -m inference.main
+```
+
+For a development or test checkout, install the hashed CI lock instead of the
+runtime lock (it includes the dev and mcp extras), then install the package
+editable without dependency resolution or build isolation:
+
+```bash
+# Windows (Git Bash):
+.venv/Scripts/python -m pip install --require-hashes -r requirements-ci.txt
+.venv/Scripts/python -m pip install --require-hashes -r requirements-build.txt
+.venv/Scripts/python -m pip install -e . --no-deps --no-build-isolation
+# macOS/Linux: use .venv/bin/python for the same three commands.
 ```
 
 A non-loopback bind is a network service: startup is refused unless

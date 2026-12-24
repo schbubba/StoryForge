@@ -596,7 +596,9 @@ Automated coverage in this change:
   lifecycle event helper. Batch lifecycle events use the same host audit path
   and are covered by the host API suites plus these checks.
 - **Rate limit and remote runtime tests** (`HostRateLimitTests.cs`,
-  `RemoteRuntimeTests.cs`, `RemoteRuntimeAcceptanceTests.cs`, `test_m8_security.py`):
+  `RemoteRuntimeTests.cs`, `RemoteRuntimeAcceptanceTests.cs`,
+  `test_runtime_config_store.py`, `test_tls_binding.py`,
+  `test_runtime_auth.py`, `test_config_redaction.py`):
   429 Problem Details and `Retry-After`; principal/socket keying and forwarded
   header refusal; restart-persistent hashed login/pairing state; safe
   `rate_limit.exceeded` metadata; TLS remote audit listener Host/Origin/token

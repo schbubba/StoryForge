@@ -1,10 +1,10 @@
-"""Bounds on untrusted Anthropic response bodies and event streams."""
+"""Anthropic-specific wire behavior."""
+
+import json
 
 import httpx
 import pytest
 
-from inference.contracts.exceptions import ProviderProtocolError
-from inference.providers.anthropic import client as anthropic_client
 from inference.providers.anthropic.client import AnthropicHTTPClient
 
 
@@ -21,63 +21,71 @@ def _client(handler, **kwargs) -> AnthropicHTTPClient:
 
 
 @pytest.mark.asyncio
-async def test_an_oversized_response_body_is_rejected(monkeypatch):
-    monkeypatch.setattr(anthropic_client, "MAX_RESPONSE_BODY_BYTES", 10)
+async def test_list_models_sends_anthropic_headers_and_follows_cursor():
+    requests: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, content=b"x" * 11)
-
-    client = _client(handler)
-    try:
-        with pytest.raises(ProviderProtocolError):
-            await client.list_models()
-    finally:
-        await client.aclose()
-
-
-@pytest.mark.asyncio
-async def test_an_oversized_sse_line_is_rejected(monkeypatch):
-    monkeypatch.setattr(anthropic_client, "MAX_SSE_LINE_BYTES", 10)
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, text='data: {"type":"message_stop"}\n\n')
-
-    client = _client(handler)
-    try:
-        with pytest.raises(ProviderProtocolError):
-            _ = [frame async for frame in client.stream_messages({})]
-    finally:
-        await client.aclose()
-
-
-@pytest.mark.asyncio
-async def test_an_oversized_model_list_is_rejected(monkeypatch):
-    monkeypatch.setattr(anthropic_client, "MAX_MODEL_ENTRIES", 1)
-
-    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        assert request.method == "GET"
+        assert request.url.path == "/v1/models"
+        assert request.headers["x-api-key"] == "sk-ant-test"
+        assert request.headers["anthropic-version"] == "2023-06-01"
+        assert request.url.params["limit"] == "100"
+        if len(requests) == 1:
+            assert "after_id" not in request.url.params
+            return httpx.Response(
+                200,
+                json={
+                    "data": [{"id": "claude-one"}],
+                    "has_more": True,
+                    "last_id": "claude-one",
+                },
+            )
+        assert request.url.params["after_id"] == "claude-one"
         return httpx.Response(
             200,
-            json={"data": [{"id": "one"}, {"id": "two"}], "has_more": False},
+            json={"data": [{"id": "claude-two"}], "has_more": False},
         )
 
     client = _client(handler)
     try:
-        with pytest.raises(ProviderProtocolError):
-            await client.list_models()
+        models = await client.list_models()
     finally:
         await client.aclose()
 
+    assert models == [{"id": "claude-one"}, {"id": "claude-two"}]
+    assert len(requests) == 2
+
 
 @pytest.mark.asyncio
-async def test_a_legal_model_list_still_succeeds():
+async def test_messages_posts_payload_to_messages_path_and_reads_reply():
     def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "POST"
+        assert request.url.path == "/v1/messages"
+        assert request.headers["x-api-key"] == "sk-ant-test"
+        assert request.headers["anthropic-version"] == "2023-06-01"
+        assert json.loads(request.content) == {
+            "model": "claude-test",
+            "messages": [{"role": "user", "content": "hello"}],
+        }
         return httpx.Response(
             200,
-            json={"data": [{"id": "claude-test"}], "has_more": False},
+            json={
+                "content": [{"type": "text", "text": "hi"}],
+                "stop_reason": "end_turn",
+            },
         )
 
     client = _client(handler)
     try:
-        assert await client.list_models() == [{"id": "claude-test"}]
+        body = await client.messages(
+            {
+                "model": "claude-test",
+                "messages": [{"role": "user", "content": "hello"}],
+            }
+        )
     finally:
         await client.aclose()
+
+    assert body["content"][0]["text"] == "hi"
+    assert body["stop_reason"] == "end_turn"

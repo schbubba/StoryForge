@@ -238,7 +238,7 @@ internal static partial class OperationsEndpoints
                 var prompt = OperationsEndpointSupport.OptionalString(body, "prompt");
                 var note = OperationsEndpointSupport.OptionalString(body, "note");
                 var decisionId = OperationsEndpointSupport.OptionalString(body, "decisionId");
-                var dueAt = OptionalDateTime(body, "dueAt");
+                var dueAt = OperationsRequestValues.OptionalBodyTimestamp(body, "dueAt");
                 var expectedVersion = OperationsEndpointSupport.OptionalInt(
                     body,
                     "expectedVersion") ?? headerVersion;
