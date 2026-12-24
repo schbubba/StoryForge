@@ -20,6 +20,9 @@ public sealed record HostRateLimitOptions
     /// <summary>Requests per window for expensive and streaming operations.</summary>
     public int ExpensiveRequestsPerMinute { get; init; } = 60;
 
+    /// <summary>Concurrent operations event streams for one principal.</summary>
+    public int MaxConcurrentStreamsPerPrincipal { get; init; } = 4;
+
     /// <summary>Fixed window length in seconds.</summary>
     public int WindowSeconds { get; init; } = 60;
 
@@ -38,6 +41,12 @@ public sealed record HostRateLimitOptions
         {
             throw new ArgumentException(
                 "Rate limiting ExpensiveRequestsPerMinute must be between 1 and 100000.");
+        }
+
+        if (MaxConcurrentStreamsPerPrincipal is < 1 or > 100)
+        {
+            throw new ArgumentException(
+                "Rate limiting MaxConcurrentStreamsPerPrincipal must be between 1 and 100.");
         }
 
         if (WindowSeconds is < 1 or > 3600)
@@ -78,6 +87,7 @@ internal sealed class HostApiRateLimiter
     private readonly Func<DateTimeOffset> _clock;
     private readonly object _gate = new();
     private readonly Dictionary<string, Bucket> _buckets = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _activeStreams = new(StringComparer.Ordinal);
 
     public HostApiRateLimiter(
         HostRateLimitOptions options,
@@ -145,6 +155,11 @@ internal sealed class HostApiRateLimiter
 
         if (HttpMethods.IsGet(request.Method))
         {
+            if (path.Equals("/api/operations/events/stream", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
             if (path.StartsWith("/api/runs/", StringComparison.OrdinalIgnoreCase)
                 && path.EndsWith("/events", StringComparison.OrdinalIgnoreCase))
             {
@@ -237,20 +252,71 @@ internal sealed class HostApiRateLimiter
         }
     }
 
+    /// <summary>True for the long-lived operations event SSE stream.</summary>
+    public static bool IsOperationsEventStream(HttpRequest request) =>
+        HttpMethods.IsGet(request.Method)
+        && string.Equals(
+            (request.Path.Value ?? string.Empty).TrimEnd('/'),
+            "/api/operations/events/stream",
+            StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Returns false after writing a 429 problem response when throttled.</summary>
     public async Task<bool> TryAdmitAsync(
         HttpContext context,
         AuthIdentity? identity)
     {
         var decision = Decide(context.Request, identity, _clock());
-        if (decision.Allowed)
+        if (!decision.Allowed)
+        {
+            await WriteRejectionAsync(context, identity, decision).ConfigureAwait(false);
+            return false;
+        }
+
+        if (!_options.Enabled || !IsOperationsEventStream(context.Request))
         {
             return true;
         }
 
+        var streamKey = PrincipalKey(context.Request, identity);
+        if (!TryAcquireStream(streamKey))
+        {
+            var rejection = new HostRateLimitDecision(
+                false,
+                true,
+                "stream",
+                _options.MaxConcurrentStreamsPerPrincipal,
+                1,
+                0,
+                false);
+            await WriteRejectionAsync(context, identity, rejection).ConfigureAwait(false);
+            return false;
+        }
+
+        try
+        {
+            context.Response.OnCompleted(() =>
+            {
+                ReleaseStream(streamKey);
+                return Task.CompletedTask;
+            });
+        }
+        catch
+        {
+            ReleaseStream(streamKey);
+            throw;
+        }
+
+        return true;
+    }
+
+    private async Task WriteRejectionAsync(
+        HttpContext context,
+        AuthIdentity? identity,
+        HostRateLimitDecision decision)
+    {
         if (context.Response.HasStarted)
         {
-            return false;
+            return;
         }
 
         context.Response.Headers.RetryAfter =
@@ -273,8 +339,41 @@ internal sealed class HostApiRateLimiter
         {
             RecordSustainedThrottle(context, identity, decision, traceId);
         }
+    }
 
-        return false;
+    private bool TryAcquireStream(string streamKey)
+    {
+        lock (_gate)
+        {
+            _activeStreams.TryGetValue(streamKey, out var active);
+            if (active >= _options.MaxConcurrentStreamsPerPrincipal)
+            {
+                return false;
+            }
+
+            _activeStreams[streamKey] = active + 1;
+            return true;
+        }
+    }
+
+    private void ReleaseStream(string streamKey)
+    {
+        lock (_gate)
+        {
+            if (!_activeStreams.TryGetValue(streamKey, out var active))
+            {
+                return;
+            }
+
+            if (active <= 1)
+            {
+                _activeStreams.Remove(streamKey);
+            }
+            else
+            {
+                _activeStreams[streamKey] = active - 1;
+            }
+        }
     }
 
     internal static string PrincipalKey(HttpRequest request, AuthIdentity? identity)

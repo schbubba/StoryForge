@@ -152,6 +152,7 @@ public sealed class HostRateLimitTests
             ("POST", "/api/runs/r1/retry"),
             ("POST", "/api/runs/r1/resume"),
             ("GET", "/api/runs/r1/events"),
+            ("GET", "/api/operations/events/stream"),
             ("GET", "/api/artifacts/a1/versions/1/content"),
             ("GET", "/api/exports/e1"),
             ("GET", "/api/projects/p1/uploads/a1"),
@@ -175,6 +176,14 @@ public sealed class HostRateLimitTests
                 HostApiRateLimiter.IsExpensiveRequest(Context(method, path, "10.0.0.1").Request),
                 path);
         }
+
+        var stream = limiter.Decide(
+            Context("GET", "/api/operations/events/stream", "10.0.0.1").Request,
+            null,
+            now);
+        Assert.True(stream.Expensive);
+        Assert.Equal("expensive", stream.Policy);
+        Assert.Equal(100, stream.Limit);
     }
 
     [Fact]
@@ -346,6 +355,7 @@ public sealed class HostRateLimitTests
                 ["StoryForge:RateLimiting:Enabled"] = "true",
                 ["StoryForge:RateLimiting:RequestsPerMinute"] = "7",
                 ["StoryForge:RateLimiting:ExpensiveRequestsPerMinute"] = "2",
+                ["StoryForge:RateLimiting:MaxConcurrentStreamsPerPrincipal"] = "2",
                 ["StoryForge:RateLimiting:WindowSeconds"] = "15",
                 ["StoryForge:RateLimiting:AuditAfterRejections"] = "3",
             })
@@ -354,12 +364,14 @@ public sealed class HostRateLimitTests
         Assert.True(options.Enabled);
         Assert.Equal(7, options.RequestsPerMinute);
         Assert.Equal(2, options.ExpensiveRequestsPerMinute);
+        Assert.Equal(2, options.MaxConcurrentStreamsPerPrincipal);
         Assert.Equal(15, options.WindowSeconds);
         Assert.Equal(3, options.AuditAfterRejections);
 
         var defaults = AppSetup.BindRateLimitOptions(new ConfigurationBuilder().Build());
         Assert.Equal(600, defaults.RequestsPerMinute);
         Assert.Equal(60, defaults.ExpensiveRequestsPerMinute);
+        Assert.Equal(4, defaults.MaxConcurrentStreamsPerPrincipal);
 
         var invalid = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
@@ -368,6 +380,118 @@ public sealed class HostRateLimitTests
             })
             .Build();
         Assert.Throws<ArgumentException>(() => AppSetup.BindRateLimitOptions(invalid));
+    }
+
+    [Fact]
+    public async Task Operations_event_stream_caps_concurrent_streams_and_releases_the_slot()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        await using var server = await StartNetworkAsync(
+            data.Path,
+            new HostRateLimitOptions
+            {
+                RequestsPerMinute = 100,
+                ExpensiveRequestsPerMinute = 100,
+                MaxConcurrentStreamsPerPrincipal = 1,
+                WindowSeconds = 60,
+                AuditAfterRejections = 100,
+            });
+        using var owner = Client(server);
+        var (_, csrf) = await LoginAsync(owner);
+        using (var createUser = await SendJsonAsync(
+                   owner,
+                   HttpMethod.Post,
+                   "/api/organizations/org_local/users",
+                   new
+                   {
+                       displayName = "Viewer",
+                       loginName = "viewer",
+                       password = "viewer password 12345",
+                       roles = new[] { "viewer" },
+                   },
+                   csrf))
+        {
+            Assert.Equal(HttpStatusCode.Created, createUser.StatusCode);
+        }
+
+        using var viewer = Client(server);
+        var (viewerLogin, _) = await LoginAsync(
+            viewer, "viewer", "viewer password 12345");
+        Assert.Equal(HttpStatusCode.OK, viewerLogin.StatusCode);
+
+        using var firstCts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var first = await owner.GetAsync(
+            "/api/operations/events/stream",
+            HttpCompletionOption.ResponseHeadersRead,
+            firstCts.Token);
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        Assert.Equal(
+            "text/event-stream",
+            first.Content.Headers.ContentType?.MediaType);
+
+        using (var rejectionCts = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
+        using (var rejected = await owner.GetAsync(
+                   "/api/operations/events/stream",
+                   rejectionCts.Token))
+        {
+            Assert.Equal(HttpStatusCode.TooManyRequests, rejected.StatusCode);
+            Assert.Equal("1", rejected.Headers.RetryAfter?.ToString());
+            Assert.StartsWith(
+                "application/problem+json",
+                rejected.Content.Headers.ContentType?.ToString(),
+                StringComparison.Ordinal);
+            var text = await rejected.Content.ReadAsStringAsync();
+            Assert.True(text.Length < 1024);
+            using var problem = JsonDocument.Parse(text);
+            Assert.Equal(429, problem.RootElement.GetProperty("status").GetInt32());
+            Assert.Equal("rate_limited", problem.RootElement.GetProperty("code").GetString());
+        }
+
+        using var viewerCts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using (var viewerStream = await viewer.GetAsync(
+                   "/api/operations/events/stream",
+                   HttpCompletionOption.ResponseHeadersRead,
+                   viewerCts.Token))
+        {
+            Assert.Equal(HttpStatusCode.OK, viewerStream.StatusCode);
+        }
+
+        viewerCts.Cancel();
+        firstCts.Cancel();
+        first.Dispose();
+
+        HttpResponseMessage? reopened = null;
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(10);
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            using var attemptCts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            HttpResponseMessage response;
+            try
+            {
+                response = await owner.GetAsync(
+                    "/api/operations/events/stream",
+                    HttpCompletionOption.ResponseHeadersRead,
+                    attemptCts.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                await Task.Delay(200);
+                continue;
+            }
+
+            if (response.StatusCode == HttpStatusCode.OK)
+            {
+                reopened = response;
+                break;
+            }
+
+            response.Dispose();
+            await Task.Delay(200);
+        }
+
+        Assert.NotNull(reopened);
+        reopened!.Dispose();
     }
 
     [Fact]

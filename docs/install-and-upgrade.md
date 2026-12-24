@@ -337,16 +337,20 @@ The host applies a configurable general fixed-window limiter to `/api` requests.
 Defaults are 600 ordinary requests and 60 expensive/streaming requests per 60
 seconds per key, where the key is the authenticated principal or the accepted
 socket address for anonymous traffic. It does not trust `X-Forwarded-For`.
-Tune it under `StoryForge:RateLimiting` or with
+The operations event stream has a default cap of 4 concurrent streams per
+principal. Tune it under `StoryForge:RateLimiting` or with
 `STORYFORGE__RATELIMITING__REQUESTSPERMINUTE`,
 `STORYFORGE__RATELIMITING__EXPENSIVEREQUESTSPERMINUTE`,
+`STORYFORGE__RATELIMITING__MAXCONCURRENTSTREAMSPERPRINCIPAL`,
 `STORYFORGE__RATELIMITING__WINDOWSECONDS`,
 `STORYFORGE__RATELIMITING__AUDITAFTERREJECTIONS` and
 `STORYFORGE__RATELIMITING__ENABLED`. A throttled request gets HTTP 429 with an
 RFC 9457 Problem Details body, code `rate_limited` and `Retry-After`.
 
-Failed login and pairing attempts remain limited to five failures per minute per
-address followed by a one-minute lock. That state is stored as hashed keys in
+Failed login attempts are limited to five failures per minute per normalized
+account-and-address bucket, with a separate address-wide throttle; a successful
+login clears only its account bucket. Failed pairing attempts are limited per
+address. Both counters are followed by a one-minute lock. That state is stored as hashed keys in
 `data/rate-limits.db`, is shared across host processes using the same data
 directory and survives a host restart. `web --reset-owner` clears it. General
 limiter buckets are per host process in memory. See

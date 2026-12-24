@@ -66,9 +66,14 @@ internal sealed class SecurityService
     ];
     private static readonly char[] CodeAlphabet =
         "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".ToCharArray();
+    // A fixed valid digest so unknown and inactive login names still pay for
+    // one PBKDF2 derivation before the generic failure.
+    internal const string DummyPasswordSalt = "AAECAwQFBgcICQoLDA0ODw==";
+    internal const string DummyPasswordHash = "kprU2B1oWbWVUsVfwrPl+pbPm0yJVTw3zC6MmQ2B1Dw=";
 
     private readonly SecurityStore _store;
     private readonly LoginLimiter _limiter;
+    private readonly Func<string, string, string, bool> _verifyPassword;
     private string? _setupToken;
     private string? _setupTokenFile;
 
@@ -79,12 +84,14 @@ internal sealed class SecurityService
         string? certificatePath,
         string? certificatePassword,
         bool createCertificate,
-        AuditTrail? audit = null)
+        AuditTrail? audit = null,
+        Func<string, string, string, bool>? verifyPassword = null)
     {
         Mode = mode;
         DataDirectory = Path.GetFullPath(dataDirectory);
         _store = new SecurityStore(Path.Combine(DataDirectory, "app.db"));
         _limiter = new LoginLimiter(DataDirectory, "login");
+        _verifyPassword = verifyPassword ?? PasswordHash.Verify;
         Audit = audit;
         Events = new AuthEventLog(DataDirectory, audit: audit);
 
@@ -208,23 +215,27 @@ internal sealed class SecurityService
         string password,
         string remoteAddress)
     {
-        if (_limiter.IsLocked(remoteAddress))
+        var trimmedName = name.Trim();
+        var addressKey = "address|" + remoteAddress;
+        var accountKey = "account|" + trimmedName.ToLowerInvariant() + "|" + remoteAddress;
+        if (_limiter.IsLocked(addressKey) || _limiter.IsLocked(accountKey))
         {
             return (null, "Too many failed attempts. Try again shortly.");
         }
 
         var owner = _store.GetOwner();
         if (owner is not null
-            && string.Equals(owner.Name, name.Trim(), StringComparison.Ordinal))
+            && string.Equals(owner.Name, trimmedName, StringComparison.Ordinal))
         {
-            if (!IsActive(owner.UserId)
-                || !PasswordHash.Verify(password, owner.Salt, owner.Hash))
+            var ownerPasswordMatches = _verifyPassword(password, owner.Salt, owner.Hash);
+            var ownerActive = IsActive(owner.UserId);
+            if (!ownerActive || !ownerPasswordMatches)
             {
-                _limiter.Fail(remoteAddress);
+                FailLogin(addressKey, accountKey);
                 return (null, "The name or password is wrong.");
             }
 
-            _limiter.Succeed(remoteAddress);
+            _limiter.Succeed(accountKey);
             return (CreateSession(
                 owner.Name,
                 AllScopes,
@@ -233,22 +244,31 @@ internal sealed class SecurityService
                 owner.UserId), null);
         }
 
-        var login = _store.FindUserLogin(name);
-        if (login is null
-            || !string.Equals(login.Status, "active", StringComparison.Ordinal)
-            || !PasswordHash.Verify(password, login.Salt, login.Hash))
+        var login = _store.FindUserLogin(trimmedName);
+        var salt = login?.Salt ?? DummyPasswordSalt;
+        var hash = login?.Hash ?? DummyPasswordHash;
+        var userPasswordMatches = _verifyPassword(password, salt, hash);
+        var userActive = login is not null
+            && string.Equals(login.Status, "active", StringComparison.Ordinal);
+        if (login is null || !userActive || !userPasswordMatches)
         {
-            _limiter.Fail(remoteAddress);
+            FailLogin(addressKey, accountKey);
             return (null, "The name or password is wrong.");
         }
 
-        _limiter.Succeed(remoteAddress);
+        _limiter.Succeed(accountKey);
         return (CreateSession(
             login.DisplayName,
             AllScopes,
             "user",
             TimeSpan.FromHours(12),
             login.UserId), null);
+    }
+
+    private void FailLogin(string addressKey, string accountKey)
+    {
+        _limiter.Fail(addressKey);
+        _limiter.Fail(accountKey);
     }
 
     /// <summary>

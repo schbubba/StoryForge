@@ -653,12 +653,9 @@ public sealed class WorkflowRunService
     /// <summary>Runs every queued or interrupted run. Waiting runs stay paused.</summary>
     public async Task ResumeAsync(CancellationToken cancellationToken = default)
     {
-        foreach (var run in _store.ListRuns(500))
+        foreach (var run in _store.ListResumableRuns())
         {
-            if (run.Status is WorkflowRunStatuses.Queued or WorkflowRunStatuses.Running)
-            {
-                await ExecuteAsync(run.RunId, cancellationToken).ConfigureAwait(false);
-            }
+            await ExecuteAsync(run.RunId, cancellationToken).ConfigureAwait(false);
         }
     }
 

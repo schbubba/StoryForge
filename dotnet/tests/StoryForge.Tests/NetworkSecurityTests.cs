@@ -563,6 +563,182 @@ public sealed class NetworkSecurityTests
     }
 
     [Fact]
+    public async Task Viewer_success_does_not_clear_owner_failed_login_lockout()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        CreateUser(data.Path, "viewer", "viewer password 12345");
+        await using var server = await StartNetworkAsync(data.Path);
+        using var client = Client(server);
+
+        for (var attempt = 0; attempt < 4; attempt++)
+        {
+            using var failed = await client.PostAsJsonAsync(
+                "/api/auth/login",
+                new { name = "owner", password = "wrong-password" });
+            Assert.Equal(HttpStatusCode.Unauthorized, failed.StatusCode);
+        }
+
+        using (var viewerLogin = await client.PostAsJsonAsync(
+                   "/api/auth/login",
+                   new { name = "viewer", password = "viewer password 12345" }))
+        {
+            Assert.Equal(HttpStatusCode.OK, viewerLogin.StatusCode);
+        }
+
+        var limiter = new LoginLimiter(data.Path, "login");
+        Assert.Equal(4, limiter.FailureCount("account|owner|127.0.0.1"));
+        Assert.Equal(0, limiter.FailureCount("account|viewer|127.0.0.1"));
+        Assert.Equal(4, limiter.FailureCount("address|127.0.0.1"));
+
+        using (var ownerFailedAgain = await client.PostAsJsonAsync(
+                   "/api/auth/login",
+                   new { name = "owner", password = "wrong-password" }))
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, ownerFailedAgain.StatusCode);
+            Assert.Contains(
+                "wrong",
+                await ownerFailedAgain.Content.ReadAsStringAsync(),
+                StringComparison.Ordinal);
+        }
+
+        using var locked = await client.PostAsJsonAsync(
+            "/api/auth/login",
+            new { name = "owner", password = "wrong-password" });
+        Assert.Equal(HttpStatusCode.Unauthorized, locked.StatusCode);
+        Assert.Contains(
+            "Too many",
+            await locked.Content.ReadAsStringAsync(),
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Successful_login_clears_matching_account_bucket_but_not_address_bucket()
+    {
+        using var data = new TempDirectory();
+        var security = new SecurityService(
+            SecurityMode.LocalOwner,
+            data.Path,
+            "127.0.0.1",
+            null,
+            null,
+            false);
+        Assert.Null(security.TrySetup(
+            security.SetupToken!, "owner", "correct horse battery", isLoopback: true));
+        var (salt, hash) = PasswordHash.Create("viewer password 12345");
+        security.Store.CreateUserAccount("Viewer", "viewer", salt, hash);
+
+        for (var attempt = 0; attempt < 4; attempt++)
+        {
+            var (failedGrant, failedError) = security.Login(
+                "viewer", "wrong-password", "10.0.0.1");
+            Assert.Null(failedGrant);
+            Assert.Equal("The name or password is wrong.", failedError);
+        }
+
+        var limiter = new LoginLimiter(data.Path, "login");
+        Assert.Equal(4, limiter.FailureCount("account|viewer|10.0.0.1"));
+        Assert.Equal(4, limiter.FailureCount("address|10.0.0.1"));
+
+        var (grant, error) = security.Login(
+            "viewer", "viewer password 12345", "10.0.0.1");
+        Assert.NotNull(grant);
+        Assert.Null(error);
+        Assert.Equal(0, limiter.FailureCount("account|viewer|10.0.0.1"));
+        Assert.Equal(4, limiter.FailureCount("address|10.0.0.1"));
+    }
+
+    [Fact]
+    public void Login_failures_verify_one_password_hash_and_share_the_same_error()
+    {
+        using var data = new TempDirectory();
+        var verifications = new List<(string Salt, string Hash)>();
+        var security = new SecurityService(
+            SecurityMode.LocalOwner,
+            data.Path,
+            "127.0.0.1",
+            null,
+            null,
+            false,
+            verifyPassword: (password, salt, hash) =>
+            {
+                verifications.Add((salt, hash));
+                return PasswordHash.Verify(password, salt, hash);
+            });
+        Assert.Null(security.TrySetup(
+            security.SetupToken!, "owner", "correct horse battery", isLoopback: true));
+        var owner = security.Store.GetOwner()!;
+        var (viewerSalt, viewerHash) = PasswordHash.Create("viewer password 12345");
+        security.Store.CreateUserAccount("Viewer", "viewer", viewerSalt, viewerHash);
+        var (inactiveSalt, inactiveHash) = PasswordHash.Create("inactive password 12345");
+        var inactive = security.Store.CreateUserAccount(
+            "Inactive", "inactive", inactiveSalt, inactiveHash);
+        DisableUser(data.Path, inactive.UserId);
+
+        var errors = new List<string?>();
+        var (grant, error) = security.Login("missing", "wrong-password", "127.0.0.1");
+        Assert.Null(grant);
+        errors.Add(error);
+        var unknownVerification = Assert.Single(verifications);
+        Assert.Equal(SecurityService.DummyPasswordSalt, unknownVerification.Salt);
+        Assert.Equal(SecurityService.DummyPasswordHash, unknownVerification.Hash);
+
+        verifications.Clear();
+        (grant, error) = security.Login(
+            "inactive", "inactive password 12345", "127.0.0.1");
+        Assert.Null(grant);
+        errors.Add(error);
+        Assert.Equal(
+            (inactiveSalt, inactiveHash),
+            Assert.Single(verifications));
+
+        verifications.Clear();
+        (grant, error) = security.Login("owner", "wrong-password", "127.0.0.1");
+        Assert.Null(grant);
+        errors.Add(error);
+        Assert.Equal((owner.Salt, owner.Hash), Assert.Single(verifications));
+
+        Assert.All(
+            errors,
+            value => Assert.Equal("The name or password is wrong.", value));
+    }
+
+    [Fact]
+    public async Task Login_failure_response_is_same_for_unknown_inactive_and_wrong_password()
+    {
+        using var data = new TempDirectory();
+        await SetupOwnerAsync(data.Path);
+        var (inactiveSalt, inactiveHash) = PasswordHash.Create("inactive password 12345");
+        var inactive = new SecurityStore(Path.Combine(data.Path, "app.db"))
+            .CreateUserAccount("Inactive", "inactive", inactiveSalt, inactiveHash);
+        DisableUser(data.Path, inactive.UserId);
+        await using var server = await StartNetworkAsync(data.Path);
+        using var client = Client(server);
+
+        async Task<string> FailAsync(string name, string password)
+        {
+            using var response = await client.PostAsJsonAsync(
+                "/api/auth/login",
+                new { name, password });
+            Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+            var text = await response.Content.ReadAsStringAsync();
+            using var document = JsonDocument.Parse(text);
+            Assert.Single(document.RootElement.EnumerateObject());
+            Assert.Equal(
+                "The name or password is wrong.",
+                document.RootElement.GetProperty("error").GetString());
+            return text;
+        }
+
+        var unknown = await FailAsync("missing", "wrong password 12345");
+        var inactiveBody = await FailAsync("inactive", "inactive password 12345");
+        var existing = await FailAsync("owner", "wrong password 12345");
+
+        Assert.Equal(unknown, inactiveBody);
+        Assert.Equal(unknown, existing);
+    }
+
+    [Fact]
     public async Task Five_bad_pairing_posts_lock_the_address()
     {
         using var data = new TempDirectory();
@@ -1919,6 +2095,24 @@ public sealed class NetworkSecurityTests
             WorkflowsDirectory = RepositoryPath("workflows"),
             UiDirectory = Path.Combine(data, "no-ui"),
         });
+
+    private static void CreateUser(string data, string loginName, string password)
+    {
+        var (salt, hash) = PasswordHash.Create(password);
+        new SecurityStore(Path.Combine(data, "app.db"))
+            .CreateUserAccount(loginName, loginName, salt, hash);
+    }
+
+    private static void DisableUser(string data, string userId)
+    {
+        using var connection = new SqliteConnection(
+            $"Data Source={Path.Combine(data, "app.db")};Pooling=False");
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE users SET status = 'disabled' WHERE user_id = $id;";
+        command.Parameters.AddWithValue("$id", userId);
+        Assert.Equal(1, command.ExecuteNonQuery());
+    }
 
     private static async Task SetupOwnerAsync(string data)
     {

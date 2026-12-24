@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Http;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using StoryForge.App.Audit;
@@ -115,6 +117,181 @@ public sealed class OperationsPhase6ExitProofTests
         Assert.Contains("integration_action_outbox", tables);
         Assert.Contains("integration_action_exceptions", tables);
         Assert.DoesNotContain(SecretValue, ReadDatabaseText(store.DatabasePath));
+    }
+
+    [Fact]
+    public async Task Webhook_destinations_reject_non_public_addresses_dns_answers_and_redirects()
+    {
+        using var data = new TempDirectory();
+        var store = new OperationsStore(Path.Combine(data.Path, "operations.db"));
+        var blockedUrls = new[]
+        {
+            "https://127.0.0.1/hook",
+            "https://10.1.2.3/hook",
+            "https://172.16.0.1/hook",
+            "https://192.168.1.1/hook",
+            "https://169.254.169.254/latest/meta-data",
+            "https://100.64.0.1/hook",
+            "https://192.31.196.1/hook",
+            "https://192.52.193.1/hook",
+            "https://192.175.48.1/hook",
+            "https://[::1]/hook",
+            "https://[::ffff:127.0.0.1]/hook",
+            "https://[fd00:ec2::254]/hook",
+            "https://[2001:2::1]/hook",
+            "https://[2001:10::1]/hook",
+            "https://[2001:20::1]/hook",
+            "https://localhost/hook",
+            "https://metadata.google.internal/hook",
+        };
+        foreach (var url in blockedUrls)
+        {
+            Assert.Throws<OperationsValidationException>(() => store.CreateConnection(
+                "org_a",
+                new IntegrationConnectionWriteInput(
+                    "Blocked " + Guid.NewGuid().ToString("N"),
+                    "webhook",
+                    "vault://integrations/blocked",
+                    null,
+                    JsonSerializer.SerializeToElement(new { endpointUrl = url })),
+                BaseTime));
+        }
+
+        var allowed = store.CreateConnection(
+            "org_a",
+            new IntegrationConnectionWriteInput(
+                "Public webhook",
+                "webhook",
+                "vault://integrations/public",
+                null,
+                JsonSerializer.SerializeToElement(
+                    new { endpointUrl = "https://93.184.216.34/hook" })),
+            BaseTime).Current;
+        Assert.Equal(1, allowed.Version);
+
+        Task<IReadOnlyList<IPAddress>> PrivateResolver(string host, CancellationToken token) =>
+            Task.FromResult<IReadOnlyList<IPAddress>>([IPAddress.Parse("10.20.30.40")]);
+        Task<IReadOnlyList<IPAddress>> PublicResolver(string host, CancellationToken token) =>
+            Task.FromResult<IReadOnlyList<IPAddress>>([IPAddress.Parse("93.184.216.34")]);
+
+        await Assert.ThrowsAsync<OperationsValidationException>(() =>
+            WebhookDestinationPolicy.ValidateForSaveAsync(
+                JsonSerializer.SerializeToElement(
+                    new { endpointUrl = "https://hooks.example.com/hook" }),
+                CancellationToken.None,
+                PrivateResolver));
+        await WebhookDestinationPolicy.ValidateForSaveAsync(
+            JsonSerializer.SerializeToElement(
+                new { endpointUrl = "https://hooks.example.com/hook" }),
+            CancellationToken.None,
+            PublicResolver);
+
+        Assert.False(await WebhookDestinationPolicy.IsAllowedForDispatchAsync(
+            new Uri("https://hooks.example.com/hook"),
+            PrivateResolver,
+            CancellationToken.None));
+        Assert.False(await WebhookDestinationPolicy.IsAllowedForDispatchAsync(
+            new Uri("https://[::ffff:10.0.0.8]/hook"),
+            PublicResolver,
+            CancellationToken.None));
+        Assert.True(await WebhookDestinationPolicy.IsAllowedForDispatchAsync(
+            new Uri("https://hooks.example.com/hook"),
+            PublicResolver,
+            CancellationToken.None));
+        Assert.True(IntegrationValidation.IsPublicAddress(
+            IPAddress.Parse("2606:4700:4700::1111")));
+
+        Task<IReadOnlyList<IPAddress>> MultiPublicResolver(
+            string host, CancellationToken token) =>
+            Task.FromResult<IReadOnlyList<IPAddress>>(
+                [IPAddress.Parse("93.184.216.34"), IPAddress.Parse("93.184.216.35")]);
+        var attempts = new List<IPAddress>();
+        Task<Stream> FakeConnector(IPAddress address, int port, CancellationToken token)
+        {
+            attempts.Add(address);
+            return attempts.Count == 1
+                ? Task.FromException<Stream>(new IOException("first address failed"))
+                : Task.FromResult<Stream>(new MemoryStream());
+        }
+
+        using (var stream = await WebhookDestinationPolicy.ConnectPublicAsync(
+                   "hooks.example.com",
+                   443,
+                   MultiPublicResolver,
+                   CancellationToken.None,
+                   FakeConnector))
+        {
+            Assert.IsType<MemoryStream>(stream);
+        }
+
+        Assert.Equal(
+            [IPAddress.Parse("93.184.216.34"), IPAddress.Parse("93.184.216.35")],
+            attempts);
+        var blockedConnectAttempts = 0;
+        await Assert.ThrowsAsync<WebhookDestinationBlockedException>(() =>
+            WebhookDestinationPolicy.ConnectPublicAsync(
+                "hooks.example.com",
+                443,
+                PrivateResolver,
+                CancellationToken.None,
+                (address, port, token) =>
+                {
+                    blockedConnectAttempts++;
+                    return Task.FromResult<Stream>(new MemoryStream());
+                }));
+        Assert.Equal(0, blockedConnectAttempts);
+
+        var privateHandler = new StubHandler(_ => new HttpResponseMessage(System.Net.HttpStatusCode.OK));
+        using (var privateClient = new HttpClient(privateHandler))
+        {
+            var adapter = new WebhookIntegrationAdapter(
+                privateClient,
+                kind: IntegrationAdapterKinds.Webhook,
+                addressResolver: PrivateResolver);
+            var result = await adapter.DispatchAsync(
+                AdapterRequest("https://hooks.example.com/hook"),
+                CancellationToken.None);
+            Assert.False(result.Succeeded);
+            Assert.Equal("destination.blocked", result.ReasonCode);
+            Assert.Equal(0, privateHandler.Calls);
+        }
+
+        var publicHandler = new StubHandler(_ => new HttpResponseMessage(System.Net.HttpStatusCode.OK));
+        using (var publicClient = new HttpClient(publicHandler))
+        {
+            var adapter = new WebhookIntegrationAdapter(
+                publicClient,
+                kind: IntegrationAdapterKinds.SignedWebhook,
+                addressResolver: PublicResolver);
+            var result = await adapter.DispatchAsync(
+                AdapterRequest("https://hooks.example.com/hook"),
+                CancellationToken.None);
+            Assert.True(result.Succeeded);
+            Assert.Equal(1, publicHandler.Calls);
+        }
+
+        using var defaultHandler = WebhookIntegrationAdapter.CreateDefaultHandler(PublicResolver);
+        Assert.False(defaultHandler.AllowAutoRedirect);
+
+        var redirectHandler = new StubHandler(_ => new HttpResponseMessage(
+            System.Net.HttpStatusCode.Redirect)
+        {
+            Headers = { Location = new Uri("https://elsewhere.example.com/hook") },
+        });
+        using (var redirectClient = new HttpClient(redirectHandler))
+        {
+            var adapter = new WebhookIntegrationAdapter(
+                redirectClient,
+                kind: IntegrationAdapterKinds.SignedWebhook,
+                addressResolver: PublicResolver);
+            var result = await adapter.DispatchAsync(
+                AdapterRequest("https://hooks.example.com/hook"),
+                CancellationToken.None);
+            Assert.False(result.Succeeded);
+            Assert.Equal("provider.redirect", result.ReasonCode);
+            Assert.Equal(302, result.ResponseStatus);
+            Assert.Equal(1, redirectHandler.Calls);
+        }
     }
 
     [Fact]
@@ -376,6 +553,23 @@ public sealed class OperationsPhase6ExitProofTests
         return new IntegrationTestKit(store, auditStore, trail);
     }
 
+    private static IntegrationAdapterRequest AdapterRequest(string endpointUrl) =>
+        new(
+            new IntegrationActionRecord(
+                "org_a", "act_1", "conn_1", IntegrationActionOperations.WebhookPost,
+                "rule_1", null, "rule", "rule_1", "{}", "{}", "idem_1",
+                IntegrationActionStatuses.Pending, 0, 30, null, null, null,
+                null, null, null, null, null, null, BaseTime, BaseTime, null),
+            new IntegrationConnectionRecord(
+                "org_a", "conn_1", "Hook", IntegrationAdapterKinds.SignedWebhook,
+                IntegrationConnectionStatuses.Active, "vault://integrations/hook",
+                JsonSerializer.Serialize(new Dictionary<string, string>
+                {
+                    ["endpointUrl"] = endpointUrl,
+                }),
+                1, BaseTime, BaseTime),
+            "{}", "idem_1", 30, SecretValue);
+
     private static OperationsIntegrationService CreateService(
         IntegrationTestKit kit,
         IIntegrationAdapter adapter,
@@ -410,6 +604,20 @@ public sealed class OperationsPhase6ExitProofTests
         OperationsStore Store,
         AuditStore AuditStore,
         AuditTrail Trail);
+
+    private sealed class StubHandler(
+        Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+    {
+        public int Calls { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            Calls++;
+            return Task.FromResult(respond(request));
+        }
+    }
 
     private sealed class FakeSecretResolver(string? secret) : IIntegrationSecretResolver
     {

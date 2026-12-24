@@ -178,12 +178,15 @@ LAN or private network. It is not for public internet exposure.
 
 `0.0.0.0` and `::` are accepted as bind addresses and listen on every
 interface; the host prints a startup warning and preflight warns for them. Use
-them only when every network on the machine is trusted. Login and pairing
-counters are stored as hashed keys in `data/rate-limits.db` and survive a host
-restart; `web --reset-owner` clears them while the authentication log keeps
-earlier failures. General `/api` rate limits default to 600 ordinary and 60
-expensive requests per 60 seconds per authenticated principal or accepted
-socket address, return 429 Problem Details with `Retry-After`, and ignore
+them only when every network on the machine is trusted. Login failures are
+tracked per normalized account-and-address bucket plus a separate address-wide
+throttle, and a successful login clears only its account bucket. Login and
+pairing counters are stored as hashed keys in `data/rate-limits.db` and survive
+a host restart; `web --reset-owner` clears them while the authentication log
+keeps earlier failures. General `/api` rate limits default to 600 ordinary and
+60 expensive requests per 60 seconds per authenticated principal or accepted
+socket address, with a default cap of 4 concurrent operations event streams
+per principal, return 429 Problem Details with `Retry-After`, and ignore
 `X-Forwarded-For`. See
 [Rate limits and abuse controls](security-network-mode.md#rate-limits-and-abuse-controls)
 for tuning and exemptions. Certificate rotation needs a new pairing for paired

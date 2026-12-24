@@ -534,6 +534,67 @@ public sealed class WorkflowRunServiceTests
     }
 
     [Fact]
+    public async Task Resume_reaches_an_older_resumable_run_beyond_500_newer_runs()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            var package = LoadPackage(root);
+            var store = new WorkflowRunStore(Path.Combine(root, "data", "runs.db"));
+            var runtime = new FakeRuntime();
+            var service = new WorkflowRunService(store, Loader(), runtime);
+            var olderQueued = service.Start(package, Inputs(), projectId: "project_test");
+            var waiting = service.Start(package, Inputs(), projectId: "project_test");
+            store.Transition(
+                waiting,
+                WorkflowRunStatuses.WaitingForApproval,
+                null,
+                "run.waiting_for_approval");
+
+            var newer = Enumerable.Range(0, 501)
+                .Select(index => new WorkflowRunSeed(
+                    $"run_done_{index:000}",
+                    package,
+                    "{}",
+                    null,
+                    null,
+                    "project_test",
+                    null,
+                    null,
+                    null))
+                .ToArray();
+            store.CreateRuns(newer);
+            using (var connection = new SqliteConnection(
+                       $"Data Source={store.DatabasePath};Pooling=False"))
+            {
+                connection.Open();
+                using var command = connection.CreateCommand();
+                command.CommandText =
+                    "UPDATE runs SET status = $status WHERE run_id LIKE 'run_done_%';";
+                command.Parameters.AddWithValue("$status", WorkflowRunStatuses.Succeeded);
+                command.ExecuteNonQuery();
+            }
+
+            await service.ResumeAsync();
+
+            Assert.Equal(1, runtime.Calls);
+            Assert.Equal(
+                WorkflowRunStatuses.WaitingForApproval,
+                store.GetRun(olderQueued)!.Status);
+            Assert.Equal(
+                WorkflowRunStatuses.WaitingForApproval,
+                store.GetRun(waiting)!.Status);
+            Assert.Equal(
+                WorkflowRunStatuses.Succeeded,
+                store.GetRun("run_done_500")!.Status);
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
     public void Lease_blocks_a_second_owner_and_expires()
     {
         var root = TemporaryDirectory();

@@ -431,7 +431,7 @@ certificate is missing. The setup token is accepted only from a loopback client.
   `audit-read`, `audit-export` and `audit-admin`. Store only a SHA-256 hash and
   a prefix for display. A token expires after 90 days by default, and its last
   use is recorded. Older rows without an expiry do not expire.
-- Login limits: five failures per minute per address, then a short lockout.
+- Login limits: five failures per minute per normalized account-and-address bucket, then a short lockout. A separate address-wide throttle is not cleared by a successful login for one account.
 - Logout revokes the session. Revoking an API token stops its next request.
 - Authentication events go to `data/auth.log` as JSON lines with a time, event,
   actor or device, remote address and result. The file survives a restart. The

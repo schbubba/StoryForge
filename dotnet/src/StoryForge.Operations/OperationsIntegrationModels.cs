@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Sockets;
 using System.Text.Json;
 
 namespace StoryForge.Operations;
@@ -288,15 +290,10 @@ public static class IntegrationValidation
                     $"config key '{property.Name}' is not a safe value.");
             }
 
-            if (property.Name == "endpointUrl")
+            if (property.Name == "endpointUrl"
+                && !TryParseOutboundEndpointUrl(text, out _, out var endpointError))
             {
-                if (!Uri.TryCreate(text, UriKind.Absolute, out var uri)
-                    || !uri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase)
-                    || !string.IsNullOrEmpty(uri.UserInfo))
-                {
-                    throw new OperationsValidationException(
-                        "endpointUrl must be an absolute https URL without credentials.");
-                }
+                throw new OperationsValidationException(endpointError!);
             }
 
             normalized[property.Name] = text;
@@ -309,6 +306,144 @@ public static class IntegrationValidation
         }
 
         return json;
+    }
+
+    public static bool TryParseOutboundEndpointUrl(
+        string? text,
+        out Uri? uri,
+        out string? error)
+    {
+        uri = null;
+        error = null;
+        if (!Uri.TryCreate(text, UriKind.Absolute, out var parsed)
+            || !parsed.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase)
+            || !string.IsNullOrEmpty(parsed.UserInfo))
+        {
+            error = "endpointUrl must be an absolute https URL without credentials.";
+            return false;
+        }
+
+        var host = parsed.IdnHost.TrimEnd('.');
+        if (string.IsNullOrWhiteSpace(host))
+        {
+            error = "endpointUrl must include a host.";
+            return false;
+        }
+
+        if (IPAddress.TryParse(host.Trim('[', ']'), out var address))
+        {
+            if (!IsPublicAddress(address))
+            {
+                error = "endpointUrl must resolve to a public address.";
+                return false;
+            }
+        }
+        else if (!IsPublicHostName(host))
+        {
+            error = "endpointUrl must use a public host name.";
+            return false;
+        }
+
+        uri = parsed;
+        return true;
+    }
+
+    public static bool IsPublicHostName(string? host)
+    {
+        var value = (host ?? string.Empty).Trim().TrimEnd('.').ToLowerInvariant();
+        if (value.Length == 0 || !value.Contains('.'))
+        {
+            return false;
+        }
+
+        if (value == "localhost"
+            || value == "metadata"
+            || value.StartsWith("metadata.", StringComparison.Ordinal)
+            || value.EndsWith(".localhost", StringComparison.Ordinal)
+            || value.EndsWith(".local", StringComparison.Ordinal)
+            || value.EndsWith(".internal", StringComparison.Ordinal)
+            || value.EndsWith(".home.arpa", StringComparison.Ordinal)
+            || value.EndsWith(".lan", StringComparison.Ordinal)
+            || value.EndsWith(".home", StringComparison.Ordinal)
+            || value.EndsWith(".corp", StringComparison.Ordinal)
+            || value.EndsWith(".intranet", StringComparison.Ordinal)
+            || value.EndsWith(".localdomain", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    public static bool IsPublicAddress(IPAddress address)
+    {
+        ArgumentNullException.ThrowIfNull(address);
+        if (address.IsIPv4MappedToIPv6)
+        {
+            address = address.MapToIPv4();
+        }
+
+        if (address.AddressFamily == AddressFamily.InterNetwork)
+        {
+            var bytes = address.GetAddressBytes();
+            if (bytes[0] == 0
+                || bytes[0] == 10
+                || bytes[0] == 127
+                || bytes[0] >= 224
+                || (bytes[0] == 100 && bytes[1] is >= 64 and <= 127)
+                || (bytes[0] == 169 && bytes[1] == 254)
+                || (bytes[0] == 172 && bytes[1] is >= 16 and <= 31)
+                || (bytes[0] == 192 && bytes[1] == 168)
+                || (bytes[0] == 192 && bytes[1] == 0 && bytes[2] is 0 or 2)
+                || (bytes[0] == 192 && bytes[1] == 31 && bytes[2] == 196)
+                || (bytes[0] == 192 && bytes[1] == 52 && bytes[2] == 193)
+                || (bytes[0] == 192 && bytes[1] == 88 && bytes[2] == 99)
+                || (bytes[0] == 192 && bytes[1] == 175 && bytes[2] == 48)
+                || (bytes[0] == 198 && bytes[1] is 18 or 19 or 51)
+                || (bytes[0] == 203 && bytes[1] == 0 && bytes[2] == 113))
+            {
+                return false;
+            }
+
+            return true;
+        }
+
+        if (address.AddressFamily != AddressFamily.InterNetworkV6)
+        {
+            return false;
+        }
+
+        if (IPAddress.IsLoopback(address) || address.Equals(IPAddress.IPv6Any))
+        {
+            return false;
+        }
+
+        var v6 = address.GetAddressBytes();
+        var firstTwelveZero = true;
+        for (var index = 0; index < 12; index++)
+        {
+            if (v6[index] != 0)
+            {
+                firstTwelveZero = false;
+                break;
+            }
+        }
+
+        if (firstTwelveZero || (v6[0] & 0xe0) != 0x20)
+        {
+            return false;
+        }
+
+        // Reject documentation, IETF special-purpose 2001::/23 (Teredo,
+        // benchmarking, ORCHID and similar) and 6to4 prefixes.
+        if ((v6[0] == 0x20 && v6[1] == 0x01 && v6[2] == 0x0d && v6[3] == 0xb8)
+            || (v6[0] == 0x20 && v6[1] == 0x01 && v6[2] <= 0x01)
+            || (v6[0] == 0x20 && v6[1] == 0x02))
+        {
+            return false;
+        }
+
+        return true;
     }
 
     public static IReadOnlyList<string> NormalizeOperations(
