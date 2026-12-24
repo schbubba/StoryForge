@@ -18,13 +18,14 @@ from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 from packaging.version import Version
 
-from scripts.lock_requirements import declared_requirements
+from scripts.lock_requirements import declared_build_requirements, declared_requirements
 from tests.unit._lockfile import lock_entries
 
 ROOT = Path(__file__).resolve().parents[2]
 CI_LOCK = ROOT / "requirements-ci.txt"
 RUNTIME_LOCK = ROOT / "requirements-runtime.txt"
 MCP_LOCK = ROOT / "requirements-mcp.txt"
+BUILD_LOCK = ROOT / "requirements-build.txt"
 AUDIT_LOCK = ROOT / "requirements-audit.txt"
 
 # Extras each lock installs alongside the runtime requirements.
@@ -125,6 +126,32 @@ def test_audit_lock_satisfies_every_audit_requirement():
     )
 
 
+def test_build_lock_satisfies_every_build_system_requirement():
+    pins = _pins(BUILD_LOCK)
+    problems = []
+    for requirement in map(Requirement, declared_build_requirements()):
+        if requirement.marker is not None and not requirement.marker.evaluate():
+            continue
+        pinned = pins.get(canonicalize_name(requirement.name))
+        if pinned is None:
+            problems.append(f"{requirement} is not pinned")
+        elif pinned not in requirement.specifier:
+            problems.append(f"{requirement} is pinned to {pinned}")
+    assert problems == [], (
+        "requirements-build.txt is stale against pyproject.toml [build-system]; "
+        "regenerate it with `python scripts/lock_requirements.py` and commit the "
+        "result: "
+        + "; ".join(problems)
+    )
+    assert "hatchling" in pins
+    assert "fastapi" not in pins, (
+        "the build lock must carry the build backend only, not the runtime set"
+    )
+    assert "pytest" not in pins, (
+        "the build lock must not carry test-only packages"
+    )
+
+
 def test_runtime_lock_satisfies_every_runtime_requirement():
     problems = _problems(RUNTIME_LOCK, ())
     assert problems == [], (
@@ -173,7 +200,7 @@ def test_windows_only_packages_are_marked_for_ci_linux_install():
         "platform_system": "Windows",
         "os_name": "nt",
     }
-    for lock in (CI_LOCK, RUNTIME_LOCK, MCP_LOCK, AUDIT_LOCK):
+    for lock in (CI_LOCK, RUNTIME_LOCK, MCP_LOCK, BUILD_LOCK, AUDIT_LOCK):
         for requirement in _requirements(lock):
             if canonicalize_name(requirement.name) != "pywin32":
                 continue
@@ -189,7 +216,7 @@ def test_windows_only_packages_are_marked_for_ci_linux_install():
 
 
 def test_locks_pin_exactly_one_version_per_package():
-    for lock in (CI_LOCK, RUNTIME_LOCK, MCP_LOCK, AUDIT_LOCK):
+    for lock in (CI_LOCK, RUNTIME_LOCK, MCP_LOCK, BUILD_LOCK, AUDIT_LOCK):
         pins = _pins(lock)
         assert pins, f"{lock.name} has no pins"
         assert "python-inference" not in pins, (

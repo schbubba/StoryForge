@@ -3,12 +3,13 @@
     python scripts/lock_requirements.py
 
 CI never resolves versions itself: it installs ``requirements-ci.txt``,
-``requirements-runtime.txt``, ``requirements-mcp.txt`` and
-``requirements-audit.txt`` with ``--require-hashes``. Every entry carries the
-sha256 of each artifact published for that version, so neither a new upstream
-release nor a substituted upload can change what installs. Run this script
-after changing the dependencies or extras in ``pyproject.toml`` and commit all
-four files.
+``requirements-runtime.txt``, ``requirements-mcp.txt``,
+``requirements-build.txt`` and ``requirements-audit.txt`` with
+``--require-hashes``. Every entry carries the sha256 of each artifact published
+for that version, so neither a new upstream release nor a substituted upload
+can change what installs. Run this script after changing the dependencies,
+extras or ``[build-system].requires`` in ``pyproject.toml`` and commit all five
+files.
 
 Resolution uses the current interpreter and platform for *versions*; the hashes
 are then taken from PyPI for every artifact of that version. Platform markers
@@ -39,6 +40,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CI_TARGET = ROOT / "requirements-ci.txt"
 RUNTIME_TARGET = ROOT / "requirements-runtime.txt"
 MCP_TARGET = ROOT / "requirements-mcp.txt"
+BUILD_TARGET = ROOT / "requirements-build.txt"
 AUDIT_TARGET = ROOT / "requirements-audit.txt"
 
 HEADER = """\
@@ -68,6 +70,11 @@ MCP_DESCRIPTION = """\
 # Exact versions of every third-party package the MCP stdio gateway needs (the
 # runtime requirements plus the mcp extra), including transitive dependencies."""
 
+BUILD_DESCRIPTION = """\
+# Exact versions of every package the package build backend needs
+# ([build-system].requires plus transitive dependencies), installed before a
+# no-isolation build."""
+
 AUDIT_DESCRIPTION = """\
 # Exact versions of the advisory scanner and its transitive dependencies,
 # installed by the Dependency audit job."""
@@ -91,6 +98,16 @@ def declared_requirements(
     optional = project.get("optional-dependencies", {})
     for extra in extras:
         specs.extend(optional.get(extra, ()))
+    return specs
+
+
+def declared_build_requirements() -> list[str]:
+    build_system = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8")).get(
+        "build-system", {}
+    )
+    specs = list(build_system.get("requires", []))
+    if not specs:
+        raise ValueError("pyproject.toml [build-system].requires is empty")
     return specs
 
 
@@ -255,6 +272,7 @@ def _write(target: Path, description: str, specs: list[str]) -> None:
 def main() -> int:
     _write(RUNTIME_TARGET, RUNTIME_DESCRIPTION, declared_requirements(()))
     _write(MCP_TARGET, MCP_DESCRIPTION, declared_requirements(("mcp",)))
+    _write(BUILD_TARGET, BUILD_DESCRIPTION, declared_build_requirements())
     _write(CI_TARGET, CI_DESCRIPTION, declared_requirements(("dev", "mcp")))
     _write(
         AUDIT_TARGET,

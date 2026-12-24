@@ -8,8 +8,9 @@ The inputs are the committed lock files:
 - every ``dotnet/**/packages.lock.json`` (NuGet package id, version, hash and
   dependency edges);
 - ``requirements-runtime.txt``, ``requirements-mcp.txt``,
-  ``requirements-ci.txt`` and ``requirements-audit.txt`` (pinned Python
-  versions and artifact hashes); licence metadata is read from the committed
+  ``requirements-build.txt``, ``requirements-ci.txt`` and
+  ``requirements-audit.txt`` (pinned Python versions and artifact hashes);
+  licence metadata is read from the committed
   ``docs/supply-chain/pypi-licence-metadata.json`` snapshot for each exact
   locked version (refresh it with ``--refresh-pypi-metadata`` when Python locks
   change);
@@ -61,6 +62,7 @@ TIMEOUT_SECONDS = 30.0
 PYTHON_LOCKS = {
     "runtime": ("requirements-runtime.txt", (), True),
     "mcp": ("requirements-mcp.txt", ("mcp",), True),
+    "build": ("requirements-build.txt", (), False),
     "ci": ("requirements-ci.txt", ("dev", "mcp"), True),
     "audit": ("requirements-audit.txt", ("audit",), False),
 }
@@ -432,7 +434,8 @@ def parse_requirements(path: Path) -> dict[str, dict[str, Any]]:
 
 
 def declared_direct(root: Path) -> dict[str, set[str]]:
-    project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+    document = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    project = document["project"]
 
     def names(specs: list[str]) -> set[str]:
         result = set()
@@ -445,8 +448,12 @@ def declared_direct(root: Path) -> dict[str, set[str]]:
 
     runtime = names(project.get("dependencies", []))
     optional = project.get("optional-dependencies", {})
+    build = names(document.get("build-system", {}).get("requires", []))
     direct: dict[str, set[str]] = {}
     for set_name, (_, extras, include_runtime) in PYTHON_LOCKS.items():
+        if set_name == "build":
+            direct[set_name] = set(build)
+            continue
         selected = set(runtime) if include_runtime else set()
         for extra in extras:
             selected |= names(optional.get(extra, []))

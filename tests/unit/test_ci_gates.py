@@ -94,8 +94,10 @@ def test_ci_gates_all_npm_dependencies_and_documents_the_command() -> None:
 def test_ci_builds_and_smoke_installs_the_package() -> None:
     job = _job("package")
 
-    assert "python -m build --sdist --wheel" in job
+    assert "python -m build --sdist --wheel --no-isolation" in job
     assert "--require-hashes" in job
+    assert "python -m pip install --require-hashes -r requirements-build.txt" in job
+    assert job.index("requirements-build.txt") < job.index("python -m build --sdist")
     assert "requirements-runtime.txt" in job
     assert "dist/*.whl" in job
     assert "dotnet restore dotnet/InferencePlatform.sln" in job
@@ -184,8 +186,9 @@ def test_ci_prepares_the_packaged_mcp_runtime() -> None:
     job = _job("package-smoke")
 
     assert "requirements-mcp.txt" in job
+    assert "requirements-build.txt" in job
     assert "--require-hashes" in job
-    assert "pip install --no-deps ." in job
+    assert "pip install --no-deps --no-build-isolation ." in job
     assert "scripts/smoke-package.sh" in job
     assert "scripts/smoke-package.ps1" in job
 

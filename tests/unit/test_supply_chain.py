@@ -21,6 +21,7 @@ LOCKS = (
     ROOT / "requirements-ci.txt",
     ROOT / "requirements-runtime.txt",
     ROOT / "requirements-mcp.txt",
+    ROOT / "requirements-build.txt",
     ROOT / "requirements-audit.txt",
 )
 WORKFLOWS = sorted((ROOT / ".github" / "workflows").glob("*.yml"))
@@ -66,7 +67,12 @@ def test_ci_installs_the_python_lock_with_require_hashes():
             "installing requirements-ci.txt without --require-hashes ignores its "
             f"hashes: {line}"
         )
-    for lock in ("requirements-runtime.txt", "requirements-mcp.txt", "requirements-audit.txt"):
+    for lock in (
+        "requirements-runtime.txt",
+        "requirements-mcp.txt",
+        "requirements-build.txt",
+        "requirements-audit.txt",
+    ):
         lock_installs = [
             line.strip()
             for line in (ROOT / ".github" / "workflows" / "ci.yml")
@@ -162,10 +168,11 @@ def test_python_audit_keeps_high_critical_and_unknown_severities() -> None:
     ]
 
 
-def test_python_audit_defaults_to_all_three_lock_files() -> None:
+def test_python_audit_defaults_to_all_four_lock_files() -> None:
     assert [path.name for path in check_vulnerable_python.DEFAULT_TARGETS] == [
         "requirements-runtime.txt",
         "requirements-mcp.txt",
+        "requirements-build.txt",
         "requirements-ci.txt",
     ]
 

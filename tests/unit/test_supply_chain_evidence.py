@@ -61,6 +61,7 @@ def _fixture(tmp_path: Path) -> tuple[Path, dict[str, Any]]:
     )
     _write(
         root / "pyproject.toml",
+        '[build-system]\nrequires = ["build-demo"]\nbuild-backend = "build_demo"\n'
         '[project]\nname = "fixture"\nversion = "0.1.0"\n'
         'dependencies = ["demo-py>=1"]\n'
         "[project.optional-dependencies]\n"
@@ -73,6 +74,10 @@ def _fixture(tmp_path: Path) -> tuple[Path, dict[str, Any]]:
         _requirements(("demo-py", "1.0.0"), ("demo-transitive", "2.0.0")),
     )
     _write(root / "requirements-mcp.txt", _requirements(("demo-py", "1.0.0")))
+    _write(
+        root / "requirements-build.txt",
+        _requirements(("build-demo", "5.0.0"), ("build-transitive", "6.0.0")),
+    )
     _write(
         root / "requirements-ci.txt",
         _requirements(("demo-py", "1.0.0"), ("pytest-demo", "4.0.0")),
@@ -187,6 +192,8 @@ def _fixture(tmp_path: Path) -> tuple[Path, dict[str, Any]]:
         "demo-transitive": {"license": "Apache 2.0"},
         "pytest-demo": {"classifiers": ["License :: OSI Approved :: MIT License"]},
         "pip-audit-demo": {"license_expression": "MIT"},
+        "build-demo": {"license_expression": "MIT"},
+        "build-transitive": {"license_expression": "MIT"},
     }
     return root, metadata
 
@@ -264,10 +271,10 @@ def test_generates_deterministic_sbom_and_inventory_without_local_paths(tmp_path
     inventory = first["inventory"]
     assert inventory["sourceRevision"] == "0123456789abcdef"
     assert inventory["summary"] == {
-        "allowed": 10,
+        "allowed": 12,
         "firstParty": 1,
-        "byEcosystem": {"native": 1, "npm": 3, "nuget": 3, "pypi": 4},
-        "components": 11,
+        "byEcosystem": {"native": 1, "npm": 3, "nuget": 3, "pypi": 6},
+        "components": 13,
         "exceptions": 0,
         "integrationDefinitions": 2,
         "nativeBuildDependencies": 0,
@@ -283,6 +290,12 @@ def test_generates_deterministic_sbom_and_inventory_without_local_paths(tmp_path
     assert legacy["licence"] == "MIT"
     assert "metadata fallback" in " ".join(legacy["notes"])
     assert components[("pypi", "demo-py", "1.0.0")]["sets"] == ["ci", "mcp", "runtime"]
+    build_demo = components[("pypi", "build-demo", "5.0.0")]
+    assert build_demo["sets"] == ["build"]
+    assert build_demo["direct"] is True
+    build_transitive = components[("pypi", "build-transitive", "6.0.0")]
+    assert build_transitive["sets"] == ["build"]
+    assert build_transitive["direct"] is False
     assert components[("npm", "demo-ui", "1.2.3")]["direct"] is True
     assert components[("npm", "demo-ui-dep", "1.5.0")]["direct"] is False
     assert components[("npm", "demo-dev", "2.0.0")]["direct"] is True
@@ -321,6 +334,7 @@ def test_generates_deterministic_sbom_and_inventory_without_local_paths(tmp_path
     assert "pkg:nuget/legacy.package@1.0.0" in dependencies["storyforge"]
     assert "pkg:npm/%40storyforge/capacitor-native@0.1.0" in dependencies["storyforge"]
     assert "pkg:pypi/demo-py@1.0.0" in dependencies["storyforge"]
+    assert "pkg:pypi/build-demo@5.0.0" in dependencies["storyforge"]
     assert dependencies["pkg:nuget/demo.nuget@1.0.0"] == [
         "pkg:nuget/demo.transitive@2.0.0"
     ]
@@ -442,7 +456,7 @@ def test_snapshot_round_trip_and_missing_entry(tmp_path: Path) -> None:
 
     assert evidence.refresh_pypi_snapshot(
         root, snapshot_path, metadata_provider=_provider(metadata)
-    ) == 4
+    ) == 6
 
     result = evidence.generate_evidence(
         root=root,
@@ -450,7 +464,7 @@ def test_snapshot_round_trip_and_missing_entry(tmp_path: Path) -> None:
         nuget_cache=tmp_path / "nuget",
         pypi_snapshot_path=snapshot_path,
     )
-    assert result["inventory"]["summary"]["allowed"] == 10
+    assert result["inventory"]["summary"]["allowed"] == 12
     assert result["inventory"]["summary"]["firstParty"] == 1
 
     snapshot = json.loads(snapshot_path.read_text(encoding="utf-8"))

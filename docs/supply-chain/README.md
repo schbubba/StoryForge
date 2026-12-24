@@ -60,7 +60,9 @@ binds the exact archive hash. See
   packages, versions, content hashes, dependency edges and `.nuspec` licences
   from the restored package cache.
 - **Python:** `requirements-runtime.txt`, `requirements-mcp.txt`,
-  `requirements-ci.txt` and `requirements-audit.txt`, including artifact hashes.
+  `requirements-build.txt`, `requirements-ci.txt` and `requirements-audit.txt`,
+  including artifact hashes. The build lock covers the `hatchling` backend and
+  its transitive dependencies used by no-isolation package builds.
   Licence metadata comes from `docs/supply-chain/pypi-licence-metadata.json`, a
   committed snapshot normalized from PyPI metadata for each exact locked
   version. The generator fails when a locked version is missing from the

@@ -366,22 +366,26 @@ cd StoryForge
 python -m venv .venv
 # Windows (Git Bash):
 .venv/Scripts/python -m pip install --require-hashes -r requirements-ci.txt
-.venv/Scripts/python -m pip install -e . --no-deps
+.venv/Scripts/python -m pip install --require-hashes -r requirements-build.txt
+.venv/Scripts/python -m pip install -e . --no-deps --no-build-isolation
 # macOS/Linux:
 .venv/bin/python -m pip install --require-hashes -r requirements-ci.txt
-.venv/bin/python -m pip install -e . --no-deps
+.venv/bin/python -m pip install --require-hashes -r requirements-build.txt
+.venv/bin/python -m pip install -e . --no-deps --no-build-isolation
 
 dotnet build dotnet/InferencePlatform.sln
 ```
 
-To run the service without the test tooling, install the hashed runtime lock and
-then the package itself without resolving dependencies:
-`.venv/Scripts/python -m pip install --require-hashes -r requirements-runtime.txt`
-and `.venv/Scripts/python -m pip install -e . --no-deps`. The test command below
-uses the `requirements-ci.txt` environment installed above, which includes the
-runtime, `dev` and `mcp` extras. Editable installs still use build isolation
-and resolve the pinned `hatchling` backend from PyPI; the build backend is not
-hash-locked yet.
+To run the service without the test tooling, install the hashed runtime and
+build backend locks and then the package itself without resolving dependencies
+or build isolation:
+`.venv/Scripts/python -m pip install --require-hashes -r requirements-runtime.txt`,
+`.venv/Scripts/python -m pip install --require-hashes -r requirements-build.txt`
+and `.venv/Scripts/python -m pip install -e . --no-deps --no-build-isolation`.
+The test command below uses the `requirements-ci.txt` environment installed
+above, which includes the runtime, `dev` and `mcp` extras. The `hatchling`
+build backend and its transitive dependencies are pinned and hash-verified in
+`requirements-build.txt`.
 
 Run both test suites:
 
@@ -393,8 +397,9 @@ dotnet test dotnet/InferencePlatform.sln
 Run the dependency advisory gates locally. They fail on high or critical .NET,
 Python and npm advisories (matching the `Dependency audit` CI job). The npm gate
 checks all npm packages, including dev dependencies. The Python gate audits all
-three lock files, `requirements-runtime.txt`, `requirements-mcp.txt` and
-`requirements-ci.txt`, with the pinned `pip-audit` from `requirements-audit.txt`:
+four lock files, `requirements-runtime.txt`, `requirements-mcp.txt`,
+`requirements-build.txt` and `requirements-ci.txt`, with the pinned `pip-audit`
+from `requirements-audit.txt`:
 
 ```bash
 .venv/Scripts/python -m pip install --require-hashes -r requirements-audit.txt

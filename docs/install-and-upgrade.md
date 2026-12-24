@@ -493,12 +493,15 @@ certificate rotation and the service/proxy examples. See
 ## Python runtime
 
 The package contains the Python runtime the operator supplied, but not this
-project's Python package, `requirements-runtime.txt`, `requirements-mcp.txt` or
-this documentation. Take them from the repository at the same version. Build
-the wheel from a checkout with `python -m build --wheel --outdir dist` (the
-package name is `python-inference`, so the file is `python_inference-*.whl`).
-Install the pinned set and the wheel into the bundled runtime. The optional MCP
-gateway also needs the pinned MCP set described below:
+project's Python package, `requirements-runtime.txt`, `requirements-mcp.txt`,
+`requirements-build.txt` or this documentation. Take them from the repository at
+the same version. Build the wheel from a checkout after installing the hashed
+build lock (`python -m pip install --require-hashes -r requirements-build.txt`)
+with `python -m build --wheel --outdir dist --no-isolation` (the package name is
+`python-inference`, so the file is `python_inference-*.whl`). The build backend
+and its transitive dependencies come from the hashed build lock. Install the
+pinned set and the wheel into the bundled runtime. The optional MCP gateway also
+needs the pinned MCP set described below:
 
 Linux:
 
@@ -567,7 +570,7 @@ logs go to stderr with sensitive values redacted.
 
 Prepare the Python runtime before packaging or install into the bundled runtime
 of an existing installation. Use the repository at the same version for the
-hashed lock and the wheel:
+hashed locks and the wheel:
 
 ```bash
 <python> -m pip install --require-hashes -r requirements-mcp.txt
@@ -579,10 +582,12 @@ Here `<python>` is the Python 3.11 runtime passed to the package script, or
 `<root>\current\python\python.exe` on Windows. `requirements-mcp.txt` pins the
 runtime set and `mcp==2.3.0`; the wheel provides `inference.mcp`. For a
 development checkout, install the hashed CI lock with
-`python -m pip install --require-hashes -r requirements-ci.txt`, then install
-the package with `python -m pip install -e . --no-deps`. The editable install
-still resolves the pinned hatchling build backend from PyPI; the build backend
-is not hash-locked yet. The package smoke test requires the prepared runtime.
+`python -m pip install --require-hashes -r requirements-ci.txt`, install the
+hashed build backend with `python -m pip install --require-hashes -r
+requirements-build.txt`, then install the package with
+`python -m pip install -e . --no-deps --no-build-isolation`. The hatchling
+build backend and its transitive dependencies are hash-verified in
+`requirements-build.txt`. The package smoke test requires the prepared runtime.
 
 ### Environment configuration
 

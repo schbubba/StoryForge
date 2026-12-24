@@ -91,9 +91,11 @@ runtime:
 <root>/current/python/bin/python3 -m pip install python_inference-*.whl
 ```
 
-Build the wheel from a checkout of the same version with
-`python -m build --wheel --outdir dist` (the package name is
-`python-inference`, so the file is `python_inference-*.whl`). On Windows use
+Build the wheel from a checkout of the same version after installing the
+hashed build lock (`python -m pip install --require-hashes -r
+requirements-build.txt`) with `python -m build --wheel --outdir dist
+--no-isolation` (the package name is `python-inference`, so the file is
+`python_inference-*.whl`). On Windows use
 `<root>\current\python\python.exe`. If the bundled Python carries an externally
 managed marker from a `uv`-managed Python, add `--break-system-packages` to the
 `pip` commands for that bundled runtime only; see
