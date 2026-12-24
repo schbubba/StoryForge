@@ -37,6 +37,10 @@ public static class RbacPermissions
     public const string ArtifactWrite = "artifact.write";
     public const string ApprovalReview = "approval.review";
 
+    public const string ReportingRead = "reporting.read";
+    public const string ReportingManage = "reporting.manage";
+    public const string ReportingGenerate = "reporting.generate";
+
     public const string OperationsRead = "operations.read";
     public const string OperationsWrite = "operations.write";
     public const string OperationsWorkWrite = "operations.work.write";
@@ -90,6 +94,9 @@ public static class RbacPermissions
         ArtifactRead,
         ArtifactWrite,
         ApprovalReview,
+        ReportingRead,
+        ReportingManage,
+        ReportingGenerate,
         OperationsRead,
         OperationsWrite,
         OperationsWorkWrite,
@@ -130,6 +137,8 @@ public static class RbacPermissions
             ArtifactRead,
             ArtifactWrite,
             ApprovalReview,
+            ReportingRead,
+            ReportingGenerate,
             OperationsWorkWrite,
         ],
         StringComparer.Ordinal);
@@ -162,6 +171,9 @@ public static class RbacPermissions
             OrganizationServiceIdentitiesManage,
             OrganizationAgentsRead,
             OrganizationAgentsManage,
+            ReportingRead,
+            ReportingManage,
+            ReportingGenerate,
             OperationsRead,
             OperationsWrite,
             OperationsWorkAssign,
@@ -250,6 +262,8 @@ public static class RbacCatalog
                 RbacPermissions.ArtifactRead,
                 RbacPermissions.ArtifactWrite,
                 RbacPermissions.ApprovalReview,
+                RbacPermissions.ReportingRead,
+                RbacPermissions.ReportingGenerate,
                 RbacPermissions.ConnectionRead,
                 RbacPermissions.ConnectionManage,
                 RbacPermissions.OperationsRead,
@@ -274,6 +288,8 @@ public static class RbacCatalog
                 RbacPermissions.WorkflowExecute,
                 RbacPermissions.ArtifactRead,
                 RbacPermissions.ArtifactWrite,
+                RbacPermissions.ReportingRead,
+                RbacPermissions.ReportingGenerate,
                 RbacPermissions.ConnectionRead,
                 RbacPermissions.ConnectionManage,
                 RbacPermissions.OperationsRead,
@@ -290,6 +306,7 @@ public static class RbacCatalog
                 RbacPermissions.ProjectConnectionsRead,
                 RbacPermissions.WorkflowRead,
                 RbacPermissions.ArtifactRead,
+                RbacPermissions.ReportingRead,
                 RbacPermissions.ConnectionRead,
                 RbacPermissions.OperationsRead,
             ],
@@ -374,6 +391,7 @@ public static class RbacCatalog
                 RbacPermissions.ProjectConnectionsRead,
                 RbacPermissions.WorkflowRead,
                 RbacPermissions.ArtifactRead,
+                RbacPermissions.ReportingRead,
                 RbacPermissions.ConnectionRead,
                 RbacPermissions.OperationsRead,
                 RbacPermissions.OperationsDefinitionsRead,
@@ -395,6 +413,7 @@ public static class RbacCatalog
                 RbacPermissions.WorkflowExecute,
                 RbacPermissions.ProjectRead,
                 RbacPermissions.ArtifactRead,
+                RbacPermissions.ReportingRead,
             ],
             StringComparer.Ordinal);
         var approve = new HashSet<string>(

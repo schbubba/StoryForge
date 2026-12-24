@@ -32,6 +32,7 @@ internal static class AuditContract
         "administration",
         "system",
         "operations",
+        "reporting",
     ];
 
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)

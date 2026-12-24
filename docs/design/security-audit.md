@@ -156,7 +156,7 @@ CamelCase JSON. Unknown fields are rejected by the C# service. Required fields:
 | `schemaVersion` | integer, must be `1` | Contract version. A different version is refused (`unsupported_schema_version`). |
 | `eventId` | optional string, max 64, `[A-Za-z0-9_.:-]+` | Producer idempotency key. When omitted the service generates `aud_<32 hex>`. |
 | `eventType` | dotted lowercase code, max 100 | Stable event name, e.g. `project.created`, `auth.login`. |
-| `category` | closed list | `authentication`, `authorization`, `data_access`, `projects`, `workflows`, `agents`, `credentials`, `deployment`, `administration`, `system`, `operations`. |
+| `category` | closed list | `authentication`, `authorization`, `data_access`, `projects`, `workflows`, `agents`, `credentials`, `deployment`, `administration`, `system`, `operations`, `reporting`. |
 | `occurredAt` | ISO 8601 timestamp | Producer time. Required; more than five minutes in the future is refused. |
 | `outcome` | closed list | `success`, `failure`, `denied`, `error`. |
 | `severity` | closed list | `info`, `warning`, `critical`. |
@@ -324,6 +324,21 @@ capability is not present yet or explicitly left for a follow-up.
 | `qa.report.read`, `qa.gate.evaluated` | host QA | optional | Project id, report/blocker counts and gate ready flag; never report content. |
 | `qa.judgment.recorded`, `qa.calibration.recorded`, `qa.review.recorded` | host QA | mandatory | Project id, record id, model or numeric calibration value, human decision and has-note flag; never judgment text, review note or prompt. |
 | Direct provider model calls / generated content access | Python runtime | deferred | Prompt and generated content are deliberately not recorded; provider admin and lifecycle actions are covered below, while individual generation calls remain visible through `workflow.step.executed` summaries. Owner: runtime/provider follow-up (#975). |
+
+### Reporting
+
+The `reporting` category is an additive closed-category extension of
+`storyforge.audit/v1`; existing categories and schema version 1 are unchanged.
+The reporting audit contract validates events before storage and rejects
+unknown keys, free text, document bytes, row values, sensitive parameters,
+prompts, filesystem paths, secrets and signed URLs.
+
+| Area / event type | Source | Status | Notes |
+|---|---|---|---|
+| `report.definition.published`, `report.template.published` | host Reporting | mandatory | Organization id, optional project id, report/template key and version, changed field names and outcome. |
+| `report.definition.archived`, `report.template.archived` | host Reporting | mandatory | Organization id, optional project id, key, version and outcome. |
+| `report.generation.requested`, `report.generated`, `report.generation.failed`, `report.generation.cancelled` | host Reporting | mandatory | Generation id, organization/project scope, report and template versions, format, renderer id/version, source reference tokens, snapshot/output SHA-256, row count, byte count, truncation flag, warning/error/reason codes and outcome. Never snapshot content, row values or document bytes. |
+| `report.document.read`, `report.document.downloaded` | host Reporting and organization documents | mandatory | Organization id, project or organization scope, report key/version, artifact id/version and byte count. Never document bytes or a filesystem path. |
 
 ### Projects, workflows and agents
 
