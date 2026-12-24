@@ -199,10 +199,13 @@ if (Test-Path -LiteralPath $evidence -PathType Container) {
     }
 }
 
-if (Test-Path -LiteralPath $archive) {
-    Remove-Item -LiteralPath $archive -Force
+. (Join-Path $PSScriptRoot 'package-archive.ps1')
+try {
+    Compress-PackageArchive -Source $stage -Destination $archive -MaxAttempts 3 -RetryDelaySeconds 2
 }
-Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $archive -CompressionLevel Optimal
+catch {
+    Stop-Package "failed to create the package archive after 3 attempts: $($_.Exception.Message)"
+}
 if (Test-Path -LiteralPath $evidence -PathType Container) {
     $stageName = "storyforge-$Version-$Runtime"
     $checksumFile = Join-Path $repoRoot "$Output/$stageName.zip.sha256"

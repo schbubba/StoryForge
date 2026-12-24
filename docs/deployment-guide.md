@@ -423,9 +423,10 @@ Observed:
 - Package archive finding: `package.ps1` failed once inside its own
   `Compress-Archive` on a copied Tcl data file (`tcl8.6\tzdata\Atlantic\Bermuda`)
   that was briefly locked. The staged folder was complete; a manual
-  `Compress-Archive` from it produced the archive. This is a known transient
-  packaging limitation; no script change was made in this docs-only acceptance
-  change. See the packaging note in
+  `Compress-Archive` from it produced the archive. A later change adds a
+  bounded three-attempt retry around that step in `package.ps1`; if all attempts
+  fail, rerun packaging or archive the completed staged folder. See the
+  packaging note in
   [Install, upgrade and roll back](install-and-upgrade.md#limits).
 
 Still open or not covered by this run:
