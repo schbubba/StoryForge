@@ -365,9 +365,11 @@ cd StoryForge
 
 python -m venv .venv
 # Windows (Git Bash):
-.venv/Scripts/python -m pip install -e ".[dev,mcp]"
+.venv/Scripts/python -m pip install --require-hashes -r requirements-ci.txt
+.venv/Scripts/python -m pip install -e . --no-deps
 # macOS/Linux:
-.venv/bin/python -m pip install -e ".[dev,mcp]"
+.venv/bin/python -m pip install --require-hashes -r requirements-ci.txt
+.venv/bin/python -m pip install -e . --no-deps
 
 dotnet build dotnet/InferencePlatform.sln
 ```
@@ -376,7 +378,10 @@ To run the service without the test tooling, install the hashed runtime lock and
 then the package itself without resolving dependencies:
 `.venv/Scripts/python -m pip install --require-hashes -r requirements-runtime.txt`
 and `.venv/Scripts/python -m pip install -e . --no-deps`. The test command below
-needs the `dev` extra instead.
+uses the `requirements-ci.txt` environment installed above, which includes the
+runtime, `dev` and `mcp` extras. Editable installs still use build isolation
+and resolve the pinned `hatchling` backend from PyPI; the build backend is not
+hash-locked yet.
 
 Run both test suites:
 
@@ -469,6 +474,8 @@ guides, design records and historical material.
 - [Support model](docs/support.md)
 - [Changelog](CHANGELOG.md)
 - [StoryForge target architecture](docs/design/architecture.md)
+- [Review cadence and maintainability review](docs/design/review-cadence.md)
+- [Weekly review cycle](docs/design/weekly-review-cycle.md)
 - [Deployment topologies](docs/design/deployment-topologies.md)
 - [Research and open backlog archive](docs/research/README.md)
 - [Organizations, roles and RBAC](docs/design/organization-rbac.md)

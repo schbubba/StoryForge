@@ -6,8 +6,8 @@ questions in issue #386 and the runtime questions in
 `docs/design/declarative-workflows.md`. It does not implement the design.
 
 Commands shown as `storyforge host …` are target commands. The host today has
-`web`, `project`, `diagnostics`, `audit` and the `workflow` group; it has no
-`host` group.
+`web`, `project`, `diagnostics`, `audit`, `backup`, `update` and the `workflow`
+group; it has no `host` group.
 
 Every endpoint in §6.3 is the target. Section 2.1 lists what the host serves
 today. The remaining route gaps are named in §2.1.
@@ -16,6 +16,9 @@ Related research: [`protected-workflows.md`](protected-workflows.md) covers
 package trust and privileged step access,
 [`user-ownership-layer.md`](user-ownership-layer.md)
 covers user ownership, service connections and project grants,
+[`business-operations-layer.md`](business-operations-layer.md) covers the
+business operations layer, organizations, work items, rules, calendars,
+resources, reservations and integrations,
 [`review-cadence.md`](review-cadence.md) covers the maintainability review
 and nightly review cadence, [`resource-aware-scheduling.md`](resource-aware-scheduling.md)
 covers deferred work and resource limits, [`provider-specialization.md`](provider-specialization.md)
@@ -29,8 +32,9 @@ native client host selection, the deployment threat model and risk register.
 
 Checked against the merged implementation on 2026-12-16 and updated for
 organization management, the workflow builder and the current UI on 2026-12-20.
-M11 (project model) is complete. Phases 0, 2, 3 and 4 are done. Phases 1, 5, 6
-and 8 are partial.
+Updated on 2026-12-24 for the business operations layer (through Phase 7) and
+declarative agents. M11 (project model) is complete. Architecture phases 0, 2,
+3 and 4 are done. Architecture phases 1, 5, 6 and 8 are partial.
 
 The words in this document have these meanings:
 
@@ -92,6 +96,7 @@ The facts below come from the repository at this design.
 | Conductor | Discovers and validates packages, stores runs, executes steps, pauses for approval, snapshots packages and stores artifacts under the project directory. | It runs one package at a time; there is no parallel scheduler. A local benchmark at concurrency 4 completed 160 requests with 0 errors (p95 about 119 ms, max 1 parallel run) and safe retry/resume after runtime faults or restart; this is single-host overhead, not a scale promise. |
 | Python | FastAPI service for inference, media, providers, auth, admin settings and the workflow step runtime. It has an OpenAPI document and a generated C# client. | The text handlers have a real model run; the media handlers have fake-engine coverage only. |
 | Storage | SQLite `runs.db` for projects (with `owner_user_id` and `organization_id`), runs, steps, events, artifacts and approvals, `app.db` for users, organizations, role assignments, service identities, safe user preferences, the owner account and linked credentials, tokens, connection metadata and project connection grants, and `audit.db` as the separate append-only hash-chained security audit store. Artifact files and package snapshots live under `projects/<projectId>/`. A project backup is one zip. | The target per-project `project.db` and temporary run workspaces are not built. |
+| Business operations | `StoryForge.Operations` owns a separate `operations.db` for organization-scoped operations, records, work items, queues, decisions, commitments, rules and triggers, calendars, resources and reservations, integrations, saved views, reports and bounded exports; it exposes `/api/operations` routes and dedicated UI pages; see [business-operations-layer.md](business-operations-layer.md). | The layer is documented in its own design record and is not enumerated in the M1 target sections. |
 | Security | `web` in `LocalOwner` mode is loopback only and checks Host and Origin. `Network` mode adds TLS, user login, sessions, CSRF, login limits and device pairing. Organization and project roles, service identities and narrowing credential scopes are enforced by RBAC; see [organization-rbac.md](organization-rbac.md). Bearer tokens have scopes, including separate `audit-read`, `audit-export` and `audit-admin` scopes. Every request resolves a user or service identity; other-organization or invisible resources return 404 and visible resources without permission return 403. A dedicated audit API (loopback by default, optional authenticated HTTPS listener for remote runtimes) and hash-chained `audit.db` record security events; see [security-audit.md](security-audit.md). The Python service has optional Bearer keys, scoped inference/admin keys and TLS rules. | The host has no CORS middleware; the Vite development server proxies `/api`. `/api` has a configurable general rate limiter with separate expensive-route budgets; login and pairing counters persist in `rate-limits.db`; see [security-network-mode.md](../security-network-mode.md#rate-limits-and-abuse-controls). The UI has an **Organizations** page for onboarding, organization creation, active organization switching, lifecycle confirmations and recovery, profiles, members and roles, invitations, ownership transfer, leave, service identities and agents. |
 | Packaging | `package.sh` and `package.ps1` build a folder distribution with a self-contained .NET runtime and optional external signing hooks. `install.sh` and `install.ps1` install, upgrade and roll back. | No production code signing key/certificate and no automatic background update check; the verified update check is explicit CLI only. |
 | Workflow I/O | Packages declare workflow inputs and outputs; a run validates its inputs before any step runs, and a declared output marks the final artifact of its step. The workflow detail lists the declared outputs, and the run page shows output references with their declared output names. | Media playback depends on browser codec support; the artifact browser shows a clear message and download link for unsupported media. |
@@ -113,6 +118,8 @@ these route families today:
 | Projects | `GET` and `POST /api/projects`; `GET` and `PATCH /api/projects/{projectId}` with `ETag` and `If-Match`; archive and restore; `GET /api/projects/{projectId}/approvals`; `POST /api/projects/{projectId}/uploads` and `GET /api/projects/{projectId}/uploads/{artifactId}`; `POST /api/projects/{projectId}/exports`; `GET /api/exports/{exportId}` |
 | Runs | `GET` and `POST /api/runs`; `GET /api/projects/{projectId}/runs`; `GET /api/runs/{runId}`; `GET /api/runs/{runId}/artifacts`; step attempts; step and run retry; `POST /api/runs/{runId}/cancel`; `POST /api/runs/{runId}/resume`; decision on one waiting step; `GET /api/runs/{runId}/events` (SSE) |
 | Batches | `GET` and `POST /api/batches`; `GET /api/batches/{batchId}`; `POST /api/batches/{batchId}/cancel` |
+| Business operations | `/api/operations` routes for operation and record types, definition samples, operations, records, work items, queues, decisions, commitments, calendars, resources, reservations, rules, triggers, failures, automation identity, rule runs, business events and SSE stream, integrations connections/endpoints/actions, saved views, reports, exports and organization time zone |
+| Agents | `GET /api/agents/me`; organization agent create, update, roles, disable/enable, rotate, revoke and revision lookup under `/api/organizations/{organizationId}/agents` |
 | Artifacts and review | `GET /api/projects/{projectId}/artifacts`; `GET /api/artifacts/{artifactId}/versions/{version}`; `/content` with byte ranges; `/diff`; `/decision`; `/ratings`; `/revisions`; `GET /api/projects/{projectId}/revisions`; `POST /api/revisions/{revisionId}/accept`, `/reject` and `/rollback` |
 | QA | `GET /api/projects/{projectId}/qa` and `/qa/status`; `POST /api/projects/{projectId}/qa/reports`, `/qa/judgments`, `/qa/gate`, `/qa/calibration` and `/qa/reviews` |
 | Settings | `GET` and `PATCH /api/settings`; provider list, verify and change; models and model load and unload; `GET /api/settings/tls`, `/tls/ca`; `POST /api/settings/tls/generate` and `/tls/import`; backup list and create; diagnostics create and download |

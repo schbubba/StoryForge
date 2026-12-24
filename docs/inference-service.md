@@ -96,8 +96,10 @@ python -m venv .venv
 #   .venv/Scripts/python -m pip install -e . --no-deps
 # macOS/Linux: use .venv/bin/python for the same two commands.
 # The second command adds the package itself; the build backend is pinned in
-pyproject.toml. Add the `dev` extra (see README) when you also want the test
-tooling.
+pyproject.toml. For test and development tooling, install requirements-ci.txt
+with --require-hashes instead of requirements-runtime.txt; it includes the
+dev and mcp extras. Editable installs still resolve the pinned hatchling build
+backend from PyPI; the build backend is not hash-locked yet.
 
 # on macOS/Linux use .venv/bin/python in place of .venv/Scripts/python
 .venv/Scripts/python -m uvicorn inference.main:app --host 127.0.0.1 --port 8080
@@ -1157,10 +1159,13 @@ python -m pip install --require-hashes -r requirements-mcp.txt
 python -m pip install --no-deps .
 ```
 
-For a development checkout, `python -m pip install -e ".[dev,mcp]"` installs the
-same optional extra. `requirements-mcp.txt` is the hashed deployment lock and
-`requirements-ci.txt` already includes the extra. The full client setup,
-service-identity guidance and packaged smoke test are in the
+For a development checkout, install the hashed CI lock with
+`python -m pip install --require-hashes -r requirements-ci.txt`, then install
+the package with `python -m pip install -e . --no-deps`. The editable install
+still resolves the pinned hatchling build backend from PyPI; the build backend
+is not hash-locked yet. `requirements-mcp.txt` is the hashed deployment lock and
+`requirements-ci.txt` includes the extra and the test tooling. The full client
+setup, service-identity guidance and packaged smoke test are in the
 [MCP gateway setup](install-and-upgrade.md#optional-mcp-gateway).
 
 | Variable | Default | Meaning |

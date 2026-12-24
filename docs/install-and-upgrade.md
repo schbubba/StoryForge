@@ -574,8 +574,11 @@ Here `<python>` is the Python 3.11 runtime passed to the package script, or
 `<root>/current/python/bin/python3` on Linux and
 `<root>\current\python\python.exe` on Windows. `requirements-mcp.txt` pins the
 runtime set and `mcp==2.3.0`; the wheel provides `inference.mcp`. For a
-development checkout, `python -m pip install -e ".[dev,mcp]"` installs the same
-optional extra. The package smoke test requires the prepared runtime.
+development checkout, install the hashed CI lock with
+`python -m pip install --require-hashes -r requirements-ci.txt`, then install
+the package with `python -m pip install -e . --no-deps`. The editable install
+still resolves the pinned hatchling build backend from PyPI; the build backend
+is not hash-locked yet. The package smoke test requires the prepared runtime.
 
 ### Environment configuration
 
