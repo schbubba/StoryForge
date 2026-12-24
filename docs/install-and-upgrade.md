@@ -885,11 +885,11 @@ for the pending production certificate/key decision.
   bundled runtime copied from a `uv`-managed Python can reject plain `pip
   install` with `externally-managed-environment`; see
   [Python runtime](#python-runtime).
-- **Known packaging limitation:** on Windows, `package.ps1` uses
-  `Compress-Archive`. It failed once during the 2026-12-24 acceptance walk on a
-  copied Tcl data file that was briefly locked; the staged package was complete
-  and a manual `Compress-Archive` from that folder succeeded. Rerun packaging or
-  archive the completed staged folder if that transient error occurs.
+- On Windows, `package.ps1` wraps `Compress-Archive` in a bounded retry: up to
+  three attempts with a two-second delay, removing a partial archive before
+  each retry. This handles the brief lock observed on a copied Tcl data file
+  during the 2026-12-24 acceptance walk. If all three attempts fail, rerun
+  packaging or archive the completed staged folder manually.
 - The installer starts one host. It does not install a service, a firewall
   rule, or a desktop shortcut.
 - `install.sh` needs real symbolic links. On Windows use `install.ps1`, which
