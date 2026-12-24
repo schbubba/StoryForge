@@ -5,7 +5,8 @@ checks: 2026-12-24.
 Branch context: `feat/974-976-977-978-979-quality-ops` from `45dd830` for the
 automated checks; `docs/manual-acceptance-1.0` from `ddc7fc8` for the manual
 acceptance update; `docs/974-manual-accessibility` from `a86e11c` for the
-follow-up manual checks.
+follow-up manual checks; `docs/974-manual-accessibility-controls` from
+`0d6deb3` for the remaining-control manual checks.
 Issue: #974 (verify and fix accessibility across the main web UI).
 
 ## Scope and method
@@ -170,17 +171,115 @@ Observed in this follow-up:
 No new defects were found in this pass and no UI code changed. The axe and
 keyboard Playwright checks above remain the automated evidence.
 
-## Not manually exercised
+## Remaining-control manual checks (2026-12-24)
 
-- **Controls outside this pass.** Password change, API tokens, device access,
-  provider/connection credential forms, service identities, agent dialogs and
-  sign-in were not manually verified for keyboard, NVDA or 200% zoom in this
-  pass. Automated accessibility tests cover the main routes and listed dialogs,
-  not every one of these flows. Owner: UI maintainer.
-- **Provider and connection normal-form validation.** The deterministic mock
-  runtime returned a provider payload mismatch in this environment, so only
-  the provider/connection error state was checked, not normal-form validation.
-  Owner: UI maintainer.
+Environment: Windows workstation (`win32`), host and UI built from `0d6deb3`
+in an isolated worktree and served in Network mode on
+`https://127.0.0.1:15192` with a temporary data directory and SQLite
+database. The inference service was the real `inference.main:app` runtime on
+`http://127.0.0.1:18191` with no injected providers, because the mock runtime's
+injected providers made the host return `integrations: null` and prevented
+normal provider and connection forms. Microsoft Edge with a fresh temporary
+profile and renderer accessibility enabled, portable NVDA 2026.3.3 with Speech
+Viewer, and browser zoom at 200% (restored to 100% afterwards). This was an
+isolated temporary data set on the existing workstation, not a fresh VM or a
+physical device.
+
+Observed in this pass. Unless noted below, the controls were exercised with
+keyboard focus and Enter or Space where applicable, while the page structure,
+fields, alerts and dialogs were captured in NVDA Speech Viewer:
+
+- **Sign-in (keyboard, NVDA).** Tab reached Owner name, Password and Sign in.
+  Enter with an empty password showed the alert `Enter the password.`; a wrong
+  password showed `The name or password is wrong.` with a Request ID; the
+  correct password signed in. NVDA announced the StoryForge heading, the Host
+  and Readiness list, the required and protected fields and both alerts.
+- **Change password (keyboard, NVDA).** Enter with an empty current password
+  showed `Enter your current password.`; short new and confirm values showed
+  `The new password must be at least 12 characters.`; a valid change showed the
+  status `Password changed. Other owner sessions and paired devices were signed
+  out.` NVDA announced the three protected required fields and the validation
+  alert.
+- **API tokens (keyboard, NVDA).** The Settings section link moved to
+  `#api-tokens-heading`. An empty name showed the alert `API token not created`
+  and `Enter a token name.`; expiry `0` with Admin selected by Space showed
+  `Token expiry must be between 1 and 3650 days.`; expiry `30` created
+  `Accessibility token` with scopes `read, run, approve, admin` and the one-time
+  notice `Copy this token now. It is shown once.` and **Dismiss token**.
+  **Revoke** opened the **Revoke API token** dialog; Escape closed it and
+  returned the focus ring to Revoke; Tab to **Revoke token** and Enter revoked
+  the row. NVDA captured the fields, checkbox, both alerts, dialog text and
+  buttons, and the revoked token row.
+- **Device access (keyboard, NVDA).** Space toggled Run workflows, Approve runs
+  and Admin access; selecting Admin also checked and disabled Run workflows and
+  Approve runs. Enter on **Pair a device** generated the QR code and showed the
+  code, link, fingerprint, scopes and expiry. After pairing a temporary tablet
+  through the host API, a reload listed `Accessibility tablet · read, run` with
+  **Revoke**. **Revoke** opened the **Revoke device** dialog; Escape closed it
+  and returned focus, and Tab then Enter confirmed revocation and marked the
+  row revoked. NVDA captured the checkboxes, pairing values and dialog buttons.
+- **Providers (keyboard, NVDA).** The real runtime showed all 11 providers as
+  disabled. For `anthropic`, an empty key showed `Provider action failed` and
+  `Enter an API key for anthropic to save.`; a test key showed `API key saved
+  for anthropic. Use Verify to test the connection.` with `API key set` and
+  `Source: managed`. An empty endpoint showed `Enter an endpoint URL to save.`;
+  `not-a-url` showed `baseUrl must be an absolute http or https URL.` with a
+  Request ID. Saving a valid local endpoint while a managed key was present
+  returned `Provider action failed` / `The request is invalid`, because the
+  runtime requires credential verification before an endpoint move (not an
+  accessibility defect). **Remove API key for anthropic** opened the **Remove
+  managed API key** dialog; Escape closed it, and Tab then Enter removed the
+  key. Saving the valid endpoint then succeeded and showed `Endpoint saved for
+  anthropic.` NVDA captured the fields, alerts, dialog text and buttons.
+- **Connections (keyboard, NVDA).** The real runtime showed the read-only
+  installation defaults and **Add a connection**. Empty submit showed
+  `Connection action failed` and `Enter a service kind and label.`;
+  `inference:openai` with label `Accessibility connection` created
+  `conn-585c7c5afeb94663ad1c6a9d2055e902` with status `Connection Accessibility
+  connection created. Set its credential before use.` An empty key showed
+  `Connection action failed` and `Enter an API key for
+  conn-585c7c5afeb94663ad1c6a9d2055e902 to save.`; a test key saved and showed
+  `Credential set`. **Remove API key for
+  conn-585c7c5afeb94663ad1c6a9d2055e902** opened the **Remove connection
+  credential** dialog; Escape closed it, and confirming removed the key and
+  showed `Credential not set`. NVDA captured the form alerts, credential fields
+  and dialog.
+- **Service identities (keyboard, NVDA).** Empty submit showed the alert
+  `A service identity name is required.` Filling the name, description, manager
+  role, approve scope and token name `CI token` created the identity with a
+  one-time token panel, scopes `read, run, approve`, and an editor with Save,
+  Rotate and Revoke. Saving showed `Service identity saved.` **Revoke service
+  identity** opened the **Revoke this service identity?** dialog with Cancel
+  focused; Escape closed it and returned focus, and reopening with Enter and
+  confirming with Tab then Enter showed `Service identity revoked.` with the
+  row and token revoked. NVDA captured the form, required edit, validation
+  alert, dialog text and buttons.
+- **Agents (keyboard, NVDA).** Empty submit showed the alert `An agent name is
+  required.` Creating `Triage agent` with instructions, the manager role and a
+  token produced the active agent, one-time token panel and details. Clicking
+  **Save agent** with the mouse showed `Agent saved.`; after that click, Tab
+  moved from **Save agent** to **Rotate token** and then **Disable agent**, and
+  Enter activated **Disable agent** (`Agent disabled.`). **Rotate token** was
+  also activated with the mouse, not Enter; it issued a new `sf_svc_DNCM` token
+  and revoked the previous token.
+  **Revoke agent** opened the **Revoke this agent?** dialog with Cancel focused,
+  Escape closed it and returned the focus ring, and Enter then Tab then Enter
+  confirmed `Agent revoked.` and removed the management actions. NVDA captured
+  the form fields, role checkboxes, token panel, dialogs and state changes.
+- **200% browser zoom.** Edge confirmed `Zoom: 200%`. Visually checked the
+  sign-in page, Settings Host section, Change password form, API tokens form,
+  Device access controls (checkboxes, **Pair a device** button and revoked
+  device row), Providers cards with key and endpoint controls, Connections
+  default cards, and Organizations Service identities, Agents details and
+  create-agent form. No horizontal page scrollbar or clipping was visible; long
+  version strings and IDs wrap and role checkboxes fit in the row. Zoom was
+  restored to 100%. Confirm dialog layout at 200% was checked in the earlier
+  pass for the shared `ConfirmDialog` component.
+
+No new defects were found in this pass and no UI code changed.
+
+## Remaining limitations
+
 - **Physical devices.** Android and iOS device verification is out of scope for
   this report and tracked separately by #980.
 
