@@ -10,6 +10,7 @@ import {
   expectConfirmationDialog,
   expectKeyboardActivation,
   expectNoOverflowAt200PercentZoom,
+  expectStatusMessage,
   waitForPage,
 } from './support/a11y';
 
@@ -59,9 +60,8 @@ test('sign-in validation, focus order and layout are accessible in light and dar
   ).toBeVisible();
 });
 
-test('settings password, API token and device controls are accessible by keyboard and axe', async ({
+test('settings panels are accessible in light and dark themes and at 200% zoom', async ({
   page,
-  browser,
   settingsHarness,
 }) => {
   const base = settingsHarness.baseURL;
@@ -81,8 +81,18 @@ test('settings password, API token and device controls are accessible by keyboar
   await expectAxePass(page, 'settings page with all panels (dark)');
   await page.emulateMedia({ colorScheme: 'light' });
   await expectNoOverflowAt200PercentZoom(page, 'settings page');
+});
 
-  // Change password: required and length alerts, then change and restore.
+test('change password validation and success are accessible and keyboard operable', async ({
+  page,
+  settingsHarness,
+}) => {
+  const base = settingsHarness.baseURL;
+  await signInAt(page, base);
+  await page.goto(`${base}/settings`);
+  await waitForPage(page, 'Settings');
+
+  // Required and length alerts, then change and restore the owner password.
   const passwordSection = page.getByRole('region', {
     name: 'Change password',
   });
@@ -117,11 +127,7 @@ test('settings password, API token and device controls are accessible by keyboar
       .getByLabel('Confirm new password')
       .fill(temporaryPassword);
     await expectKeyboardActivation(page, changePassword);
-    await expect(
-      passwordSection
-        .getByRole('status')
-        .filter({ hasText: 'Password changed.' }),
-    ).toBeVisible();
+    await expectStatusMessage(passwordSection, 'Password changed.');
     passwordChanged = true;
   } finally {
     // Restore the owner password even if an assertion above fails, so later
@@ -141,19 +147,23 @@ test('settings password, API token and device controls are accessible by keyboar
         .getByLabel('Confirm new password')
         .fill(TEST_OWNER_PASSWORD);
       await expectKeyboardActivation(page, changePassword);
-      await expect(
-        passwordSection
-          .getByRole('status')
-          .filter({ hasText: 'Password changed.' }),
-      ).toBeVisible();
+      await expectStatusMessage(passwordSection, 'Password changed.');
       await expect(passwordSection.getByLabel('Current password')).toHaveValue(
         '',
       );
     }
   }
+});
 
-  // API tokens: validation alerts, one-time token, checkbox keyboard use and
-  // the revoke confirmation dialog.
+test('API token validation, scopes, one-time token and revoke are accessible and keyboard operable', async ({
+  page,
+  settingsHarness,
+}) => {
+  const base = settingsHarness.baseURL;
+  await signInAt(page, base);
+  await page.goto(`${base}/settings`);
+  await waitForPage(page, 'Settings');
+
   const tokensSection = page.getByRole('region', { name: 'API tokens' });
   const createToken = tokensSection.getByRole('button', {
     name: 'Create API token',
@@ -217,13 +227,19 @@ test('settings password, API token and device controls are accessible by keyboar
     confirmName: 'Revoke token',
     scanLabel: 'revoke API token dialog',
   });
-  await expect(
-    tokensSection
-      .getByRole('status')
-      .filter({ hasText: `Token ${tokenName} revoked.` }),
-  ).toBeVisible();
+  await expectStatusMessage(tokensSection, `Token ${tokenName} revoked.`);
+});
 
-  // Device access: scopes, pairing panel and device revoke dialog.
+test('device access scopes, pairing panel and revoke are accessible and keyboard operable', async ({
+  page,
+  browser,
+  settingsHarness,
+}) => {
+  const base = settingsHarness.baseURL;
+  await signInAt(page, base);
+  await page.goto(`${base}/settings`);
+  await waitForPage(page, 'Settings');
+
   const devicesSection = page.getByRole('region', { name: 'Devices' });
   const runDevice = devicesSection.getByLabel('Run workflows');
   await runDevice.focus();
@@ -301,7 +317,7 @@ test('settings password, API token and device controls are accessible by keyboar
   await expect(deviceRow).toContainText('revoked');
 });
 
-test('provider and connection controls are accessible by keyboard and axe', async ({
+test('provider key and endpoint controls are accessible and keyboard operable', async ({
   page,
   settingsHarness,
 }) => {
@@ -316,23 +332,9 @@ test('provider and connection controls are accessible by keyboard and axe', asyn
     exact: true,
   });
   await expect(anthropic).toBeVisible();
-  const connectionsSection = page.getByRole('region', { name: 'Connections' });
-  await expect(
-    connectionsSection.getByRole('article').filter({
-      hasText: 'Installation default',
-    }),
-  ).not.toHaveCount(0);
 
-  await expectAxePass(page, 'providers and connections panels (light)');
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await expectAxePass(page, 'providers and connections panels (dark)');
-  await page.emulateMedia({ colorScheme: 'light' });
-  await expectNoOverflowAt200PercentZoom(
-    page,
-    'providers and connections panels',
-  );
-
-  // Provider credential validation, save, remove dialog and endpoint saves.
+  // Provider credential validation, pending save, save, remove dialog and
+  // endpoint saves.
   const saveProviderKey = anthropic.getByRole('button', {
     name: 'Save API key for anthropic',
   });
@@ -362,11 +364,7 @@ test('provider and connection controls are accessible by keyboard and axe', asyn
   await expect(savingKey).toHaveText('Saving…');
   await expectAxePass(page, 'provider key saving state');
   releaseSave?.();
-  await expect(
-    providersSection
-      .getByRole('status')
-      .filter({ hasText: 'API key saved for anthropic.' }),
-  ).toBeVisible();
+  await expectStatusMessage(providersSection, 'API key saved for anthropic.');
   await page.unroute(credentialRoute, holdCredential);
   await expect(
     anthropic.getByText('API key set', { exact: true }),
@@ -385,11 +383,10 @@ test('provider and connection controls are accessible by keyboard and axe', asyn
     confirmName: 'Remove API key',
     scanLabel: 'remove managed API key dialog',
   });
-  await expect(
-    providersSection
-      .getByRole('status')
-      .filter({ hasText: 'Managed API key removed for anthropic.' }),
-  ).toBeVisible();
+  await expectStatusMessage(
+    providersSection,
+    'Managed API key removed for anthropic.',
+  );
   await expect(
     anthropic.getByText('API key not set', { exact: true }),
   ).toBeVisible();
@@ -411,11 +408,24 @@ test('provider and connection controls are accessible by keyboard and axe', asyn
   );
   await endpointInput.fill(settingsHarness.runtimeUrl);
   await expectKeyboardActivation(page, saveEndpoint);
+  await expectStatusMessage(providersSection, 'Endpoint saved for anthropic.');
+});
+
+test('connection creation and credential controls are accessible and keyboard operable', async ({
+  page,
+  settingsHarness,
+}) => {
+  const base = settingsHarness.baseURL;
+  await signInAt(page, base);
+  await page.goto(`${base}/settings`);
+  await waitForPage(page, 'Settings');
+
+  const connectionsSection = page.getByRole('region', { name: 'Connections' });
   await expect(
-    providersSection
-      .getByRole('status')
-      .filter({ hasText: 'Endpoint saved for anthropic.' }),
-  ).toBeVisible();
+    connectionsSection.getByRole('article').filter({
+      hasText: 'Installation default',
+    }),
+  ).not.toHaveCount(0);
 
   // Connection creation, credential save and remove dialog.
   const connectionLabel = `Accessibility connection ${Date.now().toString(36)}`;
@@ -435,13 +445,10 @@ test('provider and connection controls are accessible by keyboard and axe', asyn
     .getByLabel('Account label')
     .fill('Accessibility account');
   await expectKeyboardActivation(page, createConnection);
-  await expect(
-    connectionsSection
-      .getByRole('status')
-      .filter({
-        hasText: `Connection ${connectionLabel} created. Set its credential before use.`,
-      }),
-  ).toBeVisible();
+  await expectStatusMessage(
+    connectionsSection,
+    `Connection ${connectionLabel} created. Set its credential before use.`,
+  );
 
   const connectionList = await getJson<{
     connections: Array<{ connectionId: string; label: string }>;
@@ -468,11 +475,10 @@ test('provider and connection controls are accessible by keyboard and axe', asyn
   await expect(
     connectionArticle.getByText('Credential set', { exact: true }),
   ).toBeVisible();
-  await expect(
-    connectionsSection
-      .getByRole('status')
-      .filter({ hasText: `API key saved for ${connectionId}.` }),
-  ).toBeVisible();
+  await expectStatusMessage(
+    connectionsSection,
+    `API key saved for ${connectionId}.`,
+  );
 
   const removeConnectionKey = connectionArticle.getByRole('button', {
     name: `Remove API key for ${connectionId}`,
@@ -487,15 +493,14 @@ test('provider and connection controls are accessible by keyboard and axe', asyn
   await expect(
     connectionArticle.getByText('Credential not set', { exact: true }),
   ).toBeVisible();
-  await expect(
-    connectionsSection
-      .getByRole('status')
-      .filter({ hasText: `API key removed for ${connectionId}.` }),
-  ).toBeVisible();
+  await expectStatusMessage(
+    connectionsSection,
+    `API key removed for ${connectionId}.`,
+  );
   await expectAxePass(page, 'providers and connections after changes');
 });
 
-test('organization service identity and agent controls are accessible by keyboard and axe', async ({
+test('organization service identities create, save, rotate and revoke are accessible and keyboard operable', async ({
   page,
   settingsHarness,
 }) => {
@@ -505,7 +510,6 @@ test('organization service identity and agent controls are accessible by keyboar
   await waitForPage(page, 'Organizations');
   const suffix = Date.now().toString(36);
   const identityName = `Accessibility identity ${suffix}`;
-  const agentName = `Triage agent ${suffix}`;
 
   const identities = page.getByRole('region', { name: 'Service identities' });
   await expect(
@@ -548,11 +552,7 @@ test('organization service identity and agent controls are accessible by keyboar
     identityTokenPanel.getByRole('button', { name: 'Dismiss token' }),
   );
   await expect(identityTokenPanel).toHaveCount(0);
-  await expect(
-    identities
-      .getByRole('status')
-      .filter({ hasText: 'Service identity created.' }),
-  ).toBeVisible();
+  await expectStatusMessage(identities, 'Service identity created.');
   await identities
     .getByRole('textbox', { name: 'Service identity description', exact: true })
     .fill('Updated by accessibility E2E.');
@@ -560,11 +560,7 @@ test('organization service identity and agent controls are accessible by keyboar
     name: 'Save service identity',
   });
   await expectKeyboardActivation(page, saveIdentity);
-  await expect(
-    identities
-      .getByRole('status')
-      .filter({ hasText: 'Service identity saved.' }),
-  ).toBeVisible();
+  await expectStatusMessage(identities, 'Service identity saved.');
 
   const rotateIdentityToken = identities.getByRole('button', {
     name: 'Rotate token',
@@ -575,11 +571,7 @@ test('organization service identity and agent controls are accessible by keyboar
   await expect(
     rotatedIdentityTokenPanel,
   ).toContainText('Copy this token now. It is shown once.');
-  await expect(
-    identities
-      .getByRole('status')
-      .filter({ hasText: 'Service identity token rotated.' }),
-  ).toBeVisible();
+  await expectStatusMessage(identities, 'Service identity token rotated.');
   await expectAxePass(page, 'service identity rotated token panel (light)');
   await page.emulateMedia({ colorScheme: 'dark' });
   await expectAxePass(page, 'service identity rotated token panel (dark)');
@@ -589,6 +581,33 @@ test('organization service identity and agent controls are accessible by keyboar
     rotatedIdentityTokenPanel.getByRole('button', { name: 'Dismiss token' }),
   );
   await expect(rotatedIdentityTokenPanel).toHaveCount(0);
+
+  const revokeIdentity = identities.getByRole('button', {
+    name: 'Revoke service identity',
+  });
+  await expectConfirmationDialog(page, {
+    opener: revokeIdentity,
+    dialogName: 'Revoke this service identity?',
+    confirmName: 'Yes, revoke service identity',
+    scanLabel: 'revoke service identity dialog',
+  });
+  await expectStatusMessage(identities, 'Service identity revoked.');
+  await expect(
+    identities.getByText('Revoked service identities cannot be changed.', {
+      exact: true,
+    }),
+  ).toBeVisible();
+});
+
+test('organization agents create, save, rotate, disable and revoke are accessible and keyboard operable', async ({
+  page,
+  settingsHarness,
+}) => {
+  const base = settingsHarness.baseURL;
+  await signInAt(page, base);
+  await page.goto(`${base}/organizations`);
+  await waitForPage(page, 'Organizations');
+  const agentName = `Triage agent ${Date.now().toString(36)}`;
 
   const agents = page.getByRole('region', { name: 'Agents' });
   await expect(
@@ -617,9 +636,7 @@ test('organization service identity and agent controls are accessible by keyboar
   await expect(agentTokenPanel).toContainText(
     'Copy this token now. It is shown once.',
   );
-  await expect(
-    agents.getByRole('status').filter({ hasText: 'Agent created.' }),
-  ).toBeVisible();
+  await expectStatusMessage(agents, 'Agent created.');
   await expectAxePass(page, 'agent created with token panel');
   await expectKeyboardActivation(
     page,
@@ -630,44 +647,16 @@ test('organization service identity and agent controls are accessible by keyboar
     agents.getByRole('heading', { name: 'Agent details' }),
   ).toBeVisible();
   await page.emulateMedia({ colorScheme: 'dark' });
-  await expectAxePass(
-    page,
-    'organizations service identity and agent panels (dark)',
-  );
+  await expectAxePass(page, 'organization agent panels (dark)');
   await page.emulateMedia({ colorScheme: 'light' });
-  await expectNoOverflowAt200PercentZoom(
-    page,
-    'organizations service identities and agents',
-  );
-
-  const revokeIdentity = identities.getByRole('button', {
-    name: 'Revoke service identity',
-  });
-  await expectConfirmationDialog(page, {
-    opener: revokeIdentity,
-    dialogName: 'Revoke this service identity?',
-    confirmName: 'Yes, revoke service identity',
-    scanLabel: 'revoke service identity dialog',
-  });
-  await expect(
-    identities
-      .getByRole('status')
-      .filter({ hasText: 'Service identity revoked.' }),
-  ).toBeVisible();
-  await expect(
-    identities.getByText('Revoked service identities cannot be changed.', {
-      exact: true,
-    }),
-  ).toBeVisible();
+  await expectNoOverflowAt200PercentZoom(page, 'organization agents');
 
   await agents
     .getByRole('textbox', { name: 'Agent description', exact: true })
     .fill('Updated by accessibility E2E.');
   const saveAgent = agents.getByRole('button', { name: 'Save agent' });
   await expectKeyboardActivation(page, saveAgent);
-  await expect(
-    agents.getByRole('status').filter({ hasText: 'Agent saved.' }),
-  ).toBeVisible();
+  await expectStatusMessage(agents, 'Agent saved.');
 
   const rotateAgentToken = agents.getByRole('button', {
     name: 'Rotate token',
@@ -675,11 +664,7 @@ test('organization service identity and agent controls are accessible by keyboar
   await expectKeyboardActivation(page, rotateAgentToken);
   const rotatedTokenPanel = agents.locator('.one-time-token');
   await expect(rotatedTokenPanel).toBeVisible();
-  await expect(
-    agents
-      .getByRole('status')
-      .filter({ hasText: 'Agent token rotated.' }),
-  ).toBeVisible();
+  await expectStatusMessage(agents, 'Agent token rotated.');
   await expectAxePass(page, 'agent rotated token panel (light)');
   await page.emulateMedia({ colorScheme: 'dark' });
   await expectAxePass(page, 'agent rotated token panel (dark)');
@@ -692,9 +677,7 @@ test('organization service identity and agent controls are accessible by keyboar
 
   const disableAgent = agents.getByRole('button', { name: 'Disable agent' });
   await expectKeyboardActivation(page, disableAgent);
-  await expect(
-    agents.getByRole('status').filter({ hasText: 'Agent disabled.' }),
-  ).toBeVisible();
+  await expectStatusMessage(agents, 'Agent disabled.');
   await expect(
     agents.getByRole('button', { name: 'Enable agent' }),
   ).toBeVisible();
@@ -706,9 +689,7 @@ test('organization service identity and agent controls are accessible by keyboar
     confirmName: 'Yes, revoke agent',
     scanLabel: 'revoke agent dialog',
   });
-  await expect(
-    agents.getByRole('status').filter({ hasText: 'Agent revoked.' }),
-  ).toBeVisible();
+  await expectStatusMessage(agents, 'Agent revoked.');
   await expect(agents.getByRole('button', { name: 'Save agent' })).toHaveCount(
     0,
   );

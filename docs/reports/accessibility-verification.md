@@ -8,7 +8,8 @@ acceptance update; `docs/974-manual-accessibility` from `a86e11c` for the
 follow-up manual checks; `docs/974-manual-accessibility-controls` from
 `0d6deb3` for the remaining-control manual checks;
 `test/975-automated-accessibility` from `06a87e7` for the automated control
-checks.
+checks; `test/1010-accessibility-split` from `e9b2ecf` for the independent
+control-area tests.
 Issue: #974 (verify and fix accessibility across the main web UI).
 
 ## Scope and method
@@ -34,18 +35,20 @@ surfaces:
 - settings page
 
 `ui/e2e/accessibility-controls.spec.ts` adds scans and keyboard checks for the
-controls covered by the manual pass:
+controls covered by the manual pass. Each control area runs as an independent
+test, so one failure does not hide later coverage:
 
 - sign-in page, required-password axe-scanned alert and wrong-password alert
   assertion
-- settings change password, API tokens, API token one-time panel and revoke
-dialog, device access, device pairing panel and device revoke dialog
+- settings panel light/dark scans and 200% zoom check, change password, API
+  tokens, API token one-time panel and revoke dialog, device access, device
+  pairing panel and device revoke dialog
 - provider cards, provider key and endpoint validation alerts, pending provider
-key save, provider remove-key dialog, connection cards, connection create and
-credential controls, and the connection remove-credential dialog
+  key save, provider remove-key dialog, connection cards, connection create and
+  credential controls, and the connection remove-credential dialog
 - organization service identity create/save/rotate/revoke controls, agent
-create/save/rotate/disable/revoke controls, one-time token panels and
-confirmation dialogs
+  create/save/rotate/disable/revoke controls, one-time token panels and
+  confirmation dialogs
 
 The controls spec uses a dedicated settings harness with its own runtime built
 from the integration catalog (all providers disabled without credentials),
@@ -72,8 +75,8 @@ Keyboard and responsive assertions in the original spec cover:
 
 ## Results
 
-All seven accessibility Playwright tests pass (three in
-`accessibility.spec.ts`, four in `accessibility-controls.spec.ts`):
+All twelve accessibility Playwright tests pass (three in
+`accessibility.spec.ts`, nine in `accessibility-controls.spec.ts`):
 
 - key pages and dialogs in light and dark themes: no serious or critical WCAG
   2.2 AA violations; moderate and minor impacts were not gated by the scan
