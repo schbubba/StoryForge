@@ -1,7 +1,9 @@
 # Accessibility verification report
 
-Date: 2026-12-23
-Branch context: `feat/974-976-977-978-979-quality-ops` from `45dd830`.
+Date: 2026-12-23; manual acceptance update: 2026-12-24.
+Branch context: `feat/974-976-977-978-979-quality-ops` from `45dd830` for the
+automated checks; `docs/manual-acceptance-1.0` from `ddc7fc8` for the manual
+acceptance update.
 Issue: #974 (verify and fix accessibility across the main web UI).
 
 ## Scope and method
@@ -64,25 +66,70 @@ All three accessibility Playwright tests pass:
    alignment with a 24 px minimum height. Both light and dark scans were rerun
    and pass.
 
+## Manual acceptance walk (2026-12-24)
+
+Environment: Windows workstation (`win32`), installed package
+`storyforge-1.0.0-manual-win-x64` built from commit `ddc7fc8`, host UI on
+`http://127.0.0.1:15180`; Microsoft Edge with an isolated temporary profile and
+portable NVDA 2026.3.3 with Speech Viewer. This was an isolated temporary root
+on an existing workstation, not a fresh machine or VM.
+
+Observed in this walk:
+
+- **Keyboard only.** Tab, Shift+Tab and Enter selected and opened a workflow
+  package and created a project with a visible focus ring. In the workflow
+  builder, clearing the workflow name and running **Validate** showed
+  `Validation failed` and `package.invalid: workflow name is required.
+  [workflow.yaml]`. In the **Delete draft?** dialog, Tab moved focus from
+  **Delete draft** to **Cancel**, Escape closed the dialog and returned the focus
+  ring to the opener, and the next Tab moved to **All diagnostics (1)**. In the
+  **Disable Local organization?** dialog, Tab moved focus to **Cancel**, Escape
+  closed it and returned focus to **Disable organization**.
+- **NVDA Speech Viewer over Edge.** Captured banner and navigation landmarks and
+  nav links; Workflows heading level 1, the 5-package button list and package
+  detail heading level 2; Projects heading level 1, form labels and required
+  Name edit, Projects table and project detail heading level 1 with the project
+  sections navigation landmark and artifact count; Run heading level 1,
+  Running state, **Cancel run**, Run sections navigation landmark, region
+  headings and tables, and events `step.succeeded draft · attempt 1 · succeeded`
+  and `run.succeeded`; workflow builder heading level 1 and the **Delete draft?**
+  dialog text with Cancel and Delete buttons; Operations heading level 1 with
+  the Operations sections navigation landmark; Approvals heading level 1,
+  regions and empty states; Settings heading level 1, Settings sections
+  navigation landmark and form controls; Organizations heading level 1,
+  regions, required/protected fields and invitation role checkbox group;
+  **Disable Local organization?** dialog text; zoom announcements 110, 125, 150,
+  175 and 200% and back to 100%; Runs heading level 1, filters form and runs
+  table; Projects list and project detail headings, landmarks, tables and one
+  artifact version.
+- **200% browser zoom.** Visually checked Organizations, Workflows catalog,
+  Workflow builder (initial and opened draft), Runs list, Run detail, Approvals,
+  Operations, Settings, Projects list and project detail. No horizontal page
+  scrollbar or clipping was observed; the top navigation wraps to two rows and
+  wide data tables scroll inside their scrollable regions. Zoom was restored to
+  100%.
+- **Heading representation note.** The Edge UIA tree exposes `h1`/`PageHeader`
+  titles as `Text` rows, but NVDA announces them as `heading level 1`. Do not
+  record a missing-heading finding from UIA alone.
+
+No UI code changed during this walk. The axe and keyboard Playwright checks
+above remain the automated evidence.
+
 ## Remaining manual checks and limits
 
-These checks were not performed in this environment and must not be treated as
-recorded evidence:
-
-- **Screen-reader walkthrough.** No screen-reader session (NVDA, JAWS or
-  Windows Narrator on Windows; VoiceOver on macOS/iOS; TalkBack on Android) was
-  run. Automated roles, names and axe rules are not a substitute for a recorded
-  screen-reader walkthrough. Owner: UI maintainer. Follow-up: record the
-  tool/browser/OS and results before relying on a full WCAG conformance claim.
-- **Full manual keyboard-only walkthrough.** Automated assertions cover the skip
-  link, dialog focus return, a required-field alert and focus visibility, but a
+- **Full manual keyboard-only walkthrough.** The required-field alert was not
+  manually keyboard-verified in this walk (the automated test covers it), and a
   person did not step through every builder, operations, approvals and settings
   control with the keyboard only. Owner: UI maintainer.
-- **Text zoom.** Browser text zoom at 200% was not checked independently;
-  responsive widths and relative units are covered by the automated overflow
-  test. Owner: UI maintainer.
+- **Screen-reader coverage.** NVDA covered the main routes and dialogs listed
+  above, not every operations sub-tab, form error, lower Settings section or
+  dialog. Automated roles, names and axe rules are not a substitute for a full
+  screen-reader walkthrough. Owner: UI maintainer.
+- **Text zoom coverage.** 200% browser zoom was not checked on every subpage or
+  dialog (Operations sub-tabs, Batches, Artifacts, lower Settings sections and
+  dialogs remain unchecked). Owner: UI maintainer.
 - **Physical devices.** Android and iOS device verification is out of scope for
   this report and tracked separately by #980.
 
 This report does not claim legal compliance certification. It records the
-automated evidence obtained on the date and environment above.
+automated and manual evidence obtained on the dates and environment above.

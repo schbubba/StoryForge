@@ -94,7 +94,11 @@ runtime:
 Build the wheel from a checkout of the same version with
 `python -m build --wheel --outdir dist` (the package name is
 `python-inference`, so the file is `python_inference-*.whl`). On Windows use
-`<root>\current\python\python.exe`. Install the optional MCP extra
+`<root>\current\python\python.exe`. If the bundled Python carries an externally
+managed marker from a `uv`-managed Python, add `--break-system-packages` to the
+`pip` commands for that bundled runtime only; see
+[Python runtime](install-and-upgrade.md#python-runtime). Install the optional
+MCP extra
 (`requirements-mcp.txt`, `mcp==2.3.0`) only when you use the MCP gateway; see
 [Optional MCP gateway](install-and-upgrade.md#optional-mcp-gateway).
 
@@ -272,7 +276,12 @@ encrypted vault, not in the runtime SQLite document.
 - In **Settings > Providers**, save a provider key, test the endpoint with
   **Verify**, then enable the provider. A provider is enabled only after its
   endpoint passes the connection test. The OpenAI-compatible provider is off by
-  default.
+  default. Until a provider is enabled and verified, runtime `/v1/health`
+  returns HTTP 503 `unhealthy` and host readiness reports `runtime: degraded`.
+  The runtime endpoint is runtime configuration, not a Settings field: to move
+  the OpenAI-compatible (`lmstudio`) endpoint while the provider is enabled,
+  disable the provider, update `integration_endpoints.lmstudio`, verify it,
+  enable the provider, and restart the runtime if it asks for a restart.
 - Users can add own inference or media connections in **Settings >
   Connections** with non-secret metadata and a write-only credential, verify
   them, and grant them to projects. Installation defaults stay read-only.

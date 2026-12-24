@@ -5,8 +5,9 @@ collects the repeatable deployment steps and examples that are spread across
 the install, security and topology documents.
 
 Status: current commands and configuration checked against the repository on
-2026-12-23. This guide is for a private network or VPN. Public internet
-exposure and cloud orchestration are out of scope.
+2026-12-23; Clean-environment walkthrough recorded 2026-12-24. This guide is
+for a private network or VPN. Public internet exposure and cloud orchestration
+are out of scope.
 
 For reference detail, see:
 
@@ -73,6 +74,12 @@ Useful options:
 - `--skip-runtime` and `--skip-audit` for checks made before those services
   start.
 - `--min-free-mb` (default 1024) and `--timeout` (default 5 seconds).
+
+`preflight.py` checks that the configured bind port is free, so run it before
+start or upgrade. It cannot pass the `bind` check while the host already listens
+on that port. The audit check reads the host-owned audit listener, which stops
+with the host: use `--skip-audit` for a pre-start pass (warning), or run a full
+check while the host is running only when checking a different free port.
 
 The script refuses plain `http` URLs for non-loopback hosts, redirects on
 health checks, non-loopback hosts in local mode, inaccessible data directories
@@ -321,9 +328,10 @@ needs the manual steps above on physical or virtual clients.
 
 ## Clean-environment walkthrough
 
-Use the following checklist on a fresh test machine or VM. No clean-machine run
-of this full checklist is recorded in the repository yet; record the result when
-you perform it:
+Use the following checklist on a fresh test machine or VM. No full fresh-machine
+run of this checklist is recorded in the repository yet; a partial acceptance
+record from 2026-12-24 is below. Record the result when you perform the full
+checklist:
 
 - [ ] Build/copy the package and install it with `--no-start`/`-NoStart`; the
       package includes the host, UI, workflows and Python runtime.
@@ -354,3 +362,92 @@ Record the machine, OS, commit, command output and any known limits in the pull
 request or a dated report. The deployment acceptance script runs synthetic
 preflight, certificate-rotation and reverse-proxy configuration checks; the
 optional package smoke runs the existing clean-package smoke script.
+
+### Acceptance record: 2026-12-24 (partial)
+
+Run on a Windows workstation (`win32`) in an isolated temporary root, not on a
+fresh machine or VM. Commit `ddc7fc8`; package version `1.0.0-manual` marked
+`status: unsigned-local-build` in `SIGNING.txt`.
+
+Observed:
+
+- Built the UI (`npm ci`, `npm run build`), wheel and package stage with
+  `scripts/package.ps1`; installed with `scripts/install.ps1 -NoStart` into a new
+  root and got `current -> versions/1.0.0-manual`. Installed
+  `requirements-runtime.txt` with `--break-system-packages` because the bundled
+  `uv`-managed Python carried an externally managed marker, then installed the
+  `python_inference` wheel.
+- Started the installed runtime on `127.0.0.1:18080` and host on
+  `127.0.0.1:15180` with a loopback OpenAI-compatible stub provider on
+  `127.0.0.1:18081`. `/v1/health` reported healthy, contract `1.0.0`,
+  catalog hash `dc135408472d330eb3ebd27748a391f8083d5139007519ff954695740d5df878`
+  and step contract `1.1.0`. The stub is not a live provider.
+- Completed first-run owner setup, created `Manual Acceptance Project`
+  (`project_72b69e1b2cb14f009dc9cf51f02bbcc2`), validated all 5 shipped packages
+  with `StoryForge.App workflow validate` (exit 0), and ran
+  `statement-of-work@1.0.0` from the UI as
+  `run_20261224T003046Z_3350a4c368bb40` (succeeded). Artifact
+  `statement-of-work:draft@1` version 1 has content hash `fd2e04a558a7` and 70
+  bytes; the artifact view rendered it.
+- Switched the host to Network mode on loopback `127.0.0.1:15182` with
+  `--create-cert`; the host printed fingerprint `7c12f7e5...984a1`,
+  `/api/health/ready/summary` returned `{"status":"ready"}`, and the HTTPS root
+  returned 200 with the local CA. Owner login over HTTPS worked. Created a
+  pairing code; the pairing page showed the fingerprint and `read, run` scopes;
+  pairing produced a paired-device session that `/api/auth/me` reported as
+  `human` with `read, run` scopes, and it could read `/api/projects` (200). The
+  device appeared in `/api/auth/devices`; deleting it returned 204 and that
+  session then got 401 on `/api/projects` and `/api/auth/me`. Imported a
+  replacement certificate with `/api/settings/tls/import`; the response showed
+  fingerprint `9abba746...8396` and `restartRequired: true`. Stopped the host,
+  ran `preflight.py --mode network` with the data directory, new PFX, runtime
+  URL and `--skip-audit` (4 passed, 2 warnings, 0 failed; certificate expires
+  within 30 days and audit check skipped before start), and restarted the host.
+  The printed and served fingerprint matched the new value. A fresh pairing code
+  used with the old fingerprint returned 400 `does not match`; the same code with
+  the new fingerprint returned 200, and a new pairing succeeded. With the host
+  running, a full network preflight on a free candidate port returned 5 passed,
+  1 warning, 0 failed, with audit healthy.
+- `StoryForge.App audit verify` before backup: valid, 9 events. Encrypted
+  full-instance backup created with `--passphrase-file`:
+  `full-20261224T005723465Z-469fb83b`, 66944 bytes, `encrypted: true`. Restored
+  into a new empty directory: 27 files, `auditChainValid: true`, 9 events;
+  `audit verify` passed; `workflow runs` and `workflow artifacts` showed the
+  succeeded run and artifact. Started the restored host on `127.0.0.1:15181`
+  with the runtime URL: `/api/health/ready` was `ready`, `/api/projects` and
+  `/api/runs` returned the restored project and run, and `preflight.py --mode
+  local` reported 6 passed, 0 failed.
+- `scripts/deployment_acceptance.py`: 6 passed, 0 failed (preflight, secret
+  handling, network PFX, certificate rotation, reverse proxy and service
+  examples).
+- Package archive finding: `package.ps1` failed once inside its own
+  `Compress-Archive` on a copied Tcl data file (`tcl8.6\tzdata\Atlantic\Bermuda`)
+  that was briefly locked. The staged folder was complete; a manual
+  `Compress-Archive` from it produced the archive. This is a known transient
+  packaging limitation; no script change was made in this docs-only acceptance
+  change. See the packaging note in
+  [Install, upgrade and roll back](install-and-upgrade.md#limits).
+
+Still open or not covered by this run:
+
+- No fresh physical machine or VM. No explicit LAN address or firewall rule;
+  Network mode was exercised on loopback and the HTTPS UI sign-in in Edge was
+  not done because the test certificate was not trusted in the isolated
+  browser profile (HTTPS login, pairing pages and protected APIs were checked
+  with a CA-verified client).
+- No physical Android/iOS device or native pinned-TLS client (#980). Pairing,
+  revocation, certificate change and old-fingerprint rejection were checked with
+  HTTPS API calls and the pairing pages. The replacement test certificate had a
+  blank subject and an IP SAN, and had 29 days remaining.
+- No live model provider; workflow execution used the loopback stub. The
+  artifact was opened in local mode before Network mode, not over HTTPS in Edge.
+- Two-version package upgrade/rollback:
+  `scripts/upgrade-rollback.ps1 -PythonRuntime <installed bundled Python> -Port
+  15209` exited 0. It built packages A and B, installed A, seeded organization,
+  role, project, run, draft, operations and connection data, upgraded to B with
+  the legacy workflow preserved, verified the data, kept B usable after failed
+  installs, rolled back to A and verified the data again, and reported the
+  incompatible step-contract runtime as degraded with a clear detail. The script
+  uses a loopback runtime stub, not a live provider or a fresh machine.
+- #985 and #986 stay open because owner/legal (#997), #979 and handover
+  ownership items remain open.

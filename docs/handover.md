@@ -266,8 +266,10 @@ items:
 - **Signing and update check:** signing hooks and a manual verified update-check
   CLI exist, but no production signing certificate is configured and there is
   no background update check or auto-install. Unsigned local builds are marked
-  in `SIGNING.txt`. Automated accessibility checks run in Browser E2E, while a
-  manual screen-reader walkthrough and 200% text zoom remain manual follow-ups.
+  in `SIGNING.txt`. Automated accessibility checks run in Browser E2E. A partial
+  manual Edge/NVDA keyboard walk and 200% browser zoom check was recorded on
+  2026-12-24; full manual coverage remains a follow-up in the
+  [accessibility verification report](reports/accessibility-verification.md).
 - **Security documentation and disclosure:** [SECURITY.md](../SECURITY.md) and
   the [security overview](security-overview.md) are published; private
   vulnerability reporting is enabled (verified 2026-12-23) and reports use the
@@ -324,6 +326,36 @@ items:
     sections above.
   - No external account or key inventory verification beyond repository
     evidence.
+
+### Manual acceptance addendum (2026-12-24)
+
+An isolated temporary-root walkthrough was run on a Windows workstation from
+commit `ddc7fc8`, package `1.0.0-manual` (unsigned local build). Results and
+limits are recorded in the
+[accessibility verification report](reports/accessibility-verification.md) and
+[deployment guide clean-environment record](deployment-guide.md#acceptance-record-2026-12-24-partial).
+This was not a fresh machine or VM and not a second-reviewer handover review.
+
+- **Recorded:** package install, pinned runtime dependency install into the
+  bundled Python, local setup and project/workflow/artifact run, all shipped
+  packages validated by CLI, Network mode on loopback with a certificate, owner
+  login, pairing page, device pairing, immediate revocation, replacement
+  certificate import with `restartRequired`, preflight, restart with new
+  fingerprint, old-fingerprint pairing rejection and new pairing; encrypted
+  full-instance backup, restore into a clean path, audit verification, restored
+  host readiness and data checks; deployment acceptance script; and the
+  two-version upgrade/rollback script (install A,
+  seed and verify data, upgrade to B with legacy workflow preservation,
+  failed-install safety, rollback to A, and step-contract mismatch). The
+  runtime ran a loopback OpenAI-compatible stub, not a live provider.
+- **Still open:** a fresh physical machine or VM; an explicit LAN address and
+  firewall check; HTTPS UI sign-in in a browser that trusts the test
+  certificate; physical Android/iOS pairing and pinned-TLS behavior (#980);
+  second-reviewer handover review; named subsystem owners, backup maintainers
+  and an alternate repository administrator; owner confirmations for external
+  accounts/DNS/brand assets, support targets and release cadence; external
+  account/key inventory; legal and provenance confirmations (#997); and the
+  #979 decision. Issue #985 and #986 stay open.
 
 ## Design-decision index
 

@@ -512,6 +512,14 @@ Windows:
 <root>\current\python\python.exe -m pip install python_inference-*.whl
 ```
 
+If the bundled Python was copied from a `uv`-managed Python, it can carry an
+externally managed marker and `pip` can fail with
+`error: externally-managed-environment`. For the bundled runtime only, add
+`--break-system-packages` to these `pip` commands (for example
+`... -m pip install --break-system-packages --require-hashes -r
+requirements-runtime.txt`). Do not turn off this protection on a shared system
+Python.
+
 Start it with uvicorn (Linux paths shown; on Windows use
 `<root>\current\python\python.exe`). To let diagnostics bundles capture runtime
 logs, point the optional JSONL sink at the host log directory:
@@ -530,6 +538,13 @@ redirect runtime stdout into a file under `data/logs/`.
 
 Then run `<root>/current/app/StoryForge.App diagnostics` (or the `.exe` on
 Windows) to check the version, paths, ports and provider state.
+
+A new runtime with no enabled provider reports `/v1/health` as HTTP 503
+`unhealthy` while still returning `contract_version`, `catalog_hash` and
+`details.workflow_step_contract_version`. The host then reports `runtime` as
+`degraded` in `/api/health/ready`. Enable and verify a provider before treating
+readiness as healthy; the acceptance walk used a loopback OpenAI-compatible
+stub provider, not a live provider.
 
 ## Optional MCP gateway
 
@@ -866,7 +881,15 @@ for the pending production certificate/key decision.
   `SIGNING.txt`. The update check is explicit CLI only; there is no background
   check or automatic install/self-update.
 - The Python runtime is not downloaded or built by the scripts. The operator
-  supplies a Python 3.11 runtime and installs the inference dependencies.
+  supplies a Python 3.11 runtime and installs the inference dependencies. A
+  bundled runtime copied from a `uv`-managed Python can reject plain `pip
+  install` with `externally-managed-environment`; see
+  [Python runtime](#python-runtime).
+- **Known packaging limitation:** on Windows, `package.ps1` uses
+  `Compress-Archive`. It failed once during the 2026-12-24 acceptance walk on a
+  copied Tcl data file that was briefly locked; the staged package was complete
+  and a manual `Compress-Archive` from that folder succeeded. Rerun packaging or
+  archive the completed staged folder if that transient error occurs.
 - The installer starts one host. It does not install a service, a firewall
   rule, or a desktop shortcut.
 - `install.sh` needs real symbolic links. On Windows use `install.ps1`, which
@@ -882,6 +905,7 @@ for the pending production certificate/key decision.
   multi-host scale are not claimed. See
   [the reliability and load report](reports/reliability-load-2026-12.md).
 - Automated accessibility checks (WCAG 2.2 AA via axe-core) run in Browser E2E
-  for the key pages and dialogs; a manual screen-reader walkthrough and 200%
-  text zoom are still tracked as manual follow-ups in
-  [the accessibility verification report](reports/accessibility-verification.md).
+  for the key pages and dialogs. A partial manual Edge/NVDA keyboard walk and
+  200% browser zoom check on 2026-12-24 is recorded in
+  [the accessibility verification report](reports/accessibility-verification.md);
+  full manual coverage remains a follow-up.
