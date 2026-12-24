@@ -10,71 +10,67 @@ revision used for restart detection.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import os
-import re
 import secrets
-import stat
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal, Protocol, runtime_checkable
+from typing import Protocol, runtime_checkable
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-from ..contracts.exceptions import ConfigurationError
-from . import key_protection
-from .key_protection import KEY_BYTES as _KEY_BYTES
+from . import vault_key, vault_transfer
 from .key_protection import b64decode as _b64decode
 from .key_protection import b64encode as _b64encode
 from .permissions import restrict_owner_only
+from .vault_common import (
+    _NONCE_BYTES,
+    _TAG_BYTES,
+    CredentialSource,
+    KeyProtection,
+    SecretSource,
+    SecretVaultError,
+    _path_kind,
+    _validate_entries,
+    _validate_id,
+    _validate_secret,
+)
+from .vault_key import (
+    KEY_FORMAT,
+    KEY_VERSION,
+    PREVIOUS_KEY_FILENAME,
+)
+from .vault_transfer import (
+    MIN_PASSPHRASE_LENGTH,
+    TRANSFER_FORMAT,
+    TRANSFER_KDF,
+    TRANSFER_KDF_ITERATIONS,
+    TRANSFER_VERSION,
+    _validate_passphrase,
+)
+
+TRANSFER_MIN_ITERATIONS = vault_transfer.TRANSFER_MIN_ITERATIONS
+TRANSFER_MAX_ITERATIONS = vault_transfer.TRANSFER_MAX_ITERATIONS
+_transfer_aad = vault_transfer._transfer_aad
 
 VAULT_FORMAT = "storyforge-secret-vault"
 VAULT_VERSION = 1
-KEY_FORMAT = "storyforge-vault-key"
-KEY_VERSION = 1
-TRANSFER_FORMAT = "storyforge-vault-transfer"
-TRANSFER_VERSION = 1
-TRANSFER_KDF = "pbkdf2_sha256"
-TRANSFER_KDF_ITERATIONS = 210_000
-TRANSFER_MIN_ITERATIONS = 100_000
-TRANSFER_MAX_ITERATIONS = 2_000_000
-MIN_PASSPHRASE_LENGTH = 12
-PREVIOUS_KEY_FILENAME = "vault.key.previous"
-_TRANSFER_SALT_BYTES = 16
-_TRANSFER_MAX_FILE_BYTES = 16 * 1024 * 1024
-_NONCE_BYTES = 12
-_TAG_BYTES = 16
-_MAX_KEY_FILE_BYTES = 64 * 1024
 _MAX_VAULT_FILE_BYTES = 16 * 1024 * 1024
 _MAX_SECRET_BYTES = ((_MAX_VAULT_FILE_BYTES - 4096) * 3) // 4
-_MAX_ID_LENGTH = 128
-_ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 
 logger = logging.getLogger(__name__)
-
-KeyProtection = Literal["os", "file_fallback"]
-CredentialSource = Literal["managed", "environment", "unset"]
-SecretSource = Literal["managed", "unset"]
 
 _fallback_warned: set[str] = set()
 _previous_warned: set[str] = set()
 _thread_locks: dict[str, threading.RLock] = {}
 _thread_locks_guard = threading.Lock()
-
-
-class SecretVaultError(ConfigurationError):
-    """The vault or its key material is unavailable, corrupt or unreadable."""
-
-    code = "secret_vault_error"
-    public_message = "The secret vault could not be opened"
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,121 +112,11 @@ class SecretStore(Protocol):
 
 
 def _warn_fallback(key_path: Path) -> None:
-    key = str(key_path)
-    if key in _fallback_warned:
-        return
-    _fallback_warned.add(key)
-    logger.warning(
-        "Secret vault key protection fallback active for %s; "
-        "using an owner-only key file",
-        key,
-        extra={
-            "setting": "secrets",
-            "key_protection": "file_fallback",
-            "path": key,
-        },
-    )
+    vault_key.warn_fallback(key_path, _fallback_warned, logger)
 
 
 def _warn_previous_key(vault_path: Path) -> None:
-    key = str(vault_path)
-    if key in _previous_warned:
-        return
-    _previous_warned.add(key)
-    logger.warning(
-        "Secret vault is using the previous key for %s; "
-        "rotate the key again after confirming access",
-        key,
-        extra={"setting": "secrets"},
-    )
-
-
-def _validate_passphrase(passphrase: str) -> str:
-    if not isinstance(passphrase, str) or len(passphrase) < MIN_PASSPHRASE_LENGTH:
-        raise SecretVaultError(
-            "The vault passphrase must be at least "
-            f"{MIN_PASSPHRASE_LENGTH} characters.",
-            details={"setting": "secrets"},
-        )
-    return passphrase
-
-
-def _transfer_aad(
-    format_name: str,
-    version: int,
-    kdf: str,
-    iterations: int,
-    salt: str,
-    revision: int,
-    exported_at: str,
-    entry_count: int,
-) -> bytes:
-    document = {
-        "format": format_name,
-        "version": version,
-        "kdf": kdf,
-        "iterations": iterations,
-        "salt": salt,
-        "revision": revision,
-        "exported_at": exported_at,
-        "entry_count": entry_count,
-    }
-    return json.dumps(document, separators=(",", ":"), sort_keys=True).encode("utf-8")
-
-
-def _validate_entries(value: object, fail: Callable[[str], SecretVaultError]) -> dict[str, str]:
-    if not isinstance(value, dict):
-        raise fail("plaintext entries are malformed")
-    clean: dict[str, str] = {}
-    for name, secret in value.items():
-        if (
-            not isinstance(name, str)
-            or len(name) > _MAX_ID_LENGTH
-            or not _ID_PATTERN.fullmatch(name)
-        ):
-            raise fail("plaintext entry id is malformed")
-        if not isinstance(secret, str) or not secret:
-            raise fail("plaintext entry value is malformed")
-        clean[name] = secret
-    return clean
-
-
-def _path_kind(
-    path: Path, label: str, fail: Callable[[str], SecretVaultError]
-) -> Literal["missing", "file", "directory", "other"]:
-    """Classify a path without following symlinks, failing closed on errors."""
-    try:
-        info = os.lstat(path)
-    except FileNotFoundError:
-        return "missing"
-    except OSError as exc:
-        raise fail(f"the {label} could not be inspected") from exc
-    if stat.S_ISLNK(info.st_mode):
-        raise fail(f"the {label} must not be a symbolic link")
-    if stat.S_ISREG(info.st_mode):
-        return "file"
-    if stat.S_ISDIR(info.st_mode):
-        return "directory"
-    return "other"
-
-
-def _validate_id(definition_id: str) -> str:
-    if (
-        not isinstance(definition_id, str)
-        or len(definition_id) > _MAX_ID_LENGTH
-        or not _ID_PATTERN.fullmatch(definition_id)
-    ):
-        raise ValueError("definition id must be lower-case letters, digits and hyphens")
-    return definition_id
-
-
-def _validate_secret(value: str) -> str:
-    if not isinstance(value, str):
-        raise ValueError("secret value must be text")
-    secret = value.strip()
-    if not secret:
-        raise ValueError("secret value must not be empty")
-    return secret
+    vault_key.warn_previous_key(vault_path, _previous_warned, logger)
 
 
 def _aad(format_name: str, version: int, revision: int, updated_at: str) -> bytes:
@@ -386,10 +272,7 @@ class SecretVault:
         )
 
     def _transfer_error(self, message: str) -> SecretVaultError:
-        return SecretVaultError(
-            f"Vault transfer: {message}",
-            details={"setting": "secrets"},
-        )
+        return vault_transfer._transfer_error(message)
 
     def _restrict_existing(self, path: Path, mode: int, *, key_file: bool = False) -> None:
         fail = self._key_error if key_file else self._error
@@ -543,175 +426,13 @@ class SecretVault:
                 )
             else:
                 raise self._error("the vault path is not a regular file")
-        exported_at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
-        salt = secrets.token_bytes(_TRANSFER_SALT_BYTES)
-        nonce = secrets.token_bytes(_NONCE_BYTES)
-        salt_text = _b64encode(salt)
-        entry_count = len(entries)
-        derived = hashlib.pbkdf2_hmac(
-            "sha256",
-            phrase.encode("utf-8"),
-            salt,
-            TRANSFER_KDF_ITERATIONS,
-            dklen=_KEY_BYTES,
-        )
-        plaintext = json.dumps(
-            {"entries": entries}, separators=(",", ":"), sort_keys=True
-        ).encode("utf-8")
-        aad = _transfer_aad(
-            TRANSFER_FORMAT,
-            TRANSFER_VERSION,
-            TRANSFER_KDF,
-            TRANSFER_KDF_ITERATIONS,
-            salt_text,
-            revision,
-            exported_at,
-            entry_count,
-        )
-        try:
-            encrypted = AESGCM(derived).encrypt(nonce, plaintext, aad)
-        except ValueError as exc:
-            raise self._transfer_error("the entries could not be encrypted") from exc
-        document = {
-            "format": TRANSFER_FORMAT,
-            "version": TRANSFER_VERSION,
-            "kdf": TRANSFER_KDF,
-            "iterations": TRANSFER_KDF_ITERATIONS,
-            "salt": salt_text,
-            "revision": revision,
-            "exported_at": exported_at,
-            "entry_count": entry_count,
-            "nonce": _b64encode(nonce),
-            "ciphertext": _b64encode(encrypted[:-_TAG_BYTES]),
-            "tag": _b64encode(encrypted[-_TAG_BYTES:]),
-        }
-        data = (
-            json.dumps(document, separators=(",", ":"), sort_keys=True) + "\n"
-        ).encode("utf-8")
-        self._write_transfer_file(target, data)
+        vault_transfer.write_transfer(entries, revision, phrase, target)
 
     def _write_transfer_file(self, destination: Path, data: bytes) -> None:
-        kind = _path_kind(destination, "vault transfer file", self._transfer_error)
-        if kind in ("directory", "other"):
-            raise self._transfer_error("the destination is not a regular file")
-        try:
-            destination.parent.mkdir(parents=True, exist_ok=True)
-        except OSError as exc:
-            raise self._transfer_error(
-                "the destination folder could not be created"
-            ) from exc
-        temporary = destination.with_name(
-            f".{destination.name}.{secrets.token_hex(8)}.tmp"
-        )
-        try:
-            descriptor = os.open(
-                temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600
-            )
-            with os.fdopen(descriptor, "wb") as handle:
-                handle.write(data)
-                handle.flush()
-                os.fsync(handle.fileno())
-            restrict_owner_only(temporary, 0o600)
-            os.replace(temporary, destination)
-            restrict_owner_only(destination, 0o600)
-        except OSError as exc:
-            try:
-                temporary.unlink(missing_ok=True)
-            except OSError:
-                pass
-            raise self._transfer_error("the file could not be written atomically") from exc
+        vault_transfer._write_transfer_file(destination, data)
 
     def _read_transfer(self, passphrase: str, source: Path) -> dict[str, str]:
-        kind = _path_kind(source, "vault transfer file", self._transfer_error)
-        if kind == "missing":
-            raise self._transfer_error("the file was not found")
-        if kind != "file":
-            raise self._transfer_error("the path is not a regular file")
-        try:
-            if source.stat().st_size > _TRANSFER_MAX_FILE_BYTES:
-                raise self._transfer_error("the file is too large")
-            raw = source.read_bytes()
-        except SecretVaultError:
-            raise
-        except OSError as exc:
-            raise self._transfer_error("the file could not be read") from exc
-        try:
-            document = json.loads(raw.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise self._transfer_error("the file is not valid JSON") from exc
-        if not isinstance(document, dict):
-            raise self._transfer_error("the file must be a JSON object")
-        if document.get("format") != TRANSFER_FORMAT:
-            raise self._transfer_error("the file has an unknown format marker")
-        if document.get("version") != TRANSFER_VERSION:
-            raise self._transfer_error("the file has an unsupported format version")
-        if document.get("kdf") != TRANSFER_KDF:
-            raise self._transfer_error("the file uses an unsupported key derivation")
-        iterations = document.get("iterations")
-        if (
-            isinstance(iterations, bool)
-            or not isinstance(iterations, int)
-            or not TRANSFER_MIN_ITERATIONS <= iterations <= TRANSFER_MAX_ITERATIONS
-        ):
-            raise self._transfer_error("the file has invalid KDF parameters")
-        salt_text = document.get("salt")
-        if not isinstance(salt_text, str):
-            raise self._transfer_error("the file has malformed KDF salt")
-        try:
-            salt = _b64decode(salt_text, what="salt")
-        except ValueError as exc:
-            raise self._transfer_error("the file has malformed KDF salt") from exc
-        if len(salt) < _TRANSFER_SALT_BYTES:
-            raise self._transfer_error("the file has an invalid KDF salt length")
-        revision = document.get("revision")
-        if isinstance(revision, bool) or not isinstance(revision, int) or revision < 0:
-            raise self._transfer_error("the file has an invalid revision")
-        exported_at = document.get("exported_at")
-        if not isinstance(exported_at, str) or not exported_at:
-            raise self._transfer_error("the file has no export timestamp")
-        entry_count = document.get("entry_count")
-        if (
-            isinstance(entry_count, bool)
-            or not isinstance(entry_count, int)
-            or entry_count < 0
-        ):
-            raise self._transfer_error("the file has an invalid entry count")
-        try:
-            nonce = _b64decode(document.get("nonce"), what="nonce")
-            ciphertext = _b64decode(document.get("ciphertext"), what="ciphertext")
-            tag = _b64decode(document.get("tag"), what="tag")
-        except ValueError as exc:
-            raise self._transfer_error(
-                "the file has malformed encrypted fields"
-            ) from exc
-        if len(nonce) != _NONCE_BYTES or len(tag) != _TAG_BYTES or not ciphertext:
-            raise self._transfer_error("the file has invalid encrypted field lengths")
-        derived = hashlib.pbkdf2_hmac(
-            "sha256", passphrase.encode("utf-8"), salt, iterations, dklen=_KEY_BYTES
-        )
-        aad = _transfer_aad(
-            TRANSFER_FORMAT,
-            TRANSFER_VERSION,
-            TRANSFER_KDF,
-            iterations,
-            salt_text,
-            revision,
-            exported_at,
-            entry_count,
-        )
-        try:
-            plaintext = AESGCM(derived).decrypt(nonce, ciphertext + tag, aad)
-            payload = json.loads(plaintext.decode("utf-8"))
-        except (InvalidTag, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
-            raise self._transfer_error(
-                "the passphrase is wrong or the file is corrupt"
-            ) from exc
-        if not isinstance(payload, dict) or set(payload) != {"entries"}:
-            raise self._transfer_error("the decrypted payload is malformed")
-        entries = _validate_entries(payload.get("entries"), self._transfer_error)
-        if len(entries) != entry_count:
-            raise self._transfer_error("the entry count does not match the payload")
-        return entries
+        return vault_transfer._read_transfer(passphrase, source)
 
     def import_protected(
         self,
@@ -745,106 +466,11 @@ class SecretVault:
 
     def rotate_key(self) -> int:
         """Re-encrypt every entry under a fresh master key."""
-        with self._lock():
-            kind = _path_kind(self.vault_path, "vault file", self._error)
-            if kind == "missing":
-                raise self._error("the vault file is missing; nothing to rotate")
-            if kind != "file":
-                raise self._error("the vault path is not a regular file")
-            entries, revision, active_key, protection, _updated = (
-                self._read_state_locked()
-            )
-            key_kind = _path_kind(self.key_path, "key file", self._key_error)
-            key_file_bytes: bytes | None = None
-            key_file_protection: str | None = None
-            if key_kind == "file":
-                try:
-                    key_file_bytes = self.key_path.read_bytes()
-                    document = json.loads(key_file_bytes.decode("utf-8"))
-                except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-                    raise self._key_error("the key file could not be read") from exc
-                if isinstance(document, dict):
-                    key_file_protection = document.get("protection")
-            elif key_kind != "missing":
-                raise self._key_error("the key path is not a regular file")
-            if key_kind == "file":
-                if key_file_protection == "file_fallback":
-                    self._write_key_file(
-                        "file_fallback", active_key, self.previous_key_path
-                    )
-                elif key_file_protection == "dpapi":
-                    if os.name != "nt":
-                        raise self._key_error(
-                            "DPAPI key material is not readable on this host"
-                        )
-                    try:
-                        wrapped = key_protection.dpapi_protect(active_key)
-                    except OSError as exc:
-                        raise self._key_error(
-                            "the previous wrapped key could not be written"
-                        ) from exc
-                    self._write_key_file("dpapi", wrapped, self.previous_key_path)
-                else:
-                    raise self._key_error(
-                        "the key file has an unknown protection type"
-                    )
-            else:
-                self._write_key_file(
-                    "file_fallback", active_key, self.previous_key_path
-                )
-            new_key = secrets.token_bytes(_KEY_BYTES)
-            try:
-                if key_kind == "file":
-                    if key_file_protection == "file_fallback":
-                        self._write_key_file("file_fallback", new_key)
-                    elif key_file_protection == "dpapi":
-                        wrapped = key_protection.dpapi_protect(new_key)
-                        self._write_key_file("dpapi", wrapped)
-                    else:
-                        raise self._key_error(
-                            "the key file has an unknown protection type"
-                        )
-                else:
-                    backend = key_protection.available_backend()
-                    if backend not in ("keychain", "secret_service"):
-                        raise self._key_error("the key file is missing")
-                    if not key_protection.os_key_set(
-                        backend, self.vault_path, new_key
-                    ):
-                        raise self._key_error(
-                            "the rotated key could not be stored in the OS "
-                            "credential store"
-                        )
-                self._write_state(entries, revision + 1, new_key, protection)
-            except Exception:
-                if key_file_bytes is not None:
-                    try:
-                        self._write_atomic(self.key_path, key_file_bytes)
-                    except SecretVaultError:
-                        pass
-                else:
-                    backend = key_protection.available_backend()
-                    if backend in ("keychain", "secret_service"):
-                        key_protection.os_key_set(
-                            backend, self.vault_path, active_key
-                        )
-                raise
-            return revision + 1
+        return vault_key.rotate_key(self)
 
     def discard_previous_key(self) -> bool:
         """Remove the previous-key recovery file after a verified rotation."""
-        kind = _path_kind(
-            self.previous_key_path, "previous key file", self._key_error
-        )
-        if kind == "missing":
-            return False
-        if kind != "file":
-            raise self._key_error("the previous key path is not a regular file")
-        try:
-            self.previous_key_path.unlink()
-        except OSError as exc:
-            raise self._key_error("the previous key could not be removed") from exc
-        return True
+        return vault_key.discard_previous_key(self)
 
     def _load_existing(self) -> None:
         dir_kind = _path_kind(self.secrets_dir, "secrets directory", self._error)
@@ -929,15 +555,7 @@ class SecretVault:
         return _validate_entries(payload.get("entries"), self._error)
 
     def _read_previous_key(self) -> tuple[bytes, KeyProtection] | None:
-        kind = _path_kind(
-            self.previous_key_path, "previous key file", self._key_error
-        )
-        if kind != "file":
-            return None
-        try:
-            return self._read_key_file(self.previous_key_path)
-        except SecretVaultError:
-            return None
+        return vault_key.read_previous_key(self)
 
     def _read_state_locked(self) -> tuple[dict[str, str], int, bytes, KeyProtection, str]:
         self._restrict_existing(self.vault_path, 0o600)
@@ -1030,93 +648,23 @@ class SecretVault:
         self._key_protection = protection
 
     def _load_or_create_key(self, *, create: bool) -> tuple[bytes, KeyProtection]:
-        kind = _path_kind(self.key_path, "key file", self._key_error)
-        if kind == "file":
-            return self._read_key_file()
-        if kind != "missing":
-            raise self._key_error("the key path is not a regular file")
-        backend = key_protection.available_backend()
-        if backend == "dpapi":
-            if not create:
-                raise self._key_error("the key file is missing")
-            key = secrets.token_bytes(_KEY_BYTES)
-            try:
-                wrapped = key_protection.dpapi_protect(key)
-                self._write_key_file("dpapi", wrapped)
-                return key, "os"
-            except (OSError, SecretVaultError):
-                return self._create_fallback_key(key)
-        if backend in ("keychain", "secret_service"):
-            found = key_protection.os_key_get(backend, self.vault_path)
-            if found is not None:
-                return found, "os"
-            if not create:
-                raise self._key_error("the key is missing from the OS credential store")
-            key = secrets.token_bytes(_KEY_BYTES)
-            if key_protection.os_key_set(backend, self.vault_path, key):
-                return key, "os"
-            return self._create_fallback_key(key)
-        if not create:
-            raise self._key_error("the key file is missing")
-        return self._create_fallback_key()
+        return vault_key.load_or_create_key(self, create=create)
 
     def _create_fallback_key(
         self, key: bytes | None = None
     ) -> tuple[bytes, KeyProtection]:
-        material = key if key is not None else secrets.token_bytes(_KEY_BYTES)
-        self._write_key_file("file_fallback", material)
-        _warn_fallback(self.key_path)
-        return material, "file_fallback"
+        return vault_key.create_fallback_key(self, key)
 
     def _read_key_file(self, path: Path | None = None) -> tuple[bytes, KeyProtection]:
-        key_path = path or self.key_path
-        self._restrict_existing(key_path, 0o600, key_file=True)
-        raw = self._read_bytes(key_path, limit=_MAX_KEY_FILE_BYTES, key_file=True)
-        try:
-            document = json.loads(raw.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise self._key_error("the key file is not valid JSON") from exc
-        if not isinstance(document, dict):
-            raise self._key_error("the key file must be a JSON object")
-        if document.get("format") != KEY_FORMAT:
-            raise self._key_error("the key file has an unknown format marker")
-        if document.get("version") != KEY_VERSION:
-            raise self._key_error("the key file has an unsupported format version")
-        protection = document.get("protection")
-        try:
-            material = _b64decode(document.get("key"), what="key")
-        except ValueError as exc:
-            raise self._key_error("the key file has malformed key material") from exc
-        if protection == "file_fallback":
-            if len(material) != _KEY_BYTES:
-                raise self._key_error("the fallback key has an invalid length")
-            _warn_fallback(key_path)
-            return material, "file_fallback"
-        if protection == "dpapi":
-            if os.name != "nt":
-                raise self._key_error("DPAPI key material is not readable on this host")
-            try:
-                key = key_protection.dpapi_unprotect(material)
-            except OSError as exc:
-                raise self._key_error("the wrapped key could not be opened") from exc
-            if len(key) != _KEY_BYTES:
-                raise self._key_error("the wrapped key has an invalid length")
-            return key, "os"
-        raise self._key_error("the key file has an unknown protection type")
+        return vault_key.read_key_file(self, path)
 
     def _write_key_file(
         self, protection: str, material: bytes, path: Path | None = None
     ) -> None:
-        document = {
-            "format": KEY_FORMAT,
-            "version": KEY_VERSION,
-            "protection": protection,
-            "key": _b64encode(material),
-        }
-        data = (
-            json.dumps(document, separators=(",", ":"), sort_keys=True) + "\n"
-        ).encode("utf-8")
-        self._write_atomic(path or self.key_path, data)
+        vault_key.write_key_file(self, protection, material, path)
+
+    def _warn_fallback(self, key_path: Path) -> None:
+        _warn_fallback(key_path)
 
 
 def open_secret_vault(database_path: str | Path | None) -> SecretVault | None:
