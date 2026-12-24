@@ -584,7 +584,8 @@
           "Microsoft.Extensions.Hosting": "[8.0.0, )",
           "StoryForge.Conductor": "[1.0.0, )",
           "StoryForge.Core": "[1.0.0, )",
-          "StoryForge.Operations": "[1.0.0, )"
+          "StoryForge.Operations": "[1.0.0, )",
+          "StoryForge.Reporting": "[1.0.0, )"
         }
       },
       "storyforge.conductor": {
@@ -607,6 +608,12 @@
           "SQLitePCLRaw.bundle_e_sqlite3": "[2.1.14, )",
           "StoryForge.Core": "[1.0.0, )",
           "System.Text.Json": "[8.0.6, )"
+        }
+      },
+      "storyforge.reporting": {
+        "type": "Project",
+        "dependencies": {
+          "StoryForge.Core": "[1.0.0, )"
         }
       }
     }

@@ -227,10 +227,11 @@ artifact browser. Rejected: it creates two version/lineage authorities and
 splits review, retention and backup behavior.
 
 A migration must preserve every existing row and API response. The artifact
-query used by `QaSummary` must state which producers it includes. Report
-generated artifacts should not silently block the existing project Markdown
-export; QA gate participation must be explicit per definition or producer. That
-compatibility decision needs approval before code.
+query used by `QaSummary` states which producers it includes. The
+[Phase 0 decision record](document-reporting-phase0-decisions.md) approves the
+producer/owner model, the organization document boundary and opt-in report
+review. Existing project Markdown export and `QaSummary` explicitly exclude
+`report_generation` rows.
 
 ## 4. Declarative report definitions and data contracts
 
@@ -622,8 +623,10 @@ artifacts, a generation stores a bounded **canonical input snapshot** containing
 the normalized resolved data model and source references, protected with the
 same sensitivity and access rules as the output. The snapshot is a canonical
 JSON document in Reporting storage or artifact-backed restricted storage; it is
-never exposed in list responses and never copied into audit metadata. Limits
-and retention apply to snapshots as well as documents.
+never exposed in list responses and never copied into audit metadata. Limits and retention apply to snapshots as well as documents; the
+[Phase 0 decision record](document-reporting-phase0-decisions.md) approves the
+16 MB snapshot cap, storage in `reporting.db`, 30-day retention and no spill
+storage in the first slice (§D2.1).
 
 Three user actions have distinct meanings:
 
@@ -646,19 +649,24 @@ an auditable delivery.
 
 Generated project artifacts can reuse artifact review decisions and ratings.
 Report definitions choose whether a document requires review before a
-workflow-style export uses it; by default reporting does not alter the existing
-project Markdown export gate. The QA gate query and export service must be
-changed together with explicit tests so report-generated rows do not cause
-unexpected blockers on existing workflow deliverables. Organization-scoped
-documents have no project QA gate; they follow organization retention and
-permission rules.
+report-specific delivery or export uses it; by default reporting does not alter
+the existing project Markdown export gate. The
+[Phase 0 decision record](document-reporting-phase0-decisions.md) approves
+opt-in review (`none` or `artifact_review_required`) and requires the QA gate
+query and export service to change together with explicit tests so
+report-generated rows do not cause unexpected blockers on existing workflow
+deliverables. Organization-scoped documents have no project QA gate; they
+follow organization retention and permission rules.
 
 Retention follows the owning project or organization policy. A generation
 record and its provenance references must remain consistent when a document is
-archived or superseded; deletion, if ever supported, is an explicit audited
-operation, not an incidental file cleanup. Full-instance backup and restore
-must include `reporting.db`, snapshots and generated artifacts, and restore
-must validate generation-to-artifact references.
+archived or superseded; deletion is an explicit audited operation, not an
+incidental file cleanup. The
+[Phase 0 decision record](document-reporting-phase0-decisions.md) approves the
+retention, deletion, filesystem/backup protection and per-format determinism
+rules (§D2.1 to §D2.4). Full-instance backup and restore must include
+`reporting.db`, snapshots and generated artifacts, and restore must validate
+generation-to-artifact references.
 
 ## 8. API, MCP and user experience
 
@@ -784,23 +792,31 @@ release.
    limit; without that approval, PDF remains an adapter slot after XLSX/DOCX
    rather than a shipped format. A paid/copyleft-free PDF library is not
    selected.
-2. **Organization document ownership:** extending the artifact owner model
-   needs approval and a migration plan. Keeping organization reports in a
-   project would risk exposing them to project members and is rejected.
-3. **QA/export gate semantics:** report artifacts must not silently change the
-   current project Markdown export gate. Decide whether report-defined review
-   is opt-in, separate or integrated with `QaSummary`.
+2. **Organization document ownership:** resolved by the
+   [Phase 0 decision record](document-reporting-phase0-decisions.md) (§D1.1 and
+   §D1.2). R3 implements the producer/owner migration and the organization
+   document boundary. Keeping organization reports in a project remains
+   rejected.
+3. **QA/export gate semantics:** resolved by the
+   [Phase 0 decision record](document-reporting-phase0-decisions.md) (§D1.3).
+   Report-generated artifacts use opt-in artifact review for report delivery;
+   existing project Markdown export and `QaSummary` exclude `report_generation`
+   rows.
 4. **Sensitive-field classification:** the first slice should use provider
    defaults (Operations allowlist, no confidential fields). Organization-defined
    classifications and grants need their own policy review; do not imply
    field-level RBAC that does not exist.
-5. **Snapshot retention and size:** snapshots improve reproducibility but copy
-   report data. Define retention, encryption/at-rest limits and whether large
-   snapshots spill to restricted artifact storage. Backups and deletes must
-   stay consistent with generated artifacts.
-6. **Deterministic output:** fonts, PDF metadata, timestamps and library
-   versions can make bytes differ. Decide adapter determinism contracts and
-   keep renderer versions in provenance.
+5. **Snapshot retention and size:** resolved by the
+   [Phase 0 decision record](document-reporting-phase0-decisions.md) (§D2.1 to
+   §D2.3): bounded 16 MB snapshots in `reporting.db`, 30-day retention, no spill
+   storage in the first slice, and existing filesystem/backup protection with
+   crash-safe deletes.
+6. **Deterministic output:** resolved by the
+   [Phase 0 decision record](document-reporting-phase0-decisions.md) (§D2.4):
+   stable canonical model digest for every format, canonical equivalence for
+   XLSX/DOCX, and PDF byte identity after `/CreationDate` and `/ModDate`
+   normalization on the same host/renderer/font set. Renderer versions remain
+   in provenance.
 7. **Template scope:** arbitrary fonts, logos, HTML/CSS and charts increase
    security and cross-format rendering risk. Start with typed blocks and
    controlled tokens; charts are optional.

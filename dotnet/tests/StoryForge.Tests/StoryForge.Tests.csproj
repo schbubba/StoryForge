@@ -17,6 +17,7 @@
     <ProjectReference Include="..\..\src\StoryForge.Conductor\StoryForge.Conductor.csproj" />
     <ProjectReference Include="..\..\src\StoryForge.Core\StoryForge.Core.csproj" />
     <ProjectReference Include="..\..\src\StoryForge.Operations\StoryForge.Operations.csproj" />
+    <ProjectReference Include="..\..\src\StoryForge.Reporting\StoryForge.Reporting.csproj" />
     <ProjectReference Include="..\..\src\StoryForge.App\StoryForge.App.csproj" />
     <ProjectReference Include="..\..\src\InferencePlatform.Contracts\InferencePlatform.Contracts.csproj" />
   </ItemGroup>
