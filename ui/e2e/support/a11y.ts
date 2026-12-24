@@ -51,6 +51,44 @@ export async function expectStatusMessage(
   ).toBeVisible();
 }
 
+export async function expectOneTimeTokenPanel(
+  page: Page,
+  scope: Locator,
+  options: {
+    scanLabel: string;
+    extraText?: string;
+    statusText?: string;
+    darkScanLabel?: string;
+    zoomLabel?: string;
+  },
+): Promise<void> {
+  const panel = scope.locator('.one-time-token');
+  await expect(panel).toBeVisible();
+  await expect(panel).toContainText(
+    'Copy this token now. It is shown once.',
+  );
+  if (options.extraText !== undefined) {
+    await expect(panel).toContainText(options.extraText);
+  }
+  if (options.statusText !== undefined) {
+    await expectStatusMessage(scope, options.statusText);
+  }
+  await expectAxePass(page, options.scanLabel);
+  if (options.darkScanLabel !== undefined) {
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expectAxePass(page, options.darkScanLabel);
+    await page.emulateMedia({ colorScheme: 'light' });
+  }
+  if (options.zoomLabel !== undefined) {
+    await expectNoOverflowAt200PercentZoom(page, options.zoomLabel);
+  }
+  await expectKeyboardActivation(
+    page,
+    panel.getByRole('button', { name: 'Dismiss token' }),
+  );
+  await expect(panel).toHaveCount(0);
+}
+
 export async function expectNoHorizontalOverflow(
   page: Page,
   label: string,

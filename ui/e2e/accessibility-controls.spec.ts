@@ -10,6 +10,7 @@ import {
   expectConfirmationDialog,
   expectKeyboardActivation,
   expectNoOverflowAt200PercentZoom,
+  expectOneTimeTokenPanel,
   expectStatusMessage,
   waitForPage,
 } from './support/a11y';
@@ -206,17 +207,9 @@ test('API token validation, scopes, one-time token and revoke are accessible and
   await expect(runScope).toBeEnabled();
 
   await expectKeyboardActivation(page, createToken);
-  const tokenPanel = tokensSection.locator('.one-time-token');
-  await expect(tokenPanel).toBeVisible();
-  await expect(tokenPanel).toContainText(
-    'Copy this token now. It is shown once.',
-  );
-  await expectAxePass(page, 'API token one-time panel');
-  await expectKeyboardActivation(
-    page,
-    tokenPanel.getByRole('button', { name: 'Dismiss token' }),
-  );
-  await expect(tokenPanel).toHaveCount(0);
+  await expectOneTimeTokenPanel(page, tokensSection, {
+    scanLabel: 'API token one-time panel',
+  });
 
   const revokeToken = tokensSection.getByRole('button', {
     name: `Revoke token ${tokenName}`,
@@ -539,19 +532,11 @@ test('organization service identities create, save, rotate and revoke are access
     .check();
   await identities.getByLabel('New token name (optional)').fill('CI token');
   await expectKeyboardActivation(page, createIdentity);
-  const identityTokenPanel = identities.locator('.one-time-token');
-  await expect(identityTokenPanel).toBeVisible();
-  await expect(identityTokenPanel).toContainText(
-    'Copy this token now. It is shown once.',
-  );
-  await expect(identityTokenPanel).toContainText('read, run, approve');
-  await expectAxePass(page, 'service identity created with token panel');
-  await expectNoOverflowAt200PercentZoom(page, 'service identity token panel');
-  await expectKeyboardActivation(
-    page,
-    identityTokenPanel.getByRole('button', { name: 'Dismiss token' }),
-  );
-  await expect(identityTokenPanel).toHaveCount(0);
+  await expectOneTimeTokenPanel(page, identities, {
+    scanLabel: 'service identity created with token panel',
+    extraText: 'read, run, approve',
+    zoomLabel: 'service identity token panel',
+  });
   await expectStatusMessage(identities, 'Service identity created.');
   await identities
     .getByRole('textbox', { name: 'Service identity description', exact: true })
@@ -566,21 +551,11 @@ test('organization service identities create, save, rotate and revoke are access
     name: 'Rotate token',
   });
   await expectKeyboardActivation(page, rotateIdentityToken);
-  const rotatedIdentityTokenPanel = identities.locator('.one-time-token');
-  await expect(rotatedIdentityTokenPanel).toBeVisible();
-  await expect(
-    rotatedIdentityTokenPanel,
-  ).toContainText('Copy this token now. It is shown once.');
-  await expectStatusMessage(identities, 'Service identity token rotated.');
-  await expectAxePass(page, 'service identity rotated token panel (light)');
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await expectAxePass(page, 'service identity rotated token panel (dark)');
-  await page.emulateMedia({ colorScheme: 'light' });
-  await expectKeyboardActivation(
-    page,
-    rotatedIdentityTokenPanel.getByRole('button', { name: 'Dismiss token' }),
-  );
-  await expect(rotatedIdentityTokenPanel).toHaveCount(0);
+  await expectOneTimeTokenPanel(page, identities, {
+    scanLabel: 'service identity rotated token panel (light)',
+    statusText: 'Service identity token rotated.',
+    darkScanLabel: 'service identity rotated token panel (dark)',
+  });
 
   const revokeIdentity = identities.getByRole('button', {
     name: 'Revoke service identity',
@@ -631,18 +606,10 @@ test('organization agents create, save, rotate, disable and revoke are accessibl
     .getByLabel('manager', { exact: true })
     .check();
   await expectKeyboardActivation(page, createAgent);
-  const agentTokenPanel = agents.locator('.one-time-token');
-  await expect(agentTokenPanel).toBeVisible();
-  await expect(agentTokenPanel).toContainText(
-    'Copy this token now. It is shown once.',
-  );
-  await expectStatusMessage(agents, 'Agent created.');
-  await expectAxePass(page, 'agent created with token panel');
-  await expectKeyboardActivation(
-    page,
-    agentTokenPanel.getByRole('button', { name: 'Dismiss token' }),
-  );
-  await expect(agentTokenPanel).toHaveCount(0);
+  await expectOneTimeTokenPanel(page, agents, {
+    scanLabel: 'agent created with token panel',
+    statusText: 'Agent created.',
+  });
   await expect(
     agents.getByRole('heading', { name: 'Agent details' }),
   ).toBeVisible();
@@ -662,18 +629,11 @@ test('organization agents create, save, rotate, disable and revoke are accessibl
     name: 'Rotate token',
   });
   await expectKeyboardActivation(page, rotateAgentToken);
-  const rotatedTokenPanel = agents.locator('.one-time-token');
-  await expect(rotatedTokenPanel).toBeVisible();
-  await expectStatusMessage(agents, 'Agent token rotated.');
-  await expectAxePass(page, 'agent rotated token panel (light)');
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await expectAxePass(page, 'agent rotated token panel (dark)');
-  await page.emulateMedia({ colorScheme: 'light' });
-  await expectKeyboardActivation(
-    page,
-    rotatedTokenPanel.getByRole('button', { name: 'Dismiss token' }),
-  );
-  await expect(rotatedTokenPanel).toHaveCount(0);
+  await expectOneTimeTokenPanel(page, agents, {
+    scanLabel: 'agent rotated token panel (light)',
+    statusText: 'Agent token rotated.',
+    darkScanLabel: 'agent rotated token panel (dark)',
+  });
 
   const disableAgent = agents.getByRole('button', { name: 'Disable agent' });
   await expectKeyboardActivation(page, disableAgent);
