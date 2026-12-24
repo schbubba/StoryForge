@@ -60,6 +60,7 @@ behavior. Current operating steps live in the guides above.
 - [Deployment topologies](design/deployment-topologies.md)
 - [Diagnostics](design/diagnostics.md)
 - [Diagnostics evaluation](design/diagnostics-evaluation.md)
+- [Document and reporting services](design/document-reporting-services.md)
 - [Label taxonomy](design/label-taxonomy.md)
 - [MCP server](design/mcp-server.md)
 - [Organization-aware roles and RBAC](design/organization-rbac.md)

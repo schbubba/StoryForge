@@ -145,12 +145,12 @@ def _run_preflight(arguments: list[str]) -> subprocess.CompletedProcess[str]:
     )
 
 
-def _record(results: list[tuple[str, str]], status: str, name: str, detail: str) -> None:
+def _record(results: list[tuple[str, str, str]], status: str, name: str, detail: str) -> None:
     results.append((status, name, detail))
     print(f"{status}: {name}: {detail}", flush=True)
 
 
-def _check_reverse_proxy_example(results: list[tuple[str, str]]) -> None:
+def _check_reverse_proxy_example(results: list[tuple[str, str, str]]) -> None:
     nginx = ROOT / "docs" / "deploy" / "nginx.storyforge.conf.example"
     if not nginx.is_file():
         _record(results, "FAIL", "reverse proxy example", f"missing {nginx}")
@@ -193,7 +193,7 @@ def _check_reverse_proxy_example(results: list[tuple[str, str]]) -> None:
         )
 
 
-def _check_service_examples(results: list[tuple[str, str]]) -> None:
+def _check_service_examples(results: list[tuple[str, str, str]]) -> None:
     expected = {
         "docs/deploy/storyforge-host.service.example": [
             "Restart=on-failure",
@@ -258,6 +258,151 @@ def _run_smoke(python_runtime: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=False)
 
 
+def _run_local_preflight(data: Path, results: list[tuple[str, str, str]]) -> None:
+    runtime_payload = {
+        "status": "ok",
+        "version": "acceptance-test",
+        "contract_version": "1.0.0",
+        "catalog_hash": "acceptance-catalog",
+        "details": {"workflow_step_contract_version": "1.1.0"},
+    }
+    audit_payload = {
+        "status": "healthy",
+        "service": "storyforge-audit",
+        "contract": "storyforge.audit/v1",
+        "schemaVersion": 1,
+    }
+    with (
+        _FakeServer(runtime_payload, require_auth=True) as runtime,
+        _FakeServer(audit_payload) as audit,
+    ):
+        discovery = data / "audit-service.json"
+        discovery.write_text(
+            json.dumps(
+                {
+                    "url": f"http://127.0.0.1:{audit.port}/v1/",
+                    "contract": "storyforge.audit/v1",
+                    "schemaVersion": 1,
+                    "tokenFile": "audit-runtime-token.json",
+                }
+            ),
+            encoding="utf-8",
+        )
+        if os.name != "nt":
+            discovery.chmod(0o600)
+        completed = _run_preflight(
+            [
+                "--mode",
+                "local",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                str(_free_port()),
+                "--data-dir",
+                str(data),
+                "--runtime-url",
+                f"http://127.0.0.1:{runtime.port}",
+            ]
+        )
+        output = completed.stdout + completed.stderr
+        if completed.returncode == 0 and "PASS: runtime contract" in output:
+            _record(
+                results,
+                "PASS",
+                "local preflight",
+                "runtime contract and audit discovery checks passed",
+            )
+        else:
+            _record(
+                results,
+                "FAIL",
+                "local preflight",
+                f"exit {completed.returncode}: {output.strip()}",
+            )
+        if SECRET_SENTINEL in output or runtime.httpd.seen_auth != f"Bearer {SECRET_SENTINEL}":
+            _record(
+                results,
+                "FAIL",
+                "preflight secret handling",
+                "preflight either failed to send the token or exposed it in output",
+            )
+        else:
+            _record(
+                results,
+                "PASS",
+                "preflight secret handling",
+                "bearer token sent to runtime and not printed",
+            )
+
+
+def _run_network_preflight_and_rotation(
+    data: Path, results: list[tuple[str, str, str]]
+) -> None:
+    pfx_path = data / "certs" / "host.pfx"
+    first_fingerprint = _write_pfx(pfx_path, "first-password", "storyforge.acceptance")
+    network_args = [
+        "--mode",
+        "network",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        str(_free_port()),
+        "--data-dir",
+        str(data),
+        "--skip-runtime",
+        "--skip-audit",
+    ]
+    first = _run_preflight(network_args)
+    if first.returncode != 0:
+        _record(
+            results,
+            "FAIL",
+            "network preflight",
+            f"exit {first.returncode}: {(first.stdout + first.stderr).strip()}",
+        )
+    else:
+        _record(results, "PASS", "network preflight", "host PFX and data directory accepted")
+    second_fingerprint = _write_pfx(pfx_path, "second-password", "storyforge.acceptance")
+    second = _run_preflight(network_args)
+    if second.returncode == 0 and first_fingerprint != second_fingerprint:
+        _record(
+            results,
+            "PASS",
+            "certificate rotation",
+            "replacement PFX passes preflight with a new leaf fingerprint",
+        )
+    else:
+        _record(
+            results,
+            "FAIL",
+            "certificate rotation",
+            f"exit {second.returncode} or unchanged fingerprint",
+        )
+
+
+def _run_package_smoke(python_runtime: str, results: list[tuple[str, str, str]]) -> None:
+    smoke = _run_smoke(python_runtime)
+    if smoke.returncode == 0:
+        _record(results, "PASS", "package smoke", "clean-package smoke script completed")
+    else:
+        _record(
+            results,
+            "FAIL",
+            "package smoke",
+            f"smoke script exited {smoke.returncode}; run it directly for details",
+        )
+
+
+def _print_summary(results: list[tuple[str, str, str]]) -> None:
+    print(
+        f"Environment: {platform.system()} {platform.release()} "
+        f"Python {platform.python_version()}"
+    )
+    failed = sum(1 for status, _name, _detail in results if status == "FAIL")
+    passed = sum(1 for status, _name, _detail in results if status == "PASS")
+    print(f"Deployment acceptance: {passed} passed, {failed} failed")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run local deployment acceptance checks.")
     parser.add_argument(
@@ -273,149 +418,19 @@ def main(argv: list[str] | None = None) -> int:
     if args.package_smoke and not args.python_runtime:
         parser.error("--package-smoke requires --python-runtime")
 
-    results: list[tuple[str, str]] = []
-    runtime_payload = {
-        "status": "ok",
-        "version": "acceptance-test",
-        "contract_version": "1.0.0",
-        "catalog_hash": "acceptance-catalog",
-        "details": {"workflow_step_contract_version": "1.1.0"},
-    }
-    audit_payload = {
-        "status": "healthy",
-        "service": "storyforge-audit",
-        "contract": "storyforge.audit/v1",
-        "schemaVersion": 1,
-    }
+    results: list[tuple[str, str, str]] = []
     with tempfile.TemporaryDirectory(prefix="storyforge-deployment-acceptance-") as temp:
-        root = Path(temp)
-        data = root / "data"
+        data = Path(temp) / "data"
         data.mkdir(mode=0o700)
-        with (
-            _FakeServer(runtime_payload, require_auth=True) as runtime,
-            _FakeServer(audit_payload) as audit,
-        ):
-            discovery = data / "audit-service.json"
-            discovery.write_text(
-                json.dumps(
-                    {
-                        "url": f"http://127.0.0.1:{audit.port}/v1/",
-                        "contract": "storyforge.audit/v1",
-                        "schemaVersion": 1,
-                        "tokenFile": "audit-runtime-token.json",
-                    }
-                ),
-                encoding="utf-8",
-            )
-            if os.name != "nt":
-                discovery.chmod(0o600)
-            base_args = [
-                "--mode",
-                "local",
-                "--host",
-                "127.0.0.1",
-                "--port",
-                str(_free_port()),
-                "--data-dir",
-                str(data),
-                "--runtime-url",
-                f"http://127.0.0.1:{runtime.port}",
-            ]
-            completed = _run_preflight(base_args)
-            output = completed.stdout + completed.stderr
-            if completed.returncode == 0 and "PASS: runtime contract" in output:
-                _record(
-                    results,
-                    "PASS",
-                    "local preflight",
-                    "runtime contract and audit discovery checks passed",
-                )
-            else:
-                _record(
-                    results,
-                    "FAIL",
-                    "local preflight",
-                    f"exit {completed.returncode}: {output.strip()}",
-                )
-            if SECRET_SENTINEL in output or runtime.httpd.seen_auth != f"Bearer {SECRET_SENTINEL}":
-                _record(
-                    results,
-                    "FAIL",
-                    "preflight secret handling",
-                    "preflight either failed to send the token or exposed it in output",
-                )
-            else:
-                _record(
-                    results,
-                    "PASS",
-                    "preflight secret handling",
-                    "bearer token sent to runtime and not printed",
-                )
-
-        pfx_path = data / "certs" / "host.pfx"
-        first_fingerprint = _write_pfx(pfx_path, "first-password", "storyforge.acceptance")
-        network_args = [
-            "--mode",
-            "network",
-            "--host",
-            "127.0.0.1",
-            "--port",
-            str(_free_port()),
-            "--data-dir",
-            str(data),
-            "--skip-runtime",
-            "--skip-audit",
-        ]
-        first = _run_preflight(network_args)
-        if first.returncode != 0:
-            _record(
-                results,
-                "FAIL",
-                "network preflight",
-                f"exit {first.returncode}: {(first.stdout + first.stderr).strip()}",
-            )
-        else:
-            _record(results, "PASS", "network preflight", "host PFX and data directory accepted")
-        second_fingerprint = _write_pfx(pfx_path, "second-password", "storyforge.acceptance")
-        second = _run_preflight(network_args)
-        if second.returncode == 0 and first_fingerprint != second_fingerprint:
-            _record(
-                results,
-                "PASS",
-                "certificate rotation",
-                "replacement PFX passes preflight with a new leaf fingerprint",
-            )
-        else:
-            _record(
-                results,
-                "FAIL",
-                "certificate rotation",
-                f"exit {second.returncode} or unchanged fingerprint",
-            )
-
+        _run_local_preflight(data, results)
+        _run_network_preflight_and_rotation(data, results)
     _check_reverse_proxy_example(results)
     _check_service_examples(results)
-
     if args.package_smoke:
-        smoke = _run_smoke(args.python_runtime)
-        if smoke.returncode == 0:
-            _record(results, "PASS", "package smoke", "clean-package smoke script completed")
-        else:
-            _record(
-                results,
-                "FAIL",
-                "package smoke",
-                f"smoke script exited {smoke.returncode}; run it directly for details",
-            )
-
-    print(
-        f"Environment: {platform.system()} {platform.release()} "
-        f"Python {platform.python_version()}"
-    )
-    failed = sum(1 for status, _name, _detail in results if status == "FAIL")
-    passed = sum(1 for status, _name, _detail in results if status == "PASS")
-    print(f"Deployment acceptance: {passed} passed, {failed} failed")
-    return 1 if failed else 0
+        assert args.python_runtime is not None
+        _run_package_smoke(args.python_runtime, results)
+    _print_summary(results)
+    return 1 if any(status == "FAIL" for status, _name, _detail in results) else 0
 
 
 if __name__ == "__main__":
