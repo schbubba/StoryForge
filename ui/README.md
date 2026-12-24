@@ -333,8 +333,10 @@ confirmation dialog), and settings in light and dark themes with WCAG 2.2 AA
 rules, and fails on serious or critical violations. The same spec checks skip
 link and dialog focus behaviour, required-field error alerts, focus-visible
 outlines, reduced-motion handling, and horizontal overflow at 320, 360, 768 and
-1280 px widths. Verification evidence and the remaining manual checks are in
-[`docs/reports/accessibility-verification.md`](../docs/reports/accessibility-verification.md).
+1280 px widths. Verification evidence, including the manual keyboard, NVDA
+screen-reader and 200% browser-zoom checks, is in
+[`docs/reports/accessibility-verification.md`](../docs/reports/accessibility-verification.md),
+with per-method scope and limits.
 
 ## Mobile shell
 
