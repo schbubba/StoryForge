@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 import yaml
 
-from scripts import weekly_review
+from scripts import github_review, weekly_review
 from scripts.weekly_review import Issue, Review
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
@@ -330,18 +330,6 @@ def test_a_skipped_summary_says_which_cycle_is_open() -> None:
     assert "2026-W49" in summary
 
 
-def test_the_step_summary_is_appended(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    path = tmp_path / "summary.md"
-    path.write_text("earlier\n", encoding="utf-8")
-    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(path))
-
-    weekly_review.write_step_summary("new\n")
-
-    assert path.read_text(encoding="utf-8") == "earlier\nnew\n"
-
-
 @pytest.mark.parametrize(
     ("args", "message"),
     [
@@ -438,7 +426,7 @@ def test_open_cycles_ignores_pull_requests_and_other_titles(
 def test_the_backend_pages_and_skips_pull_requests(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(weekly_review, "PAGE_SIZE", 2)
+    monkeypatch.setattr(github_review, "PAGE_SIZE", 2)
     pages = {
         1: [
             {"number": 1, "title": "a pull request", "pull_request": {}},

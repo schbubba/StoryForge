@@ -313,37 +313,4 @@ internal static partial class OperationsEndpoints
         return parsed;
     }
 
-    private static int ParseQueryInt(string? value, int defaultValue, string name)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return defaultValue;
-        }
-
-        if (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
-        {
-            throw new OperationsValidationException($"{name} must be an integer.");
-        }
-
-        return parsed;
-    }
-
-    private static DateTimeOffset? ParseQueryDate(string? value, string name)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return null;
-        }
-
-        if (!DateTimeOffset.TryParse(
-                value,
-                CultureInfo.InvariantCulture,
-                DateTimeStyles.RoundtripKind,
-                out var parsed))
-        {
-            throw new OperationsValidationException($"{name} must be an ISO 8601 timestamp.");
-        }
-
-        return parsed.ToUniversalTime();
-    }
 }

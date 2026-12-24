@@ -403,9 +403,9 @@ internal static partial class OperationsEndpoints
                         "format must be json or csv.");
                 }
 
-                var from = ParseExportTime(query["from"].ToString(), "from");
-                var to = ParseExportTime(query["to"].ToString(), "to");
-                var limit = ParseQueryInt(query["limit"].ToString(), 1000, "limit");
+                var from = OperationsRequestValues.OptionalQueryTimestamp(query["from"].ToString(), "from");
+                var to = OperationsRequestValues.OptionalQueryTimestamp(query["to"].ToString(), "to");
+                var limit = OperationsRequestValues.QueryIntOrDefault(query["limit"].ToString(), 1000, "limit");
                 if (limit is < 1 or > 5000)
                 {
                     throw new OperationsValidationException("limit must be between 1 and 5000.");
@@ -470,26 +470,6 @@ internal static partial class OperationsEndpoints
 
     private static string AuditTimestamp(DateTimeOffset value) =>
         value.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
-
-    private static DateTimeOffset? ParseExportTime(string? value, string name)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return null;
-        }
-
-        if (!DateTimeOffset.TryParse(
-                value.Trim(),
-                CultureInfo.InvariantCulture,
-                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
-                out var parsed))
-        {
-            throw new OperationsValidationException(
-                $"{name} must be an ISO 8601 date-time with an optional offset.");
-        }
-
-        return parsed;
-    }
 
     private static string BuildCsv(
         IReadOnlyList<string> columns,

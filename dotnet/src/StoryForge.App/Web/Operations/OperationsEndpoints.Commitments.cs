@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -76,9 +75,9 @@ internal static partial class OperationsEndpoints
 
                 var kind = OperationsEndpointSupport.OptionalString(body, "kind");
                 var title = OperationsEndpointSupport.OptionalString(body, "title");
-                var dueAt = OptionalDateTime(body, "dueAt");
-                var windowStart = OptionalDateTime(body, "serviceWindowStart");
-                var windowEnd = OptionalDateTime(body, "serviceWindowEnd");
+                var dueAt = OperationsRequestValues.OptionalBodyTimestamp(body, "dueAt");
+                var windowStart = OperationsRequestValues.OptionalBodyTimestamp(body, "serviceWindowStart");
+                var windowEnd = OperationsRequestValues.OptionalBodyTimestamp(body, "serviceWindowEnd");
                 var timeZone = OperationsEndpointSupport.OptionalString(body, "timeZone");
                 var partyId = OperationsEndpointSupport.OptionalString(body, "responsiblePartyId");
                 var calendarId = OperationsEndpointSupport.OptionalString(body, "calendarId");
@@ -199,9 +198,9 @@ internal static partial class OperationsEndpoints
                         operationId,
                         commitmentId,
                         new CommitmentDueInput(
-                            OptionalDateTime(body, "dueAt"),
-                            OptionalDateTime(body, "serviceWindowStart"),
-                            OptionalDateTime(body, "serviceWindowEnd"),
+                            OperationsRequestValues.OptionalBodyTimestamp(body, "dueAt"),
+                            OperationsRequestValues.OptionalBodyTimestamp(body, "serviceWindowStart"),
+                            OperationsRequestValues.OptionalBodyTimestamp(body, "serviceWindowEnd"),
                             OperationsEndpointSupport.OptionalString(body, "timeZone"),
                             OperationsEndpointSupport.OptionalString(body, "calendarId"),
                             OperationsEndpointSupport.OptionalString(body, "deadlineKind"),
@@ -389,25 +388,4 @@ internal static partial class OperationsEndpoints
         });
     }
 
-    private static DateTimeOffset? OptionalDateTime(JsonElement body, string name)
-    {
-        if (!body.TryGetProperty(name, out var value)
-            || value.ValueKind == JsonValueKind.Null)
-        {
-            return null;
-        }
-
-        if (value.ValueKind != JsonValueKind.String
-            || !DateTimeOffset.TryParse(
-                value.GetString(),
-                CultureInfo.InvariantCulture,
-                DateTimeStyles.RoundtripKind,
-                out var parsed))
-        {
-            throw new OperationsValidationException(
-                $"{name} must be an ISO 8601 timestamp.");
-        }
-
-        return parsed.ToUniversalTime();
-    }
 }

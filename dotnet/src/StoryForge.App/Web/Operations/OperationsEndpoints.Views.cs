@@ -1,4 +1,3 @@
-using System.Globalization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -87,7 +86,7 @@ internal static partial class OperationsEndpoints
 
             return OperationsEndpointSupport.Execute(context, () =>
             {
-                var asOf = ParseAsOf(context.Request.Query["asOf"].ToString());
+                var asOf = OperationsRequestValues.QueryTimestampOrDefault(context.Request.Query["asOf"].ToString(), "asOf", DateTimeOffset.UtcNow);
                 var (timeZone, _) = ResolveUserTimeZone(
                     context, rbac, store, scope.OrganizationId);
                 var workItems = store
@@ -123,7 +122,7 @@ internal static partial class OperationsEndpoints
 
             return OperationsEndpointSupport.Execute(context, () =>
             {
-                var asOf = ParseAsOf(context.Request.Query["asOf"].ToString());
+                var asOf = OperationsRequestValues.QueryTimestampOrDefault(context.Request.Query["asOf"].ToString(), "asOf", DateTimeOffset.UtcNow);
                 return OperationsEndpointSupport.Json(
                     store.GetAtRiskView(scope.OrganizationId, asOf));
             });
@@ -140,7 +139,7 @@ internal static partial class OperationsEndpoints
 
             return OperationsEndpointSupport.Execute(context, () =>
             {
-                var asOf = ParseAsOf(context.Request.Query["asOf"].ToString());
+                var asOf = OperationsRequestValues.QueryTimestampOrDefault(context.Request.Query["asOf"].ToString(), "asOf", DateTimeOffset.UtcNow);
                 return OperationsEndpointSupport.Json(
                     store.GetBottleneckView(scope.OrganizationId, asOf));
             });
@@ -161,34 +160,14 @@ internal static partial class OperationsEndpoints
                 var items = store.ListOrganizationDecisions(
                         scope.OrganizationId,
                         NullIfBlank(query["status"].ToString()),
-                        ParseQueryDate(query["dueBefore"].ToString(), "dueBefore"),
-                        ParseQueryInt(query["limit"].ToString(), 100, "limit"),
-                        ParseQueryInt(query["offset"].ToString(), 0, "offset"))
+                        OperationsRequestValues.OptionalQueryTimestamp(query["dueBefore"].ToString(), "dueBefore"),
+                        OperationsRequestValues.QueryIntOrDefault(query["limit"].ToString(), 100, "limit"),
+                        OperationsRequestValues.QueryIntOrDefault(query["offset"].ToString(), 0, "offset"))
                     .Select(OperationsWorkDtoMapper.DecisionInbox)
                     .ToArray();
                 return OperationsEndpointSupport.Json(new { items });
             });
         });
-    }
-
-    private static DateTimeOffset ParseAsOf(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return DateTimeOffset.UtcNow;
-        }
-
-        if (!DateTimeOffset.TryParse(
-                value.Trim(),
-                CultureInfo.InvariantCulture,
-                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
-                out var parsed))
-        {
-            throw new OperationsValidationException(
-                "asOf must be an ISO 8601 date-time with an optional offset.");
-        }
-
-        return parsed;
     }
 
     private static ViewWindow ResolveDayWindow(
@@ -198,7 +177,7 @@ internal static partial class OperationsEndpoints
         string organizationId,
         string? asOfRaw)
     {
-        var asOf = ParseAsOf(asOfRaw);
+        var asOf = OperationsRequestValues.QueryTimestampOrDefault(asOfRaw, "asOf", DateTimeOffset.UtcNow);
         var (zoneId, zone) = ResolveUserTimeZone(
             context, rbac, store, organizationId);
         var localDate = TimeZoneInfo.ConvertTime(asOf, zone).Date;

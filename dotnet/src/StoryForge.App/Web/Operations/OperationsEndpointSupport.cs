@@ -180,37 +180,11 @@ internal static class OperationsEndpointSupport
     public static string Serialize(object value) =>
         JsonSerializer.Serialize(value, OperationsJson.Options);
 
-    public static string? OptionalString(JsonElement body, string name)
-    {
-        if (!body.TryGetProperty(name, out var value)
-            || value.ValueKind == JsonValueKind.Null)
-        {
-            return null;
-        }
+    public static string? OptionalString(JsonElement body, string name) =>
+        OperationsRequestValues.OptionalString(body, name);
 
-        if (value.ValueKind != JsonValueKind.String)
-        {
-            throw new OperationsValidationException($"{name} must be a string.");
-        }
-
-        return value.GetString();
-    }
-
-    public static int? OptionalInt(JsonElement body, string name)
-    {
-        if (!body.TryGetProperty(name, out var value)
-            || value.ValueKind == JsonValueKind.Null)
-        {
-            return null;
-        }
-
-        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out var number))
-        {
-            throw new OperationsValidationException($"{name} must be an integer.");
-        }
-
-        return number;
-    }
+    public static int? OptionalInt(JsonElement body, string name) =>
+        OperationsRequestValues.OptionalInt(body, name);
 
     public static JsonElement? OptionalObject(JsonElement body, string name)
     {

@@ -76,7 +76,7 @@ internal static partial class OperationsEndpoints
                 return parseError!;
             }
 
-            var config = ElementValue(body, "config");
+            var config = OperationsRequestValues.OptionalElement(body, "config");
             if (await ValidateWebhookConfigAsync(context, config) is { } invalid)
             {
                 return invalid;
@@ -85,10 +85,10 @@ internal static partial class OperationsEndpoints
             return OperationsEndpointSupport.Execute(context, () =>
             {
                 var input = new IntegrationConnectionWriteInput(
-                    StringValue(body, "name"),
-                    StringValue(body, "adapterKind"),
-                    StringValue(body, "secretReference"),
-                    StringValue(body, "status"),
+                    OperationsRequestValues.StringValue(body, "name"),
+                    OperationsRequestValues.StringValue(body, "adapterKind"),
+                    OperationsRequestValues.StringValue(body, "secretReference"),
+                    OperationsRequestValues.StringValue(body, "status"),
                     config);
                 if (audit.Preflight() is { } unavailable)
                 {
@@ -182,7 +182,7 @@ internal static partial class OperationsEndpoints
                 return parseError!;
             }
 
-            var config = ElementValue(body, "config");
+            var config = OperationsRequestValues.OptionalElement(body, "config");
             IntegrationConnectionRecord? current;
             DateTimeOffset? expected = null;
             try
@@ -214,10 +214,10 @@ internal static partial class OperationsEndpoints
             return OperationsEndpointSupport.Execute(context, () =>
             {
                 var input = new IntegrationConnectionWriteInput(
-                    OptionalStringValue(body, "name"),
-                    OptionalStringValue(body, "adapterKind"),
-                    OptionalStringValue(body, "secretReference"),
-                    OptionalStringValue(body, "status"),
+                    OperationsRequestValues.OptionalString(body, "name"),
+                    OperationsRequestValues.OptionalString(body, "adapterKind"),
+                    OperationsRequestValues.OptionalString(body, "secretReference"),
+                    OperationsRequestValues.OptionalString(body, "status"),
                     config);
                 if (audit.Preflight() is { } unavailable)
                 {
@@ -288,10 +288,10 @@ internal static partial class OperationsEndpoints
             return OperationsEndpointSupport.Execute(context, () =>
             {
                 var input = new IntegrationGrantWriteInput(
-                    StringValue(body, "granteeType"),
-                    StringValue(body, "granteeId"),
-                    StringListValue(body, "operations"),
-                    StringValue(body, "status"));
+                    OperationsRequestValues.StringValue(body, "granteeType"),
+                    OperationsRequestValues.StringValue(body, "granteeId"),
+                    OperationsRequestValues.StringListValue(body, "operations"),
+                    OperationsRequestValues.StringValue(body, "status"));
                 if (audit.Preflight() is { } unavailable)
                 {
                     return unavailable;
@@ -375,8 +375,8 @@ internal static partial class OperationsEndpoints
 
                 var input = new IntegrationGrantWriteInput(
                     null, null,
-                    StringListValue(body, "operations"),
-                    OptionalStringValue(body, "status"));
+                    OperationsRequestValues.StringListValue(body, "operations"),
+                    OperationsRequestValues.OptionalString(body, "status"));
                 if (audit.Preflight() is { } unavailable)
                 {
                     return unavailable;
@@ -447,14 +447,14 @@ internal static partial class OperationsEndpoints
             return OperationsEndpointSupport.Execute(context, () =>
             {
                 var input = new IntegrationEndpointWriteInput(
-                    StringValue(body, "connectionId"),
-                    StringValue(body, "name"),
-                    StringValue(body, "mappingType"),
-                    ElementValue(body, "mappingConfig"),
-                    StringValue(body, "status"),
-                    IntValue(body, "maxBodyBytes"),
-                    IntValue(body, "rateLimitPerMinute"),
-                    IntValue(body, "replayWindowSeconds"));
+                    OperationsRequestValues.StringValue(body, "connectionId"),
+                    OperationsRequestValues.StringValue(body, "name"),
+                    OperationsRequestValues.StringValue(body, "mappingType"),
+                    OperationsRequestValues.OptionalElement(body, "mappingConfig"),
+                    OperationsRequestValues.StringValue(body, "status"),
+                    OperationsRequestValues.OptionalInt(body, "maxBodyBytes"),
+                    OperationsRequestValues.OptionalInt(body, "rateLimitPerMinute"),
+                    OperationsRequestValues.OptionalInt(body, "replayWindowSeconds"));
                 if (audit.Preflight() is { } unavailable)
                 {
                     return unavailable;
@@ -536,14 +536,14 @@ internal static partial class OperationsEndpoints
                 }
 
                 var input = new IntegrationEndpointWriteInput(
-                    OptionalStringValue(body, "connectionId"),
-                    OptionalStringValue(body, "name"),
-                    OptionalStringValue(body, "mappingType"),
-                    ElementValue(body, "mappingConfig"),
-                    OptionalStringValue(body, "status"),
-                    IntValue(body, "maxBodyBytes"),
-                    IntValue(body, "rateLimitPerMinute"),
-                    IntValue(body, "replayWindowSeconds"));
+                    OperationsRequestValues.OptionalString(body, "connectionId"),
+                    OperationsRequestValues.OptionalString(body, "name"),
+                    OperationsRequestValues.OptionalString(body, "mappingType"),
+                    OperationsRequestValues.OptionalElement(body, "mappingConfig"),
+                    OperationsRequestValues.OptionalString(body, "status"),
+                    OperationsRequestValues.OptionalInt(body, "maxBodyBytes"),
+                    OperationsRequestValues.OptionalInt(body, "rateLimitPerMinute"),
+                    OperationsRequestValues.OptionalInt(body, "replayWindowSeconds"));
                 if (audit.Preflight() is { } unavailable)
                 {
                     return unavailable;
@@ -633,11 +633,11 @@ internal static partial class OperationsEndpoints
             return OperationsEndpointSupport.Execute(context, () =>
             {
                 var input = new IntegrationActionEnqueueInput(
-                    StringValue(body, "connectionId"),
-                    StringValue(body, "operation"),
-                    OptionalStringValue(body, "ruleId"),
-                    StringValue(body, "idempotencyKey") ?? key,
-                    ElementValue(body, "payload"));
+                    OperationsRequestValues.StringValue(body, "connectionId"),
+                    OperationsRequestValues.StringValue(body, "operation"),
+                    OperationsRequestValues.OptionalString(body, "ruleId"),
+                    OperationsRequestValues.StringValue(body, "idempotencyKey") ?? key,
+                    OperationsRequestValues.OptionalElement(body, "payload"));
                 if (audit.Preflight() is { } unavailable)
                 {
                     return unavailable;
@@ -804,7 +804,7 @@ internal static partial class OperationsEndpoints
 
                 var resolved = store.ResolveIntegrationException(
                     scope.OrganizationId, exceptionId,
-                    OptionalStringValue(body, "resolutionNote"), DateTimeOffset.UtcNow);
+                    OperationsRequestValues.OptionalString(body, "resolutionNote"), DateTimeOffset.UtcNow);
                 audit.RecordMandatory(
                     context,
                     new OperationsAuditEvent(
@@ -925,26 +925,6 @@ internal static partial class OperationsEndpoints
         return (buffer.ToArray(), false);
     }
 
-    private static string? StringValue(JsonElement body, string name)
-    {
-        return body.TryGetProperty(name, out var value)
-            && value.ValueKind == JsonValueKind.String
-            ? value.GetString()
-            : null;
-    }
-
-    private static string? OptionalStringValue(JsonElement body, string name)
-    {
-        return body.TryGetProperty(name, out var value)
-            ? value.ValueKind switch
-            {
-                JsonValueKind.String => value.GetString(),
-                JsonValueKind.Null => null,
-                _ => throw new OperationsValidationException($"{name} must be a string."),
-            }
-            : null;
-    }
-
     private static async Task<IResult?> ValidateWebhookConfigAsync(
         HttpContext context,
         JsonElement? config)
@@ -961,54 +941,4 @@ internal static partial class OperationsEndpoints
         }
     }
 
-    private static JsonElement? ElementValue(JsonElement body, string name)
-    {
-        return body.TryGetProperty(name, out var value)
-            && value.ValueKind is not JsonValueKind.Null and not JsonValueKind.Undefined
-            ? value
-            : null;
-    }
-
-    private static int? IntValue(JsonElement body, string name)
-    {
-        if (!body.TryGetProperty(name, out var value)
-            || value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
-        {
-            return null;
-        }
-
-        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out var number))
-        {
-            throw new OperationsValidationException($"{name} must be an integer.");
-        }
-
-        return number;
-    }
-
-    private static IReadOnlyList<string>? StringListValue(JsonElement body, string name)
-    {
-        if (!body.TryGetProperty(name, out var value)
-            || value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
-        {
-            return null;
-        }
-
-        if (value.ValueKind != JsonValueKind.Array)
-        {
-            throw new OperationsValidationException($"{name} must be an array of strings.");
-        }
-
-        var items = new List<string>();
-        foreach (var item in value.EnumerateArray())
-        {
-            if (item.ValueKind != JsonValueKind.String)
-            {
-                throw new OperationsValidationException($"{name} must be an array of strings.");
-            }
-
-            items.Add(item.GetString()!);
-        }
-
-        return items;
-    }
 }

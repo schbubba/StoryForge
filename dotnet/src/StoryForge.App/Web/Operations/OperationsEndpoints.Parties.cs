@@ -141,10 +141,10 @@ internal static partial class OperationsEndpoints
                 var result = store.UpdateParty(
                     scope.OrganizationId,
                     partyId,
-                    PatchText(body, "displayName"),
-                    PatchText(body, "kind"),
-                    PatchText(body, "contactReference"),
-                    PatchText(body, "linkedRecordId"),
+                    OperationsRequestValues.PatchText(body, "displayName"),
+                    OperationsRequestValues.PatchText(body, "kind"),
+                    OperationsRequestValues.PatchText(body, "contactReference"),
+                    OperationsRequestValues.PatchText(body, "linkedRecordId"),
                     expected,
                     OperationsEndpointSupport.Actor(context),
                     DateTimeOffset.UtcNow);

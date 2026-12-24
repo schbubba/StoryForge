@@ -142,13 +142,6 @@
       "expires": "2027-03-31"
     },
     {
-      "fingerprint": "python-module-size:scripts/weekly_review.py",
-      "check": "python-module-size",
-      "path": "scripts/weekly_review.py",
-      "reason": "Accepted existing debt during nightly rollout; triage at the weekly maintainability review.",
-      "expires": "2027-03-31"
-    },
-    {
       "fingerprint": "python-module-size:src/inference/api/routes.py",
       "check": "python-module-size",
       "path": "src/inference/api/routes.py",
