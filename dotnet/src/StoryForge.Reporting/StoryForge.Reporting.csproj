@@ -7,6 +7,12 @@
 
   <ItemGroup>
     <ProjectReference Include="..\StoryForge.Core\StoryForge.Core.csproj" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.34" />
+    <!-- Direct pins: the database package would otherwise restore versions with
+         open high advisories. Remove only when Microsoft.Data.Sqlite asks for
+         these versions or newer. -->
+    <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.14" />
+    <PackageReference Include="System.Text.Json" Version="8.0.6" />
   </ItemGroup>
 
 </Project>
