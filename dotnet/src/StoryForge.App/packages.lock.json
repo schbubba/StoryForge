@@ -484,6 +484,12 @@
           "StoryForge.Core": "[1.0.0, )",
           "System.Text.Json": "[8.0.6, )"
         }
+      },
+      "storyforge.reporting": {
+        "type": "Project",
+        "dependencies": {
+          "StoryForge.Core": "[1.0.0, )"
+        }
       }
     }
   }

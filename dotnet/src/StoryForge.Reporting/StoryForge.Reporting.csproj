@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>StoryForge.Reporting</RootNamespace>
+    <AssemblyName>StoryForge.Reporting</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\StoryForge.Core\StoryForge.Core.csproj" />
+  </ItemGroup>
+
+</Project>
