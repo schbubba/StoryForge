@@ -1,41 +1,8 @@
-import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 import { expect, test } from './support/harness';
 import { signIn } from './support/auth';
 import { idempotencyKey, postJson } from './support/browser-api';
-
-type Violation = {
-  id: string;
-  impact?: string | null;
-  help: string;
-  nodes: Array<{ target: string[]; failureSummary?: string }>;
-};
-
-async function scan(page: Page, label: string): Promise<string[]> {
-  const results = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
-    .analyze();
-  const blocking = (results.violations as Violation[]).filter(
-    (violation) =>
-      violation.impact === 'serious' || violation.impact === 'critical',
-  );
-
-  return blocking.map((violation) => {
-    const nodes = violation.nodes
-      .slice(0, 4)
-      .map((node) => `${node.target.join(' ')} (${node.failureSummary ?? ''})`)
-      .join(' | ');
-    return `${label}: [${violation.impact}] ${violation.id} - ${violation.help} :: ${nodes}`;
-  });
-}
-
-async function waitForPage(page: Page, heading: string | RegExp): Promise<void> {
-  await expect(
-    page.getByRole('heading', { level: 1, name: heading }).first(),
-  ).toBeVisible();
-  // Allow page data requests to settle before the scan.
-  await page.waitForTimeout(400);
-}
+import { scan, waitForPage } from './support/a11y';
 
 async function startApprovalRun(
   page: Page,

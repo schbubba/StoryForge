@@ -11,6 +11,14 @@ function modelCanLoad(state: string) {
   return state !== 'loaded' && state !== 'loading' && state !== 'unloading';
 }
 
+function accessibleLabel(
+  busy: boolean,
+  busyLabel: string,
+  idleLabel: string,
+): string {
+  return busy ? busyLabel : idleLabel;
+}
+
 interface ProviderCardProps {
   provider: ProviderSettings;
   admin: boolean;
@@ -51,6 +59,14 @@ export function ProviderCard({
   onChangeModel,
 }: ProviderCardProps) {
   const modelsBusy = busyKey === providerActionKeys.models(provider.providerId);
+  const saveCredentialBusy =
+    busyKey === providerActionKeys.saveCredential(provider.providerId);
+  const removeCredentialBusy =
+    busyKey === providerActionKeys.removeCredential(provider.providerId);
+  const verifyBusy = busyKey === providerActionKeys.verify(provider.providerId);
+  const saveEndpointBusy =
+    busyKey === providerActionKeys.saveEndpoint(provider.providerId);
+  const toggleBusy = busyKey === providerActionKeys.toggle(provider.providerId);
 
   return (
     <article
@@ -134,21 +150,24 @@ export function ProviderCard({
             <div className="actions">
               <BusyButton
                 type="submit"
-                aria-label={`Save API key for ${provider.providerId}`}
-                busy={
-                  busyKey === providerActionKeys.saveCredential(provider.providerId)
-                }
+                aria-label={accessibleLabel(
+                  saveCredentialBusy,
+                  `Saving… API key for ${provider.providerId}`,
+                  `Save API key for ${provider.providerId}`,
+                )}
+                busy={saveCredentialBusy}
                 busyLabel="Saving…"
                 disabled={busyKey !== null}
               >
                 Save API key
               </BusyButton>
               <BusyButton
-                aria-label={`Remove API key for ${provider.providerId}`}
-                busy={
-                  busyKey ===
-                  providerActionKeys.removeCredential(provider.providerId)
-                }
+                aria-label={accessibleLabel(
+                  removeCredentialBusy,
+                  `Removing… API key for ${provider.providerId}`,
+                  `Remove API key for ${provider.providerId}`,
+                )}
+                busy={removeCredentialBusy}
                 busyLabel="Removing…"
                 disabled={
                   busyKey !== null || provider.apiKeySource !== 'managed'
@@ -171,8 +190,12 @@ export function ProviderCard({
             </label>
             <div className="actions">
               <BusyButton
-                aria-label={`Verify ${provider.providerId}`}
-                busy={busyKey === providerActionKeys.verify(provider.providerId)}
+                aria-label={accessibleLabel(
+                  verifyBusy,
+                  `Verifying… ${provider.providerId}`,
+                  `Verify ${provider.providerId}`,
+                )}
+                busy={verifyBusy}
                 busyLabel="Verifying…"
                 disabled={busyKey !== null}
                 onClick={onVerify}
@@ -180,10 +203,12 @@ export function ProviderCard({
                 Verify
               </BusyButton>
               <BusyButton
-                aria-label={`Save endpoint for ${provider.providerId}`}
-                busy={
-                  busyKey === providerActionKeys.saveEndpoint(provider.providerId)
-                }
+                aria-label={accessibleLabel(
+                  saveEndpointBusy,
+                  `Saving… endpoint for ${provider.providerId}`,
+                  `Save endpoint for ${provider.providerId}`,
+                )}
+                busy={saveEndpointBusy}
                 busyLabel="Saving…"
                 disabled={busyKey !== null}
                 onClick={onSaveEndpoint}
@@ -194,10 +219,14 @@ export function ProviderCard({
           </div>
           <div className="actions">
             <BusyButton
-              aria-label={`${provider.enabled ? 'Disable' : 'Enable'} ${
-                provider.providerId
-              }`}
-              busy={busyKey === providerActionKeys.toggle(provider.providerId)}
+              aria-label={accessibleLabel(
+                toggleBusy,
+                `Updating… ${provider.providerId}`,
+                `${provider.enabled ? 'Disable' : 'Enable'} ${
+                  provider.providerId
+                }`,
+              )}
+              busy={toggleBusy}
               busyLabel="Updating…"
               disabled={busyKey !== null}
               onClick={onToggle}
@@ -219,7 +248,13 @@ export function ProviderCard({
       )}
       <div className="actions">
         <BusyButton
-          aria-label={`Show models for ${provider.providerId}`}
+          aria-label={accessibleLabel(
+            modelsBusy,
+            `Loading models… for ${provider.providerId}`,
+            `${models === undefined ? 'Inspect' : 'Reload'} models for ${
+              provider.providerId
+            }`,
+          )}
           busy={modelsBusy}
           busyLabel="Loading models…"
           disabled={!provider.enabled || (busyKey !== null && !modelsBusy)}
@@ -268,7 +303,11 @@ export function ProviderCard({
                       <div className="actions">
                         {modelCanLoad(model.state) && (
                           <BusyButton
-                            aria-label={`Load ${model.modelId}`}
+                            aria-label={accessibleLabel(
+                              busyKey === loadKey,
+                              `Loading… ${model.modelId}`,
+                              `Load ${model.modelId}`,
+                            )}
                             busy={busyKey === loadKey}
                             busyLabel="Loading…"
                             disabled={busyKey !== null}
@@ -279,7 +318,11 @@ export function ProviderCard({
                         )}
                         {model.state === 'loaded' && (
                           <BusyButton
-                            aria-label={`Unload ${model.modelId}`}
+                            aria-label={accessibleLabel(
+                              busyKey === unloadKey,
+                              `Unloading… ${model.modelId}`,
+                              `Unload ${model.modelId}`,
+                            )}
                             busy={busyKey === unloadKey}
                             busyLabel="Unloading…"
                             disabled={busyKey !== null}
