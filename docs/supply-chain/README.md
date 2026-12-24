@@ -62,8 +62,11 @@ binds the exact archive hash. See
 - **Python:** `requirements-runtime.txt`, `requirements-mcp.txt`,
   `requirements-build.txt`, `requirements-ci.txt` and `requirements-audit.txt`,
   including artifact hashes. The build lock covers the `hatchling` backend and
-  its transitive dependencies used by no-isolation package builds.
-  Licence metadata comes from `docs/supply-chain/pypi-licence-metadata.json`, a
+  its transitive dependencies used by no-isolation package builds. The
+  dependency advisory audit checks all five Python locks, including
+  `requirements-audit.txt`, so advisories in the audit toolchain itself are
+  covered; the audit lock remains scanner-only and is not installed with the
+  runtime. Licence metadata comes from `docs/supply-chain/pypi-licence-metadata.json`, a
   committed snapshot normalized from PyPI metadata for each exact locked
   version. The generator fails when a locked version is missing from the
   snapshot, so a Python lock change requires refreshing it; direct packages come

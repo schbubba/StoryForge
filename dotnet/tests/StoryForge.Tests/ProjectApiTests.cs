@@ -3,6 +3,9 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using StoryForge.App.Web;
+using StoryForge.App.Web.Projects;
+using StoryForge.Conductor.Projects;
+using StoryForge.Core.Projects;
 
 namespace StoryForge.Tests;
 
@@ -156,6 +159,132 @@ public sealed class ProjectApiTests
         finally
         {
             Delete(data);
+        }
+    }
+
+    [Fact]
+    public void Owner_filtered_list_pages_beyond_two_hundred_projects()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            var store = new ProjectStore(Path.Combine(root, "storyforge.db"));
+            var api = new ProjectApi(store, _ => []);
+            var ownedIds = new HashSet<string>(StringComparer.Ordinal);
+            for (var index = 0; index < 250; index++)
+            {
+                var owned = store.Create(
+                    $"Owned project {index:D3}",
+                    null,
+                    ownerUserId: "user_owner");
+                ownedIds.Add(owned.ProjectId);
+                if (index % 25 == 0)
+                {
+                    store.Create(
+                        $"Other project {index:D3}",
+                        null,
+                        ownerUserId: "user_other");
+                }
+            }
+
+            var pages = Enumerable.Range(0, 5)
+                .Select(index => api.List(
+                    includeArchived: false,
+                    limit: 50,
+                    offset: index * 50,
+                    ownerUserId: "user_owner"))
+                .ToArray();
+            var paged = pages
+                .SelectMany(page => page.Select(project => project.ProjectId))
+                .ToArray();
+            var expected = store.List(includeArchived: false, limit: 200, offset: 0)
+                .Concat(store.List(includeArchived: false, limit: 200, offset: 200))
+                .Where(summary => ownedIds.Contains(summary.Project.ProjectId))
+                .Select(summary => summary.Project.ProjectId)
+                .ToArray();
+
+            Assert.Equal(50, pages[4].Count);
+            Assert.Equal(250, paged.Length);
+            Assert.Equal(250, paged.Distinct(StringComparer.Ordinal).Count());
+            Assert.Equal(expected, paged);
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public void Owner_filtered_list_keeps_archived_filtering_beyond_two_hundred_projects()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            var store = new ProjectStore(Path.Combine(root, "storyforge.db"));
+            var api = new ProjectApi(store, _ => []);
+            var ownedIds = new List<string>();
+            for (var index = 0; index < 240; index++)
+            {
+                ownedIds.Add(store.Create(
+                    $"Owned project {index:D3}",
+                    null,
+                    ownerUserId: "user_owner").ProjectId);
+            }
+
+            var archivedIds = new[]
+            {
+                ownedIds[0],
+                ownedIds[10],
+                ownedIds[230],
+                ownedIds[239],
+            };
+            foreach (var archivedId in archivedIds)
+            {
+                store.SetStatus(archivedId, ProjectStatuses.Archived);
+            }
+
+            var active = api.List(
+                    includeArchived: false,
+                    limit: 200,
+                    offset: 0,
+                    ownerUserId: "user_owner")
+                .Concat(api.List(
+                    includeArchived: false,
+                    limit: 200,
+                    offset: 200,
+                    ownerUserId: "user_owner"))
+                .ToArray();
+            var all = api.List(
+                    includeArchived: true,
+                    limit: 200,
+                    offset: 0,
+                    ownerUserId: "user_owner")
+                .Concat(api.List(
+                    includeArchived: true,
+                    limit: 200,
+                    offset: 200,
+                    ownerUserId: "user_owner"))
+                .ToArray();
+            var after200 = api.List(
+                includeArchived: false,
+                limit: 50,
+                offset: 200,
+                ownerUserId: "user_owner");
+
+            Assert.Equal(236, active.Length);
+            Assert.Equal(236, active.Select(project => project.ProjectId).Distinct().Count());
+            Assert.Equal(240, all.Length);
+            Assert.Equal(36, after200.Count);
+            Assert.All(active, project =>
+                Assert.DoesNotContain(project.ProjectId, archivedIds));
+            Assert.All(after200, project =>
+                Assert.DoesNotContain(project.ProjectId, archivedIds));
+            Assert.All(archivedIds, archivedId =>
+                Assert.Contains(all, project => project.ProjectId == archivedId));
+        }
+        finally
+        {
+            Delete(root);
         }
     }
 

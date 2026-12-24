@@ -707,7 +707,9 @@ public partial class WorkflowRunStore
     }
 
     /// <summary>
-    /// Runs newest first, optionally limited to one project, status or workflow.
+    /// Runs newest first, optionally limited to one project, status, workflow
+    /// or allowed project set. Access filtering happens before LIMIT/OFFSET so
+    /// hidden rows never consume a page or affect an offset.
     /// </summary>
     public virtual IReadOnlyList<WorkflowRunRecord> ListRuns(
         int limit = 50,
@@ -715,7 +717,8 @@ public partial class WorkflowRunStore
         string? projectId = null,
         string? status = null,
         string? workflowId = null,
-        string? workflowVersion = null)
+        string? workflowVersion = null,
+        IReadOnlyCollection<string>? allowedProjectIds = null)
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
@@ -725,6 +728,8 @@ public partial class WorkflowRunStore
               AND ($status IS NULL OR status = $status)
               AND ($workflow IS NULL OR workflow_id = $workflow)
               AND ($workflowVersion IS NULL OR workflow_version = $workflowVersion)
+              AND ($allowedProjects IS NULL
+                   OR project_id IN (SELECT value FROM json_each($allowedProjects)))
             ORDER BY created_at DESC, rowid DESC
             LIMIT $limit OFFSET $offset;
             """;
@@ -734,6 +739,11 @@ public partial class WorkflowRunStore
         command.Parameters.AddWithValue(
             "$workflowVersion",
             (object?)workflowVersion ?? DBNull.Value);
+        command.Parameters.AddWithValue(
+            "$allowedProjects",
+            allowedProjectIds is null
+                ? DBNull.Value
+                : JsonSerializer.Serialize(allowedProjectIds));
         command.Parameters.AddWithValue("$limit", Math.Clamp(limit, 1, 500));
         command.Parameters.AddWithValue("$offset", Math.Max(offset, 0));
         using var reader = command.ExecuteReader();

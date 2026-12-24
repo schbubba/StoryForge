@@ -168,13 +168,73 @@ def test_python_audit_keeps_high_critical_and_unknown_severities() -> None:
     ]
 
 
-def test_python_audit_defaults_to_all_four_lock_files() -> None:
+def test_python_audit_defaults_to_all_five_lock_files() -> None:
     assert [path.name for path in check_vulnerable_python.DEFAULT_TARGETS] == [
         "requirements-runtime.txt",
         "requirements-mcp.txt",
         "requirements-build.txt",
         "requirements-ci.txt",
+        "requirements-audit.txt",
     ]
+
+
+def test_python_audit_checks_audit_lock_for_synthetic_advisories(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    report = {
+        "dependencies": [
+            {
+                "name": "pip-audit",
+                "version": "2.10.1",
+                "vulns": [
+                    {"id": "AUDIT-LOW", "aliases": []},
+                    {"id": "AUDIT-MODERATE", "aliases": []},
+                    {"id": "AUDIT-HIGH", "aliases": ["GHSA-audit-high"]},
+                    {"id": "AUDIT-CRITICAL", "aliases": []},
+                    {"id": "AUDIT-UNKNOWN", "aliases": []},
+                ],
+            }
+        ]
+    }
+    severities = {
+        "AUDIT-LOW": "low",
+        "AUDIT-MODERATE": "moderate",
+        "AUDIT-HIGH": "high",
+        "AUDIT-CRITICAL": "critical",
+        "AUDIT-UNKNOWN": "unknown",
+    }
+    audited: list[str] = []
+
+    def fake_audit_requirements(target: Path) -> dict:
+        audited.append(target.name)
+        return report if target.name == "requirements-audit.txt" else {"dependencies": []}
+
+    monkeypatch.setattr(
+        check_vulnerable_python, "audit_requirements", fake_audit_requirements
+    )
+    monkeypatch.setattr(
+        check_vulnerable_python.SeverityLookup,
+        "severity",
+        lambda self, vuln: severities[str(vuln["id"])],
+    )
+
+    exit_code = check_vulnerable_python.main([])
+    output = capsys.readouterr().out
+
+    assert exit_code == 1
+    assert audited == [path.name for path in check_vulnerable_python.DEFAULT_TARGETS]
+    assert (
+        "requirements-audit.txt: pip-audit 2.10.1 high: AUDIT-HIGH "
+        "(GHSA-audit-high)" in output
+    )
+    assert (
+        "requirements-audit.txt: pip-audit 2.10.1 critical: AUDIT-CRITICAL" in output
+    )
+    assert (
+        "requirements-audit.txt: pip-audit 2.10.1 unknown: AUDIT-UNKNOWN" in output
+    )
+    assert "AUDIT-LOW" not in output
+    assert "AUDIT-MODERATE" not in output
 
 
 def test_python_audit_resolves_severity_from_an_osv_alias(

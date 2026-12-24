@@ -1,10 +1,9 @@
 """Fail when a Python lock file has a high or critical advisory.
 
 CI runs this with ``pip-audit`` from the hashed audit lock. It audits the
-runtime, MCP, build and CI locks, resolves each advisory's severity from OSV,
-and fails
-on high, critical or unknown-severity findings. Pass requirement files to audit
-a different lock.
+runtime, MCP, build, CI and audit locks, resolves each advisory's severity from
+OSV, and fails on high, critical or unknown-severity findings. Pass requirement
+files to audit a different lock.
 """
 
 from __future__ import annotations
@@ -24,6 +23,7 @@ DEFAULT_TARGETS = (
     ROOT / "requirements-mcp.txt",
     ROOT / "requirements-build.txt",
     ROOT / "requirements-ci.txt",
+    ROOT / "requirements-audit.txt",
 )
 SEVERITIES = frozenset({"critical", "high"})
 OSV_URL = "https://api.osv.dev/v1/vulns/"
