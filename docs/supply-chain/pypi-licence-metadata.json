@@ -102,6 +102,11 @@
       "version": "0.16.0"
     },
     {
+      "licence": "MIT",
+      "name": "hatchling",
+      "version": "1.33.0"
+    },
+    {
       "licence": "BSD-3-Clause",
       "name": "httpcore",
       "version": "1.0.9"
@@ -195,6 +200,11 @@
       "licence": "Apache-2.0 OR BSD-2-Clause",
       "name": "packaging",
       "version": "26.4"
+    },
+    {
+      "licence": "MPL-2.0",
+      "name": "pathspec",
+      "version": "1.1.1"
     },
     {
       "licence": "MIT",
@@ -365,6 +375,16 @@
       "licence": "MIT",
       "name": "tomli-w",
       "version": "1.2.0"
+    },
+    {
+      "licence": "MIT",
+      "name": "tomlkit",
+      "version": "0.15.3"
+    },
+    {
+      "licence": "Apache-2.0",
+      "name": "trove-classifiers",
+      "version": "2026.9.21.13"
     },
     {
       "licence": "MIT",

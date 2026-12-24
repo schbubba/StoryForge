@@ -70,10 +70,11 @@ issue from that pass.
 The package reviews assess dependency posture, lockfiles, provenance, health and
 whether a dependency is still needed. They do not repeat the `Dependency audit`
 CI job, which runs the automated advisory checks for .NET packages, the Python
-runtime, MCP and CI locks, and all npm packages (production and development).
+runtime, MCP, build and CI locks, and all npm packages (production and development).
 The Python check uses the pinned `pip-audit` from `requirements-audit.txt`
-against `requirements-runtime.txt`, `requirements-mcp.txt` and
-`requirements-ci.txt`, and fails on a high or critical advisory (or an advisory
+against `requirements-runtime.txt`, `requirements-mcp.txt`,
+`requirements-build.txt` and `requirements-ci.txt`, and fails on a high or
+critical advisory (or an advisory
 whose severity cannot be resolved). Run the same check locally with
 `python scripts/check_vulnerable_python.py` after installing
 `requirements-audit.txt`. The npm check fails on a high or critical

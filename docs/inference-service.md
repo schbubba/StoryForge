@@ -93,13 +93,14 @@ No contract, endpoint shape or provider boundary was changed.
 python -m venv .venv
 # Windows (Git Bash):
 #   .venv/Scripts/python -m pip install --require-hashes -r requirements-runtime.txt
-#   .venv/Scripts/python -m pip install -e . --no-deps
-# macOS/Linux: use .venv/bin/python for the same two commands.
-# The second command adds the package itself; the build backend is pinned in
-pyproject.toml. For test and development tooling, install requirements-ci.txt
-with --require-hashes instead of requirements-runtime.txt; it includes the
-dev and mcp extras. Editable installs still resolve the pinned hatchling build
-backend from PyPI; the build backend is not hash-locked yet.
+#   .venv/Scripts/python -m pip install --require-hashes -r requirements-build.txt
+#   .venv/Scripts/python -m pip install -e . --no-deps --no-build-isolation
+# macOS/Linux: use .venv/bin/python for the same three commands.
+# The third command adds the package itself; the hatchling build backend and its
+# transitive dependencies are pinned and hash-verified in requirements-build.txt.
+# For test and development tooling, install requirements-ci.txt with
+# --require-hashes instead of requirements-runtime.txt; it includes the dev
+# and mcp extras.
 
 # on macOS/Linux use .venv/bin/python in place of .venv/Scripts/python
 .venv/Scripts/python -m uvicorn inference.main:app --host 127.0.0.1 --port 8080
@@ -1065,14 +1066,18 @@ change a gate's outcome. Every entry also carries the sha256 of each artifact
 published for that version, and CI installs the file with `--require-hashes`, so a
 substituted upload cannot install either. The .NET solution commits a
 `packages.lock.json` beside each project and restores in locked mode in CI, and each
-workflow action is pinned to a commit SHA rather than a movable tag. Running the
-service installs `requirements-runtime.txt`; the optional MCP gateway also needs
+workflow action is pinned to a commit SHA rather than a movable tag. The
+`hatchling` build backend and its transitive dependencies are pinned and
+hash-verified in `requirements-build.txt`; CI installs that lock with
+`--require-hashes` and builds with `--no-isolation`. Running the service installs
+`requirements-runtime.txt`; the optional MCP gateway also needs
 `requirements-mcp.txt` (`mcp==2.3.0` plus the runtime set). To reproduce CI's
 environment, install `requirements-ci.txt` instead of the `dev` extra; it includes
 the MCP SDK. The HTTP adapters (`openai-compatible` and `anthropic`) are tested
 against an `httpx.MockTransport` stub that follows the documented API; the suite
 makes no live call. The live LM Studio run is recorded under Known limitations.
-Regenerate and commit all four locks after changing dependencies:
+Regenerate and commit all five locks after changing dependencies or
+`[build-system].requires`:
 
 ```bash
 .venv/Scripts/python scripts/lock_requirements.py
@@ -1151,20 +1156,23 @@ protocol revision `2026-07-28` over stdio. It opens no socket, writes only MCP
 JSON-RPC to stdout, and sends redacted logs to stderr. It is not installed by
 default.
 
-Install the pinned optional set and the package into the Python runtime that
-will launch the gateway:
+Install the pinned optional set, the hashed build backend and the package into
+the Python runtime that will launch the gateway:
 
 ```bash
 python -m pip install --require-hashes -r requirements-mcp.txt
-python -m pip install --no-deps .
+python -m pip install --require-hashes -r requirements-build.txt
+python -m pip install --no-deps --no-build-isolation .
 ```
 
 For a development checkout, install the hashed CI lock with
-`python -m pip install --require-hashes -r requirements-ci.txt`, then install
-the package with `python -m pip install -e . --no-deps`. The editable install
-still resolves the pinned hatchling build backend from PyPI; the build backend
-is not hash-locked yet. `requirements-mcp.txt` is the hashed deployment lock and
-`requirements-ci.txt` includes the extra and the test tooling. The full client
+`python -m pip install --require-hashes -r requirements-ci.txt`, install the
+hashed build backend with `python -m pip install --require-hashes -r
+requirements-build.txt`, then install the package with
+`python -m pip install -e . --no-deps --no-build-isolation`. The hatchling
+build backend and its transitive dependencies are hash-verified in
+`requirements-build.txt`. `requirements-mcp.txt` is the hashed deployment lock
+and `requirements-ci.txt` includes the extra and the test tooling. The full client
 setup, service-identity guidance and packaged smoke test are in the
 [MCP gateway setup](install-and-upgrade.md#optional-mcp-gateway).
 

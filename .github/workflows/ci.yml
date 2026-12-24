@@ -428,13 +428,17 @@ jobs:
       - name: Install the pinned dependency set
         run: python -m pip install --require-hashes -r requirements-ci.txt
 
+      - name: Install the hashed build backend set
+        run: python -m pip install --require-hashes -r requirements-build.txt
+
       - name: Restore .NET packages from the committed lock files
         run: dotnet restore dotnet/InferencePlatform.sln --nologo
 
-      # Built in an isolated environment from the pinned build-system
-      # requirement, so broken packaging metadata fails the gate.
+      # Built without isolation after installing the hashed build lock, so broken
+      # packaging metadata fails the gate and no build dependency resolves from
+      # the network.
       - name: Build the sdist and wheel
-        run: python -m build --sdist --wheel
+        run: python -m build --sdist --wheel --no-isolation
 
       # Bind the exact build artifacts to the SBOM and licence inventory for
       # this commit in one release-evidence artifact with SHA-256 checksums.
@@ -510,8 +514,9 @@ jobs:
       # runtime are real; the acceptance scenario itself is offline.
       - name: Prepare the Python runtime with the MCP extra
         run: |
+          python -m pip install --require-hashes -r requirements-build.txt
           python -m pip install --require-hashes -r requirements-mcp.txt
-          python -m pip install --no-deps .
+          python -m pip install --no-deps --no-build-isolation .
 
       # The package bundles the runner's Python runtime, then the test unpacks
       # the archive into a temporary directory and starts the host from there.
