@@ -34,6 +34,7 @@ internal sealed partial class FullInstanceBackupService
         "runs.db",
         "app.db",
         "operations.db",
+        "reporting.db",
         "audit.db",
         "inference.db",
         "rate-limits.db",
