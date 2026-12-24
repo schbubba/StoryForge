@@ -319,6 +319,7 @@ public sealed class OperationsFoundationTests
             RbacPermissions.WorkflowExecute,
             RbacPermissions.ProjectRead,
             RbacPermissions.ArtifactRead,
+            RbacPermissions.ReportingRead,
         }.SetEquals(agent));
         foreach (var permission in ApprovedOperationsPermissions)
         {

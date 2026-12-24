@@ -111,6 +111,7 @@ public sealed class AgentRbacTests
             RbacPermissions.WorkflowExecute,
             RbacPermissions.ProjectRead,
             RbacPermissions.ArtifactRead,
+            RbacPermissions.ReportingRead,
         };
         var agent = RbacCatalog.PermissionsForScopes(["agent"]);
         Assert.True(exact.SetEquals(agent));
@@ -132,6 +133,8 @@ public sealed class AgentRbacTests
             RbacPermissions.AuditRead,
             RbacPermissions.AuditExport,
             RbacPermissions.AuditManage,
+            RbacPermissions.ReportingManage,
+            RbacPermissions.ReportingGenerate,
         })
         {
             Assert.DoesNotContain(forbidden, agent);

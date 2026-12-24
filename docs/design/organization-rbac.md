@@ -92,12 +92,14 @@ separate and belongs only to the installation owner `user_local_owner`:
   `organization.ownership.transfer` and `organization.remove`.
 - **Manager**: organization read and member read; project create, read, update,
   archive, restore, member management, export and connection management;
-  workflow read/write/execute; artifact read/write; approval review; connection
-  read/manage.
+  workflow read/write/execute; artifact read/write; approval review; reporting
+  read/generate; connection read/manage.
 - **Contributor**: organization read; project read/export; project connection
-  read; workflow read/execute; artifact read/write; connection read/manage.
+  read; workflow read/execute; artifact read/write; reporting read/generate;
+  connection read/manage.
 - **Viewer**: organization read and member read; project read and member read;
-  project connection read; workflow read; artifact read; connection read.
+  project connection read; workflow read; artifact read; reporting read;
+  connection read.
 
 Organization-scoped permissions are checked against organization assignments
 only. Project-scoped permissions are checked against the project's organization
@@ -144,6 +146,9 @@ the installation owner. No organization or project role grants them.
 | `artifact.read` | yes | yes | yes | yes | yes |
 | `artifact.write` | yes | yes | yes | yes | no |
 | `approval.review` | yes | yes | yes | no | no |
+| `reporting.read` | yes | yes | yes | yes | yes |
+| `reporting.manage` | yes | yes | no | no | no |
+| `reporting.generate` | yes | yes | yes | yes | no |
 | `installation.read` | no | no | no | no | no |
 | `installation.manage` | no | no | no | no | no |
 | `auth.manage` | no | no | no | no | no |
@@ -156,6 +161,19 @@ the installation owner. No organization or project role grants them.
 Owners are the only principals with `organization.remove`. The installation
 owner `user_local_owner` also has installation and audit authority through the
 separate scope and installation-owner rules.
+
+Reporting permissions follow the reporting design and the Phase 0 decision:
+
+- `reporting.read` is available to every built-in role at organization and
+  project scope. Organization document reads require an active organization
+  role and `reporting.read`; project membership alone never grants access.
+- `reporting.manage` covers definition, template and branding management. It is
+  organization-scoped, granted only to Owner and Administrator, and requires a
+  human credential.
+- `reporting.generate` covers generation, refresh, regeneration and
+  cancellation. It is available to Owner, Administrator, Manager and
+  Contributor at organization and project scope, and requires a human
+  credential. Viewer cannot generate.
 
 ## 4. Membership, invitations and ownership
 
@@ -222,12 +240,27 @@ in the project organization's visible catalog. See
 Existing credential scopes remain narrowing gates. Human login sessions and
 service tokens carry the full scope set so RBAC permissions are authoritative;
 existing API tokens and paired devices still narrow what their credential may
-do. Service identities cannot use human-only routes such as connections, API
-token management, pairing, user preferences, organization creation, organization
-lifecycle, invitations, membership management, ownership transfer or
-service-identity management. Installation settings, provider credentials, TLS,
+do. Service identities and agents cannot use human-only routes such as
+connections, API token management, pairing, user preferences, organization
+creation, organization lifecycle, invitations, membership management, ownership
+transfer, service-identity management, Reporting definition/template/branding
+management or report generation. Credential scopes allow `reporting.read` for
+`read`, `agent` and `admin` scopes. Service identity and agent scopes (`read`,
+`run`, `approve`, `agent`) and audit scopes never grant `reporting.manage` or
+`reporting.generate`; only full human sessions and human admin-scoped tokens can
+exercise those permissions. Installation settings, provider credentials, TLS,
 backups, diagnostics, audit and device/token management require the installation
 owner.
+
+The central route policy maps organization document reads
+(`GET /api/organizations/{organizationId}/documents`, its artifact version and
+content routes) to `reporting.read` with organization scope. Planned reporting
+routes follow the same default-deny map: organization and project reporting read
+routes require `reporting.read`; organization definition, template and branding
+mutation routes require `reporting.manage` and are human-only; organization and
+project generation, refresh, regeneration and cancellation routes require
+`reporting.generate` and are human-only. Reporting handlers arrive with their
+implementation slices; an unregistered route stays denied by default.
 
 ## 6. Credential organization binding
 
