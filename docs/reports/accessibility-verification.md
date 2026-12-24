@@ -1,9 +1,11 @@
 # Accessibility verification report
 
-Date: 2026-12-23; manual acceptance update: 2026-12-24.
+Date: 2026-12-23; manual acceptance update: 2026-12-24; follow-up manual
+checks: 2026-12-24.
 Branch context: `feat/974-976-977-978-979-quality-ops` from `45dd830` for the
 automated checks; `docs/manual-acceptance-1.0` from `ddc7fc8` for the manual
-acceptance update.
+acceptance update; `docs/974-manual-accessibility` from `a86e11c` for the
+follow-up manual checks.
 Issue: #974 (verify and fix accessibility across the main web UI).
 
 ## Scope and method
@@ -115,19 +117,70 @@ Observed in this walk:
 No UI code changed during this walk. The axe and keyboard Playwright checks
 above remain the automated evidence.
 
-## Remaining manual checks and limits
+## Follow-up manual checks (2026-12-24)
 
-- **Full manual keyboard-only walkthrough.** The required-field alert was not
-  manually keyboard-verified in this walk (the automated test covers it), and a
-  person did not step through every builder, operations, approvals and settings
-  control with the keyboard only. Owner: UI maintainer.
-- **Screen-reader coverage.** NVDA covered the main routes and dialogs listed
-  above, not every operations sub-tab, form error, lower Settings section or
-  dialog. Automated roles, names and axe rules are not a substitute for a full
-  screen-reader walkthrough. Owner: UI maintainer.
-- **Text zoom coverage.** 200% browser zoom was not checked on every subpage or
-  dialog (Operations sub-tabs, Batches, Artifacts, lower Settings sections and
-  dialogs remain unchecked). Owner: UI maintainer.
+Environment: Windows workstation (`win32`), host and UI built from commit
+`a86e11c` and served on `http://127.0.0.1:15190` in local mode with a temporary
+data directory, the deterministic mock inference runtime and the test approval
+workflow fixture; Microsoft Edge with a fresh temporary profile and renderer
+accessibility enabled, portable NVDA 2026.3.3 with Speech Viewer, and browser
+zoom at 200% (restored to 100% afterwards). This was an isolated temporary data
+set on the existing workstation, not a fresh VM or a Network-mode host.
+
+Observed in this follow-up:
+
+- **Keyboard only.** In the E2E approval workflow catalog form, ArrowDown
+  selected the project and Enter on **Start run** with an empty required topic
+  showed the `topic is required.` alert. In Operations **Queues**, Tab moved
+  from the main content through the **Operations sections** navigation to the
+  form; Enter on **Create queue** with an empty Name moved focus to Name and
+  showed the native `Please fill out this field.` validation alert. Clearing
+  **Workflow name** with the keyboard and running **Validate** showed
+  `Validation failed` with diagnostic
+  `package.invalid: workflow name is required. [workflow.yaml]`. In Approvals,
+  selecting a pending approval moved focus to the review panel; Tab reached the
+  **Open run** link and the decision radio group, Space selected **Approve**,
+  ArrowDown selected **Reject**, and ArrowUp returned to **Approve** with a
+  visible focus ring. In Settings, Tab reached **Create backup** in **Partial
+  host backups** and Enter created a backup and showed the success status. In
+  the **Delete draft?**, **Cancel this run?**, **Cancel this batch?** and
+  **Disable Local organization?** dialogs, focus moved inside the dialog, and
+  Escape closed the dialog and returned focus to the opener.
+- **NVDA Speech Viewer over Edge.** Captured the **Operations sections**
+  navigation landmark and the operations sub-tabs checked: Work items form
+  fields, Queues form fields and required Name, **Decision inbox**, **Rules and
+  failures**, **Calendars and time zone**, **Resources & reservations**,
+  Integrations inbound receipts, **Operations reports** with its description,
+  and **Definitions**. Also captured the builder validation alert
+  (`Validation failed` / **All diagnostics (1)**), the TLS import alert
+  (`Certificate action failed`), the **Partial host backups** region, the
+  **Diagnostics** heading, and the **Delete draft?**, **Cancel this run?** and
+  **Cancel this batch?** dialogs with their action button names.
+- **200% browser zoom.** Visually checked the operations sub-tabs (including
+  **Today**), Batches list and detail, Artifacts list and selected version
+  detail (preview and review sections), lower Settings sections from Host
+  settings through Application API and Data (including provider/connection
+  error states, TLS import alert, partial backup list, full-instance backup
+  facts and diagnostics filters), the workflow builder validation alert and
+  draft delete dialog, the approval review panel, and the Run cancel, Batch
+  cancel and organization disable dialogs. No horizontal page scrollbar or
+  clipping was observed; wide tables and artifact previews scroll inside their
+  own regions.
+
+No new defects were found in this pass and no UI code changed. The axe and
+keyboard Playwright checks above remain the automated evidence.
+
+## Not manually exercised
+
+- **Controls outside this pass.** Password change, API tokens, device access,
+  provider/connection credential forms, service identities, agent dialogs and
+  sign-in were not manually verified for keyboard, NVDA or 200% zoom in this
+  pass. Automated accessibility tests cover the main routes and listed dialogs,
+  not every one of these flows. Owner: UI maintainer.
+- **Provider and connection normal-form validation.** The deterministic mock
+  runtime returned a provider payload mismatch in this environment, so only
+  the provider/connection error state was checked, not normal-form validation.
+  Owner: UI maintainer.
 - **Physical devices.** Android and iOS device verification is out of scope for
   this report and tracked separately by #980.
 
