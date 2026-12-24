@@ -42,6 +42,15 @@ export async function expectAxePass(page: Page, label: string): Promise<void> {
   expect(findings, findings.join('\n')).toEqual([]);
 }
 
+export async function expectStatusMessage(
+  scope: Locator,
+  text: string,
+): Promise<void> {
+  await expect(
+    scope.getByRole('status').filter({ hasText: text }),
+  ).toBeVisible();
+}
+
 export async function expectNoHorizontalOverflow(
   page: Page,
   label: string,
