@@ -144,6 +144,63 @@ describe('ProviderSettingsPanel credentials', () => {
     expect(storageSpy).not.toHaveBeenCalled();
   });
 
+  it('keeps the visible pending label in the accessible name while a key saves', async () => {
+    const deferred: { resolve?: () => void } = {};
+    const fetchMock = vi.fn(
+      (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url === '/api/settings/providers') {
+          return Promise.resolve(reply({ providers: [provider()] }));
+        }
+        if (
+          url === '/api/settings/providers/local-a/credential' &&
+          init?.method === 'PUT'
+        ) {
+          return new Promise<Response>((resolve) => {
+            deferred.resolve = () =>
+              resolve(
+                reply({
+                  providerId: 'local-a',
+                  apiKeySet: true,
+                  apiKeySource: 'managed',
+                  restartRequired: false,
+                  warning: null,
+                }),
+              );
+          });
+        }
+        return Promise.reject(new Error(`Unexpected request: ${url}`));
+      },
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderPanel();
+    const section = await waitFor(providerSection);
+    const input = await within(section).findByLabelText(
+      'New API key for local-a',
+    );
+    await userEvent.type(input, secret);
+    await userEvent.click(
+      within(section).getByRole('button', {
+        name: 'Save API key for local-a',
+      }),
+    );
+    const pending = await within(section).findByRole('button', {
+      name: 'Saving… API key for local-a',
+    });
+    expect(pending).toHaveTextContent('Saving…');
+    expect(pending).toHaveAttribute('aria-busy', 'true');
+
+    await act(async () => {
+      deferred.resolve?.();
+    });
+    expect(
+      await within(section).findByText(
+        'API key saved for local-a. Use Verify to test the connection.',
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('warns before removing a managed key with an environment fallback', async () => {
     const bodies: unknown[] = [];
     const fetchMock = vi.fn(
@@ -542,7 +599,7 @@ describe('ProviderSettingsPanel credentials', () => {
     const section = await waitFor(providerSection);
     await userEvent.click(
       within(section).getByRole('button', {
-        name: 'Show models for local-a',
+        name: 'Inspect models for local-a',
       }),
     );
     const alert = await within(section).findByRole('alert');

@@ -6,7 +6,9 @@ Branch context: `feat/974-976-977-978-979-quality-ops` from `45dd830` for the
 automated checks; `docs/manual-acceptance-1.0` from `ddc7fc8` for the manual
 acceptance update; `docs/974-manual-accessibility` from `a86e11c` for the
 follow-up manual checks; `docs/974-manual-accessibility-controls` from
-`0d6deb3` for the remaining-control manual checks.
+`0d6deb3` for the remaining-control manual checks;
+`test/975-automated-accessibility` from `06a87e7` for the automated control
+checks.
 Issue: #974 (verify and fix accessibility across the main web UI).
 
 ## Scope and method
@@ -14,7 +16,8 @@ Issue: #974 (verify and fix accessibility across the main web UI).
 Automated checks use `@axe-core/playwright` 4.14.1 with Playwright 1.66.1
 (Chromium, headless) against the real .NET host and deterministic mock runtime
 harness on a Windows (`win32`) host. The checks run in the existing **Browser
-E2E** CI job through `ui/e2e/accessibility.spec.ts`.
+E2E** CI job through `ui/e2e/accessibility.spec.ts` and
+`ui/e2e/accessibility-controls.spec.ts`.
 
 The axe scan uses the WCAG 2.0/2.1/2.2 A and AA tags (`wcag2a`, `wcag2aa`,
 `wcag21a`, `wcag21aa`, `wcag22aa`) and fails on `serious` or `critical`
@@ -30,7 +33,32 @@ surfaces:
 - organizations page and the organization disable confirmation dialog
 - settings page
 
-Keyboard and responsive assertions in the same spec cover:
+`ui/e2e/accessibility-controls.spec.ts` adds scans and keyboard checks for the
+controls covered by the manual pass:
+
+- sign-in page, required-password axe-scanned alert and wrong-password alert
+  assertion
+- settings change password, API tokens, API token one-time panel and revoke
+dialog, device access, device pairing panel and device revoke dialog
+- provider cards, provider key and endpoint validation alerts, pending provider
+key save, provider remove-key dialog, connection cards, connection create and
+credential controls, and the connection remove-credential dialog
+- organization service identity create/save/rotate/revoke controls, agent
+create/save/rotate/disable/revoke controls, one-time token panels and
+confirmation dialogs
+
+The controls spec uses a dedicated settings harness with its own runtime built
+from the integration catalog (all providers disabled without credentials),
+because the main deterministic runtime injects a mock provider and returns no
+integration list. Other E2E specs do not start this extra runtime or host. The
+new spec checks focus order, keyboard activation of buttons and checkboxes,
+validation alert text, dialog focus and Escape focus return, light and dark axe
+scans of the populated panels, representative validation alerts, one-time token
+panels (including service identity and agent token rotation) and open dialogs,
+and no horizontal document overflow or interactive controls outside the
+viewport at a 640 px viewport representing 200% zoom on a 1280 px window.
+
+Keyboard and responsive assertions in the original spec cover:
 
 - the skip link as the first tab stop and focus moving to `#main-content`
 - confirmation dialog labelling (`aria-modal`, accessible name), focus inside
@@ -44,7 +72,8 @@ Keyboard and responsive assertions in the same spec cover:
 
 ## Results
 
-All three accessibility Playwright tests pass:
+All seven accessibility Playwright tests pass (three in
+`accessibility.spec.ts`, four in `accessibility-controls.spec.ts`):
 
 - key pages and dialogs in light and dark themes: no serious or critical WCAG
   2.2 AA violations; moderate and minor impacts were not gated by the scan
@@ -52,8 +81,13 @@ All three accessibility Playwright tests pass:
   reduced motion: pass
 - narrow, tablet and desktop widths: no horizontal overflow on catalog, builder,
   projects, runs, approvals, operations, organizations or settings
+- sign-in, settings password/API token/device controls, provider/connection
+  controls and organization service identity/agent controls: no serious or
+  critical WCAG 2.2 AA violations in light or dark themes, keyboard flows and
+  dialog focus return pass, and no horizontal overflow or controls outside the
+  viewport at 200% zoom
 
-`npm test` (72 files, 490 tests) and `npm run build` in `ui/` pass.
+`npm test` (72 files, 492 tests) and `npm run build` in `ui/` pass.
 
 ## Fixed findings
 
@@ -68,6 +102,16 @@ All three accessibility Playwright tests pass:
    21 px high, below the 24 px minimum target size. They now use inline-flex
    alignment with a 24 px minimum height. Both light and dark scans were rerun
    and pass.
+3. **Provider model and action buttons — label in name (serious, settings
+   providers).** Provider buttons showed `Inspect models` or `Reload models`
+   (and pending labels such as `Saving…`, `Removing…`, `Verifying…`,
+   `Updating…`, `Loading models…`, `Loading…` and `Unloading…`) while their
+   accessible names were `Show models for <id>` or the idle action name, so
+   the visible text was not part of the accessible name. The accessible names
+   now include the visible text and the provider or model id in both idle and
+   pending states. The affected unit tests were updated, a pending-label test
+   was added, and the new Playwright spec scans the pending provider key save
+   state and representative validation alerts; the checks pass.
 
 ## Manual acceptance walk (2026-12-24)
 

@@ -27,6 +27,14 @@ export type E2eHarness = {
   };
 };
 
+export type SettingsHarness = {
+  repoRoot: string;
+  baseURL: string;
+  runtimeUrl: string;
+  dataDir: string;
+  logPath: string;
+};
+
 type RunningProcess = {
   child: ChildProcess;
   logPath: string;
@@ -355,10 +363,18 @@ function hostEnvironment(runtimeUrl: string): NodeJS.ProcessEnv {
   };
 }
 
-async function createHarness(): Promise<{
-  harness: E2eHarness;
-  cleanup: () => Promise<void>;
-}> {
+type HarnessContext = {
+  repoRoot: string;
+  hostDll: string;
+  python: string;
+  uiDir: string;
+  workflowsDir: string;
+  tempRoot: string;
+  processes: RunningProcess[];
+  addProcess: (running: RunningProcess) => RunningProcess;
+};
+
+async function createContext(): Promise<HarnessContext> {
   const repoRoot = findRepoRoot();
   const hostDll = findHostDll(repoRoot);
   const python = findPython(repoRoot);
@@ -371,72 +387,265 @@ async function createHarness(): Promise<{
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'storyforge-e2e-'));
   const workflowsDir = stageWorkflows(repoRoot, tempRoot);
   const processes: RunningProcess[] = [];
-  const addProcess = (running: RunningProcess) => {
-    processes.push(running);
-    return running;
+  return {
+    repoRoot,
+    hostDll,
+    python,
+    uiDir,
+    workflowsDir,
+    tempRoot,
+    processes,
+    addProcess: (running) => {
+      processes.push(running);
+      return running;
+    },
   };
+}
 
-  let runtime: RunningProcess | null = null;
-  let localHost: RunningProcess | null = null;
+async function cleanupContext(context: HarnessContext): Promise<void> {
+  for (const processHandle of [...context.processes].reverse()) {
+    await stopProcess(processHandle);
+  }
+  if (process.env.E2E_KEEP_TEMP !== '1') {
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      try {
+        fs.rmSync(context.tempRoot, { recursive: true, force: true });
+        break;
+      } catch {
+        await sleep(300);
+      }
+    }
+  }
+}
+
+async function startMockRuntime(
+  context: HarnessContext,
+  options: {
+    label: string;
+    runtimeName: string;
+    port: number;
+    catalogProviders?: boolean;
+  },
+): Promise<string> {
+  const inferenceData = path.join(
+    context.tempRoot,
+    `${options.runtimeName}-inference`,
+  );
+  fs.mkdirSync(inferenceData, { recursive: true });
+  const runtimeUrl = `http://127.0.0.1:${options.port}`;
+  const args = [
+    path.join(context.repoRoot, 'ui', 'e2e', 'support', 'mock_runtime.py'),
+    '--port',
+    String(options.port),
+  ];
+  if (options.catalogProviders) {
+    args.push('--catalog-providers');
+  }
+  const runtime = context.addProcess(
+    startProcess(context.python, args, {
+      cwd: context.repoRoot,
+      env: {
+        ...process.env,
+        INFERENCE_DATABASE_PATH: path.join(inferenceData, 'inference.db'),
+        INFERENCE_ARTIFACT_ROOT: path.join(inferenceData, 'artifacts'),
+        INFERENCE_LOG_LEVEL: 'WARNING',
+      },
+      logPath: path.join(
+        context.tempRoot,
+        `${options.runtimeName}-runtime.log`,
+      ),
+    }),
+  );
+  await waitFor(
+    async () => {
+      const response = await requestUrl(`${runtimeUrl}/v1/health`);
+      if (response === null) {
+        return false;
+      }
+      // With catalog providers and no credentials all providers are disabled,
+      // so that runtime reports unhealthy with HTTP 503 while its routes work.
+      const statusAccepted =
+        response.status === 200 ||
+        (options.catalogProviders === true && response.status === 503);
+      return (
+        statusAccepted &&
+        response.body.includes('"workflow_step_contract_version":"1.1.0"')
+      );
+    },
+    `the ${options.label} mock inference runtime`,
+    30_000,
+    runtime,
+  );
+  return runtimeUrl;
+}
+
+async function startNetworkHost(
+  context: HarnessContext,
+  options: {
+    label: string;
+    dataDirName: string;
+    logPrefix: string;
+    runtimeUrl: string;
+    setupPort: number;
+    networkPort: number;
+    readiness: (status: unknown) => boolean;
+  },
+): Promise<{ baseURL: string; dataDir: string; logPath: string }> {
+  const { repoRoot, hostDll, uiDir, workflowsDir, tempRoot, addProcess } =
+    context;
+  const dataDir = path.join(tempRoot, options.dataDirName);
   let setupHost: RunningProcess | null = null;
-  let networkHost: RunningProcess | null = null;
   try {
-    const inferenceData = path.join(tempRoot, 'inference');
-    fs.mkdirSync(inferenceData, { recursive: true });
-    const runtimePort = await freePort();
-    const localPort = await freePort();
-    const setupPort = await freePort();
-    const networkPort = await freePort();
-    const runtimeUrl = `http://127.0.0.1:${runtimePort}`;
-
-    runtime = addProcess(
+    setupHost = addProcess(
       startProcess(
-        python,
+        'dotnet',
         [
-          path.join(repoRoot, 'ui', 'e2e', 'support', 'mock_runtime.py'),
-          '--port',
-          String(runtimePort),
+          hostDll,
+          ...hostArgs(
+            dataDir,
+            uiDir,
+            workflowsDir,
+            options.setupPort,
+            'local',
+          ),
         ],
         {
           cwd: repoRoot,
-          env: {
-            ...process.env,
-            INFERENCE_DATABASE_PATH: path.join(inferenceData, 'inference.db'),
-            INFERENCE_ARTIFACT_ROOT: path.join(inferenceData, 'artifacts'),
-            INFERENCE_LOG_LEVEL: 'WARNING',
-          },
-          logPath: path.join(tempRoot, 'runtime.log'),
+          env: hostEnvironment(options.runtimeUrl),
+          logPath: path.join(tempRoot, `${options.logPrefix}-setup.log`),
         },
       ),
     );
     await waitFor(
       async () => {
-        const response = await requestUrl(`${runtimeUrl}/v1/health`);
+        const response = await requestUrl(
+          `http://127.0.0.1:${options.setupPort}/api/info`,
+        );
         return response !== null && response.status === 200;
       },
-      'the mock inference runtime',
-      30_000,
-      runtime,
+      `the ${options.label} owner setup host`,
+      45_000,
+      setupHost,
     );
-    const runtimeHealth = await requestUrl(`${runtimeUrl}/v1/health`);
-    if (
-      runtimeHealth === null ||
-      !runtimeHealth.body.includes('"workflow_step_contract_version":"1.1.0"')
-    ) {
+    const setupToken = await waitForFile(
+      path.join(dataDir, 'setup-token'),
+      `the ${options.label} setup token file`,
+      15_000,
+      setupHost,
+    );
+    const setupResponse = await fetch(
+      `http://127.0.0.1:${options.setupPort}/api/auth/setup`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          token: setupToken,
+          name: TEST_OWNER_NAME,
+          password: TEST_OWNER_PASSWORD,
+        }),
+      },
+    );
+    if (!setupResponse.ok) {
       throw new Error(
-        `The mock inference runtime does not advertise the expected workflow step contract.\n${runtimeHealth?.body ?? ''}`,
+        `Owner setup for the ${options.label} failed with HTTP ${setupResponse.status}: ${await setupResponse.text()}`,
       );
     }
+    await stopProcess(setupHost);
+    setupHost = null;
 
-    const localData = path.join(tempRoot, 'local-data');
-    localHost = addProcess(
+    const networkHost = addProcess(
       startProcess(
         'dotnet',
-        [hostDll, ...hostArgs(localData, uiDir, workflowsDir, localPort, 'local')],
+        [
+          hostDll,
+          ...hostArgs(
+            dataDir,
+            uiDir,
+            workflowsDir,
+            options.networkPort,
+            'network',
+          ),
+        ],
         {
           cwd: repoRoot,
+          env: hostEnvironment(options.runtimeUrl),
+          logPath: path.join(tempRoot, `${options.logPrefix}-network.log`),
+        },
+      ),
+    );
+    const baseURL = `https://127.0.0.1:${options.networkPort}`;
+    await waitFor(
+      async () => {
+        const response = await requestUrl(`${baseURL}/api/info`, true);
+        return response !== null && response.status === 200;
+      },
+      `the ${options.label} network host`,
+      45_000,
+      networkHost,
+    );
+    await waitFor(
+      async () => {
+        const response = await requestUrl(
+          `${baseURL}/api/health/ready/summary`,
+          true,
+        );
+        if (response === null || response.status !== 200) {
+          return false;
+        }
+        try {
+          const { status } = JSON.parse(response.body) as {
+            status?: unknown;
+          };
+          return options.readiness(status);
+        } catch {
+          return false;
+        }
+      },
+      `the ${options.label} readiness check`,
+      30_000,
+      networkHost,
+    );
+    return { baseURL, dataDir, logPath: networkHost.logPath };
+  } catch (error) {
+    await stopProcess(setupHost);
+    throw error;
+  }
+}
+
+async function createHarness(): Promise<{
+  harness: E2eHarness;
+  cleanup: () => Promise<void>;
+}> {
+  const context = await createContext();
+  try {
+    const runtimePort = await freePort();
+    const localPort = await freePort();
+    const setupPort = await freePort();
+    const networkPort = await freePort();
+    const runtimeUrl = await startMockRuntime(context, {
+      label: 'main',
+      runtimeName: 'main',
+      port: runtimePort,
+    });
+
+    const localData = path.join(context.tempRoot, 'local-data');
+    const localHost = context.addProcess(
+      startProcess(
+        'dotnet',
+        [
+          context.hostDll,
+          ...hostArgs(
+            localData,
+            context.uiDir,
+            context.workflowsDir,
+            localPort,
+            'local',
+          ),
+        ],
+        {
+          cwd: context.repoRoot,
           env: hostEnvironment(runtimeUrl),
-          logPath: path.join(tempRoot, 'host-local.log'),
+          logPath: path.join(context.tempRoot, 'host-local.log'),
         },
       ),
     );
@@ -457,159 +666,70 @@ async function createHarness(): Promise<{
       15_000,
       localHost,
     );
-
-    const networkData = path.join(tempRoot, 'network-data');
-    setupHost = addProcess(
-      startProcess(
-        'dotnet',
-        [
-          hostDll,
-          ...hostArgs(
-            networkData,
-            uiDir,
-            workflowsDir,
-            setupPort,
-            'local',
-          ),
-        ],
-        {
-          cwd: repoRoot,
-          env: hostEnvironment(runtimeUrl),
-          logPath: path.join(tempRoot, 'host-network-setup.log'),
-        },
-      ),
-    );
-    await waitFor(
-      async () => {
-        const response = await requestUrl(
-          `http://127.0.0.1:${setupPort}/api/info`,
-        );
-        return response !== null && response.status === 200;
-      },
-      'the network owner setup host',
-      45_000,
-      setupHost,
-    );
-    const networkSetupToken = await waitForFile(
-      path.join(networkData, 'setup-token'),
-      'the network setup token file',
-      15_000,
-      setupHost,
-    );
-    const setupResponse = await fetch(
-      `http://127.0.0.1:${setupPort}/api/auth/setup`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          token: networkSetupToken,
-          name: TEST_OWNER_NAME,
-          password: TEST_OWNER_PASSWORD,
-        }),
-      },
-    );
-    if (!setupResponse.ok) {
-      throw new Error(
-        `Owner setup for the network host failed with HTTP ${setupResponse.status}: ${await setupResponse.text()}`,
-      );
-    }
-    await stopProcess(setupHost);
-    setupHost = null;
-
-    networkHost = addProcess(
-      startProcess(
-        'dotnet',
-        [
-          hostDll,
-          ...hostArgs(
-            networkData,
-            uiDir,
-            workflowsDir,
-            networkPort,
-            'network',
-          ),
-        ],
-        {
-          cwd: repoRoot,
-          env: hostEnvironment(runtimeUrl),
-          logPath: path.join(tempRoot, 'host-network.log'),
-        },
-      ),
-    );
-    const networkUrl = `https://127.0.0.1:${networkPort}`;
-    await waitFor(
-      async () => {
-        const response = await requestUrl(`${networkUrl}/api/info`, true);
-        return response !== null && response.status === 200;
-      },
-      'the network host',
-      45_000,
-      networkHost,
-    );
-    await waitFor(
-      async () => {
-        const response = await requestUrl(
-          `${networkUrl}/api/health/ready/summary`,
-          true,
-        );
-        if (response === null || response.status !== 200) {
-          return false;
-        }
-        try {
-          return (JSON.parse(response.body) as { status?: string }).status === 'ready';
-        } catch {
-          return false;
-        }
-      },
-      'the network host readiness check',
-      30_000,
-      networkHost,
-    );
-
-    const harness: E2eHarness = {
-      repoRoot,
+    const network = await startNetworkHost(context, {
+      label: 'network host',
+      dataDirName: 'network-data',
+      logPrefix: 'host-network',
       runtimeUrl,
-      tempRoot,
+      setupPort,
+      networkPort,
+      readiness: (status) => status === 'ready',
+    });
+    const harness: E2eHarness = {
+      repoRoot: context.repoRoot,
+      runtimeUrl,
+      tempRoot: context.tempRoot,
       local: {
         baseURL: `http://127.0.0.1:${localPort}`,
         setupToken: localSetupToken,
         dataDir: localData,
         logPath: localHost.logPath,
       },
-      network: {
-        baseURL: networkUrl,
-        dataDir: networkData,
-        logPath: networkHost.logPath,
-      },
+      network,
     };
-    return {
-      harness,
-      cleanup: async () => {
-        for (const processHandle of [networkHost, setupHost, localHost, runtime]) {
-          await stopProcess(processHandle);
-        }
-        for (const processHandle of processes) {
-          await stopProcess(processHandle);
-        }
-        if (process.env.E2E_KEEP_TEMP !== '1') {
-          for (let attempt = 0; attempt < 10; attempt += 1) {
-            try {
-              fs.rmSync(tempRoot, { recursive: true, force: true });
-              break;
-            } catch {
-              await sleep(300);
-            }
-          }
-        }
-      },
-    };
+    return { harness, cleanup: () => cleanupContext(context) };
   } catch (error) {
-    for (const processHandle of [networkHost, setupHost, localHost, runtime]) {
-      await stopProcess(processHandle);
-    }
-    if (process.env.E2E_KEEP_TEMP !== '1') {
-      fs.rmSync(tempRoot, { recursive: true, force: true });
-    }
+    await cleanupContext(context);
+    throw error;
+  }
+}
+
+async function createSettingsHarness(): Promise<{
+  harness: SettingsHarness;
+  cleanup: () => Promise<void>;
+}> {
+  const context = await createContext();
+  try {
+    const runtimePort = await freePort();
+    const setupPort = await freePort();
+    const networkPort = await freePort();
+    // The provider settings and connections routes need the catalog's
+    // integration list, which an injected mock provider does not resolve.
+    const runtimeUrl = await startMockRuntime(context, {
+      label: 'settings',
+      runtimeName: 'settings',
+      port: runtimePort,
+      catalogProviders: true,
+    });
+    const network = await startNetworkHost(context, {
+      label: 'settings host',
+      dataDirName: 'settings-data',
+      logPrefix: 'host-settings',
+      runtimeUrl,
+      setupPort,
+      networkPort,
+      // The settings runtime has no enabled provider, so the host health
+      // status is degraded while its routes stay usable.
+      readiness: (status) => typeof status === 'string',
+    });
+    const harness: SettingsHarness = {
+      repoRoot: context.repoRoot,
+      runtimeUrl,
+      ...network,
+    };
+    return { harness, cleanup: () => cleanupContext(context) };
+  } catch (error) {
+    await cleanupContext(context);
     throw error;
   }
 }
@@ -618,6 +738,23 @@ export const test = base.extend<object, { harness: E2eHarness }>({
   harness: [
     async ({}, use) => {
       const { harness, cleanup } = await createHarness();
+      try {
+        await use(harness);
+      } finally {
+        await cleanup();
+      }
+    },
+    { scope: 'worker', timeout: 180_000 },
+  ],
+});
+
+export const settingsTest = base.extend<
+  object,
+  { settingsHarness: SettingsHarness }
+>({
+  settingsHarness: [
+    async ({}, use) => {
+      const { harness, cleanup } = await createSettingsHarness();
       try {
         await use(harness);
       } finally {

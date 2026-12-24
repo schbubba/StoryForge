@@ -366,10 +366,13 @@ describe('Settings host operations', () => {
 
     await userEvent.click(
       within(section).getByRole('button', {
-        name: 'Show models for local-a',
+        name: 'Inspect models for local-a',
       }),
     );
     expect(await within(section).findByText('m1')).toBeInTheDocument();
+    expect(
+      within(section).getByRole('button', { name: 'Reload models for local-a' }),
+    ).toBeInTheDocument();
     expect(within(section).getByText('Not loaded')).toBeInTheDocument();
     expect(
       within(section).queryByText(/fixture-private-folder/),
@@ -460,7 +463,7 @@ describe('Settings host operations', () => {
     ).toBeInTheDocument();
     expect(
       within(section).getByRole('button', {
-        name: 'Show models for disabled-a',
+        name: 'Inspect models for disabled-a',
       }),
     ).toBeDisabled();
   });
