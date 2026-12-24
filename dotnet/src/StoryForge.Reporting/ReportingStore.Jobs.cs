@@ -11,7 +11,8 @@ public sealed partial class ReportingStore
                review_policy, state, attempts, max_attempts, lease_owner, lease_expires_at,
                next_attempt_at, error_code, cancellation_requested, renderer_id, renderer_version,
                output_artifact_id, output_artifact_version, output_sha256, created_at, updated_at,
-               started_at, completed_at, terminal_at, snapshot_expires_at
+               started_at, completed_at, terminal_at, snapshot_expires_at,
+               snapshot_expired
         FROM report_generation_jobs
         """;
 
@@ -94,6 +95,26 @@ public sealed partial class ReportingStore
                 throw new ReportingCorruptionException(
                     "The report definition has an invalid scope.",
                     "report.definition.corrupt");
+            }
+
+            if (!string.Equals(
+                    definition.Definition.Status,
+                    ReportDefinitionStatuses.Published,
+                    StringComparison.Ordinal))
+            {
+                throw new ReportingValidationException(
+                    "Report definition version must be published.",
+                    "report.version.not_published");
+            }
+
+            if (!string.Equals(
+                    template.Template.Status,
+                    ReportDefinitionStatuses.Published,
+                    StringComparison.Ordinal))
+            {
+                throw new ReportingValidationException(
+                    "Report template version must be published.",
+                    "report.version.not_published");
             }
 
             var projectScoped = string.Equals(
@@ -370,6 +391,7 @@ public sealed partial class ReportingStore
         DateTimeOffset now)
     {
         var timestamp = Timestamp(now)!;
+        var expiry = Timestamp(now.AddDays(_limits.SnapshotRetentionDays))!;
         int recovered;
         using (var update = connection.CreateCommand())
         {
@@ -389,7 +411,8 @@ public sealed partial class ReportingStore
                     lease_expires_at = NULL,
                     next_attempt_at = NULL,
                     updated_at = $now,
-                    terminal_at = COALESCE(terminal_at, $now)
+                    terminal_at = COALESCE(terminal_at, $now),
+                    snapshot_expires_at = COALESCE(snapshot_expires_at, $expiry)
                 WHERE organization_id = $organization
                   AND state = 'running'
                   AND lease_expires_at IS NOT NULL
@@ -397,13 +420,13 @@ public sealed partial class ReportingStore
                   AND (cancellation_requested = 1 OR attempts >= max_attempts);
                 """;
             Add(update, "$now", timestamp);
+            Add(update, "$expiry", expiry);
             Add(update, "$organization", organizationId);
             recovered = update.ExecuteNonQuery();
         }
 
         if (recovered > 0)
         {
-            var expiry = Timestamp(now.AddDays(_limits.SnapshotRetentionDays))!;
             using var snapshots = connection.CreateCommand();
             snapshots.Transaction = transaction;
             snapshots.CommandText =
@@ -463,8 +486,15 @@ public sealed partial class ReportingStore
         return reader.Read() ? ReadJobColumns(reader) : null;
     }
 
-    private static ReportGenerationJobRecord ReadJobColumns(SqliteDataReader reader) =>
-        new(
+    private static ReportGenerationJobRecord ReadJobColumns(SqliteDataReader reader)
+    {
+        var snapshotExpiresAt = reader.IsDBNull(29)
+            ? (DateTimeOffset?)null
+            : ParseTimestamp(reader.GetString(29));
+        var snapshotExpired = reader.GetInt32(30) == 1
+            || (snapshotExpiresAt is { } expiresAt
+                && expiresAt <= DateTimeOffset.UtcNow);
+        return new ReportGenerationJobRecord(
             reader.GetString(1),
             reader.GetString(0),
             reader.IsDBNull(2) ? null : reader.GetString(2),
@@ -494,7 +524,9 @@ public sealed partial class ReportingStore
             reader.IsDBNull(26) ? null : ParseTimestamp(reader.GetString(26)),
             reader.IsDBNull(27) ? null : ParseTimestamp(reader.GetString(27)),
             reader.IsDBNull(28) ? null : ParseTimestamp(reader.GetString(28)),
-            reader.IsDBNull(29) ? null : ParseTimestamp(reader.GetString(29)));
+            snapshotExpiresAt,
+            snapshotExpired);
+    }
 
     private static void SetSnapshotExpiry(
         SqliteConnection connection,

@@ -1,4 +1,3 @@
-using StoryForge.Conductor.Projects;
 using StoryForge.Conductor.Workflows.Runs;
 
 namespace StoryForge.App.Web.Artifacts;
@@ -26,19 +25,13 @@ public sealed class OrganizationDocumentApi
     {
         var pageLimit = Math.Clamp(limit, 1, 500);
         var pageOffset = Math.Max(offset, 0);
-        var total = _store.CountOrganizationDocuments(organizationId);
-        var documents = _store.ListOrganizationDocuments(organizationId, pageLimit, pageOffset);
-        var families = documents
-            .GroupBy(document => document.ArtifactId, StringComparer.Ordinal)
-            .OrderBy(group => group.Key, StringComparer.Ordinal)
-            .Select(group =>
-            {
-                var versions = group.OrderBy(document => document.Version).ToArray();
-                return new OrganizationDocumentFamilyDto(
-                    group.Key,
-                    versions[0].ArtifactType,
-                    versions.Select(Version).ToArray());
-            })
+        var total = _store.CountOrganizationDocumentFamilies(organizationId);
+        var families = _store
+            .ListOrganizationDocumentFamilies(organizationId, pageLimit, pageOffset)
+            .Select(family => new OrganizationDocumentFamilyDto(
+                family.ArtifactId,
+                family.ArtifactType,
+                family.Versions.Select(Version).ToArray()))
             .ToArray();
         return new OrganizationDocumentListDto(
             organizationId,
@@ -46,7 +39,7 @@ public sealed class OrganizationDocumentApi
             pageOffset,
             pageLimit,
             total,
-            pageOffset + documents.Count < total);
+            pageOffset + families.Length < total);
     }
 
     /// <summary>One version with its relative content link, or null outside its owner.</summary>
@@ -65,42 +58,19 @@ public sealed class OrganizationDocumentApi
         string artifactId,
         int version)
     {
-        var document = _store.GetOrganizationDocument(organizationId, artifactId, version);
-        if (document is null)
-        {
-            return null;
-        }
-
-        var data = Path.GetDirectoryName(_store.DatabasePath)!;
-        var path = Path.GetFullPath(
-            Path.Combine(
-                data,
-                document.RelativePath
-                    .Replace('\\', '/')
-                    .Replace('/', Path.DirectorySeparatorChar)));
-        if (!ProjectStorage.IsUnderData(data, path))
-        {
-            return null;
-        }
-
         try
         {
-            return new ArtifactContent(
-                File.ReadAllBytes(path),
-                document.MediaType,
-                FileName(document));
+            var content = _store.GetOrganizationDocumentContent(
+                organizationId,
+                artifactId,
+                version);
+            return content is null
+                ? null
+                : new ArtifactContent(content.Bytes, content.MediaType, content.FileName);
         }
-        catch (Exception exception) when (
-            exception is FileNotFoundException or DirectoryNotFoundException)
+        catch (OrganizationDocumentUnreadableException exception)
         {
-            return null;
-        }
-        catch (Exception exception) when (
-            exception is IOException or UnauthorizedAccessException)
-        {
-            throw new ArtifactContentUnreadableException(
-                $"The stored content of organization document '{artifactId}@{version}' could not be read.",
-                exception);
+            throw new ArtifactContentUnreadableException(exception.Message, exception);
         }
     }
 

@@ -205,6 +205,26 @@ public sealed partial class ReportingStore
                 """;
             Add(command, "$now", timestamp);
             var expired = command.ExecuteNonQuery();
+            using (var jobs = connection.CreateCommand())
+            {
+                jobs.Transaction = transaction;
+                jobs.CommandText =
+                    """
+                    UPDATE report_generation_jobs
+                    SET snapshot_expired = 1,
+                        updated_at = $now
+                    WHERE snapshot_expired = 0
+                      AND EXISTS (
+                          SELECT 1 FROM report_snapshots s
+                          WHERE s.organization_id = report_generation_jobs.organization_id
+                            AND s.generation_id = report_generation_jobs.generation_id
+                            AND s.expired = 1
+                            AND s.deleted_at IS NOT NULL);
+                    """;
+                Add(jobs, "$now", timestamp);
+                jobs.ExecuteNonQuery();
+            }
+
             transaction.Commit();
             return new ReportSnapshotCleanupResult(expired);
         }

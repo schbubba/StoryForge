@@ -338,7 +338,7 @@ prompts, filesystem paths, secrets and signed URLs.
 | `report.definition.published`, `report.template.published` | host Reporting | mandatory | Organization id, optional project id, report/template key and version, changed field names and outcome. |
 | `report.definition.archived`, `report.template.archived` | host Reporting | mandatory | Organization id, optional project id, key, version and outcome. |
 | `report.generation.requested`, `report.generated`, `report.generation.failed`, `report.generation.cancelled` | host Reporting | mandatory | Generation id, organization/project scope, report and template versions, format, renderer id/version, source reference tokens, snapshot/output SHA-256, row count, byte count, truncation flag, warning/error/reason codes and outcome. Never snapshot content, row values or document bytes. |
-| `report.document.read`, `report.document.downloaded` | host Reporting and organization documents | mandatory | Organization id, project or organization scope, report key/version, artifact id/version and byte count. Never document bytes or a filesystem path. |
+| `report.document.read`, `report.document.downloaded` | host Reporting document routes | mandatory | Organization id, project or organization scope, report key/version, artifact id/version and byte count. Never document bytes or a filesystem path. Until the Reporting generation routes carry report metadata, the R3 organization document read boundary records the existing `artifact.content.read` event with the organization id instead. |
 
 ### Projects, workflows and agents
 

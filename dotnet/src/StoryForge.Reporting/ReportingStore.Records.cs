@@ -84,7 +84,8 @@ public sealed record ReportGenerationJobRecord(
     DateTimeOffset? StartedAt,
     DateTimeOffset? CompletedAt,
     DateTimeOffset? TerminalAt,
-    DateTimeOffset? SnapshotExpiresAt);
+    DateTimeOffset? SnapshotExpiresAt,
+    bool SnapshotExpired);
 
 public sealed record ReportGenerationCreateResult(
     ReportGenerationJobRecord Job,

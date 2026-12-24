@@ -1,4 +1,8 @@
+using Microsoft.Data.Sqlite;
 using StoryForge.App.Security;
+using StoryForge.Conductor.Projects;
+using StoryForge.Core.Organizations;
+using StoryForge.Core.Users;
 
 namespace StoryForge.Tests;
 
@@ -109,6 +113,62 @@ public sealed class ReportingRbacTests
         Assert.Contains(RbacPermissions.ReportingRead, agentToken);
         Assert.DoesNotContain(RbacPermissions.ReportingManage, agentToken);
         Assert.DoesNotContain(RbacPermissions.ReportingGenerate, agentToken);
+    }
+
+    [Fact]
+    public void Project_membership_alone_does_not_grant_organization_document_access()
+    {
+        var root = Path.Combine(
+            Path.GetTempPath(),
+            $"storyforge-reporting-rbac-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        try
+        {
+            var security = new SecurityStore(Path.Combine(root, "app.db"));
+            var projects = new ProjectStore(Path.Combine(root, "runs.db"));
+            var rbac = new RbacService(security, projects);
+            var project = projects.CreateInOrganization(
+                "Reporting project",
+                null,
+                null,
+                UserIds.LocalOwner,
+                OrganizationIds.LocalOrganization);
+            var user = security.CreateUserAccount(
+                "Project member",
+                "projectmember",
+                "salt",
+                "hash");
+            security.SetProjectRoleAssignments(
+                OrganizationIds.LocalOrganization,
+                project.ProjectId,
+                RbacPrincipal.UserType,
+                user.UserId,
+                [RbacRoles.Manager],
+                UserIds.LocalOwner);
+            var principal = new RbacPrincipal(RbacPrincipal.UserType, user.UserId);
+
+            Assert.False(rbac.CanSeeOrganization(
+                principal,
+                OrganizationIds.LocalOrganization));
+            Assert.False(rbac.HasOrganizationPermission(
+                principal,
+                OrganizationIds.LocalOrganization,
+                RbacPermissions.ReportingRead));
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            try
+            {
+                Directory.Delete(root, true);
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+        }
     }
 
     [Fact]

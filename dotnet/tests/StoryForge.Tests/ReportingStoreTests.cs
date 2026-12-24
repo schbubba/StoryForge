@@ -95,6 +95,36 @@ public sealed class ReportingStoreTests
     }
 
     [Fact]
+    public void Generation_jobs_require_published_definition_and_template_versions()
+    {
+        using var temp = new TempDirectory();
+        var path = Path.Combine(temp.Path, "reporting.db");
+        var store = new ReportingStore(path);
+        store.CreateTemplateDraft(Template(), Now);
+        store.PublishTemplateVersion("org_a", "default-project", 1, Now);
+        store.CreateDefinitionDraft(Definition(), Now);
+        var draftDefinition = Assert.Throws<ReportingValidationException>(() =>
+            store.CreateGenerationJob(Request("draft-def", "fp"), Now));
+        Assert.Equal("report.version.not_published", draftDefinition.Code);
+        store.PublishDefinitionVersion("org_a", "client-status-report", 1, Now);
+        store.ArchiveDefinitionVersion("org_a", "client-status-report", 1, Now);
+        var archivedDefinition = Assert.Throws<ReportingValidationException>(() =>
+            store.CreateGenerationJob(Request("archived-def", "fp"), Now));
+        Assert.Equal("report.version.not_published", archivedDefinition.Code);
+        Assert.Empty(store.ListGenerationJobs("org_a"));
+
+        using var second = new TempDirectory();
+        var secondStore = new ReportingStore(Path.Combine(second.Path, "reporting.db"));
+        secondStore.CreateTemplateDraft(Template(), Now);
+        secondStore.CreateDefinitionDraft(Definition(), Now);
+        secondStore.PublishDefinitionVersion("org_a", "client-status-report", 1, Now);
+        var draftTemplate = Assert.Throws<ReportingValidationException>(() =>
+            secondStore.CreateGenerationJob(Request("draft-template", "fp"), Now));
+        Assert.Equal("report.version.not_published", draftTemplate.Code);
+        Assert.Empty(secondStore.ListGenerationJobs("org_a"));
+    }
+
+    [Fact]
     public void Generation_jobs_are_idempotent_and_reject_conflicting_fingerprints()
     {
         using var temp = new TempDirectory();
@@ -250,6 +280,12 @@ public sealed class ReportingStoreTests
             "worker-1",
             Now,
             TimeSpan.FromSeconds(10)));
+        store.SaveSnapshot(
+            "org_a",
+            job.GenerationId,
+            Encoding.UTF8.GetBytes("{\"snapshot\":true}"),
+            ReportSensitivities.Internal,
+            Now.AddSeconds(1));
         var recovered = store.RecoverExpiredGenerationLeases("org_a", Now.AddSeconds(11));
         Assert.Equal(1, recovered);
         var failed = store.GetGenerationJob("org_a", job.GenerationId)!;
@@ -257,6 +293,10 @@ public sealed class ReportingStoreTests
         Assert.Equal("report.lease_expired", failed.ErrorCode);
         Assert.Null(failed.LeaseOwner);
         Assert.NotNull(failed.TerminalAt);
+        Assert.Equal(Now.AddSeconds(11).AddDays(30), failed.SnapshotExpiresAt);
+        Assert.False(failed.SnapshotExpired);
+        var recoveredSnapshot = store.GetSnapshotMetadata("org_a", job.GenerationId)!;
+        Assert.Equal(failed.SnapshotExpiresAt, recoveredSnapshot.ExpiresAt);
         Assert.Null(store.ClaimGenerationJob(
             "org_a",
             "worker-2",
@@ -421,9 +461,10 @@ public sealed class ReportingStoreTests
             job.GenerationId,
             Now.AddDays(30).AddSeconds(5)));
         Assert.Equal(0, store.CleanupExpiredSnapshots(Now.AddDays(31)).ExpiredSnapshots);
-        Assert.Equal(
-            ReportingGenerationJobStates.Completed,
-            store.GetGenerationJob("org_a", job.GenerationId)!.State);
+        var provenance = store.GetGenerationJob("org_a", job.GenerationId)!;
+        Assert.Equal(ReportingGenerationJobStates.Completed, provenance.State);
+        Assert.True(provenance.SnapshotExpired);
+        Assert.Equal(provenance.SnapshotExpiresAt, expired.ExpiresAt);
 
         var limited = new ReportingStore(path, new ReportLimits(MaxSnapshotBytes: 8));
         var smallJob = limited.CreateGenerationJob(Request("limit-key", "fp"), Now).Job;
@@ -471,6 +512,47 @@ public sealed class ReportingStoreTests
         var corruption = Assert.Throws<ReportingCorruptionException>(() =>
             store.GetSnapshotContent("org_a", corruptJob.GenerationId, Now));
         Assert.Equal("report.snapshot.corrupt", corruption.Code);
+    }
+
+    [Fact]
+    public void Expired_snapshot_provenance_is_visible_before_cleanup()
+    {
+        using var temp = new TempDirectory();
+        var path = Path.Combine(temp.Path, "reporting.db");
+        var store = new ReportingStore(path);
+        PublishSetup(store);
+        var job = store.CreateGenerationJob(Request("provenance-key", "fp"), Now).Job;
+        store.ClaimGenerationJob(
+            "org_a",
+            "worker-provenance",
+            Now,
+            TimeSpan.FromSeconds(30));
+        store.SaveSnapshot(
+            "org_a",
+            job.GenerationId,
+            Encoding.UTF8.GetBytes("{\"snapshot\":true}"),
+            ReportSensitivities.Internal,
+            Now.AddSeconds(1));
+        store.CompleteGenerationJob(
+            "org_a",
+            job.GenerationId,
+            "worker-provenance",
+            Now.AddSeconds(2),
+            "artifact-1",
+            new string('a', 64));
+        const string expiredAt = "2000-01-01T00:00:00.0000000+00:00";
+        ExecuteRaw(
+            path,
+            "UPDATE report_snapshots SET expires_at = '" + expiredAt + "' " +
+            $"WHERE generation_id = '{job.GenerationId}'; " +
+            "UPDATE report_generation_jobs SET snapshot_expires_at = '" + expiredAt + "' " +
+            $"WHERE generation_id = '{job.GenerationId}';");
+        Assert.False(store.GetSnapshotMetadata("org_a", job.GenerationId)!.Expired);
+        Assert.Null(store.GetSnapshotContent("org_a", job.GenerationId, Now));
+        var provenance = store.GetGenerationJob("org_a", job.GenerationId)!;
+        Assert.True(provenance.SnapshotExpired);
+        Assert.Equal(1, store.CleanupExpiredSnapshots(Now).ExpiredSnapshots);
+        Assert.True(store.GetGenerationJob("org_a", job.GenerationId)!.SnapshotExpired);
     }
 
     [Fact]

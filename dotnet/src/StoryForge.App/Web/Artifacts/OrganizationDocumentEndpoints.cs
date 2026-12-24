@@ -68,13 +68,13 @@ internal static class OrganizationDocumentEndpoints
                     AuditEndpointSupport.Record(
                         context,
                         audit,
-                        "report.document.downloaded",
+                        "artifact.content.read",
                         "data_access",
-                        "download",
+                        "read",
                         "success",
                         "info",
-                        "organization_document",
-                        $"{organizationId}/{artifactId}@{version}",
+                        "artifact",
+                        $"{artifactId}@{version}",
                         new
                         {
                             organizationId,

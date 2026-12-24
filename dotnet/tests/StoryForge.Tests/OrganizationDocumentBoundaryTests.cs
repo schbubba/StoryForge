@@ -187,7 +187,17 @@ public sealed class OrganizationDocumentBoundaryTests
                 "nested/report.pdf",
                 bytes,
                 CreatedAt));
+            Assert.ThrowsAny<ArgumentException>(() => store.AddReportGenerationArtifact(
+                "missing-project",
+                "report-family",
+                "gen_1",
+                "report",
+                "application/pdf",
+                "report.pdf",
+                bytes,
+                CreatedAt));
             Assert.Equal(0, store.CountProjectArtifacts(project.ProjectId));
+            Assert.False(Directory.Exists(Path.Combine(root, "projects", "missing-project")));
         }
         finally
         {
@@ -289,6 +299,8 @@ public sealed class OrganizationDocumentBoundaryTests
 
             Assert.Equal(3, store.CountOrganizationDocuments("org_a"));
             Assert.Equal(2, store.CountOrganizationDocuments("org_b"));
+            Assert.Equal(2, store.CountOrganizationDocumentFamilies("org_a"));
+            Assert.Equal(2, store.CountOrganizationDocumentFamilies("org_b"));
             Assert.Null(store.GetOrganizationDocument("org_a", "q4-report", 3));
             Assert.Null(store.GetOrganizationDocument("org_b", "q4-report", 2));
             Assert.Null(store.GetOrganizationDocument("org_b", "org-a-only", 1));
@@ -344,11 +356,20 @@ public sealed class OrganizationDocumentBoundaryTests
             var api = new OrganizationDocumentApi(store);
             var list = api.List("org_a");
             Assert.Equal("org_a", list.OrganizationId);
-            Assert.Equal(3, list.Total);
+            Assert.Equal(2, list.Total);
+            Assert.False(list.HasMore);
             var family = Assert.Single(
                 list.Families,
                 item => item.ArtifactId == "q4-report");
             Assert.Equal(2, family.Versions.Count);
+            var firstFamilyPage = api.List("org_a", limit: 1, offset: 0);
+            Assert.Single(firstFamilyPage.Families);
+            Assert.True(firstFamilyPage.HasMore);
+            var secondFamilyPage = api.List("org_a", limit: 1, offset: 1);
+            var completeFamily = Assert.Single(secondFamilyPage.Families);
+            Assert.Equal("q4-report", completeFamily.ArtifactId);
+            Assert.Equal(2, completeFamily.Versions.Count);
+            Assert.False(secondFamilyPage.HasMore);
             Assert.All(family.Versions, version =>
             {
                 Assert.Equal("org_a", version.OrganizationId);
@@ -445,6 +466,81 @@ public sealed class OrganizationDocumentBoundaryTests
             Assert.Null(api.Content("org_safe", "evil-path", 1));
             Assert.ThrowsAny<ArgumentException>(() => api.List("bad/org"));
             Assert.ThrowsAny<ArgumentException>(() => api.Content("bad/org", "x", 1));
+        }
+        finally
+        {
+            Delete(root);
+        }
+    }
+
+    [Fact]
+    public async Task Concurrent_writers_allocate_distinct_document_versions()
+    {
+        var root = TemporaryDirectory();
+        try
+        {
+            var database = Path.Combine(root, "runs.db");
+            var seedStore = new WorkflowRunStore(database);
+            var project = new ProjectStore(database).Create("Concurrent reports", null);
+            Assert.Equal(0, seedStore.CountOrganizationDocuments("org_race"));
+
+            var organizationStores = Enumerable.Range(0, 2)
+                .Select(_ => new WorkflowRunStore(database))
+                .ToArray();
+            var organizationTasks = organizationStores.Select((candidate, index) => Task.Run(() =>
+                candidate.AddOrganizationDocumentVersion(
+                    "org_race",
+                    "race-report",
+                    $"gen_org_{index}",
+                    "report",
+                    "text/plain",
+                    "race.txt",
+                    Encoding.UTF8.GetBytes($"organization document {index}"),
+                    CreatedAt.AddSeconds(index)))).ToArray();
+            var organizationResults = await Task.WhenAll(organizationTasks);
+            Assert.Equal(
+                new[] { 1, 2 },
+                organizationResults.Select(result => result.Version).OrderBy(version => version).ToArray());
+            Assert.Equal(2, seedStore.CountOrganizationDocuments("org_race"));
+            var organizationApi = new OrganizationDocumentApi(seedStore);
+            foreach (var result in organizationResults)
+            {
+                var content = organizationApi.Content("org_race", "race-report", result.Version);
+                Assert.NotNull(content);
+                Assert.Equal(result.ByteLength, content!.Bytes.LongLength);
+                Assert.Equal(
+                    result.ContentHash,
+                    Convert.ToHexString(SHA256.HashData(content.Bytes)).ToLowerInvariant());
+            }
+
+            var projectStores = Enumerable.Range(0, 2)
+                .Select(_ => new WorkflowRunStore(database))
+                .ToArray();
+            var projectTasks = projectStores.Select((candidate, index) => Task.Run(() =>
+                candidate.AddReportGenerationArtifact(
+                    project.ProjectId,
+                    "race-report",
+                    $"gen_project_{index}",
+                    "report",
+                    "text/plain",
+                    "race.txt",
+                    Encoding.UTF8.GetBytes($"project document {index}"),
+                    CreatedAt.AddSeconds(index)))).ToArray();
+            var projectResults = await Task.WhenAll(projectTasks);
+            Assert.Equal(
+                new[] { 1, 2 },
+                projectResults.Select(result => result.Version).OrderBy(version => version).ToArray());
+            Assert.Equal(2, seedStore.CountProjectArtifacts(project.ProjectId));
+            var projectApi = new ArtifactApi(seedStore, new ProjectStore(database));
+            foreach (var result in projectResults)
+            {
+                var content = projectApi.Content(project.ProjectId, "race-report", result.Version);
+                Assert.NotNull(content);
+                Assert.Equal(result.ByteLength, content!.Bytes.LongLength);
+                Assert.Equal(
+                    result.ContentHash,
+                    Convert.ToHexString(SHA256.HashData(content.Bytes)).ToLowerInvariant());
+            }
         }
         finally
         {

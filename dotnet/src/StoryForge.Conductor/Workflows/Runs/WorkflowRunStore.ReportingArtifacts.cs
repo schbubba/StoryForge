@@ -24,7 +24,8 @@ public partial class WorkflowRunStore
     /// <summary>
     /// Appends one immutable project-scoped generated document version. It has
     /// no workflow run, step or attempt and stays reviewable through the
-    /// existing artifact review tables.
+    /// existing artifact review tables. Caller authority is enforced by the
+    /// host adapter; this writer only validates the explicit project owner.
     /// </summary>
     public ProjectArtifactRecord AddReportGenerationArtifact(
         string projectId,
@@ -39,6 +40,11 @@ public partial class WorkflowRunStore
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
         ArgumentNullException.ThrowIfNull(bytes);
+        if (new ProjectStore(DatabasePath).Get(projectId) is null)
+        {
+            throw new ArgumentException("Project was not found.", nameof(projectId));
+        }
+
         artifactId = ArtifactIds.Validate(artifactId, nameof(artifactId));
         reportGenerationId = ArtifactIds.Validate(
             reportGenerationId,
@@ -56,7 +62,9 @@ public partial class WorkflowRunStore
             bytes);
 
         using var connection = Open();
-        using var transaction = connection.BeginTransaction();
+        // Immediate transactions serialize version allocation across writers
+        // so two generated documents cannot claim the same next version.
+        using var transaction = connection.BeginTransaction(deferred: false);
         var version = NextArtifactVersion(connection, transaction, projectId, artifactId);
         using (var command = connection.CreateCommand())
         {
@@ -116,7 +124,8 @@ public partial class WorkflowRunStore
     /// <summary>
     /// Appends one immutable organization-owned document version. The bytes
     /// stay under the organization document area and the row has no project
-    /// owner and no workflow origin.
+    /// owner and no workflow origin. Caller authority is enforced by the host
+    /// adapter (R11); this writer only validates the explicit organization owner.
     /// </summary>
     public OrganizationDocumentRecord AddOrganizationDocumentVersion(
         string organizationId,
@@ -155,7 +164,7 @@ public partial class WorkflowRunStore
         }
 
         using var connection = Open();
-        using var transaction = connection.BeginTransaction();
+        using var transaction = connection.BeginTransaction(deferred: false);
         var version = NextOrganizationDocumentVersion(
             connection,
             transaction,
@@ -218,6 +227,123 @@ public partial class WorkflowRunStore
         return reader.Read() ? OrganizationDocumentRow.Read(reader) : null;
     }
 
+    /// <summary>The stored bytes of one version, resolved inside the store only.</summary>
+    public OrganizationDocumentContent? GetOrganizationDocumentContent(
+        string organizationId,
+        string artifactId,
+        int version)
+    {
+        var document = GetOrganizationDocument(organizationId, artifactId, version);
+        if (document is null)
+        {
+            return null;
+        }
+
+        var data = Path.GetDirectoryName(DatabasePath)!;
+        var path = Path.GetFullPath(
+            Path.Combine(
+                data,
+                document.RelativePath
+                    .Replace('\\', '/')
+                    .Replace('/', Path.DirectorySeparatorChar)));
+        if (!ProjectStorage.IsUnderData(data, path))
+        {
+            return null;
+        }
+
+        try
+        {
+            return new OrganizationDocumentContent(
+                File.ReadAllBytes(path),
+                document.MediaType,
+                DocumentFileName(document));
+        }
+        catch (Exception exception) when (
+            exception is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
+        catch (Exception exception) when (
+            exception is IOException or UnauthorizedAccessException)
+        {
+            throw new OrganizationDocumentUnreadableException(
+                $"The stored content of organization document '{artifactId}@{version}' could not be read.",
+                exception);
+        }
+    }
+
+    /// <summary>One page of organization document families, oldest family first.</summary>
+    public IReadOnlyList<OrganizationDocumentFamilyRecord> ListOrganizationDocumentFamilies(
+        string organizationId,
+        int limit = 200,
+        int offset = 0)
+    {
+        OrganizationStorage.ValidateOrganizationId(organizationId);
+        using var connection = Open();
+        var artifactIds = new List<string>();
+        using (var families = connection.CreateCommand())
+        {
+            families.CommandText = """
+                SELECT artifact_id FROM project_artifacts
+                WHERE organization_id = $org AND project_id IS NULL
+                GROUP BY artifact_id
+                ORDER BY artifact_id
+                LIMIT $limit OFFSET $offset;
+                """;
+            families.Parameters.AddWithValue("$org", organizationId);
+            families.Parameters.AddWithValue("$limit", Math.Clamp(limit, 1, 500));
+            families.Parameters.AddWithValue("$offset", Math.Max(offset, 0));
+            using var reader = families.ExecuteReader();
+            while (reader.Read())
+            {
+                artifactIds.Add(reader.GetString(0));
+            }
+        }
+
+        var result = new List<OrganizationDocumentFamilyRecord>(artifactIds.Count);
+        foreach (var artifactId in artifactIds)
+        {
+            using var versions = connection.CreateCommand();
+            versions.CommandText = $"""
+                {OrganizationDocumentSelect}
+                  AND a.artifact_id = $artifact
+                ORDER BY a.version;
+                """;
+            versions.Parameters.AddWithValue("$org", organizationId);
+            versions.Parameters.AddWithValue("$artifact", artifactId);
+            using var reader = versions.ExecuteReader();
+            var documents = new List<OrganizationDocumentRecord>();
+            while (reader.Read())
+            {
+                documents.Add(OrganizationDocumentRow.Read(reader));
+            }
+
+            if (documents.Count > 0)
+            {
+                result.Add(new OrganizationDocumentFamilyRecord(
+                    artifactId,
+                    documents[0].ArtifactType,
+                    documents));
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>How many document families one organization holds.</summary>
+    public int CountOrganizationDocumentFamilies(string organizationId)
+    {
+        OrganizationStorage.ValidateOrganizationId(organizationId);
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT COUNT(DISTINCT artifact_id) FROM project_artifacts
+            WHERE organization_id = $org AND project_id IS NULL;
+            """;
+        command.Parameters.AddWithValue("$org", organizationId);
+        return Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
+    }
+
     /// <summary>Organization document versions, oldest family and version first.</summary>
     public IReadOnlyList<OrganizationDocumentRecord> ListOrganizationDocuments(
         string organizationId,
@@ -276,6 +402,11 @@ public partial class WorkflowRunStore
         command.Parameters.AddWithValue("$artifact", artifactId);
         return Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
     }
+
+    private static string DocumentFileName(OrganizationDocumentRecord document) =>
+        string.IsNullOrWhiteSpace(document.FileName)
+            ? Path.GetFileName(document.RelativePath.Replace('\\', '/'))
+            : document.FileName;
 
     private static string ValidateMediaType(string mediaType)
     {

@@ -151,6 +151,8 @@ public sealed partial class ReportingStore
                 completed_at TEXT NULL,
                 terminal_at TEXT NULL,
                 snapshot_expires_at TEXT NULL,
+                snapshot_expired INTEGER NOT NULL DEFAULT 0
+                    CHECK (snapshot_expired IN (0, 1)),
                 PRIMARY KEY (organization_id, generation_id),
                 UNIQUE (organization_id, idempotency_key)
             );
