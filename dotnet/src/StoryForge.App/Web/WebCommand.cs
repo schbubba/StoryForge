@@ -861,6 +861,10 @@ public sealed class WebCommand
                 options.InferenceTimeout),
             auditTrail,
             rbac);
+        OrganizationDocumentEndpoints.Map(
+            app,
+            new OrganizationDocumentApi(store),
+            auditTrail);
         QaEndpoints.Map(
             app,
             new QaApi(

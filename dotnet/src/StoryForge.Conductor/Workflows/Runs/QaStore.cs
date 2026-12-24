@@ -72,8 +72,10 @@ public sealed class QaStore
     }
 
     /// <summary>
-    /// The latest version of every artifact family with its decision, ordered by
-    /// family id. A family without a decision has a null decision.
+    /// The latest workflow-step version of every project artifact family with
+    /// its decision, ordered by family id. Report-generation rows are excluded
+    /// from the existing QA and export gate. A family without a decision has a
+    /// null decision.
     /// </summary>
     public IReadOnlyList<(ProjectArtifactRecord Artifact, ArtifactDecisionRecord? Decision)>
         ListLatestProjectArtifactsWithDecisions(string projectId)
@@ -83,7 +85,12 @@ public sealed class QaStore
         command.CommandText = """
             SELECT a.project_id, a.artifact_id, a.version, a.artifact_type, a.status,
                    a.content_hash, a.run_id, a.step_id, a.attempt,
-                   a.created_at, r.media_type, r.byte_length, r.relative_path,
+                   a.created_at,
+                   COALESCE(r.media_type, a.media_type),
+                   COALESCE(r.byte_length, a.byte_length),
+                   COALESCE(r.relative_path, a.relative_path),
+                   a.organization_id, a.producer_kind, a.report_generation_id,
+                   a.file_name,
                    d.decision, d.comment, d.actor, d.decided_at
             FROM project_artifacts a
             LEFT JOIN run_artifacts r
@@ -94,11 +101,12 @@ public sealed class QaStore
                  AND d.version = a.version
             JOIN (
                 SELECT artifact_id, MAX(version) AS version
-                FROM project_artifacts WHERE project_id = $project
+                FROM project_artifacts
+                WHERE project_id = $project AND producer_kind = 'workflow_step'
                 GROUP BY artifact_id
             ) latest
               ON latest.artifact_id = a.artifact_id AND latest.version = a.version
-            WHERE a.project_id = $project
+            WHERE a.project_id = $project AND a.producer_kind = 'workflow_step'
             ORDER BY a.artifact_id;
             """;
         command.Parameters.AddWithValue("$project", projectId);
@@ -107,16 +115,16 @@ public sealed class QaStore
         while (reader.Read())
         {
             var artifact = ProjectArtifactRow.Read(reader);
-            var decision = reader.IsDBNull(13)
+            var decision = reader.IsDBNull(17)
                 ? null
                 : new ArtifactDecisionRecord(
                     artifact.ProjectId,
                     artifact.ArtifactId,
                     artifact.Version,
-                    reader.GetString(13),
-                    reader.IsDBNull(14) ? null : reader.GetString(14),
-                    reader.GetString(15),
-                    ParseTimestamp(reader.GetString(16)));
+                    reader.GetString(17),
+                    reader.IsDBNull(18) ? null : reader.GetString(18),
+                    reader.GetString(19),
+                    ParseTimestamp(reader.GetString(20)));
             rows.Add((artifact, decision));
         }
 

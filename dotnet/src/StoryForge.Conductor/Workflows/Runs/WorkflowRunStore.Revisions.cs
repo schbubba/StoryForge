@@ -88,9 +88,11 @@ public partial class WorkflowRunStore
             command.CommandText = """
                 INSERT INTO project_artifacts (
                     project_id, artifact_id, version, artifact_type, status,
-                    content_hash, run_id, step_id, attempt, created_at)
+                    content_hash, run_id, step_id, attempt, created_at,
+                    producer_kind, media_type, byte_length, relative_path)
                 VALUES ($project, $artifact, $version, 'revision', $status,
-                    $hash, $run, 'revision', 1, $now);
+                    $hash, $run, 'revision', 1, $now,
+                    'workflow_step', $media, $bytes, $path);
                 """;
             command.Parameters.AddWithValue("$project", projectId);
             command.Parameters.AddWithValue("$artifact", artifactId);
@@ -99,6 +101,9 @@ public partial class WorkflowRunStore
             command.Parameters.AddWithValue("$hash", contentHash);
             command.Parameters.AddWithValue("$run", revisionId);
             command.Parameters.AddWithValue("$now", Timestamp(now));
+            command.Parameters.AddWithValue("$media", mediaType);
+            command.Parameters.AddWithValue("$bytes", byteLength);
+            command.Parameters.AddWithValue("$path", relativePath);
             command.ExecuteNonQuery();
         }
 

@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using StoryForge.App.Web.Uploads;
 using StoryForge.Conductor.Projects;
 using StoryForge.Conductor.Workflows.Runs;
+using StoryForge.Core.Artifacts;
 using StoryForge.Core.Projects;
 
 namespace StoryForge.App.Web.Artifacts;
@@ -143,7 +144,7 @@ public sealed class ArtifactApi
             return new ArtifactContent(
                 File.ReadAllBytes(path),
                 artifact.MediaType,
-                StoredFileName(artifact.RelativePath));
+                FileName(artifact) ?? StoredFileName(artifact.RelativePath));
         }
         catch (Exception exception) when (
             exception is FileNotFoundException or DirectoryNotFoundException)
@@ -242,7 +243,9 @@ public sealed class ArtifactApi
             return null;
         }
 
-        var fileName = StoredFileName(artifact.RelativePath);
+        var fileName = string.IsNullOrWhiteSpace(artifact.FileName)
+            ? StoredFileName(artifact.RelativePath)
+            : artifact.FileName;
         return string.IsNullOrWhiteSpace(fileName) ? null : fileName;
     }
 
@@ -325,12 +328,15 @@ public sealed class ArtifactApi
         artifact.ArtifactType,
         artifact.Status,
         artifact.ContentHash,
-        artifact.RunId,
-        artifact.StepId,
-        artifact.Attempt,
+        artifact.RunId ?? string.Empty,
+        artifact.StepId ?? string.Empty,
+        artifact.Attempt ?? 0,
         artifact.MediaType,
         artifact.ByteLength,
-        artifact.CreatedAt);
+        artifact.CreatedAt,
+        artifact.ProducerKind == ArtifactProducerKinds.ReportGeneration
+            ? FileName(artifact)
+            : null);
 
     private ArtifactVersionDetailDto Detail(ProjectArtifactRecord artifact)
     {
@@ -358,9 +364,9 @@ public sealed class ArtifactApi
             artifact.ArtifactType,
             artifact.Status,
             artifact.ContentHash,
-            artifact.RunId,
-            artifact.StepId,
-            artifact.Attempt,
+            artifact.RunId ?? string.Empty,
+            artifact.StepId ?? string.Empty,
+            artifact.Attempt ?? 0,
             artifact.MediaType,
             artifact.ByteLength,
             artifact.CreatedAt,
