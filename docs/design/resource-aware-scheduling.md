@@ -66,10 +66,11 @@ can be taken over.
   (`WorkflowRunApi.cs:151`).
 - A second request waits on the semaphore in memory. The wait is not durable, and
   a host restart loses it.
-- `ResumeAsync` iterates up to 500 runs from `ListRuns(500)` and executes each
-  `queued` or `running` run; `waiting_for_approval` runs stay paused. The web
-  host runs `ResumeLoopAsync` once a minute from startup (`WebCommand.cs:844`),
-  so a lease left by a crashed host is picked up after it expires.
+- `ResumeAsync` iterates `ListResumableRuns()`, which selects `queued` and
+  `running` runs in SQL, oldest first, and executes each one;
+  `waiting_for_approval` and terminal runs stay out of the sweep. The web host
+  runs `ResumeLoopAsync` once a minute from startup (`WebCommand.cs:844`), so a
+  lease left by a crashed host is picked up after it expires.
 
 There is no durable queue table, next-run claim, ordering or fairness rule. The
 lease only prevents duplicate execution of the same run. The architecture
