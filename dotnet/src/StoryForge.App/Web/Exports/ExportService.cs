@@ -8,6 +8,7 @@ using StoryForge.App.Web.Uploads;
 using StoryForge.App.Web.Artifacts;
 using StoryForge.App.Web.Projects;
 using StoryForge.Conductor.Workflows.Runs;
+using StoryForge.Core.Artifacts;
 using StoryForge.Core.Projects;
 using StoryForge.Core.Users;
 
@@ -96,7 +97,9 @@ public sealed class ExportService
         }
 
         var approved = _qa.ListLatestProjectArtifactsWithDecisions(projectId)
-            .Where(pair => pair.Decision?.Decision == "approved")
+            .Where(pair =>
+                pair.Artifact.ProducerKind == ArtifactProducerKinds.WorkflowStep
+                && pair.Decision?.Decision == "approved")
             .OrderBy(pair => pair.Artifact.ArtifactId, StringComparer.Ordinal)
             .ToArray();
         if (approved.Length == 0)
