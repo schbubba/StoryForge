@@ -397,9 +397,10 @@ dotnet test dotnet/InferencePlatform.sln
 Run the dependency advisory gates locally. They fail on high or critical .NET,
 Python and npm advisories (matching the `Dependency audit` CI job). The npm gate
 checks all npm packages, including dev dependencies. The Python gate audits all
-four lock files, `requirements-runtime.txt`, `requirements-mcp.txt`,
-`requirements-build.txt` and `requirements-ci.txt`, with the pinned `pip-audit`
-from `requirements-audit.txt`:
+five lock files, `requirements-runtime.txt`, `requirements-mcp.txt`,
+`requirements-build.txt`, `requirements-ci.txt` and `requirements-audit.txt`
+(the `pip-audit` toolchain itself), with the pinned `pip-audit` from
+`requirements-audit.txt`:
 
 ```bash
 .venv/Scripts/python -m pip install --require-hashes -r requirements-audit.txt

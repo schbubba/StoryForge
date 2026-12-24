@@ -165,6 +165,27 @@ def test_runtime_lock_satisfies_every_runtime_requirement():
     )
 
 
+def test_runtime_mcp_and_ci_locks_share_identical_pins():
+    locks = {
+        "runtime": _pins(RUNTIME_LOCK),
+        "mcp": _pins(MCP_LOCK),
+        "ci": _pins(CI_LOCK),
+    }
+    mismatches: list[str] = []
+    for left, right in (("runtime", "mcp"), ("runtime", "ci"), ("mcp", "ci")):
+        for name in sorted(set(locks[left]) & set(locks[right])):
+            if locks[left][name] != locks[right][name]:
+                mismatches.append(
+                    f"{name}: {left}={locks[left][name]}, {right}={locks[right][name]}"
+                )
+    assert mismatches == [], (
+        "packages shared by requirements-runtime.txt, requirements-mcp.txt and "
+        "requirements-ci.txt must have identical pins; regenerate all locks with "
+        "`python scripts/lock_requirements.py`: "
+        + "; ".join(mismatches)
+    )
+
+
 def test_the_runtime_install_declares_numpy_for_the_default_music_engine():
     declared = {
         canonicalize_name(requirement.name)

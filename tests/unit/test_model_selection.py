@@ -132,6 +132,168 @@ async def test_unknown_hardware_capacity_does_not_reject_a_model():
 
 
 @pytest.mark.asyncio
+async def test_zero_free_accelerator_memory_rejects_oversized_model():
+    gib = 1024**3
+    resources = ResourceInfo(
+        system_memory_available_bytes=64 * gib,
+        accelerators=[
+            AcceleratorInfo(
+                kind="cuda",
+                memory_total_bytes=8 * gib,
+                memory_available_bytes=0,
+            )
+        ],
+    )
+    provider = MockProvider(
+        models=[
+            make_model(
+                "oversized",
+                state=ModelState.NOT_LOADED,
+                memory_requirement_bytes=8 * gib,
+            )
+        ],
+        resources=resources,
+    )
+    selection = _selection(provider)
+
+    with pytest.raises(ProviderUnavailableError) as excinfo:
+        await selection.select()
+    assert "needs" in str(excinfo.value.details["exclusions"])
+
+
+@pytest.mark.asyncio
+async def test_free_accelerator_memory_allows_fitting_model():
+    gib = 1024**3
+    resources = ResourceInfo(
+        system_memory_available_bytes=gib,
+        accelerators=[
+            AcceleratorInfo(
+                kind="cuda",
+                memory_total_bytes=16 * gib,
+                memory_available_bytes=16 * gib,
+            )
+        ],
+    )
+    provider = MockProvider(
+        models=[
+            make_model(
+                "fitting",
+                state=ModelState.NOT_LOADED,
+                memory_requirement_bytes=8 * gib,
+            )
+        ],
+        resources=resources,
+    )
+    selection = _selection(provider)
+
+    _, model, _ = await selection.select()
+    assert model.model_id == "fitting"
+
+
+@pytest.mark.asyncio
+async def test_missing_accelerator_memory_falls_back_to_system_memory():
+    gib = 1024**3
+    resources = ResourceInfo(
+        system_memory_available_bytes=64 * gib,
+        accelerators=[AcceleratorInfo(kind="cuda", memory_total_bytes=8 * gib)],
+    )
+    provider = MockProvider(
+        models=[
+            make_model(
+                "fitting",
+                state=ModelState.NOT_LOADED,
+                memory_requirement_bytes=8 * gib,
+            )
+        ],
+        resources=resources,
+    )
+    selection = _selection(provider)
+
+    _, model, _ = await selection.select()
+    assert model.model_id == "fitting"
+
+
+@pytest.mark.asyncio
+async def test_missing_accelerator_memory_rejects_model_over_system_memory():
+    gib = 1024**3
+    resources = ResourceInfo(
+        system_memory_available_bytes=gib,
+        accelerators=[AcceleratorInfo(kind="cuda", memory_total_bytes=8 * gib)],
+    )
+    provider = MockProvider(
+        models=[
+            make_model(
+                "oversized",
+                state=ModelState.NOT_LOADED,
+                memory_requirement_bytes=8 * gib,
+            )
+        ],
+        resources=resources,
+    )
+    selection = _selection(provider)
+
+    with pytest.raises(ProviderUnavailableError):
+        await selection.select()
+
+
+@pytest.mark.asyncio
+async def test_missing_accelerator_and_system_memory_keeps_unknown_capacity():
+    resources = ResourceInfo(
+        accelerators=[AcceleratorInfo(kind="cuda", memory_total_bytes=8 * 1024**3)]
+    )
+    provider = MockProvider(
+        models=[
+            make_model(
+                "big",
+                state=ModelState.NOT_LOADED,
+                memory_requirement_bytes=64 * 1024**3,
+            )
+        ],
+        resources=resources,
+    )
+    selection = _selection(provider)
+
+    _, model, _ = await selection.select()
+    assert model.model_id == "big"
+
+
+@pytest.mark.asyncio
+async def test_no_accelerator_uses_system_memory_budget():
+    gib = 1024**3
+    provider = MockProvider(
+        models=[
+            make_model(
+                "oversized",
+                state=ModelState.NOT_LOADED,
+                memory_requirement_bytes=8 * gib,
+            )
+        ],
+        resources=ResourceInfo(system_memory_available_bytes=gib),
+    )
+    selection = _selection(provider)
+
+    with pytest.raises(ProviderUnavailableError):
+        await selection.select()
+
+
+@pytest.mark.asyncio
+async def test_missing_resource_report_keeps_unknown_capacity():
+    provider = MockProvider(
+        models=[
+            make_model(
+                "big",
+                state=ModelState.NOT_LOADED,
+                memory_requirement_bytes=64 * 1024**3,
+            )
+        ]
+    )
+    selection = _selection(provider)
+
+    _, model, _ = await selection.select()
+    assert model.model_id == "big"
+
+
+@pytest.mark.asyncio
 async def test_provider_scoped_selection_restricts_candidates():
     alpha = MockProvider(provider_id="alpha", models=[make_model("a", "alpha")])
     beta = MockProvider(provider_id="beta", models=[make_model("b", "beta")])

@@ -42,36 +42,18 @@ public sealed class ProjectApi
         IReadOnlyList<ProjectSummaryRecord> summaries;
         if (accessibleProjectIds is not null)
         {
-            var all = new List<ProjectSummaryRecord>();
-            const int pageSize = 200;
-            var scanOffset = 0;
-            while (true)
-            {
-                var page = _projects.List(includeArchived, pageSize, scanOffset);
-                if (page.Count == 0)
-                {
-                    break;
-                }
-
-                all.AddRange(page.Where(summary =>
-                    accessibleProjectIds.Contains(summary.Project.ProjectId)));
-                if (page.Count < pageSize)
-                {
-                    break;
-                }
-
-                scanOffset += page.Count;
-            }
-
-            summaries = all
+            summaries = ScanPages(
+                    includeArchived,
+                    summary => accessibleProjectIds.Contains(summary.Project.ProjectId))
                 .Skip(Math.Max(0, offset))
                 .Take(Math.Clamp(limit, 1, 200))
                 .ToArray();
         }
         else if (ownerUserId is not null)
         {
-            summaries = _projects.List(includeArchived, 200, 0)
-                .Where(summary => ProjectAccess.Owns(summary.Project, ownerUserId))
+            summaries = ScanPages(
+                    includeArchived,
+                    summary => ProjectAccess.Owns(summary.Project, ownerUserId))
                 .Skip(Math.Max(0, offset))
                 .Take(Math.Clamp(limit, 1, 200))
                 .ToArray();
@@ -92,6 +74,33 @@ public sealed class ProjectApi
                 summary.Project.UpdatedAt,
                 summary.Project.OrganizationId))
             .ToArray();
+    }
+
+    private IReadOnlyList<ProjectSummaryRecord> ScanPages(
+        bool includeArchived,
+        Func<ProjectSummaryRecord, bool> matches)
+    {
+        var matching = new List<ProjectSummaryRecord>();
+        const int pageSize = 200;
+        var scanOffset = 0;
+        while (true)
+        {
+            var page = _projects.List(includeArchived, pageSize, scanOffset);
+            if (page.Count == 0)
+            {
+                break;
+            }
+
+            matching.AddRange(page.Where(matches));
+            if (page.Count < pageSize)
+            {
+                break;
+            }
+
+            scanOffset += page.Count;
+        }
+
+        return matching;
     }
 
     /// <summary>Creates one active project with validated safe settings.</summary>

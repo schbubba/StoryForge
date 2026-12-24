@@ -17,6 +17,10 @@ are kept for conditional dependencies that the resolution includes, so optional
 Windows dependencies such as ``pywin32`` stay out of Linux installs. When adding
 a dependency that only resolves on another operating system, regenerate the
 lock on that platform.
+
+The MCP lock is resolved under the runtime pins, and the CI lock is resolved
+under the combined runtime and MCP pins, so packages shared by those locks
+always have identical versions. The build and audit locks remain separate.
 """
 
 from __future__ import annotations
@@ -111,10 +115,23 @@ def declared_build_requirements() -> list[str]:
     return specs
 
 
-def _resolve(specs: list[str]) -> dict[str, dict[str, Any]]:
+def _resolve(
+    specs: list[str], constraints: dict[str, str] | None = None
+) -> dict[str, dict[str, Any]]:
     """Return the exact version and metadata pip resolves for each package."""
     with tempfile.TemporaryDirectory(prefix="inference-lock-") as temporary:
         report = Path(temporary) / "report.json"
+        constraint_args: list[str] = []
+        if constraints:
+            constraint_path = Path(temporary) / "constraints.txt"
+            constraint_path.write_text(
+                "".join(
+                    f"{name}=={version}\n"
+                    for name, version in sorted(constraints.items())
+                ),
+                encoding="utf-8",
+            )
+            constraint_args = ["--constraint", str(constraint_path)]
         subprocess.run(
             [
                 sys.executable,
@@ -126,6 +143,7 @@ def _resolve(specs: list[str]) -> dict[str, dict[str, Any]]:
                 "--quiet",
                 "--report",
                 str(report),
+                *constraint_args,
                 *specs,
             ],
             cwd=ROOT,
@@ -247,8 +265,13 @@ def _platform_markers(
     return markers
 
 
-def _write(target: Path, description: str, specs: list[str]) -> None:
-    resolved = _resolve(specs)
+def _write(
+    target: Path,
+    description: str,
+    specs: list[str],
+    constraints: dict[str, str] | None = None,
+) -> dict[str, dict[str, Any]]:
+    resolved = _resolve(specs, constraints)
     markers = _platform_markers(resolved, specs)
 
     lines: list[str] = []
@@ -267,13 +290,33 @@ def _write(target: Path, description: str, specs: list[str]) -> None:
     body = "\n".join(lines) + "\n"
     target.write_text(HEADER.format(description=description) + "\n" + body, encoding="utf-8")
     print(f"Wrote {target.name} ({len(resolved)} packages, {hash_count} hashes)")
+    return resolved
 
 
 def main() -> int:
-    _write(RUNTIME_TARGET, RUNTIME_DESCRIPTION, declared_requirements(()))
-    _write(MCP_TARGET, MCP_DESCRIPTION, declared_requirements(("mcp",)))
+    runtime_resolved = _write(
+        RUNTIME_TARGET, RUNTIME_DESCRIPTION, declared_requirements(())
+    )
+    runtime_constraints = {
+        name: str(entry["version"]) for name, entry in runtime_resolved.items()
+    }
+    mcp_resolved = _write(
+        MCP_TARGET,
+        MCP_DESCRIPTION,
+        declared_requirements(("mcp",)),
+        runtime_constraints,
+    )
     _write(BUILD_TARGET, BUILD_DESCRIPTION, declared_build_requirements())
-    _write(CI_TARGET, CI_DESCRIPTION, declared_requirements(("dev", "mcp")))
+    shared_constraints = {
+        **runtime_constraints,
+        **{name: str(entry["version"]) for name, entry in mcp_resolved.items()},
+    }
+    _write(
+        CI_TARGET,
+        CI_DESCRIPTION,
+        declared_requirements(("dev", "mcp")),
+        shared_constraints,
+    )
     _write(
         AUDIT_TARGET,
         AUDIT_DESCRIPTION,

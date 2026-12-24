@@ -379,29 +379,71 @@ public sealed partial class WorkflowRunApi
         string? ownerUserId = null,
         IReadOnlySet<string>? accessibleProjectIds = null)
     {
+        var allowedProjectIds = AllowedProjectIds(ownerUserId, accessibleProjectIds);
         var runs = _runs.Store.ListRuns(
             limit,
             offset,
             projectId,
             status,
             workflowId,
-            workflowVersion);
-        if (ownerUserId is not null)
-        {
-            runs = runs
-                .Where(run => OwnedProject(run.ProjectId, ownerUserId) is not null)
-                .ToArray();
-        }
-
-        if (accessibleProjectIds is not null)
-        {
-            runs = runs
-                .Where(run => run.ProjectId is not null
-                    && accessibleProjectIds.Contains(run.ProjectId))
-                .ToArray();
-        }
+            workflowVersion,
+            allowedProjectIds);
 
         return runs.Select(Summary).ToArray();
+    }
+
+    private IReadOnlyCollection<string>? AllowedProjectIds(
+        string? ownerUserId,
+        IReadOnlySet<string>? accessibleProjectIds)
+    {
+        if (ownerUserId is null && accessibleProjectIds is null)
+        {
+            return null;
+        }
+
+        HashSet<string>? allowed = accessibleProjectIds is null
+            ? null
+            : new HashSet<string>(accessibleProjectIds, StringComparer.Ordinal);
+        if (ownerUserId is not null)
+        {
+            var owned = new HashSet<string>(StringComparer.Ordinal);
+            const int pageSize = 200;
+            var offset = 0;
+            while (true)
+            {
+                var page = _projects.List(includeArchived: true, pageSize, offset);
+                if (page.Count == 0)
+                {
+                    break;
+                }
+
+                foreach (var summary in page)
+                {
+                    if (ProjectAccess.Owns(summary.Project, ownerUserId))
+                    {
+                        owned.Add(summary.Project.ProjectId);
+                    }
+                }
+
+                if (page.Count < pageSize)
+                {
+                    break;
+                }
+
+                offset += page.Count;
+            }
+
+            if (allowed is null)
+            {
+                allowed = owned;
+            }
+            else
+            {
+                allowed.IntersectWith(owned);
+            }
+        }
+
+        return allowed!;
     }
 
     /// <summary>Runs of one project, or null when the project is unknown.</summary>

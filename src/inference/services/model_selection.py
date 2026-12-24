@@ -229,7 +229,7 @@ class ModelSelectionService:
         accelerators = [
             accelerator.memory_available_bytes
             for accelerator in resources.accelerators
-            if accelerator.memory_available_bytes
+            if accelerator.memory_available_bytes is not None
         ]
         if accelerators:
             return max(accelerators)
