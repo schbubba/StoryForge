@@ -13,7 +13,8 @@ public sealed partial class ReportingStore
         string? rendererVersion = null,
         string? outputArtifactId = null,
         int? outputArtifactVersion = null,
-        string? outputSha256 = null)
+        string? outputSha256 = null,
+        ReportGenerationAuditRequest? audit = null)
     {
         RequireOrganization(organizationId);
         RequireOptionalId(generationId, nameof(generationId));
@@ -107,6 +108,17 @@ public sealed partial class ReportingStore
             }
 
             SetSnapshotExpiry(connection, transaction, organizationId, generationId, expiry);
+            if (audit is not null)
+            {
+                InsertGenerationAuditWithin(
+                    connection,
+                    transaction,
+                    organizationId,
+                    generationId,
+                    audit,
+                    now);
+            }
+
             var completed = ReadJob(connection, transaction, organizationId, generationId)!;
             transaction.Commit();
             return completed;

@@ -242,6 +242,26 @@ public sealed partial class ReportingStore
                 ON report_generation_requests (
                     organization_id, previous_generation_id);
             """),
+        new(
+            4,
+            "reporting_generation_audit_outbox",
+            """
+            CREATE TABLE IF NOT EXISTS report_generation_audit_outbox (
+                organization_id TEXT NOT NULL,
+                event_id TEXT NOT NULL,
+                generation_id TEXT NOT NULL,
+                event_type TEXT NOT NULL,
+                action TEXT NOT NULL,
+                outcome TEXT NOT NULL,
+                metadata_json TEXT NOT NULL,
+                occurred_at TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (organization_id, event_id)
+            );
+            CREATE INDEX IF NOT EXISTS report_generation_audit_outbox_pending
+                ON report_generation_audit_outbox (
+                    created_at, organization_id, event_id);
+            """),
     ];
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)

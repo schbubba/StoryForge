@@ -1,4 +1,5 @@
 using Microsoft.Data.Sqlite;
+using StoryForge.Reporting.Audit;
 
 namespace StoryForge.Reporting;
 
@@ -516,9 +517,103 @@ public sealed partial class ReportingStore
             return [];
         }
 
-        return recoveredJobs
+        var recoveredRecords = recoveredJobs
             .Select(job => ReadJob(connection, transaction, organizationId, job.GenerationId)!)
             .ToArray();
+        foreach (var recoveredJob in recoveredRecords)
+        {
+            EnqueueRecoveredGenerationAudit(
+                connection,
+                transaction,
+                organizationId,
+                recoveredJob,
+                now);
+        }
+
+        return recoveredRecords;
+    }
+
+    private static void EnqueueRecoveredGenerationAudit(
+        SqliteConnection connection,
+        SqliteTransaction transaction,
+        string organizationId,
+        ReportGenerationJobRecord job,
+        DateTimeOffset now)
+    {
+        if (!ReportingGenerationJobStates.IsTerminal(job.State))
+        {
+            return;
+        }
+
+        var scopeKind = job.ProjectId is null
+            ? ReportScopeKinds.Organization
+            : ReportScopeKinds.Project;
+        if (string.Equals(job.State, ReportingGenerationJobStates.Cancelled, StringComparison.Ordinal))
+        {
+            var cancelledMetadata = new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["generationId"] = job.GenerationId,
+                ["reportKey"] = job.ReportKey,
+                ["reportVersion"] = job.DefinitionVersion,
+                ["scopeKind"] = scopeKind,
+                ["outcome"] = "cancelled",
+                ["format"] = job.Format,
+                ["templateKey"] = job.TemplateKey,
+                ["templateVersion"] = job.TemplateVersion,
+                ["reasonCode"] = "lease_expired",
+            };
+            if (job.ProjectId is not null)
+            {
+                cancelledMetadata["projectId"] = job.ProjectId;
+            }
+
+            InsertGenerationAuditWithin(
+                connection,
+                transaction,
+                organizationId,
+                job.GenerationId,
+                new ReportGenerationAuditRequest(
+                    ReportingAuditEvents.GenerationCancelled,
+                    "cancel",
+                    "success",
+                    cancelledMetadata),
+                now);
+            return;
+        }
+
+        var failedMetadata = new Dictionary<string, object?>(StringComparer.Ordinal)
+        {
+            ["generationId"] = job.GenerationId,
+            ["reportKey"] = job.ReportKey,
+            ["reportVersion"] = job.DefinitionVersion,
+            ["templateKey"] = job.TemplateKey,
+            ["templateVersion"] = job.TemplateVersion,
+            ["format"] = job.Format,
+            ["scopeKind"] = scopeKind,
+            ["errorCode"] = job.ErrorCode ?? "report.lease_expired",
+        };
+        if (job.ProjectId is not null)
+        {
+            failedMetadata["projectId"] = job.ProjectId;
+        }
+
+        if (job.RendererId is not null && job.RendererVersion is not null)
+        {
+            failedMetadata["rendererId"] = job.RendererId;
+            failedMetadata["rendererVersion"] = job.RendererVersion;
+        }
+
+        InsertGenerationAuditWithin(
+            connection,
+            transaction,
+            organizationId,
+            job.GenerationId,
+            new ReportGenerationAuditRequest(
+                ReportingAuditEvents.GenerationFailed,
+                "fail",
+                "failure",
+                failedMetadata),
+            now);
     }
 
     private static ReportGenerationJobRecord? FindGenerationByIdempotency(

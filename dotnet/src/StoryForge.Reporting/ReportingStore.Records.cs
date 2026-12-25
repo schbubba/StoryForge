@@ -129,6 +129,25 @@ public sealed record ReportGenerationCreateResult(
     ReportGenerationJobRecord Job,
     bool Created);
 
+/// <summary>One reporting generation audit event to store beside a job transition.</summary>
+public sealed record ReportGenerationAuditRequest(
+    string EventType,
+    string Action,
+    string Outcome,
+    IReadOnlyDictionary<string, object?> Metadata);
+
+/// <summary>One pending crash-durable reporting generation audit event.</summary>
+public sealed record ReportGenerationAuditOutboxRecord(
+    string OrganizationId,
+    string EventId,
+    string GenerationId,
+    string EventType,
+    string Action,
+    string Outcome,
+    string MetadataJson,
+    DateTimeOffset OccurredAt,
+    DateTimeOffset CreatedAt);
+
 public sealed record ReportSnapshotRecord(
     string SnapshotId,
     string OrganizationId,
