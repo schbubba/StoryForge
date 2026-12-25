@@ -11,7 +11,7 @@ namespace StoryForge.App.Web.Workflows;
 /// Stores editable drafts outside the discovery root and publishes validated
 /// drafts as canonical, immutable workflow package versions.
 /// </summary>
-public sealed class WorkflowBuilderService
+public sealed partial class WorkflowBuilderService
 {
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -39,23 +39,6 @@ public sealed class WorkflowBuilderService
         _catalog = new WorkflowCatalog(workflowsDirectory, _dataDirectory, _loader);
         _runApi = runApi;
     }
-
-    /// <summary>The starter templates the create flow can offer.</summary>
-    public IReadOnlyList<WorkflowBuilderTemplateDto> Templates() =>
-    [
-        new(
-            "blank",
-            "Blank workflow",
-            "Start with no models, inputs or steps."),
-        new(
-            "text-generation",
-            "Text generation starter",
-            "One input, one model, one text.generate step and one final output."),
-        new(
-            "review-pipeline",
-            "Draft and review starter",
-            "A text.generate step followed by a text.review step with a final output."),
-    ];
 
     /// <summary>Lists saved drafts for one organization, newest first.</summary>
     public IReadOnlyList<WorkflowBuilderDraftSummaryDto> ListDrafts(string organizationId)
