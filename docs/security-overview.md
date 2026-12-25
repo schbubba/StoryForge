@@ -172,8 +172,8 @@ and do not rely on TLS plus login as a complete public-endpoint security model.
 
 ## Residual risks and independent testing status
 
-No independent penetration test or external security audit has been completed
-(issue #971 remains open). The repository has automated unit/integration tests,
+No independent penetration test or external security audit has been completed;
+this remains an external dependency in the [external-dependency backlog](backlog/README.md). The repository has automated unit/integration tests,
 CI dependency audit, package smoke tests and SBOM/licence evidence; these are
 not a penetration test, certification or guarantee. StoryForge is not certified
 as HIPAA, SOC 2, ISO 27001 or any other standard, and the audit service uses

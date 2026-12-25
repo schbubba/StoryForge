@@ -528,8 +528,10 @@ an upgrade, take an encrypted full-instance backup; see
   inside the encrypted full-instance backup; for a partial host backup or a
   separate copy, copy `data/certs/` with owner-only file protection.
 - A documented rotation procedure is here; dedicated rotation and re-pairing
-  acceptance coverage is tracked by issues #987 and #980. Runtime TLS
-  certificates belong to the runtime and are configured separately.
+  acceptance coverage is in the [deployment guide](deployment-guide.md), and
+  physical device verification is in the
+  [external-dependency backlog](backlog/README.md). Runtime TLS certificates
+  belong to the runtime and are configured separately.
 
 ## Signing and update checks
 

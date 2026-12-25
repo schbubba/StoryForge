@@ -328,7 +328,9 @@ No new defects were found in this pass and no UI code changed.
 ## Remaining limitations
 
 - **Physical devices.** Android and iOS device verification is out of scope for
-  this report and tracked separately by #980.
+  this report and tracked in the
+  [external-dependency backlog](../backlog/README.md) for physical device
+  verification.
 
 This report does not claim legal compliance certification. It records the
 automated and manual evidence obtained on the dates and environment above.
