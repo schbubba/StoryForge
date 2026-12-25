@@ -10,6 +10,13 @@ The previous 2026-12-16 screenshot set was replaced by this one. It remains in g
 > [UI icon system](ui-icons.md) for representative views of the updated header,
 > sign-in, setup, and connect screens.
 
+> **Reporting addendum: 2026-12-25, build `dd668df` (main after PR #1096).**
+> Screens `31` to `32c` add the organization reporting workspace and the project
+> Reports section at all three viewports in light and dark themes. Only these new
+> screens were captured; the 2026-12-19 screens `01` to `30` were not
+> regenerated. See [Reporting screens (2026-12-25)](#reporting-screens-2026-12-25)
+> below for its setup, demo data and limits.
+
 ## Capture setup
 
 | Item | Value |
@@ -33,6 +40,65 @@ No new claim is made for actions that change state. The journey table below list
 
 No production data is in the set. Demo passwords, setup tokens, full API tokens, and full credentials are not in the screenshots or this report. The API token screenshot shows only the non-secret prefix that the UI keeps visible after creation.
 
+## Reporting screens (2026-12-25)
+
+*Capture date: 2026-12-25. Build: `dd668df` (main after PR #1096).*
+
+Screens `31` to `32c` cover the organization reporting workspace at `/reporting`
+and the project Reports section on `/projects/{id}`. Only these new screens were
+captured; screens `01` to `30` keep the 2026-12-19 capture build. No product code
+changed in this update.
+
+| Item | Value |
+| --- | --- |
+| Host | StoryForge.App Release build from `dd668df`, built UI from `ui/dist` |
+| Mode | Network mode `https://127.0.0.1:<port>` with a local self-signed certificate; the capture browser ignored certificate errors for that local host |
+| Browser | Playwright 1.66.1 bundled Chromium 161.0.8219.4, headless, device pixel ratio 1 |
+| Viewports | Desktop 1280 x 900, tablet 768 x 1024, mobile 390 x 844 |
+| Themes | Light and dark through `prefers-color-scheme` media emulation |
+| Inference service | E2E mock runtime (`ui/e2e/support/mock_runtime.py`) |
+| Data | Temporary data directory outside the repository, seeded through the host API |
+
+The screenshots are viewport captures at all three viewports in light and dark.
+`31` shows the top of `/reporting`; `31b`, `32`, `32b` and `32c` scroll to the
+named section or heading. No screenshot was edited or retouched.
+
+### Reporting screens and states
+
+| Screen / state | Route | Purpose | Screens captured |
+| --- | --- | --- | --- |
+| Organization reporting | `/reporting` | Draft and publish versioned report definitions and templates, set branding, and view organization generation history | `31` (workspace and definition editor), `31b` (report templates section) |
+| Project Reports | `/projects/{id}` Reports section | Record a project template override, preview bounded allowed data, start generation, and track jobs, downloads, lineage and version comparison | `32` (Reports section top), `32b` (allowed data preview), `32c` (generation history and details) |
+
+### Reporting demo data
+
+- Organization: active `Local organization`; signed in as the Network-mode owner (`owner`).
+- Operations sample: imported `professional-services` v1 sample, party `Harbor & Pine Advisory`, engagement operation `Q4 Client Advisory Engagement`.
+- Project: `Aurora Billing Launch` (active).
+- Report template: `client-status` v1 `Client status template` (published; header `StoryForge client status`, footer `Confidential — prepared for client review`; all catalog-supported blocks allowed).
+- Report definition: `project-status` v1 `Project status report` (project scope, XLSX, pinned to `client-status` v1; one `operations.summary` binding; heading block plus `Engagement summary` table block with the `key` field).
+- Project template override: `client-status` v1.
+- Generation: one completed XLSX generation (`project-status` v1, `client-status` v1); generation details and source lineage are open in `32c`.
+
+The preview in `32b` shows the `operations.summary` dataset: 15 total rows, 15
+shown, preview limit 25, internal `key` field. No truncation warning was shown in
+this capture. No production data, credentials, setup tokens or API tokens are in
+the reporting screenshots.
+
+### Reporting responsive observations
+
+- At 1280 px the top navigation wraps to two rows because the current build adds `Operations` and `Reports`; all links stay visible (finding F9).
+- `31` and `31b`: the organization workspace is one stacked column of cards at all three widths. Section links fit one row on desktop and tablet and wrap on mobile; version tables scroll inside their `.table-wrap` region on mobile.
+- `32`, `32b` and `32c`: the project Reports card is below the project page sections; captures scroll to the Reports card and section headings. Form controls stay one column at all widths. The preview table scrolls inside its region on mobile, and the generation history table scrolls inside its region while details, lineage and actions stack below.
+- The organization generation history section is not shown in `31` or `31b` (no organization-scoped generation was created for this capture).
+
+### Reporting gaps
+
+- Only published template and definition versions are shown; draft, new-version creation and archiving states are not captured.
+- Only one completed project-scoped XLSX generation is shown; queued, running, failed, cancelled, DOCX and comparison states are not captured.
+- Organization generation history states and the truncation warning are not captured.
+- Viewer and manager role states for reporting are not captured.
+
 ## Coverage summary
 
 ### Screens and states
@@ -50,13 +116,15 @@ No production data is in the set. Demo passwords, setup tokens, full API tokens,
 | Approvals | `/approvals` | Review pending approvals and decide to approve or reject | `12` |
 | Batches | `/batches` | Find batches and inspect their child runs | `13`, `14` |
 | Organizations | `/organizations` | View and create organizations, and manage membership and roles | `15` (local owner), `29` (viewer) |
+| Reporting | `/reporting` | Draft, publish and archive report definitions and templates, branding, and organization generation history | `31`, `31b` (2026-12-25 addendum) |
+| Project Reports | `/projects/{id}` Reports section | Choose a project template override, preview allowed data, start generation, and track jobs, downloads, lineage and comparisons | `32`, `32b`, `32c` (2026-12-25 addendum) |
 | Settings | `/settings` | Host status, providers, connections, preferences, TLS, backups, diagnostics, tokens, devices, password, and API | `16`, `16b`, `16c`, `26`, `27`, `30` |
 | First-run setup | `/setup` | Create the first local owner account with the setup token | `17` |
 | Not found | unmatched route | Return to the workflows page after a missing route | `18` |
 | Network sign-in | `/` without a session | Sign in to a Network-mode host | `25` |
 | Navigation open | menu toggle on tablet/mobile | Reach top-level sections when inline navigation is hidden | `19` |
 
-`28-workflow-builder-readonly.png` is the viewer workflow builder state; the catalog itself is `01`. The mobile Capacitor connect screen is a separate build and is not in this set.
+`28-workflow-builder-readonly.png` is the viewer workflow builder state; the catalog itself is `01`. The mobile Capacitor connect screen is a separate build and is not in this set. Screens `31` to `32c` were captured on the 2026-12-25 reporting addendum build, not on the 2026-12-19 build.
 
 ### Demo data used
 
@@ -65,6 +133,7 @@ No production data is in the set. Demo passwords, setup tokens, full API tokens,
 - Runs: succeeded, waiting for approval, failed with step diagnostics, and a succeeded 2.0.0 run. A succeeded batch has three child runs.
 - Organizations: `Local organization` (active; owner, manager, viewer members) and `Northwind Studio` (manager member). The screenshots keep `Local organization` active.
 - Settings data: preferences (locale `en-US`, timezone `America/Chicago`, theme `system`, default mock provider/model, reviewer), one API token named `Release automation`, a host backup, a diagnostics bundle, and two error entries from the seeded failed runs.
+- Reporting addendum data: separate temporary host data; see the reporting demo data list above.
 
 ### Roles and organizations
 
@@ -73,12 +142,13 @@ No production data is in the set. Demo passwords, setup tokens, full API tokens,
 | Local owner | Local mode owner | All primary screens `01` to `18` plus tablet/mobile `19` at three viewports and two themes; extra sections `06b`, `16b`, `16c` |
 | Network owner | Network mode owner | Sign-in `25` without a session; API tokens `26` and device access `27` at three viewports and two themes |
 | Network viewer | `viewer` role | Read-only workflow builder `28`, organizations `29`, Settings password and permission-required state `30` at three viewports and two themes |
+| Network owner (reporting addendum) | Network mode owner | Organization reporting `31`, `31b` and project Reports `32`, `32b`, `32c` at three viewports and two themes on the 2026-12-25 build |
 
 The manager users and `Northwind Studio` exist in the data but were not signed in for screenshots. Service identities, paired devices, and member-management forms were not exercised in this pass. The viewer has `organization.create`, so the Organizations page still offers the create form; the viewer does not have `workflow.write` or `auth.manage`, so the builder and admin Settings controls are restricted.
 
 ### Themes
 
-All 18 primary screens, the three extra local sections, and the six Network states were captured in light and dark color schemes at all three viewports. `19-navigation-open` exists for tablet and mobile only because the menu toggle is hidden on desktop.
+All 18 primary screens, the three extra local sections, and the six Network states were captured in light and dark color schemes at all three viewports. `19-navigation-open` exists for tablet and mobile only because the menu toggle is hidden on desktop. The five reporting addendum states were also captured in light and dark at all three viewports.
 
 Dark mode was selected with `prefers-color-scheme: dark` emulation, not by changing the app preference. Scroll heights and table widths in the captured desktop pages match between light and dark. Contrast was spot-checked visually on desktop and mobile in both themes; no contrast violation was found in this visual check.
 
@@ -139,6 +209,8 @@ The header contains the StoryForge brand link, the organization selector, and th
 | 26 / 27 Network owner Settings | API token and device cards fit | Cards fit; token metadata wraps | Token metadata wraps; controls reflow in order | Devices list is empty; pairing code was not generated for capture |
 | 28 Workflow builder (viewer) | Read-only notice spans editor width; write buttons disabled | Notice and disabled editor controls fit; sidebar still stacks above editor | Same stacking and read-only state | 95 of 111 form controls disabled; disabled inputs still look close to editable fields (finding F5) |
 | 30 Settings (viewer) | Password change and permission notice fit | Fits | Cards stack without overflow | Shows the `auth.manage` permission message clearly; password change stays available |
+| 31 / 31b Reporting | Stacked cards; section links fit one row; definition and template editors visible | Cards stack; section links fit one row; template editor below versions | Cards stack; section links wrap; versions table scrolls inside its region | 2026-12-25 addendum; header navigation wraps to two rows on desktop (finding F9); no page overflow |
+| 32 / 32b / 32c Project Reports | Reports card below project sections; form controls, preview table and history fit | Controls stay one column; preview table and history fit | Controls stay one column; preview table and history table scroll inside their regions; details stack | 2026-12-25 addendum; captures scroll to the Reports card or section heading; one completed XLSX generation with details and source lineage open |
 
 ## Findings for triage
 
@@ -209,20 +281,29 @@ These are observations from the running app. None were fixed in this documentati
 - **Expected:** Review whether narrow layouts need collapsed advanced sections, a section menu, or a back-to-top control. This is a usability observation, not a broken state; all sections remain reachable by normal scrolling. At 768 px the same pages are 9,216 px (builder), 5,360 px (catalog detail), 5,207 px (Settings), and 4,531 px (project detail).
 - **Evidence:** [mobile light 03](ui-screenshots/mobile/light/03-workflow-builder.png), [mobile light 02](ui-screenshots/mobile/light/02-workflows-detail.png), [mobile light 16](ui-screenshots/mobile/light/16-settings.png), [mobile light 05](ui-screenshots/mobile/light/05-project-detail.png).
 
+### F9. Desktop header navigation wraps to two rows
+
+- **Screen / viewport:** Reporting (`31`, `31b`) on the 2026-12-25 build at desktop 1280 px.
+- **Reproduce:** Open `/reporting` at 1280 x 900 on build `dd668df` and look at the header.
+- **Actual:** The primary navigation links occupy two rows: `Workflows`, `Projects`, `Artifacts`, `Runs`, `Approvals`, `Operations`, `Reports`, `Batches` and `Organizations` on the first row, with `Settings` on the second row. The row wraps instead of overflowing.
+- **Expected:** Review whether all ten links should fit on one desktop row or whether the navigation needs grouping or a different layout. All links remain visible and usable.
+- **Evidence:** [desktop light 31](ui-screenshots/desktop/light/31-reporting.png), [desktop dark 31](ui-screenshots/desktop/dark/31-reporting.png).
+
 ## Unverified areas and gaps
 
 - Mobile Capacitor connect shell (`npm run build:shell`, `dist-connect`) is a separate build and was not captured. Native Android and iOS pairing, QR scanning, certificate pinning, and resume behavior were not tested.
 - No physical phone or tablet was used. The main matrix is resized desktop browser viewports with no touch emulation. A coarse-pointer check at 390 px covered the menu button (131 x 44 px) and open menu links (44 px tall); it was not a full touch or accessibility audit.
-- Only Chrome 159 headless on Windows was used. Firefox, Safari, Edge, 200% zoom, forced colors, high contrast, and screen reader passes were not done.
+- The 2026-12-19 set used Chrome 159 and the reporting addendum used Playwright Chromium 161.0.8219.4, both headless on Windows. Firefox, Safari, Edge, 200% zoom, forced colors, high contrast, and screen reader passes were not done.
 - Network mode used a local self-signed certificate. The capture browser ignored certificate errors for this local host. Paired-device and one-time-code pairing screens were not captured; the Devices section shows its empty state.
 - Provider and connection panels, credential actions, and runtime-dependent settings could not be verified because of the mock runtime payload errors (F4). They need a pass against a real inference runtime.
 - Actions that change state were not re-exercised through the UI in this visual baseline: start a run from the catalog, validate/test/publish/import/export a workflow draft, upload or export project files, run QA reports, approve/reject/review artifacts, submit an approval decision, cancel a batch or run, retry/resume a run, edit organizations or members, create or revoke API tokens, pair a device, generate or import TLS certificates, download a CA, create a backup or diagnostics bundle, change a password, or sign out. Existing component and API tests cover many of these; this report makes no new claim about their visuals.
 - Loading, empty, offline, conflict, session-expired, and dialog states were captured only where seeded data reached them: setup, sign-in, pending approval, failed runs, settings errors, empty device list, not found, and read-only viewer states. Copy-link, cancel-confirmation, and other dialogs are not in the screenshot set.
 - Role coverage is limited to local owner, Network owner, and Network viewer. Manager and other role combinations, service identities, archived project actions, and the `Northwind Studio` active state were not exercised in screenshots.
+- Reporting addendum gaps are listed in the reporting addendum above.
 
 ## Screenshot index
 
-All images are under [`ui-screenshots/`](ui-screenshots/). Each viewport has `light/` and `dark/` directories. File names match the screen IDs in the tables above. The tables list every committed PNG; `19-navigation-open` exists only for tablet and mobile.
+All images are under [`ui-screenshots/`](ui-screenshots/). Each viewport has `light/` and `dark/` directories. File names match the screen IDs in the tables above. The tables list every committed PNG; `19-navigation-open` exists only for tablet and mobile, and `31` to `32c` are the 2026-12-25 reporting addendum.
 
 Selected previews:
 
@@ -233,6 +314,8 @@ Selected previews:
 | ![Desktop approvals](ui-screenshots/desktop/light/12-approvals.png) | ![Mobile navigation open](ui-screenshots/mobile/light/19-navigation-open.png) |
 | **Network sign-in** | **Viewer read-only builder** |
 | ![Network sign-in](ui-screenshots/desktop/light/25-network-sign-in.png) | ![Viewer read-only builder](ui-screenshots/desktop/light/28-workflow-builder-readonly.png) |
+| **Desktop light: Reporting workspace** | **Mobile light: Project Reports preview** |
+| ![Desktop reporting workspace](ui-screenshots/desktop/light/31-reporting.png) | ![Mobile project reports preview](ui-screenshots/mobile/light/32b-project-reports-preview.png) |
 
 ### Desktop (1280 x 900)
 
@@ -265,6 +348,11 @@ Selected previews:
 | 28 Viewer — read-only workflow builder | [PNG](ui-screenshots/desktop/light/28-workflow-builder-readonly.png) | [PNG](ui-screenshots/desktop/dark/28-workflow-builder-readonly.png) |
 | 29 Viewer — organizations | [PNG](ui-screenshots/desktop/light/29-organizations-readonly.png) | [PNG](ui-screenshots/desktop/dark/29-organizations-readonly.png) |
 | 30 Viewer — password and permission state | [PNG](ui-screenshots/desktop/light/30-settings-readonly.png) | [PNG](ui-screenshots/desktop/dark/30-settings-readonly.png) |
+| 31 Reporting — organization workspace and definition editor | [PNG](ui-screenshots/desktop/light/31-reporting.png) | [PNG](ui-screenshots/desktop/dark/31-reporting.png) |
+| 31b Reporting — report templates section | [PNG](ui-screenshots/desktop/light/31b-reporting-templates.png) | [PNG](ui-screenshots/desktop/dark/31b-reporting-templates.png) |
+| 32 Project Reports — template override and generation form | [PNG](ui-screenshots/desktop/light/32-project-reports.png) | [PNG](ui-screenshots/desktop/dark/32-project-reports.png) |
+| 32b Project Reports — allowed data preview | [PNG](ui-screenshots/desktop/light/32b-project-reports-preview.png) | [PNG](ui-screenshots/desktop/dark/32b-project-reports-preview.png) |
+| 32c Project Reports — generation history and details | [PNG](ui-screenshots/desktop/light/32c-project-reports-history.png) | [PNG](ui-screenshots/desktop/dark/32c-project-reports-history.png) |
 
 ### Tablet (768 x 1024)
 
@@ -298,6 +386,11 @@ Selected previews:
 | 28 Viewer — read-only workflow builder | [PNG](ui-screenshots/tablet/light/28-workflow-builder-readonly.png) | [PNG](ui-screenshots/tablet/dark/28-workflow-builder-readonly.png) |
 | 29 Viewer — organizations | [PNG](ui-screenshots/tablet/light/29-organizations-readonly.png) | [PNG](ui-screenshots/tablet/dark/29-organizations-readonly.png) |
 | 30 Viewer — password and permission state | [PNG](ui-screenshots/tablet/light/30-settings-readonly.png) | [PNG](ui-screenshots/tablet/dark/30-settings-readonly.png) |
+| 31 Reporting — organization workspace and definition editor | [PNG](ui-screenshots/tablet/light/31-reporting.png) | [PNG](ui-screenshots/tablet/dark/31-reporting.png) |
+| 31b Reporting — report templates section | [PNG](ui-screenshots/tablet/light/31b-reporting-templates.png) | [PNG](ui-screenshots/tablet/dark/31b-reporting-templates.png) |
+| 32 Project Reports — template override and generation form | [PNG](ui-screenshots/tablet/light/32-project-reports.png) | [PNG](ui-screenshots/tablet/dark/32-project-reports.png) |
+| 32b Project Reports — allowed data preview | [PNG](ui-screenshots/tablet/light/32b-project-reports-preview.png) | [PNG](ui-screenshots/tablet/dark/32b-project-reports-preview.png) |
+| 32c Project Reports — generation history and details | [PNG](ui-screenshots/tablet/light/32c-project-reports-history.png) | [PNG](ui-screenshots/tablet/dark/32c-project-reports-history.png) |
 
 ### Mobile (390 x 844)
 
@@ -331,3 +424,8 @@ Selected previews:
 | 28 Viewer — read-only workflow builder | [PNG](ui-screenshots/mobile/light/28-workflow-builder-readonly.png) | [PNG](ui-screenshots/mobile/dark/28-workflow-builder-readonly.png) |
 | 29 Viewer — organizations | [PNG](ui-screenshots/mobile/light/29-organizations-readonly.png) | [PNG](ui-screenshots/mobile/dark/29-organizations-readonly.png) |
 | 30 Viewer — password and permission state | [PNG](ui-screenshots/mobile/light/30-settings-readonly.png) | [PNG](ui-screenshots/mobile/dark/30-settings-readonly.png) |
+| 31 Reporting — organization workspace and definition editor | [PNG](ui-screenshots/mobile/light/31-reporting.png) | [PNG](ui-screenshots/mobile/dark/31-reporting.png) |
+| 31b Reporting — report templates section | [PNG](ui-screenshots/mobile/light/31b-reporting-templates.png) | [PNG](ui-screenshots/mobile/dark/31b-reporting-templates.png) |
+| 32 Project Reports — template override and generation form | [PNG](ui-screenshots/mobile/light/32-project-reports.png) | [PNG](ui-screenshots/mobile/dark/32-project-reports.png) |
+| 32b Project Reports — allowed data preview | [PNG](ui-screenshots/mobile/light/32b-project-reports-preview.png) | [PNG](ui-screenshots/mobile/dark/32b-project-reports-preview.png) |
+| 32c Project Reports — generation history and details | [PNG](ui-screenshots/mobile/light/32c-project-reports-history.png) | [PNG](ui-screenshots/mobile/dark/32c-project-reports-history.png) |
