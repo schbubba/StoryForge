@@ -8,6 +8,8 @@ Base revision: `fd80762` (`origin/main` when the branch started)
 
 Tested branch: `feat/reporting-poc`
 
+Tested commit: `15d6ec4d4d602713a9137044c65ef952be9f70a6` (the implementation commit; the POC acceptance test was rerun on this commit on 2026-12-25 and passed).
+
 Status: POC acceptance test passes on Windows with real XLSX, DOCX and PDF
 output. This report records the measured results, the Section 9 acceptance
 matrix mapping and the remaining limits. It is engineering evidence, not a
@@ -82,10 +84,10 @@ PDF runs use the real isolated child worker):
 
 | Output | Contents | Rows / bytes | Wall time |
 | --- | --- | --- | --- |
-| Project DOCX | Project metadata, deliverable table, lineage | 1 deliverable row; 3,739 bytes | 709 ms |
-| Project PDF | Same content model | 1 deliverable row; 38,554 bytes | 1,291 ms |
-| Operations XLSX | Summary, work items, events, lineage | 1,000-row filtered/truncated tables; 74,818 bytes | 1,289 ms |
-| Operations PDF | Same content model | 1,000-row filtered/truncated tables; 356,294 bytes | 2,094 ms |
+| Project DOCX | Project metadata, deliverable table, lineage | 1 deliverable row; 3,743 bytes | 800 ms |
+| Project PDF | Same content model | 1 deliverable row; 38,549 bytes | 1,313 ms |
+| Operations XLSX | Summary, work items, events, lineage | 1,000-row filtered/truncated tables; 74,800 bytes | 1,447 ms |
+| Operations PDF | Same content model | 1,000-row filtered/truncated tables; 355,730 bytes | 1,927 ms |
 
 The POC output is above the 500-row performance baseline (1,000 returned work
 item rows) and all four outputs are well under the 5-second XLSX and 15-second

@@ -6,6 +6,8 @@ Issue: #1079 (R10 PDF renderer adapter)
 
 Base revision: `fd80762` (`origin/main` when the branch started)
 
+Tested commit: `15d6ec4d4d602713a9137044c65ef952be9f70a6`
+
 Status: adapter, isolation, packaging hooks and focused tests implemented. The
 Windows local verification passed. Linux verification is wired into the CI
 required and package-smoke jobs and is confirmed by those jobs; it was not
