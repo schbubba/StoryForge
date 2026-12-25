@@ -132,11 +132,15 @@ operating guides; use the current guides for today's behavior.
 - [Reporting POC and acceptance evidence](reports/reporting-poc-evidence.md)
   records the R13 project and Operations POC results, Section 9 acceptance
   matrix, performance measurements and backup/restore acceptance.
+- [Full-platform valuation, revision 4 (current)](reports/storyforge-full-platform-valuation-2026-12-25.md)
+  updates the December 2026 valuation for the reporting subsystem, current
+  metrics, verification evidence and the external-dependency backlog; it is a
+  research estimate, not an appraisal or sale-price promise.
 - [Baseline valuation, revision 1](reports/storyforge-baseline-valuation-2026-12-revision-1.md),
   [revision 2](reports/storyforge-baseline-valuation-2026-12-revision-2.md),
-  [revision 3 (current baseline)](reports/storyforge-baseline-valuation-2026-12.md) and
+  [revision 3](reports/storyforge-baseline-valuation-2026-12.md) and
   [valuation improvement roadmap](reports/storyforge-valuation-improvement-roadmap-2026-12.md)
-  are historical snapshots from December 2026. Counts and findings in them can
+  are earlier snapshots from December 2026. Counts and findings in them can
   be superseded by later issues; they are not current guarantees or a sale-price
   promise.
 

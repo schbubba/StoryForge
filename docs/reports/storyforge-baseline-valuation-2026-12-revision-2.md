@@ -1,6 +1,6 @@
 # StoryForge baseline engineering and commercial valuation assessment
 
-> **Archived revision 2 (23 December 2026).** This is the report after milestone 12 business operations were complete and before the 23 December 2026 backlog closure. It is kept for comparison only. See [revision 3](storyforge-baseline-valuation-2026-12.md) for the current baseline.
+> **Archived revision 2 (23 December 2026).** This is the report after milestone 12 business operations were complete and before the 23 December 2026 backlog closure. It is kept for comparison only. See [revision 4](storyforge-full-platform-valuation-2026-12-25.md) for the current baseline; [revision 3](storyforge-baseline-valuation-2026-12.md) is the prior snapshot.
 
 > **Update (2026-12-23, #988):** The owner retained StoryForge and cleaned user-visible legacy naming. Compatibility paths and identifiers remain unchanged. Formal brand clearance is a legal follow-up. See [brand decision](../design/brand-decision.md). Brand observations below describe the earlier baseline.
 

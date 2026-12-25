@@ -4,7 +4,7 @@
 | --- | --- |
 | Assessment date | 23 December 2026 |
 | Baseline report | [Revision 2 baseline valuation](storyforge-baseline-valuation-2026-12-revision-2.md) (23 Dec 2026) |
-| Current baseline | [Revision 3 baseline valuation](storyforge-baseline-valuation-2026-12.md) (23 Dec 2026) |
+| Current baseline | [Revision 4 full-platform valuation](storyforge-full-platform-valuation-2026-12-25.md) (25 Dec 2026) |
 | Repository baseline | `main` at `73950d6` (Revision 2 report baseline `a31cafb`) |
 | Scope | Assessment and backlog creation only. No application code, configuration, schema, milestone, or product behavior was changed. |
 | Independent review | The proposed backlog was reviewed independently before issue creation; findings were corrected before the issues were created. |
@@ -29,7 +29,7 @@
 
 ## 1. Executive summary
 
-Revision 3 is the current authoritative valuation baseline; its replacement-cost, asset-value and commercial-scenario ranges are unchanged from Revision 2. Its central conclusions have not been overtaken by repository work: the realistic engineering replacement cost is **$2.2M–$2.9M** (central **$2.5M**), the pre-revenue software asset value is **$0.5M–$1.5M** (central **$0.8M–$0.9M**), and value as a revenue business today is effectively **$0**. The Scenario B and Scenario C enterprise values are projections that require customers, revenue, retention, support, and market proof; they are not current asset values. This roadmap keeps replacement cost, software asset value, and speculative commercial enterprise value separate. The findings and backlog figures below remain the dated Revision 2 assessment record.
+The current baseline is [Revision 4 full-platform valuation](storyforge-full-platform-valuation-2026-12-25.md). At the time of this roadmap, Revision 3 was the authoritative baseline and its replacement-cost, asset-value and commercial-scenario ranges were unchanged from Revision 2. Its central conclusions have not been overturned by later repository work: at Revision 3 the realistic engineering replacement cost was **$2.2M–$2.9M** (central **$2.5M**), the pre-revenue software asset value was **$0.5M–$1.5M** (central **$0.8M–$0.9M**), and value as a revenue business today is effectively **$0**. The Scenario B and Scenario C enterprise values are projections that require customers, revenue, retention, support, and market proof; they are not current asset values. This roadmap keeps replacement cost, software asset value, and speculative commercial enterprise value separate. The findings and backlog figures below remain the dated Revision 2 assessment record.
 
 At the time of this roadmap (Revision 2, before the 23 December backlog closure), reassessment of the repository and GitHub state found:
 
@@ -329,7 +329,7 @@ Even if all 31 issues complete with evidence, the following risks remain and lim
 
 ## 13. Recommended reassessment milestones
 
-Reassess against the current baseline (Revision 3) using the same definitions and delta-report structure in `docs/reports/storyforge-baseline-valuation-2026-12.md` §12. Do not count issue closure as completion unless the named evidence exists. The annual baseline refresh remains due around **December 2027**, with earlier triggers below.
+Reassess against the current baseline (Revision 4) using the same definitions and delta-report structure in [the full-platform valuation](storyforge-full-platform-valuation-2026-12-25.md) §12. Do not count issue closure as completion unless the named evidence exists. The annual baseline refresh remains due around **December 2027**, with earlier triggers below.
 
 | Milestone | Trigger / completion evidence | Reassessment focus |
 | --- | --- | --- |
