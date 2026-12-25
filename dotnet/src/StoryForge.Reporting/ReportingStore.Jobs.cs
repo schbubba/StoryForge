@@ -12,14 +12,24 @@ public sealed partial class ReportingStore
                next_attempt_at, error_code, cancellation_requested, renderer_id, renderer_version,
                output_artifact_id, output_artifact_version, output_sha256, created_at, updated_at,
                started_at, completed_at, terminal_at, snapshot_expires_at,
-               snapshot_expired
+               snapshot_expired, row_version
         FROM report_generation_jobs
         """;
 
     public ReportGenerationCreateResult CreateGenerationJob(
         ReportGenerationJobRequest request,
+        DateTimeOffset now) =>
+        CreateGenerationJob(request, null, now);
+
+    public ReportGenerationCreateResult CreateGenerationJob(
+        ReportGenerationJobRequest request,
+        ReportGenerationRequestInput? requestInput,
         DateTimeOffset now)
     {
+        if (requestInput is not null)
+        {
+            ValidateRequestInput(requestInput);
+        }
         ArgumentNullException.ThrowIfNull(request);
         RequireOrganization(request.OrganizationId);
         RequireOptionalId(request.ProjectId, nameof(request.ProjectId));
@@ -170,6 +180,17 @@ public sealed partial class ReportingStore
                 insert.ExecuteNonQuery();
             }
 
+            if (requestInput is not null)
+            {
+                InsertGenerationRequest(
+                    connection,
+                    transaction,
+                    request.OrganizationId,
+                    generationId,
+                    requestInput,
+                    timestamp);
+            }
+
             var created = ReadJob(
                 connection,
                 transaction,
@@ -249,8 +270,9 @@ public sealed partial class ReportingStore
         {
             using var connection = Open();
             using var transaction = connection.BeginTransaction(deferred: false);
-            RecoverExpiredWithin(connection, transaction, organizationId, now);
+            _ = RecoverExpiredWithin(connection, transaction, organizationId, now);
             string? generationId = null;
+            long expectedVersion = 0;
             using (var select = connection.CreateCommand())
             {
                 select.Transaction = transaction;
@@ -276,6 +298,7 @@ public sealed partial class ReportingStore
                 if (reader.Read())
                 {
                     generationId = reader.GetString(1);
+                    expectedVersion = reader.GetInt64(31);
                 }
             }
 
@@ -297,9 +320,11 @@ public sealed partial class ReportingStore
                         lease_expires_at = $expiry,
                         next_attempt_at = NULL,
                         started_at = COALESCE(started_at, $now),
-                        updated_at = $now
+                        updated_at = $now,
+                        row_version = row_version + 1
                     WHERE organization_id = $organization
                       AND generation_id = $generation
+                      AND row_version = $expectedVersion
                       AND cancellation_requested = 0
                       AND (state = 'queued'
                            OR (state = 'running' AND lease_expires_at <= $now));
@@ -309,6 +334,7 @@ public sealed partial class ReportingStore
                 Add(update, "$now", timestamp);
                 Add(update, "$organization", organizationId);
                 Add(update, "$generation", generationId);
+                Add(update, "$expectedVersion", expectedVersion);
                 if (update.ExecuteNonQuery() != 1)
                 {
                     throw new ReportingConflictException(
@@ -324,6 +350,21 @@ public sealed partial class ReportingStore
     }
 
     public int RecoverExpiredGenerationLeases(string organizationId, DateTimeOffset now)
+    {
+        RequireOrganization(organizationId);
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var transaction = connection.BeginTransaction(deferred: false);
+            var recovered = RecoverExpiredWithin(connection, transaction, organizationId, now);
+            transaction.Commit();
+            return recovered.Count;
+        }
+    }
+
+    public IReadOnlyList<ReportGenerationJobRecord> RecoverExpiredGenerationJobs(
+        string organizationId,
+        DateTimeOffset now)
     {
         RequireOrganization(organizationId);
         lock (_gate)
@@ -365,7 +406,9 @@ public sealed partial class ReportingStore
             update.CommandText =
                 """
                 UPDATE report_generation_jobs
-                SET lease_expires_at = $expiry, updated_at = $now
+                SET lease_expires_at = $expiry,
+                    updated_at = $now,
+                    row_version = row_version + 1
                 WHERE organization_id = $organization
                   AND generation_id = $generation
                   AND state = 'running'
@@ -384,7 +427,7 @@ public sealed partial class ReportingStore
         }
     }
 
-    private int RecoverExpiredWithin(
+    private IReadOnlyList<ReportGenerationJobRecord> RecoverExpiredWithin(
         SqliteConnection connection,
         SqliteTransaction transaction,
         string organizationId,
@@ -392,6 +435,28 @@ public sealed partial class ReportingStore
     {
         var timestamp = Timestamp(now)!;
         var expiry = Timestamp(now.AddDays(_limits.SnapshotRetentionDays))!;
+        var recoveredJobs = new List<ReportGenerationJobRecord>();
+        using (var select = connection.CreateCommand())
+        {
+            select.Transaction = transaction;
+            select.CommandText = $"""
+                {JobSelect}
+                WHERE organization_id = $organization
+                  AND state = 'running'
+                  AND lease_expires_at IS NOT NULL
+                  AND lease_expires_at <= $now
+                  AND (cancellation_requested = 1 OR attempts >= max_attempts)
+                ORDER BY created_at, generation_id;
+                """;
+            Add(select, "$now", timestamp);
+            Add(select, "$organization", organizationId);
+            using var reader = select.ExecuteReader();
+            while (reader.Read())
+            {
+                recoveredJobs.Add(ReadJobColumns(reader));
+            }
+        }
+
         int recovered;
         using (var update = connection.CreateCommand())
         {
@@ -412,7 +477,8 @@ public sealed partial class ReportingStore
                     next_attempt_at = NULL,
                     updated_at = $now,
                     terminal_at = COALESCE(terminal_at, $now),
-                    snapshot_expires_at = COALESCE(snapshot_expires_at, $expiry)
+                    snapshot_expires_at = COALESCE(snapshot_expires_at, $expiry),
+                    row_version = row_version + 1
                 WHERE organization_id = $organization
                   AND state = 'running'
                   AND lease_expires_at IS NOT NULL
@@ -445,7 +511,14 @@ public sealed partial class ReportingStore
             snapshots.ExecuteNonQuery();
         }
 
-        return recovered;
+        if (recovered == 0)
+        {
+            return [];
+        }
+
+        return recoveredJobs
+            .Select(job => ReadJob(connection, transaction, organizationId, job.GenerationId)!)
+            .ToArray();
     }
 
     private static ReportGenerationJobRecord? FindGenerationByIdempotency(
@@ -525,7 +598,8 @@ public sealed partial class ReportingStore
             reader.IsDBNull(27) ? null : ParseTimestamp(reader.GetString(27)),
             reader.IsDBNull(28) ? null : ParseTimestamp(reader.GetString(28)),
             snapshotExpiresAt,
-            snapshotExpired);
+            snapshotExpired,
+            reader.GetInt64(31));
     }
 
     private static void SetSnapshotExpiry(

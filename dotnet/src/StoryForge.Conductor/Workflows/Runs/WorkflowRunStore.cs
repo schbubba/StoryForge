@@ -2303,7 +2303,8 @@ public partial class WorkflowRunStore
         command.CommandText = $"""
             {ProjectArtifactSelect}
             WHERE a.project_id = $project AND a.artifact_id = $artifact
-              AND a.version = $version;
+              AND a.version = $version
+              AND {HiddenReportArtifactPredicate};
             """;
         command.Parameters.AddWithValue("$project", projectId);
         command.Parameters.AddWithValue("$artifact", artifactId);
@@ -2323,6 +2324,7 @@ public partial class WorkflowRunStore
         command.CommandText = $"""
             {ProjectArtifactSelect}
             WHERE a.project_id = $project
+              AND {HiddenReportArtifactPredicate}
             ORDER BY a.artifact_id, a.version
             LIMIT $limit OFFSET $offset;
             """;
@@ -2344,8 +2346,11 @@ public partial class WorkflowRunStore
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText =
-            "SELECT COUNT(*) FROM project_artifacts WHERE project_id = $project;";
+        command.CommandText = $"""
+            SELECT COUNT(*) FROM project_artifacts a
+            WHERE a.project_id = $project
+              AND {HiddenReportArtifactPredicate};
+            """;
         command.Parameters.AddWithValue("$project", projectId);
         return Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
     }
@@ -2485,6 +2490,7 @@ public partial class WorkflowRunStore
         command.CommandText = $"""
             {ProjectArtifactSelect}
             WHERE a.project_id = $project
+              AND {HiddenReportArtifactPredicate}
             ORDER BY a.artifact_id, a.version;
             """;
         command.Parameters.AddWithValue("$project", projectId);
@@ -2678,6 +2684,7 @@ public partial class WorkflowRunStore
             {ProjectArtifactSelect}
             WHERE a.artifact_id = $artifact AND a.version = $version
               AND a.project_id IS NOT NULL
+              AND {HiddenReportArtifactPredicate}
               AND ($project IS NULL OR a.project_id = $project)
             ORDER BY a.project_id
             LIMIT 2;

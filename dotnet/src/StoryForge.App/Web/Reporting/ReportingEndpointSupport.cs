@@ -36,12 +36,30 @@ internal static class ReportingEndpointSupport
     public static IResult FromException(Exception exception) => exception switch
     {
         ReportingConflictException conflict => Error(conflict.Code, StatusCodes.Status409Conflict),
+        ReportingValidationException validation
+            when string.Equals(
+                validation.Code,
+                ReportingErrorCodes.GenerationForbidden,
+                StringComparison.Ordinal) =>
+            Error(validation.Code, StatusCodes.Status403Forbidden),
         ReportingValidationException validation => Error(validation.Code, StatusCodes.Status400BadRequest),
         ReportingNotFoundException notFound => Error(notFound.Code, StatusCodes.Status404NotFound),
         ReportingException reporting => Error(reporting.Code, StatusCodes.Status400BadRequest),
         ArgumentException => Error(ReportingErrorCodes.NotFound, StatusCodes.Status404NotFound),
         _ => Error(ReportingErrorCodes.RequestFailed, StatusCodes.Status500InternalServerError),
     };
+
+    public static async Task<(T? Value, IResult? Error)> ReadOptionalJsonAsync<T>(
+        HttpContext context)
+        where T : class
+    {
+        if (context.Request.ContentLength is null or 0)
+        {
+            return (null, null);
+        }
+
+        return await ReadJsonAsync<T>(context);
+    }
 
     public static async Task<(T? Value, IResult? Error)> ReadJsonAsync<T>(HttpContext context)
         where T : class

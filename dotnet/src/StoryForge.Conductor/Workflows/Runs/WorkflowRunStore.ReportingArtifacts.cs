@@ -6,6 +6,18 @@ using StoryForge.Core.Artifacts;
 
 namespace StoryForge.Conductor.Workflows.Runs;
 
+/// <summary>A generated artifact row linked to one report generation job.</summary>
+public sealed record ReportGenerationArtifactRecord(
+    string OrganizationId,
+    string? ProjectId,
+    string ArtifactId,
+    int Version,
+    string Status,
+    string? ContentHash,
+    string ReportGenerationId,
+    string RelativePath,
+    long ByteLength);
+
 /// <summary>
 /// Report-generated document versions in the shared artifact table. Project
 /// documents have a project owner and the existing artifact review; organization
@@ -20,6 +32,9 @@ public partial class WorkflowRunStore
         FROM project_artifacts a
         WHERE a.organization_id = $org AND a.project_id IS NULL
         """;
+
+    private const string HiddenReportArtifactPredicate =
+        "NOT (a.producer_kind = 'report_generation' AND a.status = 'pending')";
 
     /// <summary>
     /// Appends one immutable project-scoped generated document version. It has
@@ -117,7 +132,7 @@ public partial class WorkflowRunStore
         }
 
         transaction.Commit();
-        return GetProjectArtifact(projectId, artifactId, version)
+        return GetProjectArtifactIncludingPending(projectId, artifactId, version)
             ?? throw new InvalidOperationException("The generated document version was not stored.");
     }
 
@@ -202,7 +217,7 @@ public partial class WorkflowRunStore
         }
 
         transaction.Commit();
-        return GetOrganizationDocument(organizationId, artifactId, version)
+        return GetOrganizationDocumentIncludingPending(organizationId, artifactId, version)
             ?? throw new InvalidOperationException(
                 "The organization document version was not stored.");
     }
@@ -218,7 +233,8 @@ public partial class WorkflowRunStore
         using var command = connection.CreateCommand();
         command.CommandText = $"""
             {OrganizationDocumentSelect}
-              AND a.artifact_id = $artifact AND a.version = $version;
+              AND a.artifact_id = $artifact AND a.version = $version
+              AND {HiddenReportArtifactPredicate};
             """;
         command.Parameters.AddWithValue("$org", organizationId);
         command.Parameters.AddWithValue("$artifact", artifactId);
@@ -307,6 +323,7 @@ public partial class WorkflowRunStore
             versions.CommandText = $"""
                 {OrganizationDocumentSelect}
                   AND a.artifact_id = $artifact
+                  AND {HiddenReportArtifactPredicate}
                 ORDER BY a.version;
                 """;
             versions.Parameters.AddWithValue("$org", organizationId);
@@ -337,8 +354,9 @@ public partial class WorkflowRunStore
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT COUNT(DISTINCT artifact_id) FROM project_artifacts
-            WHERE organization_id = $org AND project_id IS NULL;
+            SELECT COUNT(DISTINCT artifact_id) FROM project_artifacts a
+            WHERE a.organization_id = $org AND a.project_id IS NULL
+              AND NOT (a.producer_kind = 'report_generation' AND a.status = 'pending');
             """;
         command.Parameters.AddWithValue("$org", organizationId);
         return Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
@@ -355,6 +373,7 @@ public partial class WorkflowRunStore
         using var command = connection.CreateCommand();
         command.CommandText = $"""
             {OrganizationDocumentSelect}
+              AND {HiddenReportArtifactPredicate}
             ORDER BY a.artifact_id, a.version
             LIMIT $limit OFFSET $offset;
             """;
@@ -378,8 +397,9 @@ public partial class WorkflowRunStore
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT COUNT(*) FROM project_artifacts
-            WHERE organization_id = $org AND project_id IS NULL;
+            SELECT COUNT(*) FROM project_artifacts a
+            WHERE a.organization_id = $org AND a.project_id IS NULL
+              AND NOT (a.producer_kind = 'report_generation' AND a.status = 'pending');
             """;
         command.Parameters.AddWithValue("$org", organizationId);
         return Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
@@ -401,6 +421,284 @@ public partial class WorkflowRunStore
         command.Parameters.AddWithValue("$org", organizationId);
         command.Parameters.AddWithValue("$artifact", artifactId);
         return Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
+    }
+
+    private const string ReportGenerationArtifactSelect = """
+        SELECT COALESCE(a.organization_id, p.organization_id),
+               a.project_id, a.artifact_id, a.version, a.status, a.content_hash,
+               a.report_generation_id, a.relative_path, a.byte_length
+        FROM project_artifacts a
+        LEFT JOIN projects p ON p.project_id = a.project_id
+        WHERE a.producer_kind = 'report_generation'
+        """;
+
+    /// <summary>Finds the artifact staged or committed for one generation job.</summary>
+    public ReportGenerationArtifactRecord? FindReportGenerationArtifact(
+        string organizationId,
+        string? projectId,
+        string reportGenerationId)
+    {
+        RequireReportGenerationOwner(organizationId, projectId, reportGenerationId);
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            {ReportGenerationArtifactSelect}
+              AND a.report_generation_id = $generation
+              AND (
+                (a.project_id = $project AND $project IS NOT NULL)
+                OR ($project IS NULL AND a.organization_id = $org AND a.project_id IS NULL)
+              )
+            ORDER BY a.version DESC
+            LIMIT 1;
+            """;
+        command.Parameters.AddWithValue("$generation", reportGenerationId);
+        command.Parameters.AddWithValue("$org", organizationId);
+        command.Parameters.AddWithValue("$project", (object?)projectId ?? DBNull.Value);
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? ReadReportGenerationArtifact(reader) : null;
+    }
+
+    /// <summary>Commits one staged report artifact to the normal draft status.</summary>
+    public ReportGenerationArtifactRecord? CommitReportGenerationArtifact(
+        string organizationId,
+        string? projectId,
+        string reportGenerationId,
+        string artifactId,
+        int version)
+    {
+        RequireReportGenerationOwner(organizationId, projectId, reportGenerationId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(artifactId);
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE project_artifacts
+            SET status = 'draft'
+            WHERE producer_kind = 'report_generation'
+              AND report_generation_id = $generation
+              AND artifact_id = $artifact
+              AND version = $version
+              AND status = 'pending'
+              AND (
+                (project_id = $project AND $project IS NOT NULL)
+                OR ($project IS NULL AND organization_id = $org AND project_id IS NULL)
+              );
+            """;
+        command.Parameters.AddWithValue("$generation", reportGenerationId);
+        command.Parameters.AddWithValue("$artifact", artifactId);
+        command.Parameters.AddWithValue("$version", version);
+        command.Parameters.AddWithValue("$org", organizationId);
+        command.Parameters.AddWithValue("$project", (object?)projectId ?? DBNull.Value);
+        if (command.ExecuteNonQuery() == 0)
+        {
+            return null;
+        }
+
+        if (projectId is not null)
+        {
+            ProjectStorage.WriteManifest(DatabasePath, projectId);
+        }
+
+        return FindReportGenerationArtifact(organizationId, projectId, reportGenerationId);
+    }
+
+    /// <summary>Lists staged report artifacts that are hidden from normal reads.</summary>
+    public IReadOnlyList<ReportGenerationArtifactRecord> ListPendingReportGenerationArtifacts(
+        int limit = 200)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            {ReportGenerationArtifactSelect}
+              AND a.status = 'pending'
+            ORDER BY a.created_at, a.artifact_id
+            LIMIT $limit;
+            """;
+        command.Parameters.AddWithValue("$limit", Math.Clamp(limit, 1, 500));
+        using var reader = command.ExecuteReader();
+        var artifacts = new List<ReportGenerationArtifactRecord>();
+        while (reader.Read())
+        {
+            artifacts.Add(ReadReportGenerationArtifact(reader));
+        }
+
+        return artifacts;
+    }
+
+    /// <summary>Removes one staged report artifact that was not committed.</summary>
+    public bool RemoveReportGenerationArtifact(
+        string organizationId,
+        string? projectId,
+        string reportGenerationId)
+    {
+        RequireReportGenerationOwner(organizationId, projectId, reportGenerationId);
+        var existing = FindReportGenerationArtifact(organizationId, projectId, reportGenerationId);
+        if (existing is null
+            || !string.Equals(existing.Status, ArtifactStatus.Pending, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction(deferred: false);
+        if (existing.ProjectId is not null)
+        {
+            using var edges = connection.CreateCommand();
+            edges.Transaction = transaction;
+            edges.CommandText = """
+                DELETE FROM project_artifact_edges
+                WHERE project_id = $project
+                  AND (
+                    (child_artifact_id = $artifact AND child_version = $version)
+                    OR (parent_artifact_id = $artifact AND parent_version = $version)
+                  );
+                """;
+            edges.Parameters.AddWithValue("$project", existing.ProjectId);
+            edges.Parameters.AddWithValue("$artifact", existing.ArtifactId);
+            edges.Parameters.AddWithValue("$version", existing.Version);
+            edges.ExecuteNonQuery();
+        }
+
+        using (var remove = connection.CreateCommand())
+        {
+            remove.Transaction = transaction;
+            remove.CommandText = """
+                DELETE FROM project_artifacts
+                WHERE producer_kind = 'report_generation'
+                  AND report_generation_id = $generation
+                  AND artifact_id = $artifact
+                  AND version = $version
+                  AND status = 'pending'
+                  AND (
+                    (project_id = $project AND $project IS NOT NULL)
+                    OR ($project IS NULL AND organization_id = $org AND project_id IS NULL)
+                  );
+                """;
+            remove.Parameters.AddWithValue("$generation", reportGenerationId);
+            remove.Parameters.AddWithValue("$artifact", existing.ArtifactId);
+            remove.Parameters.AddWithValue("$version", existing.Version);
+            remove.Parameters.AddWithValue("$org", organizationId);
+            remove.Parameters.AddWithValue("$project", (object?)projectId ?? DBNull.Value);
+            if (remove.ExecuteNonQuery() == 0)
+            {
+                transaction.Rollback();
+                return false;
+            }
+        }
+
+        using (var references = connection.CreateCommand())
+        {
+            references.Transaction = transaction;
+            references.CommandText = """
+                SELECT COUNT(*) FROM project_artifacts WHERE relative_path = $path;
+                """;
+            references.Parameters.AddWithValue("$path", existing.RelativePath);
+            var remaining = Convert.ToInt64(
+                references.ExecuteScalar(),
+                CultureInfo.InvariantCulture);
+            transaction.Commit();
+            if (remaining == 0 && !string.IsNullOrWhiteSpace(existing.RelativePath))
+            {
+                TryDeleteArtifactFile(existing.RelativePath);
+            }
+
+            if (existing.ProjectId is not null)
+            {
+                ProjectStorage.WriteManifest(DatabasePath, existing.ProjectId);
+            }
+        }
+
+        return true;
+    }
+
+    private ProjectArtifactRecord? GetProjectArtifactIncludingPending(
+        string projectId,
+        string artifactId,
+        int version)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            {ProjectArtifactSelect}
+            WHERE a.project_id = $project AND a.artifact_id = $artifact
+              AND a.version = $version;
+            """;
+        command.Parameters.AddWithValue("$project", projectId);
+        command.Parameters.AddWithValue("$artifact", artifactId);
+        command.Parameters.AddWithValue("$version", version);
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? ProjectArtifactRow.Read(reader) : null;
+    }
+
+    private OrganizationDocumentRecord? GetOrganizationDocumentIncludingPending(
+        string organizationId,
+        string artifactId,
+        int version)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            {OrganizationDocumentSelect}
+              AND a.artifact_id = $artifact AND a.version = $version;
+            """;
+        command.Parameters.AddWithValue("$org", organizationId);
+        command.Parameters.AddWithValue("$artifact", artifactId);
+        command.Parameters.AddWithValue("$version", version);
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? OrganizationDocumentRow.Read(reader) : null;
+    }
+
+    private static ReportGenerationArtifactRecord ReadReportGenerationArtifact(
+        SqliteDataReader reader) =>
+        new(
+            reader.IsDBNull(0) ? string.Empty : reader.GetString(0),
+            reader.IsDBNull(1) ? null : reader.GetString(1),
+            reader.GetString(2),
+            reader.GetInt32(3),
+            reader.GetString(4),
+            reader.IsDBNull(5) ? null : reader.GetString(5),
+            reader.GetString(6),
+            reader.GetString(7),
+            reader.GetInt64(8));
+
+    private static void RequireReportGenerationOwner(
+        string organizationId,
+        string? projectId,
+        string reportGenerationId)
+    {
+        if (string.IsNullOrWhiteSpace(projectId))
+        {
+            OrganizationStorage.ValidateOrganizationId(organizationId);
+        }
+        else
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(projectId);
+        }
+
+        ArgumentException.ThrowIfNullOrWhiteSpace(reportGenerationId);
+    }
+
+    private void TryDeleteArtifactFile(string relativePath)
+    {
+        var data = Path.GetDirectoryName(DatabasePath)!;
+        var path = Path.GetFullPath(
+            Path.Combine(
+                data,
+                relativePath.Replace('\\', '/').Replace('/', Path.DirectorySeparatorChar)));
+        if (!ProjectStorage.IsUnderData(data, path))
+        {
+            return;
+        }
+
+        try
+        {
+            File.Delete(path);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
     }
 
     private static string DocumentFileName(OrganizationDocumentRecord document) =>

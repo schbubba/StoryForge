@@ -21,12 +21,14 @@ public sealed class ReportingStoreTests
         var path = Path.Combine(temp.Path, "reporting.db");
         var store = new ReportingStore(path);
         var applied = store.AppliedMigrations();
-        Assert.Equal(2, applied.Count);
+        Assert.Equal(3, applied.Count);
         Assert.Equal(1, applied[0].Version);
         Assert.Equal("reporting_foundation", applied[0].Name);
         Assert.Equal(2, applied[1].Version);
         Assert.Equal("reporting_branding_and_project_overrides", applied[1].Name);
-        Assert.Equal(2, store.SchemaVersion);
+        Assert.Equal(3, applied[2].Version);
+        Assert.Equal("reporting_generation_requests", applied[2].Name);
+        Assert.Equal(3, store.SchemaVersion);
 
         var template = store.CreateTemplateDraft(Template(), Now);
         Assert.Equal(ReportDefinitionStatuses.Draft, template.Template.Status);

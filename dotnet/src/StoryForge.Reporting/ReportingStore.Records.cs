@@ -85,7 +85,45 @@ public sealed record ReportGenerationJobRecord(
     DateTimeOffset? CompletedAt,
     DateTimeOffset? TerminalAt,
     DateTimeOffset? SnapshotExpiresAt,
-    bool SnapshotExpired);
+    bool SnapshotExpired,
+    long RowVersion = 0);
+
+/// <summary>Caller identity and inputs frozen with a durable generation job.</summary>
+public sealed record ReportGenerationRequestInput(
+    string InitiatorType,
+    string InitiatorId,
+    string InitiatorName,
+    string? InitiatorOrganizationId,
+    IReadOnlyDictionary<string, string?>? Parameters,
+    DateTimeOffset AsOf,
+    string TimeZone,
+    string Locale,
+    string RequestKind = ReportGenerationRequestKinds.Generate,
+    string? PreviousGenerationId = null);
+
+public static class ReportGenerationRequestKinds
+{
+    public const string Generate = "generate";
+    public const string Refresh = "refresh";
+    public const string Regenerate = "regenerate";
+
+    public static bool IsValid(string? value) =>
+        value is Generate or Refresh or Regenerate;
+}
+
+public sealed record ReportGenerationRequestRecord(
+    string OrganizationId,
+    string GenerationId,
+    string InitiatorType,
+    string InitiatorId,
+    string InitiatorName,
+    string? InitiatorOrganizationId,
+    IReadOnlyDictionary<string, string?> Parameters,
+    DateTimeOffset AsOf,
+    string TimeZone,
+    string Locale,
+    string RequestKind,
+    string? PreviousGenerationId);
 
 public sealed record ReportGenerationCreateResult(
     ReportGenerationJobRecord Job,

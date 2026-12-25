@@ -72,7 +72,8 @@ public sealed partial class ReportingStore
                         updated_at = $now,
                         completed_at = $now,
                         terminal_at = $now,
-                        snapshot_expires_at = $expiry
+                        snapshot_expires_at = $expiry,
+                        row_version = row_version + 1
                     WHERE organization_id = $organization
                       AND generation_id = $generation
                       AND state = 'running'
@@ -180,7 +181,8 @@ public sealed partial class ReportingStore
                             next_attempt_at = NULL,
                             updated_at = $now,
                             terminal_at = $now,
-                            snapshot_expires_at = $expiry
+                            snapshot_expires_at = $expiry,
+                            row_version = row_version + 1
                         WHERE organization_id = $organization
                           AND generation_id = $generation;
                         """;
@@ -206,7 +208,8 @@ public sealed partial class ReportingStore
                             lease_owner = NULL,
                             lease_expires_at = NULL,
                             next_attempt_at = $next,
-                            updated_at = $now
+                            updated_at = $now,
+                            row_version = row_version + 1
                         WHERE organization_id = $organization
                           AND generation_id = $generation;
                         """;
@@ -269,7 +272,8 @@ public sealed partial class ReportingStore
                         error_code = 'report.generation.cancelled',
                         updated_at = $now,
                         terminal_at = $now,
-                        snapshot_expires_at = $expiry
+                        snapshot_expires_at = $expiry,
+                        row_version = row_version + 1
                     WHERE organization_id = $organization
                       AND generation_id = $generation;
                     """;
@@ -287,7 +291,9 @@ public sealed partial class ReportingStore
                 update.CommandText =
                     """
                     UPDATE report_generation_jobs
-                    SET cancellation_requested = 1, updated_at = $now
+                    SET cancellation_requested = 1,
+                        updated_at = $now,
+                        row_version = row_version + 1
                     WHERE organization_id = $organization
                       AND generation_id = $generation
                       AND state = 'running';
@@ -356,7 +362,8 @@ public sealed partial class ReportingStore
                         next_attempt_at = NULL,
                         updated_at = $now,
                         terminal_at = $now,
-                        snapshot_expires_at = $expiry
+                        snapshot_expires_at = $expiry,
+                        row_version = row_version + 1
                     WHERE organization_id = $organization
                       AND generation_id = $generation;
                     """;

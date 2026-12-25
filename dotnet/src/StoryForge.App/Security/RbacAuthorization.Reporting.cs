@@ -71,6 +71,8 @@ internal static partial class RbacRoutePolicy
             RbacPermissions.ReportingRead);
         Org("GET", "/api/organizations/{organizationId}/reporting/generations/{generationId}",
             RbacPermissions.ReportingRead);
+        Org("GET", "/api/organizations/{organizationId}/reporting/generations/{generationId}/download",
+            RbacPermissions.ReportingRead);
         Org("POST", "/api/organizations/{organizationId}/reporting/generations",
             RbacPermissions.ReportingGenerate, humanOnly: true);
         Org("POST", "/api/organizations/{organizationId}/reporting/generations/{generationId}/refresh",
