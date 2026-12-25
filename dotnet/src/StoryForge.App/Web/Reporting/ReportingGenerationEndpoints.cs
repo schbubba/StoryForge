@@ -529,7 +529,7 @@ internal static class ReportingGenerationEndpoints
             ReportingAuditEvents.GenerationRequested,
             job,
             "request",
-            "success",
+            ReportingAuditContract.SuccessOutcome,
             metadata);
     }
 
@@ -563,7 +563,7 @@ internal static class ReportingGenerationEndpoints
             ReportingAuditEvents.GenerationCancelled,
             job,
             "cancel",
-            metadata["outcome"]!.ToString()!,
+            ReportingAuditContract.SuccessOutcome,
             metadata);
     }
 
@@ -593,7 +593,7 @@ internal static class ReportingGenerationEndpoints
             ReportingAuditEvents.DocumentRead,
             job,
             "read",
-            "success",
+            ReportingAuditContract.SuccessOutcome,
             DocumentMetadata(job, bytes.Value));
     }
 
@@ -608,7 +608,7 @@ internal static class ReportingGenerationEndpoints
             ReportingAuditEvents.DocumentDownloaded,
             download.Job,
             "download",
-            "success",
+            ReportingAuditContract.SuccessOutcome,
             DocumentMetadata(download.Job, download.Bytes.LongLength));
     }
 

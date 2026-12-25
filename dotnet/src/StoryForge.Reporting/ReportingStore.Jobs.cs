@@ -575,7 +575,7 @@ public sealed partial class ReportingStore
                 new ReportGenerationAuditRequest(
                     ReportingAuditEvents.GenerationCancelled,
                     "cancel",
-                    "success",
+                    ReportingAuditContract.SuccessOutcome,
                     cancelledMetadata),
                 now);
             return;
@@ -611,7 +611,7 @@ public sealed partial class ReportingStore
             new ReportGenerationAuditRequest(
                 ReportingAuditEvents.GenerationFailed,
                 "fail",
-                "failure",
+                ReportingAuditContract.FailureOutcome,
                 failedMetadata),
             now);
     }

@@ -24,6 +24,8 @@ public sealed record ReportingAuditEvent(
 public static partial class ReportingAuditContract
 {
     public const string Category = ReportingAuditEvents.Category;
+    public const string SuccessOutcome = "success";
+    public const string FailureOutcome = "failure";
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {

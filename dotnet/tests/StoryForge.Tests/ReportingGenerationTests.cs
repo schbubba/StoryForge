@@ -1367,6 +1367,298 @@ public sealed class ReportingGenerationTests
     }
 
     [Fact]
+    public async Task Reporting_worker_cancellation_before_render_audit_records_valid_outcome()
+    {
+        var data = TemporaryDirectory();
+        try
+        {
+            var organizationId = OrganizationIds.LocalOrganization;
+            var harness = new WorkerAuditHarness(
+                data,
+                await SeedPublishedReportsAsync(data));
+            var job = CreateGenerationJob(
+                harness.Store,
+                organizationId,
+                harness.ProjectId,
+                "project-status",
+                "xlsx",
+                "worker-cancel-before-render-key");
+            var service = harness.CreateService(() =>
+                harness.Store.RequestGenerationCancellation(
+                    organizationId,
+                    job.GenerationId,
+                    DateTimeOffset.UtcNow));
+
+            Assert.Equal(1, service.RunWorkerOnce("worker-cancel-before-render"));
+            var cancelled = harness.Store.GetGenerationJob(
+                organizationId,
+                job.GenerationId)!;
+            Assert.Equal(ReportingGenerationJobStates.Cancelled, cancelled.State);
+            Assert.Equal("report.generation.cancelled", cancelled.ErrorCode);
+            var auditEvent = SingleReportingAuditEvent(
+                harness.AuditStore,
+                ReportingAuditEvents.GenerationCancelled,
+                job.GenerationId);
+            Assert.Equal("success", auditEvent.Outcome);
+            Assert.Equal("cancel", auditEvent.Action);
+            Assert.Equal(
+                "cancelled",
+                auditEvent.Metadata.GetProperty("outcome").GetString());
+            Assert.Equal(
+                "cancelled_before_render",
+                auditEvent.Metadata.GetProperty("reasonCode").GetString());
+        }
+        finally
+        {
+            Delete(data);
+        }
+    }
+
+    [Fact]
+    public async Task Reporting_worker_cancellation_during_render_audit_records_valid_outcome()
+    {
+        var data = TemporaryDirectory();
+        try
+        {
+            var organizationId = OrganizationIds.LocalOrganization;
+            var harness = new WorkerAuditHarness(
+                data,
+                await SeedPublishedReportsAsync(data));
+            var job = CreateGenerationJob(
+                harness.Store,
+                organizationId,
+                harness.ProjectId,
+                "project-status",
+                "xlsx",
+                "worker-cancel-during-render-key");
+            var service = harness.CreateService(() =>
+            {
+                harness.Store.RequestGenerationCancellation(
+                    organizationId,
+                    job.GenerationId,
+                    DateTimeOffset.UtcNow);
+                throw new ReportingValidationException(
+                    "The requested report binding was not found.",
+                    ReportingErrorCodes.BindingNotFound);
+            });
+
+            Assert.Equal(1, service.RunWorkerOnce("worker-cancel-during-render"));
+            var cancelled = harness.Store.GetGenerationJob(
+                organizationId,
+                job.GenerationId)!;
+            Assert.Equal(ReportingGenerationJobStates.Cancelled, cancelled.State);
+            Assert.Equal("report.generation.cancelled", cancelled.ErrorCode);
+            var auditEvent = SingleReportingAuditEvent(
+                harness.AuditStore,
+                ReportingAuditEvents.GenerationCancelled,
+                job.GenerationId);
+            Assert.Equal("success", auditEvent.Outcome);
+            Assert.Equal("cancel", auditEvent.Action);
+            Assert.Equal(
+                "cancelled",
+                auditEvent.Metadata.GetProperty("outcome").GetString());
+            Assert.Equal(
+                "cancelled_during_render",
+                auditEvent.Metadata.GetProperty("reasonCode").GetString());
+        }
+        finally
+        {
+            Delete(data);
+        }
+    }
+
+    [Fact]
+    public async Task Reporting_worker_failure_audit_records_valid_outcome()
+    {
+        var data = TemporaryDirectory();
+        try
+        {
+            var organizationId = OrganizationIds.LocalOrganization;
+            var harness = new WorkerAuditHarness(
+                data,
+                await SeedPublishedReportsAsync(data));
+            var job = CreateGenerationJob(
+                harness.Store,
+                organizationId,
+                harness.ProjectId,
+                "project-status",
+                "xlsx",
+                "worker-failure-key");
+            var service = harness.CreateService(() => throw new ReportingValidationException(
+                "The requested report binding was not found.",
+                ReportingErrorCodes.BindingNotFound));
+
+            Assert.Equal(1, service.RunWorkerOnce("worker-failure"));
+            var failed = harness.Store.GetGenerationJob(
+                organizationId,
+                job.GenerationId)!;
+            Assert.Equal(ReportingGenerationJobStates.Failed, failed.State);
+            Assert.Equal(ReportingErrorCodes.BindingNotFound, failed.ErrorCode);
+            var auditEvent = SingleReportingAuditEvent(
+                harness.AuditStore,
+                ReportingAuditEvents.GenerationFailed,
+                job.GenerationId);
+            Assert.Equal("failure", auditEvent.Outcome);
+            Assert.Equal("fail", auditEvent.Action);
+            Assert.Equal(
+                ReportingErrorCodes.BindingNotFound,
+                auditEvent.Metadata.GetProperty("errorCode").GetString());
+        }
+        finally
+        {
+            Delete(data);
+        }
+    }
+
+    [Fact]
+    public async Task Reporting_endpoint_cancellation_audit_records_valid_outcomes()
+    {
+        var data = TemporaryDirectory();
+        try
+        {
+            var organizationId = OrganizationIds.LocalOrganization;
+            var projectId = await SeedPublishedReportsAsync(data);
+            var store = new ReportingStore(Path.Combine(data, "reporting.db"));
+            var nowText = DateTimeOffset.UtcNow.ToString("O");
+            var futureText = DateTimeOffset.UtcNow.AddMinutes(5).ToString("O");
+            var queued = CreateGenerationJob(
+                store,
+                organizationId,
+                projectId,
+                "project-status",
+                "xlsx",
+                "endpoint-cancel-queued-key");
+            var running = CreateGenerationJob(
+                store,
+                organizationId,
+                projectId,
+                "project-status",
+                "xlsx",
+                "endpoint-cancel-running-key");
+            var organizationQueued = CreateGenerationJob(
+                store,
+                organizationId,
+                projectId: null,
+                "operations-status",
+                "docx",
+                "endpoint-cancel-organization-key");
+            using (var connection = new SqliteConnection(
+                new SqliteConnectionStringBuilder
+                {
+                    DataSource = Path.Combine(data, "reporting.db"),
+                }.ToString()))
+            {
+                connection.Open();
+                using var postpone = connection.CreateCommand();
+                postpone.CommandText =
+                    """
+                    UPDATE report_generation_jobs
+                    SET next_attempt_at = $future,
+                        updated_at = $now,
+                        row_version = row_version + 1
+                    WHERE organization_id = $org AND generation_id = $generation;
+                    """;
+                postpone.Parameters.AddWithValue("$future", futureText);
+                postpone.Parameters.AddWithValue("$now", nowText);
+                postpone.Parameters.AddWithValue("$org", organizationId);
+                postpone.Parameters.AddWithValue("$generation", queued.GenerationId);
+                Assert.Equal(1, postpone.ExecuteNonQuery());
+                postpone.Parameters["$generation"].Value = organizationQueued.GenerationId;
+                Assert.Equal(1, postpone.ExecuteNonQuery());
+
+                using var start = connection.CreateCommand();
+                start.CommandText =
+                    """
+                    UPDATE report_generation_jobs
+                    SET state = 'running',
+                        attempts = 1,
+                        lease_owner = 'endpoint-cancel-worker',
+                        lease_expires_at = $future,
+                        started_at = $now,
+                        updated_at = $now,
+                        row_version = row_version + 1
+                    WHERE organization_id = $org AND generation_id = $generation;
+                    """;
+                start.Parameters.AddWithValue("$future", futureText);
+                start.Parameters.AddWithValue("$now", nowText);
+                start.Parameters.AddWithValue("$org", organizationId);
+                start.Parameters.AddWithValue("$generation", running.GenerationId);
+                Assert.Equal(1, start.ExecuteNonQuery());
+            }
+
+            await using var server = await StartLocalAsync(data, setup: false);
+            using var client = server.CreateClient();
+            using (var cancelQueued = await SendAsync(
+                client,
+                HttpMethod.Post,
+                $"/api/projects/{projectId}/reporting/generations/{queued.GenerationId}/cancel",
+                null))
+            {
+                Assert.Equal(HttpStatusCode.OK, cancelQueued.StatusCode);
+                using var json = JsonDocument.Parse(
+                    await cancelQueued.Content.ReadAsStringAsync());
+                Assert.Equal(
+                    "cancelled",
+                    json.RootElement.GetProperty("state").GetString());
+            }
+
+            using (var cancelRunning = await SendAsync(
+                client,
+                HttpMethod.Post,
+                $"/api/projects/{projectId}/reporting/generations/{running.GenerationId}/cancel",
+                null))
+            {
+                Assert.Equal(HttpStatusCode.OK, cancelRunning.StatusCode);
+                using var json = JsonDocument.Parse(
+                    await cancelRunning.Content.ReadAsStringAsync());
+                Assert.Equal(
+                    "running",
+                    json.RootElement.GetProperty("state").GetString());
+                Assert.True(
+                    json.RootElement.GetProperty("cancellationRequested").GetBoolean());
+            }
+
+            using (var cancelOrganization = await SendAsync(
+                client,
+                HttpMethod.Post,
+                $"/api/organizations/{organizationId}/reporting/generations/{organizationQueued.GenerationId}/cancel",
+                null))
+            {
+                Assert.Equal(HttpStatusCode.OK, cancelOrganization.StatusCode);
+                using var json = JsonDocument.Parse(
+                    await cancelOrganization.Content.ReadAsStringAsync());
+                Assert.Equal(
+                    "cancelled",
+                    json.RootElement.GetProperty("state").GetString());
+            }
+
+            var events = await WaitForAuditEventsAsync(
+                client,
+                ReportingAuditEvents.GenerationCancelled,
+                3);
+            AssertEndpointCancellationEvent(
+                events,
+                queued.GenerationId,
+                "cancelled",
+                "project");
+            AssertEndpointCancellationEvent(
+                events,
+                running.GenerationId,
+                "requested",
+                "project");
+            AssertEndpointCancellationEvent(
+                events,
+                organizationQueued.GenerationId,
+                "cancelled",
+                "organization");
+        }
+        finally
+        {
+            Delete(data);
+        }
+    }
+
+    [Fact]
     public async Task Reporting_generation_resolves_project_image_assets_and_rejects_missing_assets()
     {
         var data = TemporaryDirectory();
@@ -1592,6 +1884,163 @@ public sealed class ReportingGenerationTests
         {
             Delete(data);
         }
+    }
+
+    private static async Task<string> SeedPublishedReportsAsync(string data)
+    {
+        var organizationId = OrganizationIds.LocalOrganization;
+        await using var setup = await StartLocalAsync(data);
+        using var client = setup.CreateClient();
+        var projectId = await CreateProjectAsync(client, "Audit outcome project");
+        await PublishProjectReportAsync(client, organizationId);
+        using (var created = await SendAsync(
+            client,
+            HttpMethod.Post,
+            $"/api/organizations/{organizationId}/reporting/definitions",
+            OrganizationDefinition(organizationId) with { Version = 0 }))
+        {
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        }
+
+        using (var published = await SendAsync(
+            client,
+            HttpMethod.Post,
+            $"/api/organizations/{organizationId}/reporting/definitions/operations-status/versions/1/publish",
+            null))
+        {
+            Assert.Equal(HttpStatusCode.OK, published.StatusCode);
+        }
+
+        return projectId;
+    }
+
+    private static ReportGenerationJobRecord CreateGenerationJob(
+        ReportingStore store,
+        string organizationId,
+        string? projectId,
+        string reportKey,
+        string format,
+        string idempotencyKey) =>
+        store.CreateGenerationJob(
+            new ReportGenerationJobRequest(
+                organizationId,
+                projectId,
+                reportKey,
+                1,
+                "default-project",
+                1,
+                format,
+                idempotencyKey,
+                $"{idempotencyKey}-fingerprint",
+                MaxAttempts: 1),
+            new ReportGenerationRequestInput(
+                RbacPrincipal.UserType,
+                UserIds.LocalOwner,
+                "Local owner",
+                null,
+                new Dictionary<string, string?>(),
+                AsOf,
+                "UTC",
+                "en-US"),
+            DateTimeOffset.UtcNow).Job;
+
+    private static AuditEventRecord SingleReportingAuditEvent(
+        AuditStore auditStore,
+        string eventType,
+        string generationId) =>
+        Assert.Single(
+            auditStore.Query(new AuditQuery(
+                EventType: eventType,
+                Limit: 200)).Items,
+            item => item.Metadata.GetProperty("generationId").GetString()
+                == generationId);
+
+    private static void AssertEndpointCancellationEvent(
+        List<JsonElement> events,
+        string generationId,
+        string metadataOutcome,
+        string scopeKind)
+    {
+        var auditEvent = Assert.Single(
+            events,
+            item => item.GetProperty("metadata").GetProperty("generationId")
+                    .GetString() == generationId);
+        Assert.Equal("success", auditEvent.GetProperty("outcome").GetString());
+        Assert.Equal("cancel", auditEvent.GetProperty("action").GetString());
+        var metadata = auditEvent.GetProperty("metadata");
+        Assert.Equal(metadataOutcome, metadata.GetProperty("outcome").GetString());
+        Assert.Equal(scopeKind, metadata.GetProperty("scopeKind").GetString());
+        Assert.Equal("user_requested", metadata.GetProperty("reasonCode").GetString());
+    }
+
+    private sealed class WorkerAuditHarness
+    {
+        private readonly RbacService _rbac;
+        private readonly WorkflowRunStore _runs;
+        private readonly ProjectStore _projects;
+        private readonly ArtifactApi _artifacts;
+
+        public WorkerAuditHarness(string data, string projectId)
+        {
+            Data = data;
+            ProjectId = projectId;
+            Store = new ReportingStore(Path.Combine(data, "reporting.db"));
+            _runs = new WorkflowRunStore(Path.Combine(data, "runs.db"));
+            _projects = new ProjectStore(_runs.DatabasePath);
+            _rbac = new RbacService(
+                new SecurityStore(Path.Combine(data, "app.db")),
+                _projects,
+                _runs);
+            _artifacts = new ArtifactApi(_runs, _projects);
+            AuditStore = new AuditStore(Path.Combine(data, "audit.db"));
+        }
+
+        public string Data { get; }
+        public string ProjectId { get; }
+        public ReportingStore Store { get; }
+        public AuditStore AuditStore { get; }
+
+        public ReportingGenerationService CreateService(Action onProjectAuthorized)
+        {
+            var publications = new ReportPublicationService(Store);
+            var operations = new OperationsStore(Path.Combine(Data, "operations.db"));
+            var workflowApi = new WorkflowApiService(
+                TestWorkflowPackages.AllDirectory,
+                Data,
+                new WorkflowPackageLoader(WorkflowStepTypeCatalog.Platform));
+            ReportingDataProviders CreateProviders(RbacPrincipal _) =>
+                new(
+                    operations,
+                    _projects,
+                    _runs,
+                    _artifacts,
+                    workflowApi,
+                    new CallbackReportDataAuthorizer(onProjectAuthorized));
+            return new ReportingGenerationService(
+                Store,
+                publications,
+                _rbac,
+                _runs,
+                _artifacts,
+                new AuditTrail(new AuditService(AuditStore)),
+                Data,
+                CreateProviders);
+        }
+    }
+
+    private sealed class CallbackReportDataAuthorizer : IReportDataAuthorizer
+    {
+        private readonly Action _onProjectAuthorized;
+
+        public CallbackReportDataAuthorizer(Action onProjectAuthorized) =>
+            _onProjectAuthorized = onProjectAuthorized;
+
+        public void DemandOrganization(string organizationId)
+        {
+        }
+
+        public void DemandProject(string organizationId, string projectId) =>
+            _onProjectAuthorized();
     }
 
     private static async Task PublishProjectReportAsync(
