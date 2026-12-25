@@ -349,5 +349,6 @@ pages and to the 320, 360, 768 and 1280 px horizontal-overflow route matrix.
 Targeted runs passed: reporting browser E2E (1 test), accessibility suite
 (3 tests, including the expanded route matrix), `npm test` (78 files, 520
 tests), `npm run build`, `npm run build:shell`, `npm run typecheck:e2e` and the
-OpenAPI generation/drift checks. The existing 2026-12-16 screenshot set in
-`ui-screenshots.md` was not regenerated for the new reporting screens.
+OpenAPI generation/drift checks. The organization and project reporting screens
+were added to the screenshot baseline in `ui-screenshots.md` on 2026-12-25
+(screens `31` to `32c`).

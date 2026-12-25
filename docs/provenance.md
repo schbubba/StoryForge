@@ -42,7 +42,7 @@ without a register entry, or this table and manifest disagree.
 | --- | --- | --- | --- |
 | `ui-public` | `ui/public/` | 2 | StoryForge brand SVG marks; proprietary repository brand assets; authorship/chain of title and trademark clearance are open follow-ups. |
 | `ui-icons` | `docs/reports/ui-icons/` | 8 | Representative UI icon and sign-in/header/setup/connect screenshots (PNG); synthetic demo data only. |
-| `ui-screenshots` | `docs/reports/ui-screenshots/` | 166 | UI baseline screenshots (PNG) across desktop, mobile, light and dark states; synthetic demo data, no production data or credentials. If the baseline is regenerated, keep this register and the screenshot report current. |
+| `ui-screenshots` | `docs/reports/ui-screenshots/` | 196 | UI baseline screenshots (PNG) across desktop, mobile, light and dark states; synthetic demo data, no production data or credentials. If the baseline is regenerated, keep this register and the screenshot report current. |
 | `default-workflows` | `workflows/` | 52 | Five default general workflow packages (YAML, models, READMEs, three fictional example JSON inputs); repository-authored examples under proprietary/all rights reserved terms, no third-party code or populated personal data identified. |
 | `archived-workflows` | `archive/workflows/` | 44 | Two archived short-drama packages preserved with original identities and versions; repository-authored archived examples, excluded from default distributions, fake media engines only, no real media or model weights stored. |
 | `samples` | `samples/` | 6 | Professional-services operations sample manifest, operation type and record-type schemas (JSON); repository-authored schema definitions, no populated client records or personal data. |

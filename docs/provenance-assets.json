@@ -19,7 +19,7 @@
     {
       "id": "ui-screenshots",
       "paths": ["docs/reports/ui-screenshots/"],
-      "fileCount": 166,
+      "fileCount": 196,
       "description": "UI baseline screenshots across desktop, tablet and mobile viewports and themes"
     },
     {
