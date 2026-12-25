@@ -1,3 +1,5 @@
+using StoryForge.Core.Artifacts;
+
 namespace StoryForge.Conductor.Workflows.Runs;
 
 /// <summary>The states a run moves through. A job is a queued run.</summary>
@@ -104,7 +106,7 @@ public sealed record WorkflowArtifactRecord(
     string Slot = "");
 
 /// <summary>
-/// One project-owned artifact version and the run step that produced it.
+/// One project-owned artifact version, its producer and optional workflow origin.
 /// </summary>
 public sealed record ProjectArtifactRecord(
     string ProjectId,
@@ -113,13 +115,16 @@ public sealed record ProjectArtifactRecord(
     string ArtifactType,
     string Status,
     string? ContentHash,
-    string RunId,
-    string StepId,
-    int Attempt,
+    string? RunId,
+    string? StepId,
+    int? Attempt,
     DateTimeOffset CreatedAt,
     string MediaType,
     long ByteLength,
-    string RelativePath);
+    string RelativePath,
+    string ProducerKind = ArtifactProducerKinds.WorkflowStep,
+    string? ReportGenerationId = null,
+    string? FileName = null);
 
 /// <summary>One recorded lineage edge between two artifact versions.</summary>
 public sealed record ProjectArtifactEdgeRecord(

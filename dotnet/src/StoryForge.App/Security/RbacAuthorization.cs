@@ -29,7 +29,7 @@ internal sealed record RbacRequirement(
 /// identifiers; no handler checks a role name. Unknown protected routes are
 /// denied by default.
 /// </summary>
-internal static class RbacRoutePolicy
+internal static partial class RbacRoutePolicy
 {
     private static readonly IReadOnlyDictionary<string, RbacRequirement> Requirements =
         Build();
@@ -245,6 +245,10 @@ internal static class RbacRoutePolicy
         Project("POST", "/api/revisions/{revisionId}/reject", RbacPermissions.ApprovalReview);
         Project("POST", "/api/revisions/{revisionId}/rollback", RbacPermissions.ApprovalReview);
         Project("GET", "/api/exports/{exportId}", RbacPermissions.ArtifactRead);
+
+        // Reporting and organization documents. Handlers arrive with their slices;
+        // an unregistered reporting route stays denied by default.
+        AddReportingRoutes(map);
 
         // Workflows and connections.
         ActiveOrg("GET", "/api/workflows", RbacPermissions.WorkflowRead,

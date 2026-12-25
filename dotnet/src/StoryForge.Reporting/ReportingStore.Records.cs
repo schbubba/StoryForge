@@ -1,0 +1,128 @@
+namespace StoryForge.Reporting;
+
+public sealed record ReportingMigrationRecord(int Version, string Name, DateTimeOffset AppliedAt);
+
+public sealed record ReportDefinitionVersionRecord(
+    ReportDefinition Definition,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt,
+    DateTimeOffset? PublishedAt,
+    DateTimeOffset? ArchivedAt);
+
+public sealed record ReportTemplateVersionRecord(
+    ReportTemplate Template,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt,
+    DateTimeOffset? PublishedAt,
+    DateTimeOffset? ArchivedAt);
+
+/// <summary>The bounded job state names used by the Reporting worker.</summary>
+public static class ReportingGenerationJobStates
+{
+    public const string Queued = "queued";
+    public const string Running = "running";
+    public const string Completed = "completed";
+    public const string Failed = "failed";
+    public const string Cancelled = "cancelled";
+
+    public static bool IsValid(string? value) =>
+        value is Queued or Running or Completed or Failed or Cancelled;
+
+    public static bool IsTerminal(string? value) =>
+        value is Completed or Failed or Cancelled;
+}
+
+/// <summary>Bounded retry, lease and retention defaults for generation jobs.</summary>
+public static class ReportingJobPolicies
+{
+    public const int DefaultMaxAttempts = 3;
+    public const int MaxAttempts = 5;
+    public const int DefaultLeaseSeconds = 120;
+    public const int MaxLeaseSeconds = 3600;
+    public const int MaxRetryDelaySeconds = 3600;
+}
+
+public sealed record ReportGenerationJobRequest(
+    string OrganizationId,
+    string? ProjectId,
+    string ReportKey,
+    int DefinitionVersion,
+    string TemplateKey,
+    int TemplateVersion,
+    string Format,
+    string IdempotencyKey,
+    string RequestFingerprint,
+    int MaxAttempts = ReportingJobPolicies.DefaultMaxAttempts);
+
+public sealed record ReportGenerationJobRecord(
+    string GenerationId,
+    string OrganizationId,
+    string? ProjectId,
+    string ReportKey,
+    int DefinitionVersion,
+    string TemplateKey,
+    int TemplateVersion,
+    string Format,
+    string IdempotencyKey,
+    string RequestFingerprint,
+    string ReviewPolicy,
+    string State,
+    int Attempts,
+    int MaxAttempts,
+    string? LeaseOwner,
+    DateTimeOffset? LeaseExpiresAt,
+    DateTimeOffset? NextAttemptAt,
+    string? ErrorCode,
+    bool CancellationRequested,
+    string? RendererId,
+    string? RendererVersion,
+    string? OutputArtifactId,
+    int? OutputArtifactVersion,
+    string? OutputSha256,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt,
+    DateTimeOffset? StartedAt,
+    DateTimeOffset? CompletedAt,
+    DateTimeOffset? TerminalAt,
+    DateTimeOffset? SnapshotExpiresAt,
+    bool SnapshotExpired);
+
+public sealed record ReportGenerationCreateResult(
+    ReportGenerationJobRecord Job,
+    bool Created);
+
+public sealed record ReportSnapshotRecord(
+    string SnapshotId,
+    string OrganizationId,
+    string GenerationId,
+    string Sha256,
+    long ByteLength,
+    string HighestSensitivity,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? ExpiresAt,
+    DateTimeOffset? DeletedAt,
+    bool Expired);
+
+public sealed record ReportSnapshotContentRecord(
+    ReportSnapshotRecord Metadata,
+    byte[] Content);
+
+public sealed record ReportSnapshotCleanupResult(int ExpiredSnapshots);
+
+public sealed record ReportSourceReferenceInput(
+    string SourceType,
+    string SourceId,
+    string? SourceVersion = null,
+    string? SourceHash = null,
+    string? BindingId = null);
+
+public sealed record ReportSourceReferenceRecord(
+    string ReferenceId,
+    string OrganizationId,
+    string GenerationId,
+    string SourceType,
+    string SourceId,
+    string? SourceVersion,
+    string? SourceHash,
+    string? BindingId,
+    DateTimeOffset CreatedAt);

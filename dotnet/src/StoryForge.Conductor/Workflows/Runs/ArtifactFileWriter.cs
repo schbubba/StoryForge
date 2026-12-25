@@ -46,6 +46,46 @@ internal static class ArtifactFileWriter
         return relativePath;
     }
 
+    /// <summary>Writes one organization document file atomically under the organization area.</summary>
+    public static string WriteOrganizationDocument(
+        string databasePath,
+        string organizationId,
+        string fileName,
+        byte[] bytes)
+    {
+        ArgumentNullException.ThrowIfNull(bytes);
+        var relativePath = OrganizationStorage.DocumentRelativePath(organizationId, fileName);
+        var dataDirectory = OrganizationStorage.OrganizationDirectory(databasePath, organizationId);
+        var path = Path.Combine(
+            dataDirectory,
+            "documents",
+            fileName);
+        if (!ProjectStorage.IsUnderData(ProjectStorage.DataDirectory(databasePath), path))
+        {
+            throw new InvalidOperationException("The organization document path leaves the data directory.");
+        }
+
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        if (!File.Exists(path) || new FileInfo(path).Length != bytes.LongLength)
+        {
+            var temporary = $"{path}.{Guid.NewGuid():N}.tmp";
+            try
+            {
+                File.WriteAllBytes(temporary, bytes);
+                File.Move(temporary, path, overwrite: true);
+            }
+            finally
+            {
+                if (File.Exists(temporary))
+                {
+                    File.Delete(temporary);
+                }
+            }
+        }
+
+        return relativePath;
+    }
+
     public static string ExtensionFor(string mediaType) => mediaType switch
     {
         "image/png" => ".png",
@@ -59,6 +99,11 @@ internal static class ArtifactFileWriter
         "video/mp4" => ".mp4",
         "video/webm" => ".webm",
         "application/zip" => ".zip",
+        "application/pdf" => ".pdf",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document" => ".docx",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" => ".xlsx",
+        "text/markdown" => ".md",
+        "text/csv" => ".csv",
         _ => ".bin",
     };
 }

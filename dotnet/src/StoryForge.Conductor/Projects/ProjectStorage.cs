@@ -227,7 +227,11 @@ public static class ProjectStorage
                 command.CommandText = """
                     SELECT a.artifact_id, a.version, a.artifact_type, a.status,
                            a.content_hash, a.run_id, a.step_id, a.attempt,
-                           a.created_at, r.media_type, r.byte_length, r.relative_path
+                           a.created_at,
+                           COALESCE(r.media_type, a.media_type),
+                           COALESCE(r.byte_length, a.byte_length),
+                           COALESCE(r.relative_path, a.relative_path),
+                           a.file_name
                     FROM project_artifacts a
                     LEFT JOIN run_artifacts r
                       ON r.run_id = a.run_id AND r.step_id = a.step_id
@@ -246,17 +250,19 @@ public static class ProjectStorage
                         ["artifactType"] = reader.GetString(2),
                         ["status"] = reader.GetString(3),
                         ["contentHash"] = reader.IsDBNull(4) ? null : reader.GetString(4),
-                        ["runId"] = reader.GetString(5),
-                        ["stepId"] = reader.GetString(6),
-                        ["attempt"] = reader.GetInt32(7),
+                        ["runId"] = reader.IsDBNull(5) ? string.Empty : reader.GetString(5),
+                        ["stepId"] = reader.IsDBNull(6) ? string.Empty : reader.GetString(6),
+                        ["attempt"] = reader.IsDBNull(7) ? 0 : reader.GetInt32(7),
                         ["createdAt"] = reader.GetString(8),
                         ["mediaType"] = reader.IsDBNull(9)
                             ? "application/octet-stream"
                             : reader.GetString(9),
                         ["byteLength"] = reader.IsDBNull(10) ? 0 : reader.GetInt64(10),
-                        ["file"] = reader.IsDBNull(11)
-                            ? null
-                            : Path.GetFileName(reader.GetString(11)),
+                        ["file"] = !reader.IsDBNull(12)
+                            ? reader.GetString(12)
+                            : reader.IsDBNull(11)
+                                ? null
+                                : Path.GetFileName(reader.GetString(11)),
                     });
                 }
             }

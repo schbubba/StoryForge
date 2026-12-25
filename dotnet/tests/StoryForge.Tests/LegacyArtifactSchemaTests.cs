@@ -15,6 +15,7 @@ public sealed class LegacyArtifactSchemaTests
     private static readonly string[] CanonicalProjectArtifactColumns =
     [
         "project_id",
+        "organization_id",
         "artifact_id",
         "version",
         "artifact_type",
@@ -25,6 +26,12 @@ public sealed class LegacyArtifactSchemaTests
         "attempt",
         "created_at",
         "slot",
+        "producer_kind",
+        "report_generation_id",
+        "media_type",
+        "byte_length",
+        "relative_path",
+        "file_name",
     ];
 
     [Theory]

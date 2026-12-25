@@ -223,19 +223,39 @@ public partial class WorkflowRunStore
                 PRIMARY KEY (run_id, step_id, attempt, slot)
             );
             CREATE TABLE IF NOT EXISTS project_artifacts (
-                project_id TEXT NOT NULL,
+                project_id TEXT NULL,
+                organization_id TEXT NULL,
                 artifact_id TEXT NOT NULL,
                 version INTEGER NOT NULL,
                 artifact_type TEXT NOT NULL,
                 status TEXT NOT NULL,
                 content_hash TEXT NULL,
-                run_id TEXT NOT NULL,
-                step_id TEXT NOT NULL,
-                attempt INTEGER NOT NULL,
+                run_id TEXT NULL,
+                step_id TEXT NULL,
+                attempt INTEGER NULL,
                 created_at TEXT NOT NULL,
                 slot TEXT NOT NULL DEFAULT '',
-                PRIMARY KEY (project_id, artifact_id, version),
-                UNIQUE (run_id, step_id, attempt, slot)
+                producer_kind TEXT NOT NULL DEFAULT 'workflow_step'
+                    CHECK (producer_kind IN ('workflow_step', 'upload', 'report_generation')),
+                report_generation_id TEXT NULL,
+                media_type TEXT NOT NULL DEFAULT 'application/octet-stream',
+                byte_length INTEGER NOT NULL DEFAULT 0,
+                relative_path TEXT NOT NULL DEFAULT '',
+                file_name TEXT NULL,
+                UNIQUE (run_id, step_id, attempt, slot),
+                CHECK (
+                    (project_id IS NOT NULL AND organization_id IS NULL)
+                    OR (project_id IS NULL AND organization_id IS NOT NULL)),
+                CHECK (
+                    (producer_kind <> 'report_generation'
+                        AND report_generation_id IS NULL)
+                    OR (producer_kind = 'report_generation'
+                        AND report_generation_id IS NOT NULL
+                        AND length(report_generation_id) > 0
+                        AND run_id IS NULL AND step_id IS NULL AND attempt IS NULL)),
+                CHECK (
+                    producer_kind <> 'workflow_step'
+                    OR (run_id IS NOT NULL AND step_id IS NOT NULL AND attempt IS NOT NULL))
             );
             CREATE TABLE IF NOT EXISTS project_artifact_edges (
                 project_id TEXT NOT NULL,
@@ -2229,9 +2249,11 @@ public partial class WorkflowRunStore
             command.CommandText = """
                 INSERT OR IGNORE INTO project_artifacts (
                     project_id, artifact_id, version, artifact_type, status,
-                    content_hash, run_id, step_id, attempt, created_at, slot)
+                    content_hash, run_id, step_id, attempt, created_at, slot,
+                    producer_kind, media_type, byte_length, relative_path)
                 VALUES ($project, $artifact, $version, $type, $status, $hash,
-                    $run, $step, $attempt, $now, $slot);
+                    $run, $step, $attempt, $now, $slot,
+                    'workflow_step', $media, $bytes, $path);
                 """;
             command.Parameters.AddWithValue("$project", projectId);
             command.Parameters.AddWithValue("$artifact", artifactId);
@@ -2244,6 +2266,9 @@ public partial class WorkflowRunStore
             command.Parameters.AddWithValue("$attempt", artifact.Attempt);
             command.Parameters.AddWithValue("$now", Timestamp(artifact.CreatedAt));
             command.Parameters.AddWithValue("$slot", artifact.Slot ?? string.Empty);
+            command.Parameters.AddWithValue("$media", artifact.MediaType);
+            command.Parameters.AddWithValue("$bytes", artifact.ByteLength);
+            command.Parameters.AddWithValue("$path", artifact.RelativePath);
             inserted = command.ExecuteNonQuery();
         }
 
@@ -2504,7 +2529,12 @@ public partial class WorkflowRunStore
     private const string ProjectArtifactSelect = """
         SELECT a.project_id, a.artifact_id, a.version, a.artifact_type, a.status,
                a.content_hash, a.run_id, a.step_id, a.attempt,
-               a.created_at, r.media_type, r.byte_length, r.relative_path
+               a.created_at,
+               COALESCE(r.media_type, a.media_type),
+               COALESCE(r.byte_length, a.byte_length),
+               COALESCE(r.relative_path, a.relative_path),
+               a.organization_id, a.producer_kind, a.report_generation_id,
+               a.file_name
         FROM project_artifacts a
         LEFT JOIN run_artifacts r
           ON r.run_id = a.run_id AND r.step_id = a.step_id
@@ -2647,6 +2677,7 @@ public partial class WorkflowRunStore
         command.CommandText = $"""
             {ProjectArtifactSelect}
             WHERE a.artifact_id = $artifact AND a.version = $version
+              AND a.project_id IS NOT NULL
               AND ($project IS NULL OR a.project_id = $project)
             ORDER BY a.project_id
             LIMIT 2;

@@ -35,6 +35,66 @@
         }
       }
     },
+    "/api/organizations/{organizationId}/documents": {
+      "get": {
+        "tags": ["reporting"],
+        "operationId": "listOrganizationDocuments",
+        "summary": "List organization-owned document families",
+        "parameters": [
+          {"name": "organizationId", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "limit", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 1, "maximum": 500, "default": 200}},
+          {"name": "offset", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 0, "default": 0}}
+        ],
+        "responses": {
+          "200": {"description": "Organization document families visible in the owner organization.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrganizationDocumentList"}}}},
+          "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "404": {"description": "The organization was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
+    },
+    "/api/organizations/{organizationId}/documents/{artifactId}/versions/{version}": {
+      "get": {
+        "tags": ["reporting"],
+        "operationId": "getOrganizationDocument",
+        "summary": "Inspect one organization-owned document version",
+        "parameters": [
+          {"name": "organizationId", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "artifactId", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "version", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}
+        ],
+        "responses": {
+          "200": {"description": "Organization document version metadata with its relative content link.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OrganizationDocumentDetail"}}}},
+          "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "404": {"description": "The document or version was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
+    },
+    "/api/organizations/{organizationId}/documents/{artifactId}/versions/{version}/content": {
+      "get": {
+        "tags": ["reporting"],
+        "operationId": "getOrganizationDocumentContent",
+        "summary": "Read the content of one organization-owned document version",
+        "parameters": [
+          {"name": "organizationId", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "artifactId", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "version", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}
+        ],
+        "responses": {
+          "200": {
+            "description": "The stored bytes with their media type.",
+            "headers": {"Accept-Ranges": {"description": "Always bytes.", "schema": {"type": "string"}}},
+            "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}
+          },
+          "206": {
+            "description": "The requested byte range.",
+            "headers": {"Content-Range": {"description": "The returned range and the full size.", "schema": {"type": "string"}}},
+            "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}
+          },
+          "403": {"description": "The action is not permitted.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}},
+          "404": {"description": "The document or version was not found.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WorkflowErrorResponse"}}}}
+        }
+      }
+    },
     "/api/organizations/active": {
       "get": {
         "tags": ["organizations"],
@@ -26196,6 +26256,64 @@
             "$ref": "#/components/schemas/ReservationSet"
           }
         }
+      }
+    },
+    "OrganizationDocumentVersion": {
+      "type": "object",
+      "required": ["organizationId", "artifactId", "version", "artifactType", "status", "producerKind", "mediaType", "byteLength", "createdAt"],
+      "properties": {
+        "organizationId": {"type": "string"},
+        "artifactId": {"type": "string"},
+        "version": {"type": "integer"},
+        "artifactType": {"type": "string"},
+        "status": {"type": "string"},
+        "contentHash": {"type": "string", "nullable": true},
+        "producerKind": {"type": "string"},
+        "reportGenerationId": {"type": "string", "nullable": true},
+        "mediaType": {"type": "string"},
+        "byteLength": {"type": "integer", "format": "int64"},
+        "createdAt": {"type": "string", "format": "date-time"},
+        "fileName": {"type": "string", "nullable": true}
+      }
+    },
+    "OrganizationDocumentFamily": {
+      "type": "object",
+      "required": ["artifactId", "artifactType", "versions"],
+      "properties": {
+        "artifactId": {"type": "string"},
+        "artifactType": {"type": "string"},
+        "versions": {"type": "array", "items": {"$ref": "#/components/schemas/OrganizationDocumentVersion"}}
+      }
+    },
+    "OrganizationDocumentList": {
+      "type": "object",
+      "required": ["organizationId", "families", "offset", "limit", "total", "hasMore"],
+      "properties": {
+        "organizationId": {"type": "string"},
+        "families": {"type": "array", "items": {"$ref": "#/components/schemas/OrganizationDocumentFamily"}},
+        "offset": {"type": "integer"},
+        "limit": {"type": "integer"},
+        "total": {"type": "integer"},
+        "hasMore": {"type": "boolean"}
+      }
+    },
+    "OrganizationDocumentDetail": {
+      "type": "object",
+      "required": ["organizationId", "artifactId", "version", "artifactType", "status", "producerKind", "mediaType", "byteLength", "createdAt", "contentLink"],
+      "properties": {
+        "organizationId": {"type": "string"},
+        "artifactId": {"type": "string"},
+        "version": {"type": "integer"},
+        "artifactType": {"type": "string"},
+        "status": {"type": "string"},
+        "contentHash": {"type": "string", "nullable": true},
+        "producerKind": {"type": "string"},
+        "reportGenerationId": {"type": "string", "nullable": true},
+        "mediaType": {"type": "string"},
+        "byteLength": {"type": "integer", "format": "int64"},
+        "createdAt": {"type": "string", "format": "date-time"},
+        "contentLink": {"type": "string"},
+        "fileName": {"type": "string", "nullable": true}
       }
     },
     "ReservationConflictProblem": {

@@ -22,6 +22,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/organizations/{organizationId}/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List organization-owned document families */
+        get: operations["listOrganizationDocuments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organizations/{organizationId}/documents/{artifactId}/versions/{version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspect one organization-owned document version */
+        get: operations["getOrganizationDocument"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organizations/{organizationId}/documents/{artifactId}/versions/{version}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the content of one organization-owned document version */
+        get: operations["getOrganizationDocumentContent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/organizations/active": {
         parameters: {
             query?: never;
@@ -7495,6 +7546,52 @@ export interface components {
         ReservationListResponse: {
             items: components["schemas"]["ReservationSet"][];
         };
+        OrganizationDocumentVersion: {
+            organizationId: string;
+            artifactId: string;
+            version: number;
+            artifactType: string;
+            status: string;
+            contentHash?: string | null;
+            producerKind: string;
+            reportGenerationId?: string | null;
+            mediaType: string;
+            /** Format: int64 */
+            byteLength: number;
+            /** Format: date-time */
+            createdAt: string;
+            fileName?: string | null;
+        };
+        OrganizationDocumentFamily: {
+            artifactId: string;
+            artifactType: string;
+            versions: components["schemas"]["OrganizationDocumentVersion"][];
+        };
+        OrganizationDocumentList: {
+            organizationId: string;
+            families: components["schemas"]["OrganizationDocumentFamily"][];
+            offset: number;
+            limit: number;
+            total: number;
+            hasMore: boolean;
+        };
+        OrganizationDocumentDetail: {
+            organizationId: string;
+            artifactId: string;
+            version: number;
+            artifactType: string;
+            status: string;
+            contentHash?: string | null;
+            producerKind: string;
+            reportGenerationId?: string | null;
+            mediaType: string;
+            /** Format: int64 */
+            byteLength: number;
+            /** Format: date-time */
+            createdAt: string;
+            contentLink: string;
+            fileName?: string | null;
+        };
         ReservationConflictProblem: {
             type: string;
             title: string;
@@ -7571,6 +7668,146 @@ export interface operations {
             };
             /** @description The action is not permitted. */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    listOrganizationDocuments: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                organizationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Organization document families visible in the owner organization. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationDocumentList"];
+                };
+            };
+            /** @description The action is not permitted. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+            /** @description The organization was not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    getOrganizationDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: string;
+                artifactId: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Organization document version metadata with its relative content link. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationDocumentDetail"];
+                };
+            };
+            /** @description The action is not permitted. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+            /** @description The document or version was not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+        };
+    };
+    getOrganizationDocumentContent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: string;
+                artifactId: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The stored bytes with their media type. */
+            200: {
+                headers: {
+                    /** @description Always bytes. */
+                    "Accept-Ranges"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description The requested byte range. */
+            206: {
+                headers: {
+                    /** @description The returned range and the full size. */
+                    "Content-Range"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            /** @description The action is not permitted. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowErrorResponse"];
+                };
+            };
+            /** @description The document or version was not found. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
