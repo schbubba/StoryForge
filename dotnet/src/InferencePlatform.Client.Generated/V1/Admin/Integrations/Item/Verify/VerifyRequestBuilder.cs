@@ -34,7 +34,7 @@ namespace InferencePlatform.Generated.V1.Admin.Integrations.Item.Verify
         {
         }
         /// <summary>
-        /// Send the declared health route once and record a 200.A test may name an endpoint that is not saved yet, so an operator can provea value before it is stored. A 200 makes the definition verifiable; anyother answer is a typed provider error and no record is kept.
+        /// Send the declared health route once and record a compatible 200.A test may name an endpoint that is not saved yet, so an operator can provea value before it is stored. A 200 with the declared response shape makesthe definition verifiable; any other answer is a typed provider error andno record is kept.
         /// </summary>
         /// <returns>A <see cref="global::InferencePlatform.Generated.Models.IntegrationVerificationResponse"/></returns>
         /// <param name="body">The request body</param>
@@ -75,7 +75,7 @@ namespace InferencePlatform.Generated.V1.Admin.Integrations.Item.Verify
             return await RequestAdapter.SendAsync<global::InferencePlatform.Generated.Models.IntegrationVerificationResponse>(requestInfo, global::InferencePlatform.Generated.Models.IntegrationVerificationResponse.CreateFromDiscriminatorValue, errorMapping, cancellationToken).ConfigureAwait(false);
         }
         /// <summary>
-        /// Send the declared health route once and record a 200.A test may name an endpoint that is not saved yet, so an operator can provea value before it is stored. A 200 makes the definition verifiable; anyother answer is a typed provider error and no record is kept.
+        /// Send the declared health route once and record a compatible 200.A test may name an endpoint that is not saved yet, so an operator can provea value before it is stored. A 200 with the declared response shape makesthe definition verifiable; any other answer is a typed provider error andno record is kept.
         /// </summary>
         /// <returns>A <see cref="RequestInformation"/></returns>
         /// <param name="body">The request body</param>
