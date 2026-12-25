@@ -48,7 +48,7 @@ public sealed class ReportingPublicationApiTests
                 Assert.Equal(HttpStatusCode.OK, catalogResponse.StatusCode);
                 using var json = JsonDocument.Parse(await catalogResponse.Content.ReadAsStringAsync());
                 Assert.Equal(
-                    ["docx", "xlsx"],
+                    ["docx", "pdf", "xlsx"],
                     json.RootElement.GetProperty("formats")
                         .EnumerateArray()
                         .Select(item => item.GetString()!)

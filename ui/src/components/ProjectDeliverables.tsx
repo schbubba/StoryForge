@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   api,
   type ArtifactFamily,
@@ -71,29 +72,55 @@ export function ProjectDeliverables({
     };
   }, [projectId, signature, reloadToken]);
 
+  const reportingLink = (
+    <p className="muted small">
+      <Link
+        to={`/projects/${encodeURIComponent(projectId)}#project-reports`}
+      >
+        Open project reports
+      </Link>
+    </p>
+  );
   if (runs.length === 0) {
     return (
-      <EmptyState>
-        No workflow runs yet. Start a run to declare and produce project
-        deliverables.
-      </EmptyState>
+      <div className="project-deliverables">
+        {reportingLink}
+        <EmptyState>
+          No workflow runs yet. Start a run to declare and produce project
+          deliverables.
+        </EmptyState>
+      </div>
     );
   }
   if (loading && workflows === null && error === null) {
-    return <LoadingState label="Loading project deliverables…" />;
+    return (
+      <div className="project-deliverables">
+        {reportingLink}
+        <LoadingState label="Loading project deliverables…" />
+      </div>
+    );
   }
   if (error !== null) {
-    return <ErrorNotice error={error} />;
+    return (
+      <div className="project-deliverables">
+        {reportingLink}
+        <ErrorNotice error={error} />
+      </div>
+    );
   }
   if (workflows !== null && workflows.length === 0) {
     return (
-      <EmptyState>
-        The workflows in this project do not declare final deliverables.
-      </EmptyState>
+      <div className="project-deliverables">
+        {reportingLink}
+        <EmptyState>
+          The workflows in this project do not declare final deliverables.
+        </EmptyState>
+      </div>
     );
   }
   return (
     <div className="project-deliverables" aria-busy={loading}>
+      {reportingLink}
       {workflows?.map((workflow) => {
         const rows = projectDeliverableRows(workflow, artifacts, runs);
         return (

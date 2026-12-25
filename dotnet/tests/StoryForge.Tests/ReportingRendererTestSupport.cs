@@ -52,12 +52,18 @@ internal static class ReportingRendererTestSupport
         IReadOnlyList<ReportDocumentBlock>? sections = null)
     {
         template ??= Template();
-        var rendererId = format == ReportFormats.Docx
-            ? DocxReportRenderer.Id
-            : XlsxReportRenderer.Id;
-        var rendererVersion = format == ReportFormats.Docx
-            ? DocxReportRenderer.Version
-            : XlsxReportRenderer.Version;
+        var rendererId = format switch
+        {
+            ReportFormats.Docx => DocxReportRenderer.Id,
+            ReportFormats.Pdf => PdfReportRenderer.Id,
+            _ => XlsxReportRenderer.Id,
+        };
+        var rendererVersion = format switch
+        {
+            ReportFormats.Docx => DocxReportRenderer.Version,
+            ReportFormats.Pdf => PdfReportRenderer.Version,
+            _ => XlsxReportRenderer.Version,
+        };
         return new ReportDocumentModel(
             ReportingSchemaVersions.DocumentModel,
             new ReportDocumentMetadata(

@@ -5,7 +5,7 @@ historical material. For a task, start with the current guides; use design
 records for engineering detail and treat historical summaries and valuation
 snapshots as records, not current instructions.
 
-Status: index checked against the documentation tree on 2026-12-24. See
+Status: index checked against the documentation tree on 2026-12-25. See
 `scripts/check_docs_links.py` for the relative-link and anchor check.
 
 ## Current guides and policies
@@ -123,6 +123,13 @@ operating guides; use the current guides for today's behavior.
 - [PDF renderer decision](reports/pdf-renderer-decision-2026-12-24.md)
   records the R9 WeasyPrint and Playwright/Chromium comparison, measured
   Windows results, Linux packaging review, licence findings and R10 limits.
+- [PDF renderer verification](reports/pdf-renderer-verification.md)
+  records the R10 Playwright/Chromium adapter implementation, isolation and
+  limits, Windows self-test evidence, bundled browser licences/checksums and
+  Linux CI verification.
+- [Reporting POC and acceptance evidence](reports/reporting-poc-evidence.md)
+  records the R13 project and Operations POC results, Section 9 acceptance
+  matrix, performance measurements and backup/restore acceptance.
 - [Baseline valuation, revision 1](reports/storyforge-baseline-valuation-2026-12-revision-1.md),
   [revision 2](reports/storyforge-baseline-valuation-2026-12-revision-2.md),
   [revision 3 (current baseline)](reports/storyforge-baseline-valuation-2026-12.md) and

@@ -16,7 +16,7 @@ const identity = {
   displayName: 'Owner',
   principalType: 'human',
   activeOrganizationId: 'org_1',
-  permissions: ['operations.read'],
+  permissions: ['operations.read', 'reporting.read'],
 };
 
 const report = {
@@ -87,6 +87,9 @@ describe('OperationsReportsPage', () => {
       ),
     ).toBeInTheDocument();
     expect(
+      screen.queryByRole('link', { name: 'Open document reports' }),
+    ).not.toBeInTheDocument();
+    expect(
       fetchMock.mock.calls.some(([input]) =>
         String(input).startsWith('/api/operations'),
       ),
@@ -142,6 +145,9 @@ describe('OperationsReportsPage', () => {
     );
 
     expect(await screen.findByRole('heading', { name: 'Summary report' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: 'Open document reports' }),
+    ).toHaveAttribute('href', '/reporting');
     expect(screen.getByText(/as of/)).toBeInTheDocument();
     expect(screen.getByRole('table', { name: 'Current operations counts' })).toBeInTheDocument();
     expect(screen.getByRole('rowheader', { name: 'Reservation conflicts' }).closest('tr')).toHaveTextContent('9');

@@ -125,6 +125,27 @@ case "$diagnostics" in
   *) fail "diagnostics did not use the bundled Python runtime." ;;
 esac
 
+echo "smoke: PDF renderer self-test"
+[ -d "$tmp/app/playwright-browsers/chromium_headless_shell-1260" ] ||
+  fail "the package has no bundled Chromium headless shell."
+[ -f "$tmp/app/playwright-browsers/pdf-browser-evidence.json" ] ||
+  fail "the package has no PDF browser evidence manifest."
+pdf_out="$tmp/pdf-selftest.pdf"
+pdf_output="$("$tmp/app/StoryForge.App" reporting-pdf-self-test \
+  --data "$tmp/data" \
+  --out "$pdf_out")" || {
+  printf '%s\n' "$pdf_output" >&2
+  fail "PDF renderer self-test exited non-zero."
+}
+printf '%s\n' "$pdf_output"
+case "$pdf_output" in
+  *"PDF self-test passed"*) ;;
+  *) fail "PDF renderer self-test did not report success." ;;
+esac
+[ -s "$pdf_out" ] || fail "PDF renderer self-test did not write a PDF."
+[ "$(head -c 5 "$pdf_out")" = "%PDF-" ] ||
+  fail "PDF renderer self-test output does not have a PDF header."
+
 echo "smoke: checking the MCP gateway runtime"
 if ! "$storyforge_python" -c "import inference, mcp" >/dev/null 2>&1; then
   fail "the bundled Python runtime needs requirements-mcp.txt and the python-inference wheel."

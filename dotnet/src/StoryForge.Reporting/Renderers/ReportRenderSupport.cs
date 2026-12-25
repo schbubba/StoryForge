@@ -196,6 +196,34 @@ internal static class ReportRenderSupport
         byte[] bytes,
         IReadOnlyCollection<string> warnings)
     {
+        var descriptor =
+            $"sha256:{CanonicalPackageDigest(bytes)};renderer={renderer.RendererId}@{renderer.RendererVersion}";
+        return BuildValidatedResult(renderer, model, bytes, warnings, descriptor);
+    }
+
+    /// <summary>
+    /// Builds a result for byte-deterministic formats such as PDF, where the
+    /// adapter normalizes volatile metadata before hashing the raw bytes.
+    /// </summary>
+    public static RenderResult BuildRawResult(
+        IReportRenderer renderer,
+        ReportDocumentModel model,
+        byte[] bytes,
+        IReadOnlyCollection<string> warnings)
+    {
+        var digest = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+        var descriptor =
+            $"sha256:{digest};renderer={renderer.RendererId}@{renderer.RendererVersion}";
+        return BuildValidatedResult(renderer, model, bytes, warnings, descriptor);
+    }
+
+    private static RenderResult BuildValidatedResult(
+        IReportRenderer renderer,
+        ReportDocumentModel model,
+        byte[] bytes,
+        IReadOnlyCollection<string> warnings,
+        string descriptor)
+    {
         if (bytes.Length > ReportingLimits.MaxOutputBytes)
         {
             throw new ReportingValidationException(
@@ -203,8 +231,6 @@ internal static class ReportRenderSupport
                 "report.limit.exceeded");
         }
 
-        var descriptor =
-            $"sha256:{CanonicalPackageDigest(bytes)};renderer={renderer.RendererId}@{renderer.RendererVersion}";
         var result = new RenderResult(
             bytes,
             ReportFormats.MediaType(renderer.Format)!,

@@ -400,7 +400,7 @@ public static class ReportDocumentValidator
             }
 
             ReportingIdentifiers.Validate(entry.SourceType, "lineage.sourceType", InvalidCode);
-            ReportingIdentifiers.Validate(entry.SourceId, "lineage.sourceId", InvalidCode);
+            ReportingIdentifiers.ValidateSourceId(entry.SourceId, "lineage.sourceId", InvalidCode);
             ReportValidationHelpers.OptionalText(
                 entry.SourceVersion,
                 100,

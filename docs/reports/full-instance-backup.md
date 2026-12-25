@@ -11,11 +11,12 @@ implemented, how to operate it, and the verification that was actually run.
   data directory is rejected unless it is under the excluded `<data>/backups/`
   tree, so a custom destination cannot recursively include earlier archives. The
   archive contains consistent SQLite
-  snapshots of `runs.db`, `app.db`, `operations.db`, `audit.db`,
-  `inference.db` and `rate-limits.db` when present, plus
-  `host-settings.json`, `projects/`, `workflows/`, `workflow-builder/`
-  (excluding `tmp`), `certs/`, `secrets/`, `capabilities/`, `auth.log` and
-  `logs/`. It excludes `backups/`, `diagnostics/`, partial backup staging,
+  snapshots of `runs.db`, `app.db`, `operations.db`, `reporting.db`,
+  `audit.db`, `inference.db` and `rate-limits.db` when present, plus
+  `host-settings.json`, `projects/`, `organizations/` (including
+  organization-scoped generated document bytes), `workflows/`,
+  `workflow-builder/` (excluding `tmp`), `certs/`, `secrets/`,
+  `capabilities/`, `auth.log` and `logs/`. It excludes `backups/`, `diagnostics/`, partial backup staging,
   `setup-token` and the backup status/lock files.
 - **Integrity manifest.** `manifest.json` lists every payload file with its
   size and SHA-256. The manifest also records the format name and version,
@@ -103,6 +104,32 @@ Windows DPAPI) is bound to the original account. See the vault recovery report
 from the Python vault workstream for the export, import and key rotation
 commands. Test and operator credentials are never printed in status,
 diagnostics, logs or restore output.
+
+### Reporting data, organization documents and snapshot cleanup
+
+- `reporting.db` contains reporting definitions/templates, generation jobs,
+  source references, audit outbox rows and bounded input snapshots.
+  Organization-scoped generated documents live under
+  `<data>/organizations/<organizationId>/documents/` and project-scoped
+  generated artifacts live in project artifact storage under `<data>/projects/`.
+  Full-instance backup includes all of them; the partial host backup does not
+  include `reporting.db` or the organization document tree.
+- Expired snapshot cleanup is **manual**, with no scheduled background job:
+  `StoryForge.App reporting cleanup-snapshots --data <dir> [--json]`. It marks
+  expired snapshots and clears their snapshot bytes, keeping generation
+  metadata, audit and generated documents. Run it during maintenance, normally
+  with the host stopped, and verify the JSON count. A backup taken after
+  cleanup preserves the expired/cleared state, so a restore does not resurrect
+  cleared snapshot content.
+- `ReportingStoreBackupTests` in `dotnet/tests/StoryForge.Tests` seed
+  `reporting.db` with a project generation and an organization-scoped document,
+  create a full-instance backup, restore it into an empty directory and assert
+  the restored reporting rows, a project artifact file under
+  `projects/proj_1/artifacts/` and organization document bytes match. A second test runs the manual cleanup command twice (first run expires
+  one snapshot, second run expires none), then verifies the expired snapshot
+  state and cleared bytes survive backup and restore. The restore validation
+  also checks SQLite integrity/foreign keys and project organization references
+  for the restored databases.
 
 ## Operational assumptions
 

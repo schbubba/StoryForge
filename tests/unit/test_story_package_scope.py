@@ -84,6 +84,11 @@ def test_package_script_stages_only_default_workflows(tmp_path: Path) -> None:
     _write(scripts / "package.sh", (ROOT / "scripts" / "package.sh").read_text(encoding="utf-8"))
     _write(scripts / "install.sh", "#!/usr/bin/env bash\n")
     _write(scripts / "install.ps1", "")
+    template_name = "pdf-browser-evidence.template.json"
+    _write(
+        scripts / template_name,
+        (ROOT / "scripts" / template_name).read_text(encoding="utf-8"),
+    )
     _write(repo / "ui" / "dist" / "index.html", "<html></html>")
     _write(repo / "dotnet" / "src" / "StoryForge.App" / "StoryForge.App.csproj",
            "<Project><PropertyGroup><Version>1.2.3</Version></PropertyGroup></Project>\n")
@@ -98,16 +103,32 @@ def test_package_script_stages_only_default_workflows(tmp_path: Path) -> None:
     stub_dotnet = stub_bin / "dotnet"
     _write(
         stub_dotnet,
-        "#!/usr/bin/env bash\n"
-        "if [ \"$1\" = \"--version\" ]; then echo 8.0.0; exit 0; fi\n"
-        "output=''\n"
-        "while [ $# -gt 0 ]; do\n"
-        "  if [ \"$1\" = \"--output\" ]; then output=\"$2\"; shift 2; else shift; fi\n"
-        "done\n"
-        "[ -n \"$output\" ] || exit 2\n"
-        "mkdir -p \"$output\"\n"
-        "printf '#!/usr/bin/env bash\\n' > \"$output/StoryForge.App\"\n"
-        "chmod +x \"$output/StoryForge.App\"\n",
+        """#!/usr/bin/env bash
+if [ "$1" = "--version" ]; then echo 8.0.0; exit 0; fi
+output=''
+while [ $# -gt 0 ]; do
+  if [ "$1" = "--output" ]; then output="$2"; shift 2; else shift; fi
+done
+[ -n "$output" ] || exit 2
+mkdir -p "$output"
+printf '#!/usr/bin/env bash\\n' > "$output/StoryForge.App"
+chmod +x "$output/StoryForge.App"
+mkdir -p "$output/.playwright/node/linux-x64" "$output/.playwright/package"
+printf '// driver\\n' > "$output/.playwright/package/cli.js"
+printf 'MIT\\n' > "$output/.playwright/package/LICENSE"
+printf 'NOTICE\\n' > "$output/.playwright/package/NOTICE"
+printf 'THIRD PARTY\\n' > "$output/.playwright/package/ThirdPartyNotices.txt"
+printf 'MIT\\n' > "$output/.playwright/node/LICENSE"
+cat > "$output/.playwright/node/linux-x64/node" <<'NODE'
+#!/usr/bin/env bash
+BROWSER="$PLAYWRIGHT_BROWSERS_PATH/chromium_headless_shell-1260/chrome-headless-shell-linux64"
+mkdir -p "$BROWSER"
+printf '#!/usr/bin/env bash\\n' > "$BROWSER/chrome-headless-shell"
+chmod +x "$BROWSER/chrome-headless-shell"
+printf 'Chromium licence\\n' > "$BROWSER/LICENSE.headless_shell"
+NODE
+chmod +x "$output/.playwright/node/linux-x64/node"
+""",
     )
     stub_dotnet.chmod(stub_dotnet.stat().st_mode | stat.S_IEXEC)
 
@@ -132,7 +153,11 @@ def test_package_script_stages_only_default_workflows(tmp_path: Path) -> None:
     )
     assert completed.returncode == 0, completed.stdout + completed.stderr
 
-    staged_workflows = repo / "dist" / "storyforge-1.2.3-linux-x64" / "workflows"
+    staged = repo / "dist" / "storyforge-1.2.3-linux-x64"
+    staged_workflows = staged / "workflows"
     assert {path.name for path in staged_workflows.iterdir() if path.is_dir()} == DEFAULT_PACKAGES
+    browser_evidence = staged / "app" / "playwright-browsers" / "pdf-browser-evidence.json"
+    assert browser_evidence.is_file()
+    assert '"browserRevision": 1260' in browser_evidence.read_text(encoding="utf-8")
     for name in ARCHIVED_PACKAGES:
         assert not (staged_workflows / name).exists()

@@ -20,6 +20,7 @@ public static class ReportingLimits
     public const int MaxAssetBytes = 5 * 1024 * 1024;
     public const int SnapshotRetentionDays = 30;
     public const int RenderTimeoutSeconds = 60;
+    public const long MaxPdfWorkerMemoryBytes = 768L * 1024 * 1024;
     public const int MaxVersion = 1_000_000;
 }
 

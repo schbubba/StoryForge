@@ -6,6 +6,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using StoryForge.App.Web;
 using StoryForge.App.Web.Connections;
+using StoryForge.App.Web.Reporting;
 using StoryForge.App.Web.Settings;
 using StoryForge.App.Workflows;
 using StoryForge.Conductor.Projects;
@@ -52,6 +53,7 @@ public static class Application
         + "  StoryForge.App backup list --data <dir> [--json]\n"
         + "  StoryForge.App backup status --data <dir> [--json]\n"
         + "  StoryForge.App backup restore <archive> --data <dir> [--passphrase-file <path>] [--json]\n"
+        + "  StoryForge.App reporting cleanup-snapshots --data <dir> [--json]\n"
         + "  StoryForge.App update check [--artifact <file>] [--json]\n"
         + "  StoryForge.App web [--workflows <dir>] [--data <dir>] [--ui <dir>]\n"
         + "      [--mode local|network] [--host <addr>] [--port <n>]\n"
@@ -85,6 +87,24 @@ public static class Application
         // Diagnostics quote package and engine messages, so everything written
         // here is sanitized before it reaches the terminal.
         var error = new SanitizingTextWriter(standardError ?? Console.Error);
+
+        if (args.Length > 0 && args[0] == "reporting")
+        {
+            return await ReportingCommand.RunAsync(args.Skip(1).ToArray(), output, error)
+                .ConfigureAwait(false);
+        }
+
+        if (args.Length > 0 && args[0] == "reporting-pdf-worker")
+        {
+            return await PdfWorkerCommand.RunAsync(args.Skip(1).ToArray(), error)
+                .ConfigureAwait(false);
+        }
+
+        if (args.Length > 0 && args[0] == "reporting-pdf-self-test")
+        {
+            return await PdfSelfTestCommand.RunAsync(args.Skip(1).ToArray(), output, error)
+                .ConfigureAwait(false);
+        }
 
         if (args.Length > 0 && args[0] == "workflow")
         {

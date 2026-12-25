@@ -1,6 +1,9 @@
 using System.Text;
 using Microsoft.Data.Sqlite;
+using StoryForge.App;
 using StoryForge.App.Web.Settings;
+using StoryForge.Conductor.Workflows.Runs;
+using StoryForge.Core.Artifacts;
 using StoryForge.Reporting;
 
 namespace StoryForge.Tests;
@@ -71,6 +74,30 @@ public sealed class ReportingStoreBackupTests
             1,
             new string('d', 64));
 
+        var orgDocumentBytes = Encoding.UTF8.GetBytes("%PDF-1.4 org-scoped generated report");
+        var projectDocumentBytes = Encoding.UTF8.GetBytes("%PDF-1.4 project-scoped generated report");
+        var projectDocumentPath = Path.Combine(
+            data,
+            "projects",
+            "proj_1",
+            "artifacts",
+            "report-project-1.pdf");
+        Directory.CreateDirectory(Path.GetDirectoryName(projectDocumentPath)!);
+        await File.WriteAllBytesAsync(projectDocumentPath, projectDocumentBytes);
+        var runs = new WorkflowRunStore(Path.Combine(data, "runs.db"));
+        _ = runs.AddOrganizationDocumentVersion(
+            "org_a",
+            "report_org_1",
+            "generation_org_1",
+            "report.document",
+            "application/pdf",
+            "org-report.pdf",
+            orgDocumentBytes,
+            Now.AddSeconds(5),
+            ArtifactStatus.Draft);
+        Assert.NotEmpty(Directory.EnumerateFiles(
+            Path.Combine(data, "organizations", "org_a", "documents")));
+
         var policy = new BackupPolicy { PassphraseFile = passphraseFile, RetentionCount = 3 };
         var service = new FullInstanceBackupService(data, policy);
         var backup = await service.CreateAsync(Now.AddMinutes(1));
@@ -106,6 +133,121 @@ public sealed class ReportingStoreBackupTests
         var references = restored.ListSourceReferences("org_a", generationId);
         Assert.Single(references);
         Assert.Equal("project.metadata", references[0].SourceType);
+
+        var restoredRuns = new WorkflowRunStore(Path.Combine(restoredDirectory, "runs.db"));
+        var restoredDocument = restoredRuns.GetOrganizationDocumentContent(
+            "org_a",
+            "report_org_1",
+            1);
+        Assert.NotNull(restoredDocument);
+        Assert.Equal(orgDocumentBytes, restoredDocument!.Bytes);
+        Assert.Equal("application/pdf", restoredDocument.MediaType);
+
+        var restoredProjectDocument = Path.Combine(
+            restoredDirectory,
+            "projects",
+            "proj_1",
+            "artifacts",
+            "report-project-1.pdf");
+        Assert.True(File.Exists(restoredProjectDocument));
+        Assert.Equal(
+            projectDocumentBytes,
+            await File.ReadAllBytesAsync(restoredProjectDocument));
+    }
+
+    [Fact]
+    public async Task Backup_restores_snapshot_cleanup_state_after_manual_cli_cleanup()
+    {
+        using var temp = new TempDirectory();
+        var data = Path.Combine(temp.Path, "data");
+        Directory.CreateDirectory(data);
+        var passphraseFile = Path.Combine(temp.Path, "passphrase.txt");
+        await File.WriteAllTextAsync(passphraseFile, Passphrase + "\n");
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(
+                passphraseFile,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+
+        var old = DateTimeOffset.UtcNow.AddDays(-40);
+        var store = new ReportingStore(Path.Combine(data, "reporting.db"));
+        store.CreateTemplateDraft(Template(), old);
+        store.PublishTemplateVersion("org_a", "default-project", 1, old);
+        store.CreateDefinitionDraft(Definition(), old);
+        store.PublishDefinitionVersion("org_a", "client-status-report", 1, old);
+        var job = store.CreateGenerationJob(Request("old-completed-key", "fp-old"), old).Job;
+        Assert.NotNull(store.ClaimGenerationJob(
+            "org_a",
+            "backup-worker",
+            old.AddSeconds(1),
+            TimeSpan.FromSeconds(30)));
+        _ = store.SaveSnapshot(
+            "org_a",
+            job.GenerationId,
+            Encoding.UTF8.GetBytes("{\"rows\":[1]}"),
+            ReportSensitivities.Internal,
+            old.AddSeconds(2));
+        store.CompleteGenerationJob(
+            "org_a",
+            job.GenerationId,
+            "backup-worker",
+            old.AddSeconds(3),
+            "pdf.fake",
+            "1.0.0",
+            "artifact-old",
+            1,
+            new string('e', 64));
+
+        var output = new StringWriter();
+        var error = new StringWriter();
+        var exitCode = await Application.RunAsync(
+            ["reporting", "cleanup-snapshots", "--data", data, "--json"],
+            output,
+            error);
+        Assert.Equal(0, exitCode);
+        Assert.Equal(string.Empty, error.ToString());
+        Assert.Contains("\"expiredSnapshots\":1", output.ToString());
+        var secondOutput = new StringWriter();
+        var secondError = new StringWriter();
+        Assert.Equal(
+            0,
+            await Application.RunAsync(
+                ["reporting", "cleanup-snapshots", "--data", data, "--json"],
+                secondOutput,
+                secondError));
+        Assert.Equal(string.Empty, secondError.ToString());
+        Assert.Contains("\"expiredSnapshots\":0", secondOutput.ToString());
+        Assert.True(store.GetGenerationJob("org_a", job.GenerationId)!.SnapshotExpired);
+        Assert.Null(store.GetSnapshotContent(
+            "org_a",
+            job.GenerationId,
+            DateTimeOffset.UtcNow));
+        Assert.True(store.GetSnapshotMetadata("org_a", job.GenerationId)!.Expired);
+
+        var policy = new BackupPolicy { PassphraseFile = passphraseFile, RetentionCount = 3 };
+        var service = new FullInstanceBackupService(data, policy);
+        var backup = await service.CreateAsync(DateTimeOffset.UtcNow);
+        var archivePath = Path.Combine(
+            service.DestinationDirectory,
+            backup.BackupId + FullInstanceBackupService.ArchiveExtension);
+        var restoredDirectory = Path.Combine(temp.Path, "restored");
+        _ = FullInstanceBackupService.Restore(
+            archivePath,
+            restoredDirectory,
+            passphraseFile,
+            policy);
+
+        var restored = new ReportingStore(Path.Combine(restoredDirectory, "reporting.db"));
+        var restoredJob = restored.GetGenerationJob("org_a", job.GenerationId)!;
+        Assert.True(restoredJob.SnapshotExpired);
+        var restoredSnapshot = restored.GetSnapshotMetadata("org_a", job.GenerationId)!;
+        Assert.True(restoredSnapshot.Expired);
+        Assert.NotNull(restoredSnapshot.DeletedAt);
+        Assert.Null(restored.GetSnapshotContent(
+            "org_a",
+            job.GenerationId,
+            DateTimeOffset.UtcNow));
     }
 
     private static ReportGenerationJobRequest Request(string key, string fingerprint) =>

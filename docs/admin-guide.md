@@ -233,6 +233,60 @@ removal purges its operations rows; `--reset-owner` clears all operations data
 and keeps project and run data. See the
 [Business operations layer design](design/business-operations-layer.md).
 
+## Document reports
+
+Document reports are versioned XLSX, DOCX and PDF outputs generated from
+published definitions and templates. They are separate from the existing
+project Markdown export and Operations JSON/CSV exports, which keep their
+current behavior.
+
+- **Permissions:** `reporting.read` lets a member view definitions, templates,
+generation history, lineage and downloads. `reporting.generate` lets a human
+member preview and generate reports in the scope they can access.
+`reporting.manage` lets Owners and Administrators publish/archive templates and
+definitions and manage organization branding. Agent tokens and service
+identities cannot manage or generate reports; agents with the `read` scope can
+read reporting data only where their role allows. Cross-organization and
+cross-project resources return 404.
+- **Organization reports:** open **Reports** (`/reporting`) to manage
+  organization-scoped definitions, templates, branding and generation history.
+  **Operations > Reports** links to this page when the member can read reports.
+  Organization report outputs are organization-owned documents, not project
+  artifacts, and stay protected by reporting permissions.
+- **Project reports:** a project's **Reports** section
+  (`/projects/{projectId}#project-reports`) lists published project definitions
+  and lets members preview and generate reports. A project can pin an allowed
+  published organization template; otherwise it uses the published default
+  template. Project deliverables link to the same section.
+- **Publish a template or definition:** in **Reports**, create a template draft
+  (page settings, typography, header/footer, allowed blocks and optional
+  validated logo asset), save it and **Publish** it. Then create a report
+  definition draft with a scope (organization or project), formats, bindings to
+  allowlisted data providers and sections, pin a published template version and
+  **Publish** the definition. Published versions are immutable and archived
+  instead of edited in place; create a new version for changes. Existing
+  generations keep reporting the old versions.
+- **Generate and download:** preview evaluates a definition against current
+  data with bounded rows and redacted sensitive columns. Generate creates a
+  durable job; generation history shows state, renderer version, output version,
+  lineage and safe errors, and a completed version can be downloaded. Refresh
+  captures current data as a new version linked to the previous generated
+  document; Regenerate uses the stored snapshot and reuses a matching output
+  version. Report-generated project artifacts remain subject to optional
+  artifact review; existing QA/export gates exclude report-generated rows.
+- **Limits and retention:** report tables are capped at 1,000 rows per binding
+  by default (5,000 maximum) with a visible truncation note and warning code.
+  Input snapshots are bounded, stored in `reporting.db` and expire after 30
+  days. PDF rendering uses the bundled Chromium headless shell and a 768 MB
+  worker cap. There is no report scheduler, workflow trigger or external
+  delivery in this release.
+- **Backup and restore:** Reporting data is part of the encrypted full-instance
+  backup: `reporting.db` and the organization document tree (`organizations/`)
+  are included along with project artifacts under `projects/`. The partial
+  Settings host backup does not cover Reporting data. Snapshot cleanup is
+  manual and runs through the operator CLI; see the
+  [operator guide](operator-guide.md#document-reporting-backup-restore-and-cleanup).
+
 ## Security and audit for administrators
 
 - Every request acts for one human user or service identity. Host checks both

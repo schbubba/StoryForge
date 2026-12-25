@@ -1,4 +1,5 @@
 using System.Globalization;
+using Microsoft.Extensions.Logging;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -52,16 +53,14 @@ internal sealed partial class ReportingGenerationService
         "prompt",
     ];
 
-    private static readonly IReadOnlyDictionary<string, IReportRenderer> Renderers =
-        new Dictionary<string, IReportRenderer>(StringComparer.Ordinal)
-        {
-            [ReportFormats.Xlsx] = new XlsxReportRenderer(),
-            [ReportFormats.Docx] = new DocxReportRenderer(),
-        };
-
     public static IReadOnlyList<string> SupportedFormats { get; } =
-        Renderers.Keys.OrderBy(format => format, StringComparer.Ordinal).ToArray();
+        ReportRendererDefaults.Create()
+            .Select(item => item.Format)
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(format => format, StringComparer.Ordinal)
+            .ToArray();
 
+    private readonly IReadOnlyDictionary<string, IReportRenderer> _renderers;
     private readonly ReportingStore _store;
     private readonly ReportPublicationService _publications;
     private readonly RbacService _rbac;
@@ -71,6 +70,7 @@ internal sealed partial class ReportingGenerationService
     private readonly string _dataDirectory;
     private readonly Func<RbacPrincipal, ReportingDataProviders> _providersFactory;
     private readonly Func<DateTimeOffset> _utcNow;
+    private readonly ILogger? _logger;
 
     public ReportingGenerationService(
         ReportingStore store,
@@ -81,7 +81,9 @@ internal sealed partial class ReportingGenerationService
         AuditTrail? audit,
         string dataDirectory,
         Func<RbacPrincipal, ReportingDataProviders> providersFactory,
-        Func<DateTimeOffset>? utcNow = null)
+        Func<DateTimeOffset>? utcNow = null,
+        IReadOnlyDictionary<string, IReportRenderer>? renderers = null,
+        ILogger? logger = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(publications);
@@ -99,6 +101,16 @@ internal sealed partial class ReportingGenerationService
         _dataDirectory = dataDirectory;
         _providersFactory = providersFactory;
         _utcNow = utcNow ?? (() => DateTimeOffset.UtcNow);
+        _logger = logger;
+        _renderers = renderers is not null
+            ? new Dictionary<string, IReportRenderer>(renderers, StringComparer.Ordinal)
+            : new Dictionary<string, IReportRenderer>(StringComparer.Ordinal)
+            {
+                [ReportFormats.Xlsx] = new XlsxReportRenderer(),
+                [ReportFormats.Docx] = new DocxReportRenderer(),
+                [ReportFormats.Pdf] = new PdfReportRenderer(
+                    new ProcessPdfTransport(dataDirectory)),
+            };
     }
 
     public TimeSpan LeaseDuration { get; set; } =

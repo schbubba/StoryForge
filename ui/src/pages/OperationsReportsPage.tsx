@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { operationsApi } from '../api/operationsApi';
 import type {
   ExportDataset,
@@ -217,6 +218,11 @@ function OperationsReportsContent() {
         description="Current-state summaries, reusable saved views and bounded exports."
       />
       <OperationsNav />
+      {can('reporting.read') && (
+        <p className="muted small">
+          <Link to="/reporting">Open document reports</Link>
+        </p>
+      )}
 
       {busy && !data && <LoadingState label="Loading operations reports…" />}
       {error && (
