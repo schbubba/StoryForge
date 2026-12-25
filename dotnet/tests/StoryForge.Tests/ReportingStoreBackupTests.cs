@@ -19,6 +19,12 @@ public sealed class ReportingStoreBackupTests
         Directory.CreateDirectory(data);
         var passphraseFile = Path.Combine(temp.Path, "passphrase.txt");
         await File.WriteAllTextAsync(passphraseFile, Passphrase + "\n");
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(
+                passphraseFile,
+                UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
 
         var snapshotBytes = Encoding.UTF8.GetBytes("{\"schema\":\"canonical\",\"rows\":[1]}");
         string generationId;
