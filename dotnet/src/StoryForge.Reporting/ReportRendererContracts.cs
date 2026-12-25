@@ -30,6 +30,15 @@ public interface IReportRenderer
     RenderResult Render(ReportDocumentModel model, ReportTemplateBinding template);
 }
 
+/// <summary>Optional renderer contract for adapters that can cancel a running render.</summary>
+public interface ICancellableReportRenderer : IReportRenderer
+{
+    RenderResult Render(
+        ReportDocumentModel model,
+        ReportTemplateBinding template,
+        CancellationToken cancellationToken);
+}
+
 public static class ReportRendererExtensions
 {
     public static ReportRendererCapabilities GetCapabilities(this IReportRenderer renderer)

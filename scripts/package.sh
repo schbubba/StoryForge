@@ -2,7 +2,9 @@
 # Build one folder distribution of the StoryForge host.
 #
 # The package is:
-#   app/        self-contained .NET host (no .NET install needed)
+#   app/        self-contained .NET host (no .NET install needed), including the
+#               Playwright driver and pinned Chromium headless shell under
+#               app/playwright-browsers
 #   ui/         built React UI
 #   workflows/  default workflow packages (archive/ is intentionally excluded)
 #   python/     Python runtime supplied by the caller
@@ -124,6 +126,8 @@ if [ "$dry_run" -eq 1 ]; then
 fi
 
 command -v dotnet >/dev/null 2>&1 || fail "dotnet is not on PATH."
+[ "$runtime" = "linux-x64" ] ||
+  fail "package.sh builds linux-x64 packages. Run package.ps1 on Windows for win-x64."
 
 rm -rf "$stage"
 mkdir -p "$stage/app" "$stage/ui" "$stage/workflows" "$stage/python" \
@@ -150,6 +154,45 @@ mkdir -p "$stage/app" "$stage/ui" "$stage/workflows" "$stage/python" \
 cp -R "$repo_root/ui/dist/." "$stage/ui/"
 # Copy only default packages. Archived packages under archive/workflows/ are
 # excluded from the default distribution (issue #989).
+# Bundle the pinned Chromium headless shell next to the Playwright driver so
+# the packaged host does not depend on the UI test browser cache or a
+# machine-wide Playwright install. The browser revision comes from the locked
+# Playwright package; --only-shell avoids the full Chromium distribution.
+browsers="$stage/app/playwright-browsers"
+driver_node="$stage/app/.playwright/node/linux-x64/node"
+driver_cli="$stage/app/.playwright/package/cli.js"
+[ -x "$driver_node" ] || fail "the published app is missing .playwright/node/linux-x64/node."
+[ -f "$driver_cli" ] || fail "the published app is missing .playwright/package/cli.js."
+PLAYWRIGHT_BROWSERS_PATH="$browsers" "$driver_node" "$driver_cli" install --only-shell chromium ||
+  fail "Playwright Chromium headless shell install failed."
+browser_dir="$browsers/chromium_headless_shell-1260"
+browser_exe="$browser_dir/chrome-headless-shell-linux64/chrome-headless-shell"
+chromium_licence="$browser_dir/chrome-headless-shell-linux64/LICENSE.headless_shell"
+[ -x "$browser_exe" ] || fail "the packaged Playwright browser is missing chrome-headless-shell."
+for required_notice in \
+  "$chromium_licence" \
+  "$stage/app/.playwright/package/LICENSE" \
+  "$stage/app/.playwright/package/NOTICE" \
+  "$stage/app/.playwright/package/ThirdPartyNotices.txt" \
+  "$stage/app/.playwright/node/LICENSE"; do
+  [ -f "$required_notice" ] || fail "the packaged Playwright browser is missing notice '$required_notice'."
+done
+hash_file() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | awk '{print $1}'
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" | awk '{print $1}'
+  else
+    fail "sha256sum or shasum is required to record PDF browser evidence."
+  fi
+}
+browser_hash="$(hash_file "$browser_exe")"
+evidence_template="$(cat "$script_dir/pdf-browser-evidence.template.json")"
+evidence="${evidence_template//__BROWSER_EXECUTABLE__/chromium_headless_shell-1260\/chrome-headless-shell-linux64\/chrome-headless-shell}"
+evidence="${evidence//__BROWSER_SHA256__/$browser_hash}"
+evidence="${evidence//__CHROMIUM_LICENCE__/chromium_headless_shell-1260\/chrome-headless-shell-linux64\/LICENSE.headless_shell}"
+printf '%s' "$evidence" >"$browsers/pdf-browser-evidence.json"
+
 cp -R "$repo_root/workflows/." "$stage/workflows/"
 cp -R "$python_runtime/." "$stage/python/"
 cp "$script_dir/install.sh" "$script_dir/install.ps1" "$stage/"

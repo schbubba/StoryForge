@@ -1,7 +1,9 @@
 # Build one folder distribution of the StoryForge host.
 #
 # The package is:
-#   app/        self-contained .NET host (no .NET install needed)
+#   app/        self-contained .NET host (no .NET install needed), including the
+#               Playwright driver and pinned Chromium headless shell under
+#               app/playwright-browsers
 #   ui/         built React UI
 #   workflows/  default workflow packages (archive/ is intentionally excluded)
 #   python/     Python runtime supplied by the caller
@@ -97,6 +99,9 @@ if ($DryRun) {
 if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
     Stop-Package 'dotnet is not on PATH.'
 }
+if ($Runtime -ne 'win-x64') {
+    Stop-Package 'package.ps1 builds win-x64 packages. Run package.sh on Linux for linux-x64.'
+}
 
 if (Test-Path -LiteralPath $stage) {
     Remove-Item -LiteralPath $stage -Recurse -Force
@@ -136,6 +141,66 @@ Copy-Item -Path (Join-Path $repoRoot 'ui/dist/*') -Destination (Join-Path $stage
 # Copy only default packages. Archived packages under archive/workflows/ are
 # excluded from the default distribution (issue #989).
 Copy-Item -Path (Join-Path $workflows '*') -Destination (Join-Path $stage 'workflows') -Recurse -Force
+# Bundle the pinned Chromium headless shell next to the Playwright driver so the
+# packaged host does not depend on the UI test browser cache or a machine-wide
+# Playwright install. The browser revision comes from the locked Playwright
+# package; --only-shell avoids the full Chromium distribution.
+$browsers = Join-Path $stage 'app/playwright-browsers'
+$driverNode = Join-Path $stage 'app/.playwright/node/win32_x64/node.exe'
+$driverCli = Join-Path $stage 'app/.playwright/package/cli.js'
+if (-not (Test-Path -LiteralPath $driverNode -PathType Leaf)) {
+    Stop-Package 'the published app is missing .playwright/node/win32_x64/node.exe.'
+}
+if (-not (Test-Path -LiteralPath $driverCli -PathType Leaf)) {
+    Stop-Package 'the published app is missing .playwright/package/cli.js.'
+}
+$savedBrowsers = $env:PLAYWRIGHT_BROWSERS_PATH
+$env:PLAYWRIGHT_BROWSERS_PATH = $browsers
+$browserCode = 1
+try {
+    & $driverNode $driverCli install --only-shell chromium
+    $browserCode = $LASTEXITCODE
+}
+finally {
+    if ($null -eq $savedBrowsers) {
+        Remove-Item Env:\PLAYWRIGHT_BROWSERS_PATH -ErrorAction SilentlyContinue
+    }
+    else {
+        $env:PLAYWRIGHT_BROWSERS_PATH = $savedBrowsers
+    }
+}
+if ($browserCode -ne 0) {
+    Stop-Package "Playwright Chromium headless shell install failed with exit code $browserCode."
+}
+$browserDir = Join-Path $browsers 'chromium_headless_shell-1260'
+$browserExe = Join-Path $browserDir 'chrome-headless-shell-win64/chrome-headless-shell.exe'
+$chromiumLicence = Join-Path $browserDir 'chrome-headless-shell-win64/LICENSE.headless_shell'
+if (-not (Test-Path -LiteralPath $browserExe -PathType Leaf)) {
+    Stop-Package 'the packaged Playwright browser is missing chrome-headless-shell.exe.'
+}
+foreach ($requiredNotice in @(
+    $chromiumLicence,
+    (Join-Path $stage 'app/.playwright/package/LICENSE'),
+    (Join-Path $stage 'app/.playwright/package/NOTICE'),
+    (Join-Path $stage 'app/.playwright/package/ThirdPartyNotices.txt'),
+    (Join-Path $stage 'app/.playwright/node/LICENSE')
+)) {
+    if (-not (Test-Path -LiteralPath $requiredNotice -PathType Leaf)) {
+        Stop-Package "the packaged Playwright browser is missing notice '$requiredNotice'."
+    }
+}
+$browserHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $browserExe).Hash.ToLowerInvariant()
+$evidenceTemplate = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'pdf-browser-evidence.template.json') -Raw
+$browserEvidence = $evidenceTemplate.Replace(
+    '__BROWSER_EXECUTABLE__',
+    'chromium_headless_shell-1260/chrome-headless-shell-win64/chrome-headless-shell.exe').Replace(
+    '__BROWSER_SHA256__',
+    $browserHash).Replace(
+    '__CHROMIUM_LICENCE__',
+    'chromium_headless_shell-1260/chrome-headless-shell-win64/LICENSE.headless_shell')
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+[System.IO.File]::WriteAllText((Join-Path $browsers 'pdf-browser-evidence.json'), $browserEvidence, $utf8NoBom)
+
 Copy-Item -Path (Join-Path $PythonRuntime '*') -Destination (Join-Path $stage 'python') -Recurse -Force
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'install.ps1') -Destination $stage
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'install.sh') -Destination $stage

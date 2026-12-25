@@ -255,8 +255,9 @@ Python runtime with the host; never mix a newer host with an older runtime.
 `StoryForge.App backup` creates and restores one passphrase-encrypted
 full-instance archive (`.sfbackup`, AES-256-GCM with PBKDF2-HMAC-SHA256) in
 `<data>/backups/full` or a chosen destination. The archive contains consistent
-SQLite snapshots of `runs.db`, `app.db`, `operations.db`, `audit.db`,
-`inference.db` and `rate-limits.db`, plus `host-settings.json`, `projects/`,
+SQLite snapshots of `runs.db`, `app.db`, `operations.db`, `reporting.db`,
+`audit.db`, `inference.db` and `rate-limits.db`, plus `host-settings.json`,
+`projects/`, `organizations/` (including generated document bytes),
 `workflows/`, `workflow-builder/` (excluding `tmp`), `certs/`, `secrets/`,
 `capabilities/`, `auth.log` and `logs/`. It excludes `backups/`, `diagnostics/`,
 `setup-token` and backup staging/status files. A manifest records each file's
@@ -307,6 +308,28 @@ partial.
 `backup-status.json` stores the same state. The schedule is an RPO planning
 tool, not a service-level guarantee; stop or quiesce writers for a
 cross-database point-in-time snapshot.
+
+**Reporting data:** `reporting.db` holds reporting definitions/templates,
+jobs, source references and bounded snapshots; organization-scoped generated
+documents are stored under `organizations/` and project-scoped generated
+artifacts under `projects/`. Snapshot cleanup is a manual maintenance command,
+not a scheduled job:
+
+```bash
+StoryForge.App reporting cleanup-snapshots --data <data> [--json]
+```
+
+It marks expired snapshots as expired and clears their snapshot bytes while
+keeping generation metadata and generated documents. Run it while the host is
+stopped if you need to reclaim space before the retention window; see
+[Document reporting backup, restore and cleanup](operator-guide.md#document-reporting-backup-restore-and-cleanup).
+
+**PDF browser payload:** release packages include the pinned Playwright driver
+and Chromium headless shell under `app/playwright-browsers` (about 437 MB on
+win-x64 in the R9 measurement) and a `pdf-browser-evidence.json` manifest. PDF
+rendering requires no separate Playwright or browser install. Linux Chromium
+system libraries are a package-host prerequisite; see
+[PDF renderer verification](reports/pdf-renderer-verification.md).
 
 **Vault portability and key rotation:** vault files in the encrypted archive
 restore on the same OS user/machine. To move an instance to another OS user or

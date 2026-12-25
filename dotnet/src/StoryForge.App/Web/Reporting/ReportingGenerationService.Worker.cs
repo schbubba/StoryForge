@@ -1,4 +1,5 @@
 using System.Globalization;
+using Microsoft.Extensions.Logging;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -63,7 +64,7 @@ internal sealed partial class ReportingGenerationService
                 ?.Template
                 ?? throw Validation("report.version.not_found");
             ReportCompatibilityValidator.ValidateTemplate(definition, template);
-            if (!Renderers.TryGetValue(job.Format, out var renderer))
+            if (!_renderers.TryGetValue(job.Format, out var renderer))
             {
                 throw Validation("report.renderer.unsupported-format");
             }
@@ -113,7 +114,19 @@ internal sealed partial class ReportingGenerationService
                 template.TemplateKey,
                 template.Version,
                 template);
-            var result = renderer.Render(model, binding);
+            var result = RenderWithCancellation(
+                renderer,
+                model,
+                binding,
+                job,
+                leaseOwner,
+                request,
+                cancellationToken);
+            if (result is null)
+            {
+                return;
+            }
+
             ReportCompatibilityValidator.ValidateRenderResult(
                 result,
                 renderer.GetCapabilities());
@@ -306,6 +319,11 @@ internal sealed partial class ReportingGenerationService
                     // The job is complete and audited; reconciliation commits the hidden artifact next.
                 }
             }
+
+            if (job.ProjectId is not null)
+            {
+                RecordSourceArtifactEdges(job, payload, artifactId, artifactVersion);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -342,6 +360,59 @@ internal sealed partial class ReportingGenerationService
                 retryable: true,
                 request,
                 snapshotHash);
+        }
+    }
+
+    private void RecordSourceArtifactEdges(
+        ReportGenerationJobRecord job,
+        ReportInputSnapshot payload,
+        string artifactId,
+        int artifactVersion)
+    {
+        if (job.ProjectId is null)
+        {
+            return;
+        }
+
+        foreach (var dataset in payload.Datasets)
+        {
+            foreach (var reference in dataset.Dataset.SourceReferences)
+            {
+                if (!string.Equals(reference.SourceType, "artifact", StringComparison.Ordinal)
+                    || !int.TryParse(
+                        reference.SourceVersion,
+                        NumberStyles.None,
+                        CultureInfo.InvariantCulture,
+                        out var sourceVersion)
+                    || string.Equals(reference.SourceId, artifactId, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    _runs.AddProjectArtifactEdge(
+                        job.ProjectId,
+                        new ArtifactRef(artifactId, artifactVersion),
+                        new ArtifactRef(reference.SourceId, sourceVersion),
+                        ArtifactEdgeRole.Primary);
+                }
+                catch (Exception exception) when (
+                    exception is ArgumentException or InvalidOperationException)
+                {
+                    // The completed generation and its source refs remain valid when a
+                    // snapshot source was removed or is not eligible for an artifact edge.
+                    _logger?.LogWarning(
+                        "Reporting artifact lineage edge was skipped for generation {GenerationId} "
+                        + "({ArtifactId}@{ArtifactVersion} -> {SourceId}@{SourceVersion}): {Reason}",
+                        job.GenerationId,
+                        artifactId,
+                        artifactVersion,
+                        reference.SourceId,
+                        sourceVersion,
+                        exception.Message);
+                }
+            }
         }
     }
 
@@ -566,6 +637,63 @@ internal sealed partial class ReportingGenerationService
                 ReportingAuditContract.FailureOutcome,
                 metadata,
                 now);
+        }
+    }
+
+    private RenderResult? RenderWithCancellation(
+        IReportRenderer renderer,
+        ReportDocumentModel model,
+        ReportTemplateBinding binding,
+        ReportGenerationJobRecord job,
+        string leaseOwner,
+        ReportGenerationRequestRecord request,
+        CancellationToken cancellationToken)
+    {
+        if (renderer is not ICancellableReportRenderer cancellable)
+        {
+            return renderer.Render(model, binding);
+        }
+
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        using var pollStop = new CancellationTokenSource();
+        var poll = Task.Run(async () =>
+        {
+            try
+            {
+                while (true)
+                {
+                    await Task.Delay(200, pollStop.Token).ConfigureAwait(false);
+                    if (IsCancellationRequested(job))
+                    {
+                        linked.Cancel();
+                        return;
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        });
+        try
+        {
+            return cancellable.Render(model, binding, linked.Token);
+        }
+        catch (OperationCanceledException) when (
+            !cancellationToken.IsCancellationRequested && IsCancellationRequested(job))
+        {
+            AcknowledgeCancelled(job, leaseOwner, request, "cancelled_during_render");
+            return null;
+        }
+        finally
+        {
+            pollStop.Cancel();
+            try
+            {
+                poll.GetAwaiter().GetResult();
+            }
+            catch (OperationCanceledException)
+            {
+            }
         }
     }
 

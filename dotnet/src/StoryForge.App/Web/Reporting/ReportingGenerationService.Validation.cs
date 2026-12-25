@@ -174,7 +174,7 @@ internal sealed partial class ReportingGenerationService
         ReportDefinition definition,
         string format)
     {
-        if (!Renderers.TryGetValue(format, out var renderer))
+        if (!_renderers.TryGetValue(format, out var renderer))
         {
             throw Validation("report.renderer.unsupported-format");
         }

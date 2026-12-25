@@ -120,6 +120,36 @@ revision and instruction SHA-256 on run detail.
   source artifact, run and step lineage.
 - Download the result from the project export section.
 
+## Document reports
+
+Document reports are generated from published definitions and templates. They
+sit beside the existing project Markdown export and Operations exports; those
+existing exports keep their current behavior.
+
+- **Organization reports:** open **Reports** (`/reporting`) to see definitions,
+templates, branding and generation history. You need `reporting.read` to view
+reports. With `reporting.generate`, preview and generate an organization report
+in XLSX, DOCX or PDF, then download the completed version from generation
+history. **Operations > Reports** has an **Open document reports** link when
+you can read reports.
+- **Project reports:** open a project and go to its **Reports** section
+  (`#project-reports`) to preview and generate reports from published project
+definitions, choose an allowed published template, view generation history,
+lineage and downloads. The project deliverables section has an **Open project
+reports** link. The project scope requires `reporting.read` and
+`reporting.generate` on the project.
+- **Versions and lineage:** generation history shows the definition and
+template versions, format, renderer version, state, output version and source
+references. Downloading an older generation keeps that version unchanged.
+**Refresh** reads current source data and creates a new output version linked
+to the previous one; **Regenerate** uses the stored snapshot and reuses a
+matching output version. Generated project reports also link to their source
+artifact version in the artifact lineage view.
+- **Truncation and privacy:** report tables show an explicit truncation note
+when the row cap filters data. Operations reports exclude personal, contact,
+assignee and raw event payload fields. PDF output is normalized for repeatable
+hashes.
+
 ## Settings you can use as a user
 
 Open **Settings** for your own preferences and connections:
@@ -148,6 +178,12 @@ Open **Settings** for your own preferences and connections:
 - There is no real-time shared editing, cloud access or marketplace.
 - Project export is one Markdown file; projects have archive and restore, not
   hard delete.
+- Document reports have no schedule, workflow trigger or automatic delivery.
+  Snapshots expire after 30 days and are cleaned up by an operator command, not
+  a background job. PDF uses the bundled Chromium headless shell; only the
+  first-slice XLSX, DOCX and PDF formats are supported. See the
+  [operator guide](operator-guide.md#document-reporting-backup-restore-and-cleanup)
+  for backup, restore and snapshot cleanup.
 - Business operations stay on one host with SQLite. Outbound public webhooks,
   custom roles, field-level permissions and agent business-data writes are out
   of scope in this release.

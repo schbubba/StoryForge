@@ -158,6 +158,34 @@ try {
     }
     Remove-Item Env:\STORYFORGE__PYTHON -ErrorAction SilentlyContinue
 
+    Write-Host 'smoke: PDF renderer self-test'
+    $browserDir = Join-Path $temp 'app/playwright-browsers/chromium_headless_shell-1260'
+    if (-not (Test-Path -LiteralPath $browserDir -PathType Container)) {
+        Stop-Smoke 'the package has no bundled Chromium headless shell.'
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $temp 'app/playwright-browsers/pdf-browser-evidence.json') -PathType Leaf)) {
+        Stop-Smoke 'the package has no PDF browser evidence manifest.'
+    }
+    $pdfPath = Join-Path $temp 'pdf-selftest.pdf'
+    $pdfOutput = & $exe reporting-pdf-self-test `
+        --data (Join-Path $temp 'data') `
+        --out $pdfPath 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        $pdfOutput | Write-Host
+        Stop-Smoke "PDF renderer self-test exited with code $LASTEXITCODE."
+    }
+    $pdfOutput | Write-Host
+    if (-not ($pdfOutput -match 'PDF self-test passed')) {
+        Stop-Smoke 'PDF renderer self-test did not report success.'
+    }
+    if (-not (Test-Path -LiteralPath $pdfPath -PathType Leaf) -or (Get-Item -LiteralPath $pdfPath).Length -lt 1000) {
+        Stop-Smoke 'PDF renderer self-test did not write a PDF.'
+    }
+    $pdfHeader = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($pdfPath), 0, 5)
+    if ($pdfHeader -ne '%PDF-') {
+        Stop-Smoke 'PDF renderer self-test output does not have a PDF header.'
+    }
+
     Write-Host 'smoke: checking the MCP gateway runtime'
     & $bundledPython -c 'import inference, mcp'
     if ($LASTEXITCODE -ne 0) {

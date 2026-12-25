@@ -394,6 +394,45 @@ owner-only `--passphrase-file`; never pass it on the command line or store it
   `--data <dir>` and `--json`. The audit database is also included in the
   encrypted full-instance archive; keep the archive and passphrase protected.
 
+### Document reporting backup, restore and cleanup
+
+- **What to back up:** Reporting metadata, jobs, source references and bounded
+  input snapshots live in `<data>/reporting.db`; organization-scoped generated
+  documents live under `<data>/organizations/<organizationId>/documents/`;
+  project-scoped generated documents live in the project artifact store under
+  `<data>/projects/`. The encrypted full-instance backup snapshots
+  `reporting.db` and copies the `organizations/` and `projects/` trees. The
+  partial Settings host backup does not include Reporting data. Project backup
+  (`project backup`) includes project rows and project artifacts, but not
+  `reporting.db` or organization documents.
+- **Restore:** stop the host and runtime, then restore the full-instance
+  archive into a new empty data directory with `StoryForge.App backup restore`.
+  Start the host with `--data` pointing at the restored directory and verify
+  that generation history, downloads, project report artifacts and
+  organization-scoped documents are present. Restore validates the archive,
+  manifest hashes, SQLite integrity and audit chain before committing. Do not
+  restore over a live or non-empty data directory.
+- **Snapshot cleanup (manual, no schedule):** snapshots expire after 30 days,
+  but the host does not run a background cleanup job. During a maintenance
+  window run:
+
+  ```bash
+  StoryForge.App reporting cleanup-snapshots --data <data> [--json]
+  ```
+
+  The command marks expired snapshots as expired and clears only their
+  snapshot bytes; generation jobs, audit events, source references and
+  generated documents stay intact. It is idempotent and safe to run while the
+  host is stopped; a second run reports zero newly expired snapshots. Backups
+  take the current snapshot state, including expired/cleared snapshots, so a
+  restore does not bring cleared snapshot content back. No automatic snapshot
+  cleanup or retention schedule is added by reporting.
+- **Acceptance coverage:** focused tests in `ReportingStoreBackupTests` cover
+  `reporting.db`, project and organization-scoped generated documents and the
+  manual cleanup command across a backup/restore cycle. See
+  [Reporting POC and acceptance evidence](reports/reporting-poc-evidence.md#backup-restore-and-snapshot-cleanup)
+  and the [full-instance backup report](reports/full-instance-backup.md).
+
 ## Upgrade and rollback
 
 1. Read the changelog and [compatibility policy](compatibility.md) for the new

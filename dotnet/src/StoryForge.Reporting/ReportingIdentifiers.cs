@@ -14,6 +14,9 @@ public static partial class ReportingIdentifiers
     [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9_.+-]{0,63}$", RegexOptions.CultureInvariant)]
     private static partial Regex VersionTokenPattern();
 
+    [GeneratedRegex("^[A-Za-z][A-Za-z0-9_.:-]{0,199}$", RegexOptions.CultureInvariant)]
+    private static partial Regex SourceIdPattern();
+
     public static bool IsValid(string? value) =>
         value is not null
         && value.Length > 0
@@ -49,6 +52,40 @@ public static partial class ReportingIdentifiers
         {
             throw new ReportingValidationException(
                 $"{field} must start with a letter and contain only letters, digits, underscores, hyphens or dots.",
+                code);
+        }
+
+        return value;
+    }
+
+    public static string ValidateSourceId(
+        string? value,
+        string field,
+        string code = "report.identifier.invalid")
+    {
+        if (string.IsNullOrEmpty(value))
+        {
+            throw new ReportingValidationException($"{field} is required.", code);
+        }
+
+        if (value.Length > 200)
+        {
+            throw new ReportingValidationException(
+                $"{field} must be at most 200 characters.",
+                code);
+        }
+
+        if (!string.Equals(value, value.Trim(), StringComparison.Ordinal))
+        {
+            throw new ReportingValidationException(
+                $"{field} must not have surrounding whitespace.",
+                code);
+        }
+
+        if (!SourceIdPattern().IsMatch(value))
+        {
+            throw new ReportingValidationException(
+                $"{field} must start with a letter and contain only letters, digits, underscores, hyphens, dots or colons.",
                 code);
         }
 

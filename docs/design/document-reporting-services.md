@@ -482,10 +482,11 @@ template edits use version checks.
   25 MB generated output, 60 seconds per render, 512 MB worker memory and
   configured image limits. Limits return an explicit error or visible
   truncation, never a partial artifact version. The R9 PDF spike measured 501 MB
-  process-tree memory for one Chromium context, so R10 requires a **768 MB
-  process-tree PDF limit** pending owner approval; the 512 MB default is too
-  tight for the selected Chromium adapter. See the [R9 decision
-  report](../reports/pdf-renderer-decision-2026-12-24.md).
+  process-tree memory for one Chromium context, so R10 uses the owner-approved
+  **768 MB process-tree PDF limit**; the 512 MB default is too tight for the
+  selected Chromium adapter. See the [R9 decision
+  report](../reports/pdf-renderer-decision-2026-12-24.md) and the
+  [R10 PDF renderer verification](../reports/pdf-renderer-verification.md).
 - No renderer may access the network. HTML-to-PDF adapters disable JavaScript,
   remote requests, local file reads and browser extensions, and run in a
   separate bounded process with an isolated temporary profile. PDFs and DOCX
@@ -544,12 +545,12 @@ the repository SBOM/licence gate and be recorded in the provenance review.
 2. Use **ClosedXML** for XLSX and **Open XML SDK** for DOCX first. Both are
    permissively licensed, cross-platform and fit the existing SBOM policy.
 3. For PDF, the R9 spike selected **Playwright for .NET 1.66.1 with Chromium
-   headless shell 161.0.8219.4** for R10. PDF remains an adapter slot by
-   default until the owner approves the roughly 437 MB win-x64 package growth
-   and a 768 MB PDF worker process-tree limit. If either is rejected, keep PDF
-   as an adapter slot and ship XLSX/DOCX first. WeasyPrint 70.0 is the fallback
-   only if native Pango/Cairo packaging and the Pyphen and Pillow licence
-   blockers are accepted and resolved. See the [R9 decision
+   headless shell 161.0.8219.4**, and the owner approved the roughly 437 MB
+   win-x64 package growth and the 768 MB PDF worker process-tree limit. R10
+   implements the isolated PDF adapter and bundled headless shell; see the
+   [R10 PDF renderer verification](../reports/pdf-renderer-verification.md).
+   WeasyPrint 70.0 is the fallback only if native Pango/Cairo packaging and the
+   Pyphen and Pillow licence blockers are accepted and resolved. See the [R9 decision
    report](../reports/pdf-renderer-decision-2026-12-24.md). Do not add QuestPDF
    to the core distribution without an explicit owner licence decision and
    recorded exception or paid licence; keep it as an optional adapter option
@@ -785,13 +786,13 @@ release.
 
 ## 11. Risks and open decisions
 
-1. **PDF licence and packaging:** R9 selected the open-licensed
-   Playwright/Chromium headless-shell adapter for R10 after the comparison in
-   the [R9 decision report](../reports/pdf-renderer-decision-2026-12-24.md).
-   The owner still must approve the added package size and 768 MB PDF worker
-   limit; without that approval, PDF remains an adapter slot after XLSX/DOCX
-   rather than a shipped format. A paid/copyleft-free PDF library is not
-   selected.
+1. **PDF licence and packaging:** resolved by owner approval of the
+   Playwright/Chromium headless-shell adapter, the added package size and the
+   768 MB PDF worker limit. R10 implements the adapter, bundled browser and
+   licence/checksum evidence; see the [R9 decision
+   report](../reports/pdf-renderer-decision-2026-12-24.md) and the
+   [R10 PDF renderer verification](../reports/pdf-renderer-verification.md).
+   A paid/copyleft-free PDF library is not selected.
 2. **Organization document ownership:** resolved by the
    [Phase 0 decision record](document-reporting-phase0-decisions.md) (§D1.1 and
    §D1.2). R3 implements the producer/owner migration and the organization

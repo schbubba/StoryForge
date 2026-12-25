@@ -86,6 +86,17 @@ binds the exact archive hash. See
   lock-resolved and have no verified licence in this inventory. Android Gradle,
   CocoaPods and Swift Package transitive graphs are not resolved because native
   application projects are not built or locked in this repository.
+- **PDF renderer payload:** `Microsoft.Playwright` 1.66.1 is a locked NuGet
+  package (MIT) and appears in the .NET SBOM and licence inventory. The
+  Playwright driver (Apache-2.0), bundled Node.js runtime (MIT) and pinned
+  Chromium headless shell 161.0.8219.4 (revision 1260, BSD-3-Clause and
+  Chromium third-party notices) are added to the release package by
+  `scripts/package.sh` and `scripts/package.ps1` with `--only-shell chromium`.
+  The browser binary is not lock-resolved; each package writes
+  `app/playwright-browsers/pdf-browser-evidence.json` with the pinned versions,
+  browser executable SHA-256 and licence file paths. The package smoke tests run
+  a real PDF self-test from the unpacked archive. See
+  [PDF renderer verification](../reports/pdf-renderer-verification.md).
 - **Provider/model/media definitions:** declared licences and models from
   `integrations/**/integration.yaml` are listed in the licence inventory. These
   are service/model terms, not third-party code packages, and are not checked
@@ -121,6 +132,12 @@ package has no security advisory.
   Python runtime is supplied by the operator. Neither the runtime packs nor the
   bundled Python runtime contents are enumerated in this inventory; record the
   publish lock or runtime manifest with the release package when needed.
+- Chromium headless shell and Playwright driver files are bundled from the
+  pinned install rather than the lock-file inventory; record each package's
+  `pdf-browser-evidence.json` and bundled notices with release evidence. On
+  Linux, Chromium shared-library dependencies are installed by the package
+  smoke tooling (`npx playwright install-deps chromium`) and are not in the
+  Python or .NET locks.
 - The generated inventory covers locked dependencies. Python lock files flatten
   dependency relationships, so the SBOM records direct/transitive designation
   from `pyproject.toml` but not per-edge Python relationships. Optional manual

@@ -815,7 +815,9 @@ public sealed class WebCommand
             reportingArtifacts,
             auditTrail,
             options.DataDirectory,
-            CreateReportingProviders);
+            CreateReportingProviders,
+            logger: app.Services.GetService<ILoggerFactory>()
+                ?.CreateLogger("StoryForge.Host.Reporting"));
         exportService = new ExportService(
             projects,
             new ArtifactApi(store, projects, uploads),

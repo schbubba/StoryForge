@@ -272,6 +272,16 @@ jobs:
         working-directory: dotnet
         run: dotnet build InferencePlatform.sln --configuration Release --nologo
 
+      # The host and Reporting tests drive the real PDF worker through the
+      # pinned Playwright Chromium headless shell, not a mock renderer.
+      - name: Install Playwright Chromium headless shell for PDF tests
+        run: |
+          pw_dir="dotnet/tests/StoryForge.Tests/bin/Release/net8.0/.playwright"
+          test -x "$pw_dir/node/linux-x64/node"
+          test -f "$pw_dir/package/cli.js"
+          "$pw_dir/node/linux-x64/node" "$pw_dir/package/cli.js" install --only-shell chromium
+          sudo "$pw_dir/node/linux-x64/node" "$pw_dir/package/cli.js" install-deps chromium
+
       - name: Offline C# test suites with coverage
         working-directory: dotnet
         run: |
@@ -508,6 +518,13 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm run build
+
+      # The packaged PDF self-test launches the bundled Chromium headless shell;
+      # on Linux its shared-library dependencies must be present first.
+      - name: Install Chromium system dependencies (Linux)
+        if: runner.os == 'Linux'
+        working-directory: ui
+        run: npx playwright install-deps chromium
 
       # The package bundles the runner's Python runtime. Install the pinned MCP
       # dependency set and the package so the packaged gateway and inference

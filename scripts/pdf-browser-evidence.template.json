@@ -1,0 +1,15 @@
+{
+  "rendererId": "pdf.playwright",
+  "playwrightVersion": "1.66.1",
+  "chromiumVersion": "161.0.8219.4",
+  "browserRevision": 1260,
+  "browserExecutable": "__BROWSER_EXECUTABLE__",
+  "browserExecutableSha256": "__BROWSER_SHA256__",
+  "licenceFiles": [
+    "__CHROMIUM_LICENCE__",
+    "../.playwright/package/LICENSE",
+    "../.playwright/package/NOTICE",
+    "../.playwright/package/ThirdPartyNotices.txt",
+    "../.playwright/node/LICENSE"
+  ]
+}

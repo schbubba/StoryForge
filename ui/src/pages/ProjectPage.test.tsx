@@ -1073,6 +1073,12 @@ describe('ProjectPage', () => {
       'Reports',
       'Artifacts',
     ]);
+    expect(
+      screen.getByRole('link', { name: 'Open project reports' }),
+    ).toHaveAttribute(
+      'href',
+      `/projects/${encodeURIComponent('project_1')}#project-reports`,
+    );
     expect(await screen.findByText('No files uploaded yet.')).toBeInTheDocument();
   });
 

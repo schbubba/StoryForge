@@ -246,8 +246,8 @@ public static class ReportRendererDefaults
             ReportFormats.Docx,
             new HashSet<string>(ReportBlockKinds.All, StringComparer.Ordinal)),
         new ReportRendererCapabilities(
-            "pdf.playwright",
-            "1.0.0",
+            PdfReportRenderer.Id,
+            PdfReportRenderer.Version,
             ReportFormats.Pdf,
             new HashSet<string>(ReportBlockKinds.All, StringComparer.Ordinal)),
     ];

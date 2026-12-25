@@ -65,6 +65,7 @@ StoryForge.App backup create --data <dir> [--output <dir>] [--passphrase-file <p
 StoryForge.App backup list --data <dir> [--json]
 StoryForge.App backup status --data <dir> [--json]
 StoryForge.App backup restore <archive> --data <dir> [--passphrase-file <path>] [--json]
+StoryForge.App reporting cleanup-snapshots --data <dir> [--json]
 StoryForge.App update check [--artifact <file>] [--json]
 StoryForge.App web [--workflows <dir>] [--data <dir>] [--ui <dir>]
     [--mode local|network] [--host <addr>] [--port <n>]
@@ -247,6 +248,14 @@ argument. `restore` refuses a live or non-empty data directory and validates the
 archive in a staging directory before committing. `update check` is the explicit
 opt-in verified update check; it never runs at host startup and never installs an
 update.
+
+`reporting cleanup-snapshots` is the manual maintenance command for Reporting
+input snapshots. It marks snapshots past their 30-day retention as expired and
+clears only their snapshot bytes; generation history, audit events and generated
+documents remain. It prints the number of snapshots expired in this run and
+accepts `--json`. There is no scheduled snapshot cleanup job; run the command
+while the host is stopped if snapshot space must be reclaimed early. See
+[Document reporting backup, restore and cleanup](../docs/operator-guide.md#document-reporting-backup-restore-and-cleanup).
 
 `web` serves the workflow API. The default `--mode local` stays on a loopback
 address: the workflow API has no authentication, so it refuses a non-loopback

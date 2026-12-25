@@ -9,6 +9,9 @@ public static class ReportingErrorCodes
     public const string LimitExceeded = "report.limit.exceeded";
     public const string GenerationForbidden = "report.generation.forbidden";
     public const string RendererFailed = "report.renderer.failed";
+    public const string RendererTimeout = "report.renderer.timeout";
+    public const string RendererMemoryLimit = "report.renderer.memory-limit";
+    public const string RendererInvalidHtml = "report.renderer.invalid-html";
     public const string IdentifierInvalid = "report.identifier.invalid";
     public const string VersionInvalid = "report.version.invalid";
     public const string ValidationFailed = "reporting.validation-failed";
@@ -48,6 +51,12 @@ public static class ReportingErrorContract
                 "Report generation is not permitted.",
             [ReportingErrorCodes.RendererFailed] =
                 "The report renderer failed.",
+            [ReportingErrorCodes.RendererTimeout] =
+                "The report renderer timed out.",
+            [ReportingErrorCodes.RendererMemoryLimit] =
+                "The report renderer exceeded its memory limit.",
+            [ReportingErrorCodes.RendererInvalidHtml] =
+                "The report renderer rejected unsafe report markup.",
             [ReportingErrorCodes.IdentifierInvalid] =
                 "A report identifier is invalid.",
             [ReportingErrorCodes.VersionInvalid] =
