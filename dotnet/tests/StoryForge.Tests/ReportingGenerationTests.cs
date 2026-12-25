@@ -4,13 +4,22 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
+using StoryForge.App.Audit;
 using StoryForge.App.Security;
 using StoryForge.App.Web;
+using StoryForge.App.Web.Artifacts;
+using StoryForge.App.Web.Reporting;
+using StoryForge.App.Web.Workflows;
+using StoryForge.Conductor.Projects;
+using StoryForge.Conductor.Workflows;
 using StoryForge.Conductor.Workflows.Runs;
 using StoryForge.Core.Artifacts;
 using StoryForge.Core.Organizations;
 using StoryForge.Core.Users;
+using StoryForge.Core.Workflows;
+using StoryForge.Operations;
 using StoryForge.Reporting;
+using StoryForge.Reporting.Audit;
 
 namespace StoryForge.Tests;
 
@@ -985,6 +994,379 @@ public sealed class ReportingGenerationTests
     }
 
     [Fact]
+    public async Task Reporting_terminal_lease_recovery_audit_is_durable_and_idempotent()
+    {
+        var data = TemporaryDirectory();
+        try
+        {
+            var organizationId = OrganizationIds.LocalOrganization;
+            string projectId;
+            await using (var setup = await StartLocalAsync(data))
+            {
+                using var client = setup.CreateClient();
+                projectId = await CreateProjectAsync(client, "Recovery audit project");
+                await PublishProjectReportAsync(client, organizationId);
+            }
+
+            var store = new ReportingStore(Path.Combine(data, "reporting.db"));
+            var crashedAt = DateTimeOffset.UtcNow.AddMinutes(-1);
+            var failedJob = store.CreateGenerationJob(
+                new ReportGenerationJobRequest(
+                    organizationId,
+                    projectId,
+                    "project-status",
+                    1,
+                    "default-project",
+                    1,
+                    "xlsx",
+                    "recovery-audit-failed-key",
+                    "recovery-audit-failed-fingerprint",
+                    MaxAttempts: 1),
+                new ReportGenerationRequestInput(
+                    RbacPrincipal.UserType,
+                    UserIds.LocalOwner,
+                    "Local owner",
+                    null,
+                    new Dictionary<string, string?>(),
+                    crashedAt,
+                    "UTC",
+                    "en-US"),
+                crashedAt).Job;
+            var cancelledJob = store.CreateGenerationJob(
+                new ReportGenerationJobRequest(
+                    organizationId,
+                    projectId,
+                    "project-status",
+                    1,
+                    "default-project",
+                    1,
+                    "xlsx",
+                    "recovery-audit-cancelled-key",
+                    "recovery-audit-cancelled-fingerprint",
+                    MaxAttempts: 1),
+                new ReportGenerationRequestInput(
+                    RbacPrincipal.UserType,
+                    UserIds.LocalOwner,
+                    "Local owner",
+                    null,
+                    new Dictionary<string, string?>(),
+                    crashedAt,
+                    "UTC",
+                    "en-US"),
+                crashedAt).Job;
+            using (var connection = new SqliteConnection(
+                new SqliteConnectionStringBuilder
+                {
+                    DataSource = Path.Combine(data, "reporting.db"),
+                }.ToString()))
+            {
+                connection.Open();
+                using var update = connection.CreateCommand();
+                update.CommandText =
+                    """
+                    UPDATE report_generation_jobs
+                    SET state = 'running',
+                        attempts = 1,
+                        lease_owner = 'crashed-worker',
+                        lease_expires_at = $expired,
+                        cancellation_requested = $cancelled,
+                        started_at = $started,
+                        updated_at = $started,
+                        row_version = row_version + 1
+                    WHERE organization_id = $org AND generation_id = $generation;
+                    """;
+                update.Parameters.AddWithValue("$expired", crashedAt.AddSeconds(10).ToString("O"));
+                update.Parameters.AddWithValue("$started", crashedAt.ToString("O"));
+                update.Parameters.AddWithValue("$org", organizationId);
+                update.Parameters.AddWithValue("$cancelled", 0);
+                update.Parameters.AddWithValue("$generation", failedJob.GenerationId);
+                Assert.Equal(1, update.ExecuteNonQuery());
+                update.Parameters["$cancelled"].Value = 1;
+                update.Parameters["$generation"].Value = cancelledJob.GenerationId;
+                Assert.Equal(1, update.ExecuteNonQuery());
+            }
+
+            Assert.Equal(
+                2,
+                store.RecoverExpiredGenerationJobs(organizationId, DateTimeOffset.UtcNow).Count);
+            Assert.Equal(
+                ReportingGenerationJobStates.Failed,
+                store.GetGenerationJob(organizationId, failedJob.GenerationId)!.State);
+            Assert.Equal(
+                ReportingGenerationJobStates.Cancelled,
+                store.GetGenerationJob(organizationId, cancelledJob.GenerationId)!.State);
+            var pending = store.ListPendingGenerationAudits();
+            Assert.Equal(2, pending.Count);
+            var failedPending = Assert.Single(
+                pending,
+                item => item.GenerationId == failedJob.GenerationId);
+            var cancelledPending = Assert.Single(
+                pending,
+                item => item.GenerationId == cancelledJob.GenerationId);
+            var auditStore = new AuditStore(Path.Combine(data, "audit.db"));
+            Assert.DoesNotContain(
+                auditStore.Query(new AuditQuery(
+                    EventType: ReportingAuditEvents.GenerationFailed,
+                    Limit: 200)).Items,
+                item => item.Metadata.GetProperty("generationId").GetString()
+                    == failedJob.GenerationId);
+            Assert.DoesNotContain(
+                auditStore.Query(new AuditQuery(
+                    EventType: ReportingAuditEvents.GenerationCancelled,
+                    Limit: 200)).Items,
+                item => item.Metadata.GetProperty("generationId").GetString()
+                    == cancelledJob.GenerationId);
+
+            await using (var restarted = await StartLocalAsync(data, setup: false))
+            {
+                using var client = restarted.CreateClient();
+                var failedEvents = await WaitForAuditEventsAsync(
+                    client,
+                    ReportingAuditEvents.GenerationFailed,
+                    1);
+                var failedEvent = Assert.Single(
+                    failedEvents,
+                    item => item.GetProperty("metadata").GetProperty("generationId").GetString()
+                        == failedJob.GenerationId);
+                Assert.Equal(
+                    failedPending.EventId,
+                    failedEvent.GetProperty("eventId").GetString());
+                Assert.Equal("failure", failedEvent.GetProperty("outcome").GetString());
+                Assert.Equal(
+                    "report.lease_expired",
+                    failedEvent.GetProperty("metadata").GetProperty("errorCode").GetString());
+                var cancelledEvents = await WaitForAuditEventsAsync(
+                    client,
+                    ReportingAuditEvents.GenerationCancelled,
+                    1);
+                var cancelledEvent = Assert.Single(
+                    cancelledEvents,
+                    item => item.GetProperty("metadata").GetProperty("generationId").GetString()
+                        == cancelledJob.GenerationId);
+                Assert.Equal(
+                    cancelledPending.EventId,
+                    cancelledEvent.GetProperty("eventId").GetString());
+                Assert.Equal("success", cancelledEvent.GetProperty("outcome").GetString());
+                Assert.Equal(
+                    "cancelled",
+                    cancelledEvent.GetProperty("metadata").GetProperty("outcome").GetString());
+                Assert.Equal(
+                    "lease_expired",
+                    cancelledEvent.GetProperty("metadata").GetProperty("reasonCode").GetString());
+                await WaitForOutboxEmptyAsync(store);
+
+                ReinsertOutboxRow(data, failedPending);
+                ReinsertOutboxRow(data, cancelledPending);
+                await WaitForOutboxEmptyAsync(store);
+                var replayedFailed = await WaitForAuditEventsAsync(
+                    client,
+                    ReportingAuditEvents.GenerationFailed,
+                    1);
+                Assert.Single(
+                    replayedFailed,
+                    item => item.GetProperty("metadata").GetProperty("generationId").GetString()
+                        == failedJob.GenerationId);
+                var replayedCancelled = await WaitForAuditEventsAsync(
+                    client,
+                    ReportingAuditEvents.GenerationCancelled,
+                    1);
+                Assert.Single(
+                    replayedCancelled,
+                    item => item.GetProperty("metadata").GetProperty("generationId").GetString()
+                        == cancelledJob.GenerationId);
+            }
+        }
+        finally
+        {
+            Delete(data);
+        }
+    }
+
+    [Fact]
+    public async Task Reporting_reused_artifact_completion_audit_is_durable_and_idempotent()
+    {
+        var data = TemporaryDirectory();
+        try
+        {
+            var organizationId = OrganizationIds.LocalOrganization;
+            string projectId;
+            string previousGenerationId;
+            string outputArtifactId;
+            int outputArtifactVersion;
+            string outputSha;
+            await using (var setup = await StartLocalAsync(data))
+            {
+                using var client = setup.CreateClient();
+                projectId = await CreateProjectAsync(client, "Reuse audit project");
+                await PublishProjectReportAsync(client, organizationId);
+                using var accepted = await SendAsync(
+                    client,
+                    HttpMethod.Post,
+                    $"/api/projects/{projectId}/reporting/generations",
+                    new
+                    {
+                        reportKey = "project-status",
+                        definitionVersion = 1,
+                        templateKey = "default-project",
+                        templateVersion = 1,
+                        format = "xlsx",
+                        parameters = new Dictionary<string, string?>(),
+                        asOf = AsOf,
+                        timeZone = "UTC",
+                        locale = "en-US",
+                    },
+                    idempotencyKey: "reuse-audit-original-key");
+                Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
+                using var acceptedJson = JsonDocument.Parse(
+                    await accepted.Content.ReadAsStringAsync());
+                previousGenerationId = acceptedJson.RootElement
+                    .GetProperty("generationId").GetString()!;
+                var completed = await WaitForStateAsync(
+                    client,
+                    $"/api/projects/{projectId}/reporting/generations/{previousGenerationId}",
+                    "completed");
+                outputArtifactId = completed.GetProperty("outputArtifactId").GetString()!;
+                outputArtifactVersion = completed.GetProperty("outputArtifactVersion").GetInt32();
+                outputSha = completed.GetProperty("outputSha256").GetString()!;
+            }
+
+            var reportingStore = new ReportingStore(Path.Combine(data, "reporting.db"));
+            var runs = new WorkflowRunStore(Path.Combine(data, "runs.db"));
+            var projects = new ProjectStore(runs.DatabasePath);
+            var rbac = new RbacService(
+                new SecurityStore(Path.Combine(data, "app.db")),
+                projects,
+                runs);
+            var publications = new ReportPublicationService(reportingStore);
+            var artifacts = new ArtifactApi(runs, projects);
+            var operations = new OperationsStore(Path.Combine(data, "operations.db"));
+            var workflowApi = new WorkflowApiService(
+                TestWorkflowPackages.AllDirectory,
+                data,
+                new WorkflowPackageLoader(WorkflowStepTypeCatalog.Platform));
+            ReportingDataProviders CreateProviders(RbacPrincipal principal) =>
+                new(
+                    operations,
+                    projects,
+                    runs,
+                    artifacts,
+                    workflowApi,
+                    new ReportingRbacDataAuthorizer(rbac, principal));
+            ReportingGenerationService CreateService(AuditTrail audit) =>
+                new(
+                    reportingStore,
+                    publications,
+                    rbac,
+                    runs,
+                    artifacts,
+                    audit,
+                    data,
+                    CreateProviders);
+
+            var regenerateJob = reportingStore.CreateGenerationJob(
+                new ReportGenerationJobRequest(
+                    organizationId,
+                    projectId,
+                    "project-status",
+                    1,
+                    "default-project",
+                    1,
+                    "xlsx",
+                    "reuse-audit-regenerate-key",
+                    "reuse-audit-regenerate-fingerprint"),
+                new ReportGenerationRequestInput(
+                    RbacPrincipal.UserType,
+                    UserIds.LocalOwner,
+                    "Local owner",
+                    null,
+                    new Dictionary<string, string?>(),
+                    AsOf,
+                    "UTC",
+                    "en-US",
+                    ReportGenerationRequestKinds.Regenerate,
+                    previousGenerationId),
+                DateTimeOffset.UtcNow).Job;
+
+            var crashingService = CreateService(new AuditTrail(null));
+            Assert.Equal(1, crashingService.RunWorkerOnce("reuse-crash-worker"));
+            var completedJob = reportingStore.GetGenerationJob(
+                organizationId,
+                regenerateJob.GenerationId)!;
+            Assert.Equal(ReportingGenerationJobStates.Completed, completedJob.State);
+            Assert.Equal(outputArtifactId, completedJob.OutputArtifactId);
+            Assert.Equal(outputArtifactVersion, completedJob.OutputArtifactVersion);
+            Assert.Equal(outputSha, completedJob.OutputSha256);
+            var reusedArtifact = Assert.Single(runs.ListProjectArtifacts(projectId));
+            Assert.Equal(outputArtifactId, reusedArtifact.ArtifactId);
+            Assert.Equal(outputArtifactVersion, reusedArtifact.Version);
+            var pending = Assert.Single(reportingStore.ListPendingGenerationAudits());
+            Assert.Equal(regenerateJob.GenerationId, pending.GenerationId);
+            Assert.Equal(ReportingAuditEvents.Generated, pending.EventType);
+            Assert.Equal("render", pending.Action);
+            Assert.Equal("success", pending.Outcome);
+            var auditStore = new AuditStore(Path.Combine(data, "audit.db"));
+            Assert.DoesNotContain(
+                auditStore.Query(new AuditQuery(
+                    EventType: ReportingAuditEvents.Generated,
+                    Limit: 200)).Items,
+                item => item.Metadata.GetProperty("generationId").GetString()
+                    == regenerateJob.GenerationId);
+
+            var recoveringService = CreateService(
+                new AuditTrail(new AuditService(auditStore), data));
+            Assert.Equal(0, recoveringService.RunWorkerOnce("reuse-audit-worker"));
+            var auditEvents = auditStore.Query(new AuditQuery(
+                EventType: ReportingAuditEvents.Generated,
+                Limit: 200)).Items;
+            var generated = Assert.Single(
+                auditEvents,
+                item => item.Metadata.GetProperty("generationId").GetString()
+                    == regenerateJob.GenerationId);
+            Assert.Equal(pending.EventId, generated.EventId);
+            Assert.Equal(
+                outputArtifactId,
+                generated.Metadata.GetProperty("artifactId").GetString());
+            Assert.Equal(
+                outputArtifactVersion,
+                generated.Metadata.GetProperty("artifactVersion").GetInt32());
+            Assert.Equal(outputSha, generated.Metadata.GetProperty("outputHash").GetString());
+            Assert.Empty(reportingStore.ListPendingGenerationAudits());
+
+            ReinsertOutboxRow(data, pending);
+            Assert.Equal(0, recoveringService.RunWorkerOnce("reuse-audit-replay-worker"));
+            Assert.Empty(reportingStore.ListPendingGenerationAudits());
+            var replayed = auditStore.Query(new AuditQuery(
+                EventType: ReportingAuditEvents.Generated,
+                Limit: 200)).Items;
+            var replayEvent = Assert.Single(
+                replayed,
+                item => item.Metadata.GetProperty("generationId").GetString()
+                    == regenerateJob.GenerationId);
+            Assert.Equal(pending.EventId, replayEvent.EventId);
+
+            ReinsertOutboxRow(
+                data,
+                pending with
+                {
+                    EventId = "aud_poison_replay_check",
+                    Outcome = "cancelled",
+                });
+            Assert.Equal(0, recoveringService.RunWorkerOnce("reuse-audit-poison-worker"));
+            Assert.Empty(reportingStore.ListPendingGenerationAudits());
+            Assert.Single(
+                auditStore.Query(new AuditQuery(
+                    EventType: ReportingAuditEvents.Generated,
+                    Limit: 200)).Items,
+                item => item.Metadata.GetProperty("generationId").GetString()
+                    == regenerateJob.GenerationId);
+        }
+        finally
+        {
+            Delete(data);
+        }
+    }
+
+    [Fact]
     public async Task Reporting_generation_resolves_project_image_assets_and_rejects_missing_assets()
     {
         var data = TemporaryDirectory();
@@ -1210,6 +1592,102 @@ public sealed class ReportingGenerationTests
         {
             Delete(data);
         }
+    }
+
+    private static async Task PublishProjectReportAsync(
+        HttpClient client,
+        string organizationId)
+    {
+        using (var created = await SendAsync(
+            client,
+            HttpMethod.Post,
+            $"/api/organizations/{organizationId}/reporting/templates",
+            Template(organizationId) with { Version = 0 }))
+        {
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        }
+
+        using (var published = await SendAsync(
+            client,
+            HttpMethod.Post,
+            $"/api/organizations/{organizationId}/reporting/templates/default-project/versions/1/publish",
+            null))
+        {
+            Assert.Equal(HttpStatusCode.OK, published.StatusCode);
+        }
+
+        using (var created = await SendAsync(
+            client,
+            HttpMethod.Post,
+            $"/api/organizations/{organizationId}/reporting/definitions",
+            ProjectDefinition(organizationId, "project-status") with { Version = 0 }))
+        {
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        }
+
+        using (var published = await SendAsync(
+            client,
+            HttpMethod.Post,
+            $"/api/organizations/{organizationId}/reporting/definitions/project-status/versions/1/publish",
+            null))
+        {
+            Assert.Equal(HttpStatusCode.OK, published.StatusCode);
+        }
+    }
+
+    private static void ReinsertOutboxRow(
+        string dataDirectory,
+        ReportGenerationAuditOutboxRecord row)
+    {
+        using var connection = new SqliteConnection(
+            new SqliteConnectionStringBuilder
+            {
+                DataSource = Path.Combine(dataDirectory, "reporting.db"),
+            }.ToString());
+        connection.Open();
+        using var insert = connection.CreateCommand();
+        insert.CommandText =
+            """
+            INSERT INTO report_generation_audit_outbox (
+                organization_id, event_id, generation_id, event_type, action,
+                outcome, metadata_json, occurred_at, created_at)
+            VALUES (
+                $organization, $event, $generation, $eventType, $action,
+                $outcome, $metadata, $occurred, $created);
+            """;
+        insert.Parameters.AddWithValue("$organization", row.OrganizationId);
+        insert.Parameters.AddWithValue("$event", row.EventId);
+        insert.Parameters.AddWithValue("$generation", row.GenerationId);
+        insert.Parameters.AddWithValue("$eventType", row.EventType);
+        insert.Parameters.AddWithValue("$action", row.Action);
+        insert.Parameters.AddWithValue("$outcome", row.Outcome);
+        insert.Parameters.AddWithValue("$metadata", row.MetadataJson);
+        insert.Parameters.AddWithValue(
+            "$occurred",
+            row.OccurredAt.ToUniversalTime().ToString(
+                "O",
+                System.Globalization.CultureInfo.InvariantCulture));
+        insert.Parameters.AddWithValue(
+            "$created",
+            row.CreatedAt.ToUniversalTime().ToString(
+                "O",
+                System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal(1, insert.ExecuteNonQuery());
+    }
+
+    private static async Task WaitForOutboxEmptyAsync(ReportingStore store)
+    {
+        for (var attempt = 0; attempt < 100; attempt++)
+        {
+            if (store.ListPendingGenerationAudits().Count == 0)
+            {
+                return;
+            }
+
+            await Task.Delay(50);
+        }
+
+        throw new InvalidOperationException("The reporting audit outbox did not drain.");
     }
 
     private static async Task<WebServerHandle> StartLocalAsync(

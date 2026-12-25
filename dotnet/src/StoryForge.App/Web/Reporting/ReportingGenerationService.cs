@@ -511,16 +511,14 @@ internal sealed partial class ReportingGenerationService
     {
         CleanupTemporaryFiles();
         ReconcilePendingArtifacts();
+        DrainGenerationAuditOutbox();
         var now = _utcNow();
         var organizations = _store.ListGenerationOrganizationsWithRunnableJobs(now);
         var processed = 0;
         foreach (var organizationId in organizations)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            foreach (var recovered in _store.RecoverExpiredGenerationJobs(organizationId, _utcNow()))
-            {
-                RecordExpiredRecoveryAudit(recovered);
-            }
+            _ = _store.RecoverExpiredGenerationJobs(organizationId, _utcNow());
 
             ReportGenerationJobRecord? claimed;
             try
@@ -545,6 +543,7 @@ internal sealed partial class ReportingGenerationService
             processed++;
         }
 
+        DrainGenerationAuditOutbox();
         return processed;
     }
 
@@ -753,10 +752,31 @@ internal sealed partial class ReportingGenerationService
                 }
             }
 
-            ReportGenerationJobRecord completed;
+            var auditJob = job with
+            {
+                RendererId = renderer.RendererId,
+                RendererVersion = renderer.RendererVersion,
+                OutputArtifactId = artifactId,
+                OutputArtifactVersion = artifactVersion,
+                OutputSha256 = output.Sha256,
+            };
+            var auditRequest = new ReportGenerationAuditRequest(
+                ReportingAuditEvents.Generated,
+                "render",
+                "success",
+                GeneratedMetadata(
+                    auditJob,
+                    snapshot,
+                    output.Sha256,
+                    output.Bytes.Length,
+                    payload.Datasets.Sum(item => item.Dataset.Rows.Count),
+                    payload.Datasets.Any(item => item.Dataset.Truncated),
+                    artifactId,
+                    artifactVersion,
+                    WarningCodes(result.Warnings)));
             try
             {
-                completed = _store.CompleteGenerationJob(
+                _ = _store.CompleteGenerationJob(
                         organizationId,
                         job.GenerationId,
                         leaseOwner,
@@ -765,7 +785,8 @@ internal sealed partial class ReportingGenerationService
                         renderer.RendererVersion,
                         artifactId,
                         artifactVersion,
-                        output.Sha256)
+                        output.Sha256,
+                        auditRequest)
                     ?? throw new ReportingNotFoundException(
                         "The generation job was not found.",
                         "report.generation.not_found");
@@ -794,23 +815,6 @@ internal sealed partial class ReportingGenerationService
             }
 
             completedJob = true;
-            RecordWorkerAudit(
-                completed,
-                request,
-                ReportingAuditEvents.Generated,
-                "render",
-                "success",
-                GeneratedMetadata(
-                    completed,
-                    snapshot,
-                    output.Sha256,
-                    output.Bytes.Length,
-                    payload.Datasets.Sum(item => item.Dataset.Rows.Count),
-                    payload.Datasets.Any(item => item.Dataset.Truncated),
-                    artifactId,
-                    artifactVersion,
-                    WarningCodes(result.Warnings)),
-                now);
             if (!reusedPrevious
                 && (wroteArtifact
                     || string.Equals(
@@ -913,11 +917,6 @@ internal sealed partial class ReportingGenerationService
                 && string.Equals(job.OutputArtifactId, artifact.ArtifactId, StringComparison.Ordinal)
                 && job.OutputArtifactVersion == artifact.Version)
             {
-                if (!TryAuditReconciledArtifact(job, artifact))
-                {
-                    continue;
-                }
-
                 _runs.CommitReportGenerationArtifact(
                     artifact.OrganizationId,
                     artifact.ProjectId,
@@ -1946,110 +1945,6 @@ internal sealed partial class ReportingGenerationService
             ? ReportScopeKinds.Organization
             : ReportScopeKinds.Project;
 
-    private void RecordExpiredRecoveryAudit(ReportGenerationJobRecord recovered)
-    {
-        var request = _store.GetGenerationRequest(recovered.OrganizationId, recovered.GenerationId);
-        if (string.Equals(recovered.State, ReportingGenerationJobStates.Cancelled, StringComparison.Ordinal))
-        {
-            var metadata = new Dictionary<string, object?>(StringComparer.Ordinal)
-            {
-                ["generationId"] = recovered.GenerationId,
-                ["reportKey"] = recovered.ReportKey,
-                ["reportVersion"] = recovered.DefinitionVersion,
-                ["scopeKind"] = ScopeKind(recovered),
-                ["outcome"] = "cancelled",
-                ["format"] = recovered.Format,
-                ["templateKey"] = recovered.TemplateKey,
-                ["templateVersion"] = recovered.TemplateVersion,
-                ["reasonCode"] = "lease_expired",
-            };
-            if (recovered.ProjectId is not null)
-            {
-                metadata["projectId"] = recovered.ProjectId;
-            }
-
-            RecordWorkerAudit(
-                recovered,
-                request,
-                ReportingAuditEvents.GenerationCancelled,
-                "cancel",
-                "cancelled",
-                metadata,
-                _utcNow());
-            return;
-        }
-
-        var failedMetadata = new Dictionary<string, object?>(StringComparer.Ordinal)
-        {
-            ["generationId"] = recovered.GenerationId,
-            ["reportKey"] = recovered.ReportKey,
-            ["reportVersion"] = recovered.DefinitionVersion,
-            ["templateKey"] = recovered.TemplateKey,
-            ["templateVersion"] = recovered.TemplateVersion,
-            ["format"] = recovered.Format,
-            ["scopeKind"] = ScopeKind(recovered),
-            ["errorCode"] = recovered.ErrorCode ?? "report.lease_expired",
-        };
-        if (recovered.ProjectId is not null)
-        {
-            failedMetadata["projectId"] = recovered.ProjectId;
-        }
-
-        if (recovered.RendererId is not null && recovered.RendererVersion is not null)
-        {
-            failedMetadata["rendererId"] = recovered.RendererId;
-            failedMetadata["rendererVersion"] = recovered.RendererVersion;
-        }
-
-        RecordWorkerAudit(
-            recovered,
-            request,
-            ReportingAuditEvents.GenerationFailed,
-            "fail",
-            "failure",
-            failedMetadata,
-            _utcNow());
-    }
-
-    private bool TryAuditReconciledArtifact(
-        ReportGenerationJobRecord job,
-        ReportGenerationArtifactRecord artifact)
-    {
-        var request = _store.GetGenerationRequest(job.OrganizationId, job.GenerationId);
-        var snapshot = _store.GetSnapshotContent(job.OrganizationId, job.GenerationId, _utcNow());
-        if (request is null || snapshot is null)
-        {
-            return false;
-        }
-
-        try
-        {
-            var payload = ReportInputSnapshots.Deserialize(snapshot.Content);
-            RecordWorkerAudit(
-                job,
-                request,
-                ReportingAuditEvents.Generated,
-                "render",
-                "success",
-                GeneratedMetadata(
-                    job,
-                    snapshot,
-                    artifact.ContentHash ?? job.OutputSha256 ?? string.Empty,
-                    artifact.ByteLength,
-                    payload.Datasets.Sum(item => item.Dataset.Rows.Count),
-                    payload.Datasets.Any(item => item.Dataset.Truncated),
-                    artifact.ArtifactId,
-                    artifact.Version,
-                    []),
-                _utcNow());
-            return true;
-        }
-        catch (Exception)
-        {
-            return false;
-        }
-    }
-
     private void RecordWorkerAudit(
         ReportGenerationJobRecord job,
         ReportGenerationRequestRecord? request,
@@ -2073,33 +1968,109 @@ internal sealed partial class ReportingGenerationService
                 "report_generation",
                 job.GenerationId,
                 metadata));
-            var actor = request is null
-                ? new AuditActorRef("system", AuditService.HostProducer, "host")
-                : new AuditActorRef(
-                    string.Equals(request.InitiatorType, RbacPrincipal.UserType, StringComparison.Ordinal)
-                        ? "human"
-                        : "service",
-                    request.InitiatorId,
-                    request.InitiatorName);
-            _audit.Record(new AuditEventSubmission(
-                AuditContract.SchemaVersion,
-                "aud_" + Guid.NewGuid().ToString("N"),
+            SubmitWorkerAudit(
+                job.OrganizationId,
+                job.GenerationId,
+                request,
+                eventId: null,
                 eventType,
-                ReportingAuditEvents.Category,
-                now.ToUniversalTime(),
-                outcome,
-                "info",
-                actor,
-                null,
-                new AuditTargetRef("report_generation", job.GenerationId),
                 action,
-                null,
+                outcome,
                 normalized,
-                new AuditSourceRef(AuditService.HostProducer, Host: WorkerSource)));
+                now);
         }
         catch (ReportingAuditValidationException)
         {
             // Safe metadata validation failed; never write malformed audit events.
+        }
+    }
+
+    private void SubmitWorkerAudit(
+        string organizationId,
+        string generationId,
+        ReportGenerationRequestRecord? request,
+        string? eventId,
+        string eventType,
+        string action,
+        string outcome,
+        JsonElement metadata,
+        DateTimeOffset occurredAt)
+    {
+        if (_audit is null)
+        {
+            throw new InvalidOperationException("Audit is not available for reporting worker events.");
+        }
+
+        _audit.Record(new AuditEventSubmission(
+            AuditContract.SchemaVersion,
+            eventId ?? "aud_" + Guid.NewGuid().ToString("N"),
+            eventType,
+            ReportingAuditEvents.Category,
+            occurredAt.ToUniversalTime(),
+            outcome,
+            "info",
+            WorkerActor(request),
+            null,
+            new AuditTargetRef("report_generation", generationId),
+            action,
+            null,
+            metadata,
+            new AuditSourceRef(AuditService.HostProducer, Host: WorkerSource)));
+    }
+
+    private static AuditActorRef WorkerActor(ReportGenerationRequestRecord? request) =>
+        request is null
+            ? new AuditActorRef("system", AuditService.HostProducer, "host")
+            : new AuditActorRef(
+                string.Equals(request.InitiatorType, RbacPrincipal.UserType, StringComparison.Ordinal)
+                    ? "human"
+                    : "service",
+                request.InitiatorId,
+                request.InitiatorName);
+
+    private void DrainGenerationAuditOutbox()
+    {
+        if (_audit is null)
+        {
+            return;
+        }
+
+        foreach (var entry in _store.ListPendingGenerationAudits(100))
+        {
+            var request = _store.GetGenerationRequest(entry.OrganizationId, entry.GenerationId);
+            try
+            {
+                var metadata = JsonSerializer.Deserialize<JsonElement>(entry.MetadataJson);
+                SubmitWorkerAudit(
+                    entry.OrganizationId,
+                    entry.GenerationId,
+                    request,
+                    entry.EventId,
+                    entry.EventType,
+                    entry.Action,
+                    entry.Outcome,
+                    metadata,
+                    entry.OccurredAt);
+            }
+            catch (AuditUnavailableException)
+            {
+                break;
+            }
+            catch (AuditRequestException)
+            {
+                // The stored event cannot be accepted, for example a conflicting
+                // event id or an invalid envelope value. Drop it so one poison row
+                // cannot block later delivery or job processing.
+                _store.DeleteGenerationAudit(entry.OrganizationId, entry.EventId);
+                continue;
+            }
+            catch (JsonException)
+            {
+                _store.DeleteGenerationAudit(entry.OrganizationId, entry.EventId);
+                continue;
+            }
+
+            _store.DeleteGenerationAudit(entry.OrganizationId, entry.EventId);
         }
     }
 
