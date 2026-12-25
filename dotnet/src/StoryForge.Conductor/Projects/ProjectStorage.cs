@@ -237,6 +237,7 @@ public static class ProjectStorage
                       ON r.run_id = a.run_id AND r.step_id = a.step_id
                      AND r.attempt = a.attempt AND r.slot = a.slot
                     WHERE a.project_id = $project
+                      AND NOT (a.producer_kind = 'report_generation' AND a.status = 'pending')
                     ORDER BY a.artifact_id, a.version;
                     """;
                 command.Parameters.AddWithValue("$project", projectId);

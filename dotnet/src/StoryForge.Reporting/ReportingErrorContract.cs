@@ -114,6 +114,48 @@ public static class ReportingErrorContract
                 "The report format is not supported by a configured renderer.",
             ["report.renderer.invalid-capabilities"] =
                 "A report renderer capability declaration is not valid.",
+            ["report.version.not_found"] =
+                "The report version was not found.",
+            ["report.version.not_published"] =
+                "The report version must be published.",
+            ["report.generation.not_found"] =
+                "The report generation was not found.",
+            ["report.generation.not_completed"] =
+                "The report generation has no completed output.",
+            ["report.generation.conflict"] =
+                "The report generation state does not allow that action.",
+            ["report.generation.claim-conflict"] =
+                "The report generation could not be claimed.",
+            ["report.generation.lease-lost"] =
+                "The report generation lease was lost.",
+            ["report.generation.cancelled"] =
+                "The report generation was cancelled.",
+            ["report.generation.corrupt"] =
+                "The stored report generation record is not valid.",
+            ["report.idempotency.conflict"] =
+                "The idempotency key was already used with a different request.",
+            ["report.job.invalid"] =
+                "The report generation job request is not valid.",
+            ["report.snapshot.invalid"] =
+                "The report snapshot is not valid.",
+            ["report.snapshot.exists"] =
+                "The report generation already has a snapshot.",
+            ["report.snapshot.expired"] =
+                "The report snapshot is not available.",
+            ["report.lease_expired"] =
+                "The report generation worker lease expired.",
+            ["report.document.asset-missing"] =
+                "A report image asset was not found.",
+            ["report.renderer.asset-missing"] =
+                "A report image asset was not found.",
+            ["report.renderer.unsupported-media"] =
+                "A report image media type is not supported.",
+            ["report.renderer.invalid-image"] =
+                "A report image asset is not valid.",
+            ["report.renderer.invalid-format"] =
+                "A report column format is not supported.",
+            ["report.renderer.invalid-result"] =
+                "The report renderer returned an invalid result.",
         };
 
     public static IReadOnlyDictionary<string, string> Messages => SafeMessages;

@@ -19349,7 +19349,1135 @@
           }
         }
       }
-    }
+    },
+      "/api/organizations/{organizationId}/reporting/generations/{generationId}/download": {
+        "get": {
+          "tags": ["reporting"],
+          "operationId": "downloadOrganizationReportGeneration",
+          "summary": "Download the completed organization report artifact bytes",
+          "parameters": [
+            {
+              "name": "organizationId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "generationId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "The report artifact bytes with their media type.",
+              "content": {
+                "application/octet-stream": {
+                  "schema": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "The action is not permitted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "The generation or artifact was not found.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "409": {
+              "description": "The generation is not completed.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/organizations/{organizationId}/reporting/generations": {
+        "get": {
+          "tags": ["reporting"],
+          "operationId": "listOrganizationReportGenerations",
+          "summary": "List report generation jobs in scope",
+          "parameters": [
+            {
+              "name": "organizationId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "limit",
+              "in": "query",
+              "required": false,
+              "schema": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Generation jobs newest first.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/ReportGenerationDto"
+                    }
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "The action is not permitted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "The scope was not found.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "post": {
+          "tags": ["reporting"],
+          "operationId": "createOrganizationReportGeneration",
+          "summary": "Create a durable report generation job",
+          "parameters": [
+            {
+              "name": "organizationId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "Idempotency-Key",
+              "in": "header",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportGenerationRequestDto"
+                }
+              }
+            }
+          },
+          "responses": {
+            "202": {
+              "description": "Generation job accepted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportGenerationDto"
+                  }
+                }
+              }
+            },
+            "200": {
+              "description": "Idempotent replay of an existing job.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportGenerationDto"
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "The request is invalid.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "The action is not permitted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "The report, template or scope was not found.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "409": {
+              "description": "The idempotency key conflicts with another request.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/organizations/{organizationId}/reporting/generations/{generationId}": {
+        "get": {
+          "tags": ["reporting"],
+          "operationId": "getOrganizationReportGeneration",
+          "summary": "Get a report generation job and its provenance",
+          "parameters": [
+            {
+              "name": "organizationId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "generationId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Generation status and provenance.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportGenerationDto"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "The action is not permitted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "The generation job was not found.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/organizations/{organizationId}/reporting/generations/{generationId}/refresh": {
+        "post": {
+          "tags": ["reporting"],
+          "operationId": "refreshOrganizationReportGeneration",
+          "summary": "Create a new report generation from a previous job with fresh data",
+          "parameters": [
+            {
+              "name": "organizationId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "generationId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "Idempotency-Key",
+              "in": "header",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "requestBody": {
+            "required": false,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportGenerationRefreshRequestDto"
+                }
+              }
+            }
+          },
+          "responses": {
+            "202": {
+              "description": "Refresh job accepted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportGenerationDto"
+                  }
+                }
+              }
+            },
+            "200": {
+              "description": "Idempotent replay of an existing refresh job.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportGenerationDto"
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "The request is invalid.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "The action is not permitted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "The generation job was not found.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "409": {
+              "description": "The idempotency key conflicts with another request.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/organizations/{organizationId}/reporting/generations/{generationId}/regenerate": {
+        "post": {
+          "tags": ["reporting"],
+          "operationId": "regenerateOrganizationReportGeneration",
+          "summary": "Regenerate a report from a previous job's captured snapshot",
+          "parameters": [
+            {
+              "name": "organizationId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "generationId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "Idempotency-Key",
+              "in": "header",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "202": {
+              "description": "Regeneration job accepted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportGenerationDto"
+                  }
+                }
+              }
+            },
+            "200": {
+              "description": "Idempotent replay of an existing regeneration job.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportGenerationDto"
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "The request is invalid.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "The action is not permitted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "The generation job was not found.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "409": {
+              "description": "The idempotency key conflicts with another request.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/organizations/{organizationId}/reporting/generations/{generationId}/cancel": {
+        "post": {
+          "tags": ["reporting"],
+          "operationId": "cancelOrganizationReportGeneration",
+          "summary": "Cancel a queued or running report generation job",
+          "parameters": [
+            {
+              "name": "organizationId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "generationId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Generation status after cancellation.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportGenerationDto"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "Only the initiating caller can cancel this job.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "The generation job was not found.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/projects/{projectId}/reporting/definitions": {
+        "get": {
+          "tags": ["reporting"],
+          "operationId": "listProjectReportDefinitions",
+          "summary": "List published project report definitions available in scope",
+          "parameters": [
+            {
+              "name": "projectId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Published report definitions for the project.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/ReportDefinition"
+                    }
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "The action is not permitted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "The project was not found.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/projects/{projectId}/reporting/generations": {
+        "get": {
+          "tags": ["reporting"],
+          "operationId": "listProjectReportGenerations",
+          "summary": "List report generation jobs in scope",
+          "parameters": [
+            {
+              "name": "projectId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "limit",
+              "in": "query",
+              "required": false,
+              "schema": {
+                "type": "integer",
+                "minimum": 1
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Generation jobs newest first.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/ReportGenerationDto"
+                    }
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "The action is not permitted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "The scope was not found.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "post": {
+          "tags": ["reporting"],
+          "operationId": "createProjectReportGeneration",
+          "summary": "Create a durable report generation job",
+          "parameters": [
+            {
+              "name": "projectId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "Idempotency-Key",
+              "in": "header",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportGenerationRequestDto"
+                }
+              }
+            }
+          },
+          "responses": {
+            "202": {
+              "description": "Generation job accepted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportGenerationDto"
+                  }
+                }
+              }
+            },
+            "200": {
+              "description": "Idempotent replay of an existing job.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportGenerationDto"
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "The request is invalid.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "The action is not permitted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "The report, template or scope was not found.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "409": {
+              "description": "The idempotency key conflicts with another request.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/projects/{projectId}/reporting/generations/{generationId}": {
+        "get": {
+          "tags": ["reporting"],
+          "operationId": "getProjectReportGeneration",
+          "summary": "Get a report generation job and its provenance",
+          "parameters": [
+            {
+              "name": "projectId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "generationId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Generation status and provenance.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportGenerationDto"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "The action is not permitted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "The generation job was not found.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/projects/{projectId}/reporting/generations/{generationId}/refresh": {
+        "post": {
+          "tags": ["reporting"],
+          "operationId": "refreshProjectReportGeneration",
+          "summary": "Create a new report generation from a previous job with fresh data",
+          "parameters": [
+            {
+              "name": "projectId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "generationId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "Idempotency-Key",
+              "in": "header",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "requestBody": {
+            "required": false,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportGenerationRefreshRequestDto"
+                }
+              }
+            }
+          },
+          "responses": {
+            "202": {
+              "description": "Refresh job accepted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportGenerationDto"
+                  }
+                }
+              }
+            },
+            "200": {
+              "description": "Idempotent replay of an existing refresh job.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportGenerationDto"
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "The request is invalid.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "The action is not permitted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "The generation job was not found.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "409": {
+              "description": "The idempotency key conflicts with another request.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/projects/{projectId}/reporting/generations/{generationId}/regenerate": {
+        "post": {
+          "tags": ["reporting"],
+          "operationId": "regenerateProjectReportGeneration",
+          "summary": "Regenerate a report from a previous job's captured snapshot",
+          "parameters": [
+            {
+              "name": "projectId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "generationId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "Idempotency-Key",
+              "in": "header",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "202": {
+              "description": "Regeneration job accepted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportGenerationDto"
+                  }
+                }
+              }
+            },
+            "200": {
+              "description": "Idempotent replay of an existing regeneration job.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportGenerationDto"
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "The request is invalid.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "The action is not permitted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "The generation job was not found.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "409": {
+              "description": "The idempotency key conflicts with another request.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/projects/{projectId}/reporting/generations/{generationId}/cancel": {
+        "post": {
+          "tags": ["reporting"],
+          "operationId": "cancelProjectReportGeneration",
+          "summary": "Cancel a queued or running report generation job",
+          "parameters": [
+            {
+              "name": "projectId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "generationId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Generation status after cancellation.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportGenerationDto"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "Only the initiating caller can cancel this job.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "The generation job was not found.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/projects/{projectId}/reporting/generations/{generationId}/download": {
+        "get": {
+          "tags": ["reporting"],
+          "operationId": "downloadProjectReportGeneration",
+          "summary": "Download the completed report artifact bytes",
+          "parameters": [
+            {
+              "name": "projectId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "generationId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "The report artifact bytes with their media type.",
+              "content": {
+                "application/octet-stream": {
+                  "schema": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "The action is not permitted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "The generation or artifact was not found.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "409": {
+              "description": "The generation is not completed.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
   },
   "components": {
     "schemas": {
@@ -28540,7 +29668,219 @@
           }
         }
       }
-    }
+    },
+        "ReportGenerationRequestDto": {
+          "type": "object",
+          "required": ["reportKey", "definitionVersion", "templateKey", "templateVersion", "format"],
+          "properties": {
+            "reportKey": {
+              "type": "string"
+            },
+            "definitionVersion": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "templateKey": {
+              "type": "string"
+            },
+            "templateVersion": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "format": {
+              "type": "string",
+              "enum": ["xlsx", "docx"]
+            },
+            "parameters": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "nullable": true
+              },
+              "nullable": true
+            },
+            "asOf": {
+              "type": "string",
+              "format": "date-time",
+              "nullable": true
+            },
+            "timeZone": {
+              "type": "string",
+              "nullable": true
+            },
+            "locale": {
+              "type": "string",
+              "nullable": true
+            }
+          }
+        },
+        "ReportGenerationRefreshRequestDto": {
+          "type": "object",
+          "properties": {
+            "asOf": {
+              "type": "string",
+              "format": "date-time",
+              "nullable": true
+            },
+            "timeZone": {
+              "type": "string",
+              "nullable": true
+            },
+            "locale": {
+              "type": "string",
+              "nullable": true
+            }
+          }
+        },
+        "ReportSourceReferenceDto": {
+          "type": "object",
+          "required": ["sourceType", "sourceId", "createdAt"],
+          "properties": {
+            "sourceType": {
+              "type": "string"
+            },
+            "sourceId": {
+              "type": "string"
+            },
+            "sourceVersion": {
+              "type": "string",
+              "nullable": true
+            },
+            "sourceHash": {
+              "type": "string",
+              "nullable": true
+            },
+            "bindingId": {
+              "type": "string",
+              "nullable": true
+            },
+            "createdAt": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        },
+        "ReportGenerationDto": {
+          "type": "object",
+          "required": ["generationId", "organizationId", "projectId", "reportKey", "definitionVersion", "templateKey", "templateVersion", "format", "reviewPolicy", "state", "attempts", "maxAttempts", "errorCode", "cancellationRequested", "rendererId", "rendererVersion", "outputArtifactId", "outputArtifactVersion", "outputSha256", "createdAt", "updatedAt", "startedAt", "completedAt", "terminalAt", "snapshotExpiresAt", "snapshotExpired", "requestKind", "previousGenerationId"],
+          "properties": {
+            "generationId": {
+              "type": "string"
+            },
+            "organizationId": {
+              "type": "string"
+            },
+            "projectId": {
+              "type": "string",
+              "nullable": true
+            },
+            "reportKey": {
+              "type": "string"
+            },
+            "definitionVersion": {
+              "type": "integer"
+            },
+            "templateKey": {
+              "type": "string"
+            },
+            "templateVersion": {
+              "type": "integer"
+            },
+            "format": {
+              "type": "string"
+            },
+            "reviewPolicy": {
+              "type": "string"
+            },
+            "state": {
+              "type": "string",
+              "enum": ["queued", "running", "completed", "failed", "cancelled"]
+            },
+            "attempts": {
+              "type": "integer"
+            },
+            "maxAttempts": {
+              "type": "integer"
+            },
+            "errorCode": {
+              "type": "string",
+              "nullable": true
+            },
+            "cancellationRequested": {
+              "type": "boolean"
+            },
+            "rendererId": {
+              "type": "string",
+              "nullable": true
+            },
+            "rendererVersion": {
+              "type": "string",
+              "nullable": true
+            },
+            "outputArtifactId": {
+              "type": "string",
+              "nullable": true
+            },
+            "outputArtifactVersion": {
+              "type": "integer",
+              "nullable": true
+            },
+            "outputSha256": {
+              "type": "string",
+              "nullable": true
+            },
+            "createdAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "updatedAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "startedAt": {
+              "type": "string",
+              "format": "date-time",
+              "nullable": true
+            },
+            "completedAt": {
+              "type": "string",
+              "format": "date-time",
+              "nullable": true
+            },
+            "terminalAt": {
+              "type": "string",
+              "format": "date-time",
+              "nullable": true
+            },
+            "snapshotExpiresAt": {
+              "type": "string",
+              "format": "date-time",
+              "nullable": true
+            },
+            "snapshotExpired": {
+              "type": "boolean"
+            },
+            "requestKind": {
+              "type": "string",
+              "enum": ["generate", "refresh", "regenerate"]
+            },
+            "previousGenerationId": {
+              "type": "string",
+              "nullable": true
+            },
+            "outputContentUrl": {
+              "type": "string",
+              "nullable": true
+            },
+            "sources": {
+              "type": "array",
+              "nullable": true,
+              "items": {
+                "$ref": "#/components/schemas/ReportSourceReferenceDto"
+              }
+            }
+          }
+        }
     }
   }
 }

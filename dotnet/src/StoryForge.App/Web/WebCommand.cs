@@ -777,12 +777,13 @@ public sealed class WebCommand
             options.RuntimeHttpClient);
         app.Lifetime.ApplicationStopped.Register(revisionRuntime.Dispose);
 
+        var workflowApi = new WorkflowApiService(
+            options.WorkflowsDirectory,
+            options.DataDirectory,
+            loader);
         WorkflowApiEndpoints.Map(
             app,
-            new WorkflowApiService(
-                options.WorkflowsDirectory,
-                options.DataDirectory,
-                loader),
+            workflowApi,
             rbac,
             auditTrail);
         ProjectEndpoints.Map(
@@ -797,6 +798,24 @@ public sealed class WebCommand
             uploads,
             maxUploadBytes);
         UploadEndpoints.Map(app, uploadService, auditTrail);
+        var reportingArtifacts = new ArtifactApi(store, projects, uploads);
+        ReportingDataProviders CreateReportingProviders(RbacPrincipal principal) =>
+            new(
+                operationsStore,
+                projects,
+                store,
+                reportingArtifacts,
+                workflowApi,
+                new ReportingRbacDataAuthorizer(rbac, principal));
+        var reportingGenerations = new ReportingGenerationService(
+            reportingStore,
+            reportingPublications,
+            rbac,
+            store,
+            reportingArtifacts,
+            auditTrail,
+            options.DataDirectory,
+            CreateReportingProviders);
         exportService = new ExportService(
             projects,
             new ArtifactApi(store, projects, uploads),
@@ -871,6 +890,7 @@ public sealed class WebCommand
             new OrganizationDocumentApi(store),
             auditTrail);
         ReportingPublicationEndpoints.Map(app, reportingPublications, auditTrail, projects);
+        ReportingGenerationEndpoints.Map(app, reportingGenerations, auditTrail);
         QaEndpoints.Map(
             app,
             new QaApi(
@@ -1060,6 +1080,27 @@ public sealed class WebCommand
             throw;
         }
 
+        _ = Task.Run(
+            async () =>
+            {
+                try
+                {
+                    await RunReportingGenerationLoopAsync(
+                            reportingGenerations,
+                            store,
+                            app.Lifetime.ApplicationStopping)
+                        .ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    // Normal shutdown.
+                }
+                catch (Exception exception)
+                {
+                    RecordHostLoopFailure(store, exception);
+                }
+            },
+            app.Lifetime.ApplicationStopping);
         _ = Task.Run(
             async () =>
             {
@@ -1467,6 +1508,41 @@ public sealed class WebCommand
 
     private static string FormatHost(string host) =>
         host.Contains(':', StringComparison.Ordinal) ? $"[{host.Trim('[', ']')}]" : host;
+
+    private static async Task RunReportingGenerationLoopAsync(
+        ReportingGenerationService service,
+        WorkflowRunStore store,
+        CancellationToken cancellationToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(250));
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                try
+                {
+                    service.RunWorkerOnce("host-reporting-worker", cancellationToken);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    break;
+                }
+                catch (Exception exception)
+                {
+                    RecordHostLoopFailure(store, exception);
+                }
+
+                if (!await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false))
+                {
+                    break;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Normal shutdown.
+        }
+    }
 
     private static async Task RunDiagnosticsRetentionLoopAsync(
         WorkflowRunStore store,
