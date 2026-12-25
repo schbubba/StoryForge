@@ -118,6 +118,8 @@ operating guides; use the current guides for today's behavior.
 - [Reporting foundation R11](reports/reporting-foundation-r11.md)
   records the XLSX and DOCX renderer adapters, determinism normalization,
   golden test coverage and dependency licence evidence.
+- [Reporting audit durability](reports/reporting-audit-durability.md)
+  records the transactional audit outbox and replay tests for the R11 follow-up.
 - [PDF renderer decision](reports/pdf-renderer-decision-2026-12-24.md)
   records the R9 WeasyPrint and Playwright/Chromium comparison, measured
   Windows results, Linux packaging review, licence findings and R10 limits.
