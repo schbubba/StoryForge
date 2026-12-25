@@ -1,5 +1,10 @@
 # StoryForge baseline engineering and commercial valuation assessment
 
+> **Archived revision 3 (23 December 2026).** This is the prior baseline before
+> the reporting subsystem and the external-dependency backlog register. See
+> [revision 4 full-platform valuation](storyforge-full-platform-valuation-2026-12-25.md)
+> for the current baseline.
+
 **Assessment date:** 23 December 2026 (revision 3; first baseline 21 December 2026)
 
 **Assessment type:** Updated formal baseline evaluation after the 23 December 2026 backlog closure
