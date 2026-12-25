@@ -387,6 +387,18 @@ public sealed class ReportingContractTests
                     ReportSensitivities.Internal,
                     Reportable: true),
                 new ReportFieldDescriptor(
+                    "open",
+                    "Open",
+                    ReportValueTypes.Integer,
+                    ReportSensitivities.Internal,
+                    Reportable: true),
+                new ReportFieldDescriptor(
+                    "overdue",
+                    "Overdue",
+                    ReportValueTypes.Integer,
+                    ReportSensitivities.Internal,
+                    Reportable: true),
+                new ReportFieldDescriptor(
                     "contact_email",
                     "Contact email",
                     ReportValueTypes.Text,

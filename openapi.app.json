@@ -11,6 +11,1664 @@
     }
   ],
   "paths": {
+      "/api/organizations/{organizationId}/reporting/projects/{projectId}/template": {
+        "get": {
+          "tags": [
+            "reporting"
+          ],
+          "operationId": "getProjectReportTemplateOverride",
+          "summary": "Get a project's controlled report template override",
+          "parameters": [
+            {
+              "name": "organizationId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "projectId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "The project template override.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportProjectTemplateOverride"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "Not permitted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "Project override not found.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "put": {
+          "tags": [
+            "reporting"
+          ],
+          "operationId": "setProjectReportTemplateOverride",
+          "summary": "Set a project's controlled report template override",
+          "parameters": [
+            {
+              "name": "organizationId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "projectId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "templateKey",
+                    "templateVersion"
+                  ],
+                  "properties": {
+                    "templateKey": {
+                      "type": "string"
+                    },
+                    "templateVersion": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "The project template override.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportProjectTemplateOverride"
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "Invalid override or template is not published.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "Not permitted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "Project or template not found.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "503": {
+              "description": "Audit store unavailable.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/WorkflowErrorResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/organizations/{organizationId}/reporting/definitions": {
+        "get": {
+          "tags": [
+            "reporting"
+          ],
+          "operationId": "listReportDefinitions",
+          "summary": "List report definition versions",
+          "parameters": [
+            {
+              "name": "organizationId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "reportKey",
+              "in": "query",
+              "required": false,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Report definition versions.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/ReportDefinitionVersion"
+                    }
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "Invalid request.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "Not permitted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "Organization not found.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "post": {
+          "tags": [
+            "reporting"
+          ],
+          "operationId": "createReportDefinitionDraft",
+          "summary": "Create a report definition draft",
+          "parameters": [
+            {
+              "name": "organizationId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDefinition"
+                }
+              }
+            }
+          },
+          "responses": {
+            "201": {
+              "description": "The created draft version.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportDefinitionVersion"
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "Invalid report definition.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "Not permitted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "Organization not found.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "409": {
+              "description": "Version conflict.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "503": {
+              "description": "Audit store unavailable.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/WorkflowErrorResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/organizations/{organizationId}/reporting/definitions/{reportKey}": {
+        "get": {
+          "tags": [
+            "reporting"
+          ],
+          "operationId": "getLatestReportDefinition",
+          "summary": "Get the latest report definition version",
+          "parameters": [
+            {
+              "name": "organizationId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "reportKey",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "The report resource.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportDefinitionVersion"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "Not permitted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "Report definition not found.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/organizations/{organizationId}/reporting/definitions/{reportKey}/versions": {
+        "post": {
+          "tags": [
+            "reporting"
+          ],
+          "operationId": "createReportDefinitionVersionDraft",
+          "summary": "Create a new report definition version draft",
+          "parameters": [
+            {
+              "name": "organizationId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "reportKey",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDefinition"
+                }
+              }
+            }
+          },
+          "responses": {
+            "201": {
+              "description": "The created draft version.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportDefinitionVersion"
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "Invalid report definition.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "Not permitted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "Organization not found.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "409": {
+              "description": "Version conflict.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "503": {
+              "description": "Audit store unavailable.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/WorkflowErrorResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/organizations/{organizationId}/reporting/definitions/{reportKey}/versions/{version}": {
+        "get": {
+          "tags": [
+            "reporting"
+          ],
+          "operationId": "getReportDefinitionVersion",
+          "summary": "Get a report definition version",
+          "parameters": [
+            {
+              "name": "organizationId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "reportKey",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "version",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "integer"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "The report resource.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportDefinitionVersion"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "Not permitted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "Report definition version not found.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "put": {
+          "tags": [
+            "reporting"
+          ],
+          "operationId": "updateReportDefinitionDraft",
+          "summary": "Update a report definition draft",
+          "parameters": [
+            {
+              "name": "organizationId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "reportKey",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "version",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "integer"
+              }
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDefinition"
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "The report resource.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportDefinitionVersion"
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "Invalid report definition.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "Not permitted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "Report definition draft not found.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "409": {
+              "description": "Published versions are immutable.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "503": {
+              "description": "Audit store unavailable.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/WorkflowErrorResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/organizations/{organizationId}/reporting/definitions/{reportKey}/versions/{version}/publish": {
+        "post": {
+          "tags": [
+            "reporting"
+          ],
+          "operationId": "publishReportDefinitionVersion",
+          "summary": "Publish a report definition version",
+          "parameters": [
+            {
+              "name": "organizationId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "reportKey",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "version",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "integer"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "The report resource.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportDefinitionVersion"
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "Invalid state or template compatibility.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "Not permitted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "Report definition version not found.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "409": {
+              "description": "Version conflict.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "503": {
+              "description": "Audit store unavailable.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/WorkflowErrorResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/organizations/{organizationId}/reporting/definitions/{reportKey}/versions/{version}/archive": {
+        "post": {
+          "tags": [
+            "reporting"
+          ],
+          "operationId": "archiveReportDefinitionVersion",
+          "summary": "Archive a report definition version",
+          "parameters": [
+            {
+              "name": "organizationId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "reportKey",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "version",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "integer"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "The report resource.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportDefinitionVersion"
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "Invalid state or template compatibility.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "Not permitted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "Report definition version not found.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "409": {
+              "description": "Version conflict.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "503": {
+              "description": "Audit store unavailable.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/WorkflowErrorResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/organizations/{organizationId}/reporting/templates": {
+        "get": {
+          "tags": [
+            "reporting"
+          ],
+          "operationId": "listReportTemplates",
+          "summary": "List report template versions",
+          "parameters": [
+            {
+              "name": "organizationId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "templateKey",
+              "in": "query",
+              "required": false,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Report template versions.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/ReportTemplateVersion"
+                    }
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "Invalid request.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "Not permitted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "Organization not found.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "post": {
+          "tags": [
+            "reporting"
+          ],
+          "operationId": "createReportTemplateDraft",
+          "summary": "Create a report template draft",
+          "parameters": [
+            {
+              "name": "organizationId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportTemplate"
+                }
+              }
+            }
+          },
+          "responses": {
+            "201": {
+              "description": "The created draft version.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportTemplateVersion"
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "Invalid report template.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "Not permitted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "Organization not found.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "409": {
+              "description": "Version conflict.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "503": {
+              "description": "Audit store unavailable.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/WorkflowErrorResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/organizations/{organizationId}/reporting/templates/{templateKey}": {
+        "get": {
+          "tags": [
+            "reporting"
+          ],
+          "operationId": "getLatestReportTemplate",
+          "summary": "Get the latest report template version",
+          "parameters": [
+            {
+              "name": "organizationId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "templateKey",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "The report resource.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportTemplateVersion"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "Not permitted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "Report template not found.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/organizations/{organizationId}/reporting/templates/{templateKey}/versions": {
+        "post": {
+          "tags": [
+            "reporting"
+          ],
+          "operationId": "createReportTemplateVersionDraft",
+          "summary": "Create a new report template version draft",
+          "parameters": [
+            {
+              "name": "organizationId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "templateKey",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportTemplate"
+                }
+              }
+            }
+          },
+          "responses": {
+            "201": {
+              "description": "The created draft version.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportTemplateVersion"
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "Invalid report template.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "Not permitted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "Organization not found.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "409": {
+              "description": "Version conflict.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "503": {
+              "description": "Audit store unavailable.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/WorkflowErrorResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/organizations/{organizationId}/reporting/templates/{templateKey}/versions/{version}": {
+        "get": {
+          "tags": [
+            "reporting"
+          ],
+          "operationId": "getReportTemplateVersion",
+          "summary": "Get a report template version",
+          "parameters": [
+            {
+              "name": "organizationId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "templateKey",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "version",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "integer"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "The report resource.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportTemplateVersion"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "Not permitted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "Report template version not found.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "put": {
+          "tags": [
+            "reporting"
+          ],
+          "operationId": "updateReportTemplateDraft",
+          "summary": "Update a report template draft",
+          "parameters": [
+            {
+              "name": "organizationId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "templateKey",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "version",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "integer"
+              }
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportTemplate"
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "The report resource.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportTemplateVersion"
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "Invalid report template.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "Not permitted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "Report template draft not found.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "409": {
+              "description": "Published versions are immutable.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "503": {
+              "description": "Audit store unavailable.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/WorkflowErrorResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/organizations/{organizationId}/reporting/templates/{templateKey}/versions/{version}/publish": {
+        "post": {
+          "tags": [
+            "reporting"
+          ],
+          "operationId": "publishReportTemplateVersion",
+          "summary": "Publish a report template version",
+          "parameters": [
+            {
+              "name": "organizationId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "templateKey",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "version",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "integer"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "The report resource.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportTemplateVersion"
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "Invalid state or logo asset.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "Not permitted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "Report template version not found.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "409": {
+              "description": "Version conflict.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "503": {
+              "description": "Audit store unavailable.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/WorkflowErrorResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/organizations/{organizationId}/reporting/templates/{templateKey}/versions/{version}/archive": {
+        "post": {
+          "tags": [
+            "reporting"
+          ],
+          "operationId": "archiveReportTemplateVersion",
+          "summary": "Archive a report template version",
+          "parameters": [
+            {
+              "name": "organizationId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "templateKey",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            },
+            {
+              "name": "version",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "integer"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "The report resource.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportTemplateVersion"
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "Invalid state or logo asset.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "Not permitted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "Report template version not found.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "409": {
+              "description": "Version conflict.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "503": {
+              "description": "Audit store unavailable.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/WorkflowErrorResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/organizations/{organizationId}/reporting/branding": {
+        "get": {
+          "tags": [
+            "reporting"
+          ],
+          "operationId": "getReportBranding",
+          "summary": "Get organization reporting branding defaults",
+          "parameters": [
+            {
+              "name": "organizationId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "The report resource.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportBrandingResponse"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "Not permitted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "Organization not found.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "put": {
+          "tags": [
+            "reporting"
+          ],
+          "operationId": "setReportBranding",
+          "summary": "Update organization reporting branding defaults",
+          "parameters": [
+            {
+              "name": "organizationId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportBranding"
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "The report resource.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportBrandingResponse"
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "Invalid branding defaults.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "Not permitted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "Organization not found.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "503": {
+              "description": "Audit store unavailable.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/WorkflowErrorResponse"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
     "/api/organizations": {
       "get": {
         "tags": ["organizations"],
@@ -17695,6 +19353,528 @@
   },
   "components": {
     "schemas": {
+        "ReportProjectTemplateOverride": {
+          "type": "object",
+          "required": [
+            "organizationId",
+            "projectId",
+            "templateKey",
+            "templateVersion",
+            "updatedAt"
+          ],
+          "properties": {
+            "organizationId": {
+              "type": "string"
+            },
+            "projectId": {
+              "type": "string"
+            },
+            "templateKey": {
+              "type": "string"
+            },
+            "templateVersion": {
+              "type": "integer"
+            },
+            "updatedAt": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        },
+        "ReportScope": {
+          "type": "object",
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "project",
+                "organization"
+              ]
+            }
+          }
+        },
+        "ReportParameter": {
+          "type": "object",
+          "required": [
+            "key",
+            "type"
+          ],
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string"
+            },
+            "required": {
+              "type": "boolean"
+            },
+            "defaultValue": {
+              "type": "string",
+              "nullable": true
+            },
+            "allowedValues": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "nullable": true
+            }
+          }
+        },
+        "ReportBinding": {
+          "type": "object",
+          "required": [
+            "id",
+            "provider",
+            "parameters"
+          ],
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "provider": {
+              "type": "string"
+            },
+            "parameters": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "nullable": true
+              }
+            }
+          }
+        },
+        "ReportTemplateReference": {
+          "type": "object",
+          "required": [
+            "templateKey",
+            "version"
+          ],
+          "properties": {
+            "templateKey": {
+              "type": "string"
+            },
+            "version": {
+              "type": "integer"
+            }
+          }
+        },
+        "ReportSection": {
+          "type": "object",
+          "required": [
+            "kind"
+          ],
+          "properties": {
+            "kind": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string",
+              "nullable": true
+            },
+            "title": {
+              "type": "string",
+              "nullable": true
+            },
+            "bindingId": {
+              "type": "string",
+              "nullable": true
+            },
+            "columns": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "nullable": true
+            },
+            "metrics": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "nullable": true
+            },
+            "asset": {
+              "type": "string",
+              "nullable": true
+            },
+            "altText": {
+              "type": "string",
+              "nullable": true
+            },
+            "chartKind": {
+              "type": "string",
+              "nullable": true
+            }
+          }
+        },
+        "ReportDefinition": {
+          "type": "object",
+          "required": [
+            "schemaVersion",
+            "organizationId",
+            "reportKey",
+            "version",
+            "status",
+            "title",
+            "scope",
+            "formats",
+            "parameters",
+            "bindings",
+            "sections",
+            "template"
+          ],
+          "properties": {
+            "schemaVersion": {
+              "type": "string"
+            },
+            "organizationId": {
+              "type": "string"
+            },
+            "reportKey": {
+              "type": "string"
+            },
+            "version": {
+              "type": "integer"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "draft",
+                "published",
+                "archived"
+              ]
+            },
+            "title": {
+              "type": "string"
+            },
+            "scope": {
+              "$ref": "#/components/schemas/ReportScope"
+            },
+            "formats": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "parameters": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/ReportParameter"
+              }
+            },
+            "bindings": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/ReportBinding"
+              }
+            },
+            "sections": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/ReportSection"
+              }
+            },
+            "template": {
+              "$ref": "#/components/schemas/ReportTemplateReference"
+            },
+            "fieldPolicy": {
+              "type": "string"
+            },
+            "sensitivity": {
+              "type": "string"
+            },
+            "reviewPolicy": {
+              "type": "string"
+            }
+          }
+        },
+        "ReportDefinitionVersion": {
+          "type": "object",
+          "required": [
+            "definition",
+            "createdAt",
+            "updatedAt"
+          ],
+          "properties": {
+            "definition": {
+              "$ref": "#/components/schemas/ReportDefinition"
+            },
+            "createdAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "updatedAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "publishedAt": {
+              "type": "string",
+              "format": "date-time",
+              "nullable": true
+            },
+            "archivedAt": {
+              "type": "string",
+              "format": "date-time",
+              "nullable": true
+            }
+          }
+        },
+        "ReportPageSettings": {
+          "type": "object",
+          "required": [
+            "pageSize",
+            "orientation",
+            "marginTopMm",
+            "marginRightMm",
+            "marginBottomMm",
+            "marginLeftMm"
+          ],
+          "properties": {
+            "pageSize": {
+              "type": "string",
+              "enum": [
+                "a4",
+                "letter"
+              ]
+            },
+            "orientation": {
+              "type": "string",
+              "enum": [
+                "portrait",
+                "landscape"
+              ]
+            },
+            "marginTopMm": {
+              "type": "number"
+            },
+            "marginRightMm": {
+              "type": "number"
+            },
+            "marginBottomMm": {
+              "type": "number"
+            },
+            "marginLeftMm": {
+              "type": "number"
+            }
+          }
+        },
+        "ReportTypography": {
+          "type": "object",
+          "required": [
+            "fontFamilies",
+            "baseFontSizePt"
+          ],
+          "properties": {
+            "fontFamilies": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "baseFontSizePt": {
+              "type": "number"
+            },
+            "colors": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              },
+              "nullable": true
+            }
+          }
+        },
+        "ReportTemplate": {
+          "type": "object",
+          "required": [
+            "schemaVersion",
+            "organizationId",
+            "templateKey",
+            "version",
+            "status",
+            "title",
+            "page",
+            "typography",
+            "allowedBlocks"
+          ],
+          "properties": {
+            "schemaVersion": {
+              "type": "string"
+            },
+            "organizationId": {
+              "type": "string"
+            },
+            "templateKey": {
+              "type": "string"
+            },
+            "version": {
+              "type": "integer"
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "draft",
+                "published",
+                "archived"
+              ]
+            },
+            "title": {
+              "type": "string"
+            },
+            "page": {
+              "$ref": "#/components/schemas/ReportPageSettings"
+            },
+            "typography": {
+              "$ref": "#/components/schemas/ReportTypography"
+            },
+            "headerText": {
+              "type": "string",
+              "nullable": true
+            },
+            "footerText": {
+              "type": "string",
+              "nullable": true
+            },
+            "logoAssetId": {
+              "type": "string",
+              "nullable": true
+            },
+            "allowedBlocks": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "ReportTemplateVersion": {
+          "type": "object",
+          "required": [
+            "template",
+            "createdAt",
+            "updatedAt"
+          ],
+          "properties": {
+            "template": {
+              "$ref": "#/components/schemas/ReportTemplate"
+            },
+            "createdAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "updatedAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "publishedAt": {
+              "type": "string",
+              "format": "date-time",
+              "nullable": true
+            },
+            "archivedAt": {
+              "type": "string",
+              "format": "date-time",
+              "nullable": true
+            }
+          }
+        },
+        "ReportBrandingLogo": {
+          "type": "object",
+          "required": [
+            "assetId",
+            "mediaType",
+            "byteLength",
+            "altText"
+          ],
+          "properties": {
+            "assetId": {
+              "type": "string"
+            },
+            "mediaType": {
+              "type": "string"
+            },
+            "byteLength": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "altText": {
+              "type": "string"
+            }
+          }
+        },
+        "ReportBranding": {
+          "type": "object",
+          "required": [
+            "schemaVersion",
+            "organizationId",
+            "colors"
+          ],
+          "properties": {
+            "schemaVersion": {
+              "type": "string"
+            },
+            "organizationId": {
+              "type": "string"
+            },
+            "colors": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "headerText": {
+              "type": "string",
+              "nullable": true
+            },
+            "footerText": {
+              "type": "string",
+              "nullable": true
+            },
+            "logo": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ReportBrandingLogo"
+                }
+              ],
+              "nullable": true
+            }
+          }
+        },
+        "ReportBrandingResponse": {
+          "type": "object",
+          "required": [
+            "branding"
+          ],
+          "properties": {
+            "branding": {
+              "$ref": "#/components/schemas/ReportBranding"
+            },
+            "updatedAt": {
+              "type": "string",
+              "format": "date-time",
+              "nullable": true
+            }
+          }
+        },
+        "ReportingProblem": {
+          "type": "object",
+          "required": [
+            "code",
+            "message"
+          ],
+          "properties": {
+            "code": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            }
+          }
+        },
       "AuditActor": {
         "type": "object",
         "required": ["type", "name"],

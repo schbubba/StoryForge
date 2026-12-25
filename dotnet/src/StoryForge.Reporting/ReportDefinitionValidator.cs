@@ -31,7 +31,8 @@ public static class ReportDefinitionValidator
             definition.Title,
             ReportingLimits.MaxTitleLength,
             "title",
-            InvalidCode);
+            InvalidCode,
+            plain: true);
 
         if (definition.Scope is null || !ReportScopeKinds.IsValid(definition.Scope.Kind))
         {
@@ -82,6 +83,7 @@ public static class ReportDefinitionValidator
                 section,
                 bindings,
                 definition.FieldPolicy,
+                definition.Sensitivity,
                 validatedCatalog);
         }
 
@@ -274,6 +276,7 @@ public static class ReportDefinitionValidator
         ReportSectionDefinition? section,
         IReadOnlyDictionary<string, ReportBinding> bindings,
         string fieldPolicy,
+        string definitionSensitivity,
         ReportCatalog? catalog)
     {
         if (section is null)
@@ -317,15 +320,19 @@ public static class ReportDefinitionValidator
                     "keyValue columns",
                     keyValueBinding,
                     fieldPolicy,
+                    definitionSensitivity,
                     catalog);
                 break;
             case ReportBlockKinds.Metrics:
-                _ = RequireBinding(section, bindings);
+                var metricsBinding = RequireBinding(section, bindings);
                 ValidateTitle(section.Title);
-                ValidateIdentifierList(
+                ValidateMetricList(
                     section.Metrics,
                     "metrics",
-                    ReportingLimits.MaxMetrics);
+                    metricsBinding,
+                    fieldPolicy,
+                    definitionSensitivity,
+                    catalog);
                 break;
             case ReportBlockKinds.Table:
                 var tableBinding = RequireBinding(section, bindings);
@@ -335,6 +342,7 @@ public static class ReportDefinitionValidator
                     "table columns",
                     tableBinding,
                     fieldPolicy,
+                    definitionSensitivity,
                     catalog);
                 break;
             case ReportBlockKinds.Image:
@@ -352,12 +360,15 @@ public static class ReportDefinitionValidator
                 ValidateTitle(section.Title);
                 break;
             case ReportBlockKinds.Chart:
-                _ = RequireBinding(section, bindings);
+                var chartBinding = RequireBinding(section, bindings);
                 ValidateTitle(section.Title);
-                ValidateIdentifierList(
+                ValidateMetricList(
                     section.Metrics,
                     "chart metrics",
-                    ReportingLimits.MaxMetrics);
+                    chartBinding,
+                    fieldPolicy,
+                    definitionSensitivity,
+                    catalog);
                 if (!ReportChartKinds.IsValid(section.ChartKind))
                 {
                     throw Invalid("chartKind must be bar or line.", SectionInvalidCode);
@@ -399,6 +410,7 @@ public static class ReportDefinitionValidator
         string label,
         ReportBinding binding,
         string fieldPolicy,
+        string definitionSensitivity,
         ReportCatalog? catalog)
     {
         var names = ValidateIdentifierList(fields, label, ReportingLimits.MaxTableColumns);
@@ -411,7 +423,6 @@ public static class ReportDefinitionValidator
             ?? throw Invalid(
                 $"Binding '{binding.Id}' references unknown provider '{binding.Provider}'.",
                 "report.binding.not_found");
-
         foreach (var name in names)
         {
             var field = dataset.Fields.FirstOrDefault(item =>
@@ -419,26 +430,80 @@ public static class ReportDefinitionValidator
                 ?? throw Invalid(
                     $"{label} references unknown field '{name}'.",
                     "report.field.not_found");
-            if (!field.Reportable)
-            {
-                throw Invalid(
-                    $"Field '{name}' is not reportable.",
-                    "report.field.not_allowed");
-            }
-
-            if (field.Sensitivity == ReportSensitivities.Restricted
-                || (field.Sensitivity == ReportSensitivities.Confidential
-                    && string.Equals(
-                        fieldPolicy,
-                        ReportFieldPolicies.ProviderDefault,
-                        StringComparison.Ordinal)))
-            {
-                throw Invalid(
-                    $"Field '{name}' is not allowed by the approved field policy.",
-                    "report.field.not_allowed");
-            }
+            EnsureFieldAllowed(field, name, fieldPolicy, definitionSensitivity);
         }
     }
+
+    private static void ValidateMetricList(
+        IReadOnlyList<string>? fields,
+        string label,
+        ReportBinding binding,
+        string fieldPolicy,
+        string definitionSensitivity,
+        ReportCatalog? catalog)
+    {
+        var names = ValidateIdentifierList(fields, label, ReportingLimits.MaxMetrics);
+        if (catalog is null)
+        {
+            return;
+        }
+
+        var dataset = catalog.FindDataset(binding.Provider)
+            ?? throw Invalid(
+                $"Binding '{binding.Id}' references unknown provider '{binding.Provider}'.",
+                "report.binding.not_found");
+        foreach (var name in names)
+        {
+            var field = dataset.Fields.FirstOrDefault(item =>
+                string.Equals(item.Name, name, StringComparison.Ordinal))
+                ?? throw Invalid(
+                    $"{label} references unknown field '{name}'.",
+                    "report.field.not_found");
+            EnsureFieldAllowed(field, name, fieldPolicy, definitionSensitivity);
+        }
+    }
+
+    private static void EnsureFieldAllowed(
+        ReportFieldDescriptor field,
+        string name,
+        string fieldPolicy,
+        string definitionSensitivity)
+    {
+        if (!field.Reportable)
+        {
+            throw Invalid(
+                $"Field '{name}' is not reportable.",
+                "report.field.not_allowed");
+        }
+
+        if (field.Sensitivity == ReportSensitivities.Restricted
+            || (field.Sensitivity == ReportSensitivities.Confidential
+                && string.Equals(
+                    fieldPolicy,
+                    ReportFieldPolicies.ProviderDefault,
+                    StringComparison.Ordinal)))
+        {
+            throw Invalid(
+                $"Field '{name}' is not allowed by the approved field policy.",
+                "report.field.not_allowed");
+        }
+
+        if (SensitivityRank(field.Sensitivity) > SensitivityRank(definitionSensitivity))
+        {
+            throw Invalid(
+                $"Definition sensitivity cannot lower field '{name}' classification.",
+                "report.field.not_allowed");
+        }
+    }
+
+    private static int SensitivityRank(string sensitivity) => sensitivity switch
+    {
+        ReportSensitivities.Public => 0,
+        ReportSensitivities.Internal => 1,
+        ReportSensitivities.Confidential => 2,
+        ReportSensitivities.Restricted => 3,
+        _ => 3,
+    };
 
     private static IReadOnlyList<string> ValidateIdentifierList(
         IReadOnlyList<string>? values,
