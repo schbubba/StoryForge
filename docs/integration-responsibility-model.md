@@ -35,7 +35,7 @@ A catalog entry passes through five states. Each one is decided by a different p
 | Definition available | A shipped or override definition describes the integration | The catalog |
 | Installed | The external software exists on the machine | The user |
 | Service available | The provider process runs and answers at an address | The user |
-| Verified | The configured endpoint answered the declared health operation with HTTP 200 | StoryForge |
+| Verified | The configured endpoint answered the declared health operation with HTTP 200 and a compatible response body, within the freshness window | StoryForge |
 | Enabled | The integration takes part in provider selection and work | The user, through Settings or the admin API |
 
 "Available" in the catalog means only that the integration can be configured. It does not mean the software is installed, the service is running, the endpoint is reachable, or the provider is enabled.
@@ -49,7 +49,8 @@ A catalog entry passes through five states. Each one is decided by a different p
 - A successful connection test is required before enablement. `PUT /v1/admin/config` refuses a new enable, a legacy settings group's `enabled` flag, or an endpoint move while the provider is enabled, until a pass describes the endpoint and health route the document would leave in place.
 - A pass is tied to the tested endpoint, method and path, and to whether the credential was sent. Changing the endpoint or the declared health route makes an older pass stop matching, and the next successful `PUT` clears it. Setting or removing a managed provider credential clears the pass immediately; a later enable or endpoint move needs a new pass.
 - A provider that is already enabled must be disabled before its endpoint moves. Re-enabling needs a pass for the new value.
-- A pass has no expiry. `verified_at` records when the test ran and `GET /v1/admin/config` shows it, but nothing reads it to expire the pass. The running service keeps probing an enabled provider, and `/v1/health` and `/v1/providers` report its current state. A pass is a readiness gate, not a claim of permanent availability.
+- A pass expires 24 hours after `verified_at`. During that window the pass is a readiness gate; after it, the pass is stale. `GET /v1/admin/config` reports `verified: false` for a stale pass, `PUT /v1/admin/config` refuses to enable or move on it and clears it, and startup does not register an enabled HTTP provider until the connection is tested again. The running service keeps probing an enabled provider, and `/v1/health` and `/v1/providers` report its current state. A pass is not a claim of permanent availability.
+- Startup is gated without admin access: an enabled HTTP provider without a fresh, matching, credential-bearing pass (where a key is configured) is not registered. The service still starts so the operator can test the connection and restart. A changed health route makes the old pass stale; after the catalog change takes effect at restart, the provider is not registered until it passes again.
 - A disabled integration causes no connection attempt, health check, model discovery or credential validation at startup. Registration skips it before any provider is built.
 - Enabling a provider may cause model discovery at startup, because the model list warms the cache. That is work the user asked for by enabling it.
 - Disabling an integration deletes nothing: the definition, the stored configuration and the credentials stay. Re-enabling still needs a pass that describes the current configuration.
@@ -89,13 +90,13 @@ This document defines ownership and operational responsibility only. Protocol-sp
 | Configure, verify and enable a provider in the UI | Settings → Providers (`ui/src/components/ProviderSettingsPanel.tsx`), backed by host provider routes |
 | Definition and adapter rules | [Declarative integration catalog design](design/declarative-integrations.md) and [Python inference service](inference-service.md) |
 
-## 8. Known discrepancies
+## 8. Resolved discrepancies
 
-The rules above are the intended model. These points differ in the current implementation. They are recorded here rather than changed silently in this documentation-only issue.
+These points differed in the earlier implementation and are now closed:
 
-1. **A pass checks the HTTP status only.** The verification route treats HTTP 200 as success and does not validate the response body. Per-model capability checks validate responses separately.
-2. **Startup is not gated.** A stored document that enabled a provider before this rule, or one edited outside the admin API, starts without a pass. The gate is on `PUT /v1/admin/config`.
-3. **A changed health route clears a pass but does not stop a running provider.** An enabled provider keeps running after its definition's health path changes; the old pass stops matching and is cleared on the next successful `PUT`. Only an endpoint move or an explicit `providers.<id>: true` is refused while the provider is enabled.
+1. **Response body validation (resolved).** HTTP 200 passes only when the body matches the declared probe: a model-list route must return a JSON object with a `data` array of objects, and a dedicated health route must return a JSON object with status `ok`. A wrong or empty body returns `provider_protocol_error` and records no pass.
+2. **Startup gate (resolved).** An enabled HTTP provider without a fresh, matching, credential-bearing pass is not registered at startup. The service still starts, logs a warning naming the provider and reason, and lets the operator test the connection and restart. The admin API gate remains on `PUT /v1/admin/config`.
+3. **Freshness and changed health routes (resolved).** A pass expires after 24 hours. A health-route change makes the old pass stop matching; at the next start the changed definition does not register the enabled provider until a new test passes. A successful `PUT` clears stale records. No background revalidation is run; the operator runs Test connection again.
 
 ## 9. Related documents
 

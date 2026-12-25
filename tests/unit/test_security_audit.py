@@ -485,7 +485,11 @@ def test_integration_verification_failures_are_audited_and_roll_back(
         assert failed_event["metadata"]["statusCode"] == 503
 
         async def healthy(**_kwargs) -> EndpointCheck:
-            return EndpointCheck(status_code=200, latency_ms=1.0)
+            return EndpointCheck(
+                status_code=200,
+                latency_ms=1.0,
+                text='{"object": "list", "data": []}',
+            )
 
         monkeypatch.setattr(routes, "check_endpoint", healthy)
         mode["event_failure"] = True

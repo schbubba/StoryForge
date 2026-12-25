@@ -139,6 +139,7 @@ async def build_container(
         secret_store=resolved_secret_store,
         credential_resolver=resolver,
         occurrence_store=resolved_diagnostic_store,
+        verifications=verifications,
     )
     registry = await _build_providers(
         providers,

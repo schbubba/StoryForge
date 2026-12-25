@@ -57,7 +57,7 @@ For providers that require endpoint verification:
 
 Verification is tied to the exact endpoint and relevant connection configuration that was tested. Changing the base URL, health-check route/method, or credentials is intended to invalidate the prior verification and require another test. Verification state must not be treated as proof of current availability indefinitely; its persistence and revalidation policy must be defined by the implementation.
 
-Current implementation: a pass records the endpoint, method, path and whether the credential was sent. An endpoint or health-route change makes it stop matching, and moving a provider that keeps its configured key needs a pass that used the key. Setting or removing a managed credential clears the pass. The test still treats HTTP 200 as success without validating the response body, and a pass has no expiry. The running service reports current provider health separately. The [integration responsibility model](integration-responsibility-model.md) section 8 records the remaining gaps.
+Current implementation: a pass records the endpoint, method, path and whether the credential was sent. An endpoint or health-route change makes it stop matching, and moving a provider that keeps its configured key needs a pass that used the key. Setting or removing a managed credential clears the pass. A 200 is a pass only when the response body also matches the declared probe: a model-list route must return a JSON object with a `data` array of objects, and a dedicated health route must return a JSON object with status `ok`. A pass is valid for 24 hours; after that it is stale and needs a new connection test. Startup does not register an enabled HTTP provider without a fresh matching pass, including one whose health route changed or whose pass did not use its configured credential; the service starts without that provider and logs a warning so the operator can test the connection again and restart. The running service reports current provider health separately. The [integration responsibility model](integration-responsibility-model.md) section 8 records the resolved discrepancies.
 
 A successful test proves that the configured service endpoint responded to the declared check. It does not prove that software was installed through StoryForge, nor should StoryForge attempt to inspect or manage external processes.
 
@@ -134,7 +134,7 @@ Automated tests must cover the definition and adapter contract using a fake or s
 - Disabled-by-default behaviour and absence of startup communication for disabled providers.
 - Accurate capability advertisement and provider-specific error handling.
 
-Live provider validation may supplement these tests, but normal CI must not depend on a live account, paid API, external network service, or user-installed local engine.
+Live provider validation may supplement these tests, but normal CI must not depend on a live account, paid API, external network service, or user-installed local engine. The opt-in harness is `scripts/live_provider_acceptance.py`; it requires explicit environment configuration and records sanitized evidence without tokens, prompts or media bytes. A skipped run does not satisfy live acceptance. The operator procedure and current blocked status are in [Live provider and media acceptance](reports/live-provider-acceptance.md).
 
 ## 10. Ownership boundaries
 
@@ -147,7 +147,7 @@ Live provider validation may supplement these tests, but normal CI must not depe
 | Credentials and local provider installation/lifecycle | User/operator |
 | Story, project, production workflow and artifact state | C# application |
 
-The [integration responsibility model](integration-responsibility-model.md) expands this table into the five states a catalog entry passes through, the operational rules, and the known gaps between the intended model and the current implementation.
+The [integration responsibility model](integration-responsibility-model.md) expands this table into the five states a catalog entry passes through, the operational rules, and the resolved implementation discrepancies.
 
 A provider integration must preserve these boundaries. In particular, C# orchestrates provider-backed work but does not implement provider communication or media generation, and StoryForge does not take ownership of external provider process lifecycle.
 

@@ -5582,7 +5582,7 @@
     },
     "/v1/admin/integrations/{integration_id}/verify": {
       "post": {
-        "description": "Send the declared health route once and record a 200.\n\nA test may name an endpoint that is not saved yet, so an operator can prove\na value before it is stored. A 200 makes the definition verifiable; any\nother answer is a typed provider error and no record is kept.",
+        "description": "Send the declared health route once and record a compatible 200.\n\nA test may name an endpoint that is not saved yet, so an operator can prove\na value before it is stored. A 200 with the declared response shape makes\nthe definition verifiable; any other answer is a typed provider error and\nno record is kept.",
         "operationId": "verify_integration_v1_admin_integrations__integration_id__verify_post",
         "parameters": [
           {

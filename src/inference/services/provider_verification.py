@@ -8,8 +8,10 @@ module reads it in one place so the test and the started provider cannot drift.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from urllib.parse import urlsplit
 
 from ..configuration.settings import OpenAISettings, ServiceSettings
@@ -33,8 +35,10 @@ class EndpointState:
 
     base_url: str | None
     verification: VerificationRecord | None
-    #: A record exists but does not describe this endpoint or route.
+    #: A record exists but does not describe this endpoint or route, or expired.
     stale: bool = False
+    #: Why a record is unusable: ``mismatch`` or ``expired``.
+    reason: str | None = None
 
 
 def effective_endpoint(
@@ -57,8 +61,10 @@ def endpoint_state(
     settings: ServiceSettings,
     verifications: IntegrationVerificationStore | None,
     environ: Mapping[str, str] | None = None,
+    *,
+    now: datetime | None = None,
 ) -> EndpointState:
-    """The endpoint, and the record only when it still describes that endpoint."""
+    """The endpoint, and the record only when it describes that endpoint fresh."""
     definition = loaded.definition
     base_url = effective_endpoint(loaded, settings, environ)
     if verifications is None:
@@ -70,8 +76,82 @@ def endpoint_state(
     if base_url is None or not record.matches(
         base_url=base_url, health_method=method, health_path=path
     ):
-        return EndpointState(base_url=base_url, verification=None, stale=True)
+        return EndpointState(
+            base_url=base_url, verification=None, stale=True, reason="mismatch"
+        )
+    if not record.is_fresh(now or datetime.now(UTC)):
+        return EndpointState(
+            base_url=base_url, verification=None, stale=True, reason="expired"
+        )
     return EndpointState(base_url=base_url, verification=record)
+
+
+def health_body_problem(
+    definition: IntegrationDefinition,
+    *,
+    text: str,
+    routes: Routes,
+) -> str | None:
+    """Explain why a HTTP 200 health body does not match the declared probe.
+
+    The model-list probe is the one every OpenAI-compatible and Anthropic
+    definition uses. A dedicated health probe, such as llama.cpp's, returns a
+    JSON status object. A 200 with HTML, an empty body or the wrong JSON shape
+    is not proof that the configured service is compatible.
+    """
+    if not text.strip():
+        return "the response body is empty"
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError:
+        return "the response body is not valid JSON"
+    if not isinstance(parsed, dict):
+        return "the response body is not a JSON object"
+    _method, path = health_route(definition)
+    if path == routes.models:
+        data = parsed.get("data")
+        if not isinstance(data, list):
+            return "the model list response has no 'data' array"
+        if any(not isinstance(entry, dict) for entry in data):
+            return "the model list response has a non-object entry"
+        return None
+    status = parsed.get("status")
+    if not isinstance(status, str) or status.strip().lower() != "ok":
+        return "the health response does not report status 'ok'"
+    return None
+
+
+def startup_verification_problem(
+    loaded: LoadedIntegration,
+    settings: ServiceSettings,
+    verifications: IntegrationVerificationStore | None,
+    environ: Mapping[str, str] | None = None,
+    *,
+    api_key_present: bool = False,
+    now: datetime | None = None,
+) -> str | None:
+    """Why an enabled HTTP definition must not register at startup, or None."""
+    definition = loaded.definition
+    if definition.endpoint is None or definition.protocol == "none":
+        return None
+    if verifications is None:
+        return None
+    state = endpoint_state(loaded, settings, verifications, environ, now=now)
+    if state.verification is None:
+        if state.reason == "expired":
+            return "its endpoint verification expired; test the connection again"
+        if state.reason == "mismatch":
+            return (
+                "its endpoint verification no longer matches the configured "
+                "endpoint or health route; test the connection again"
+            )
+        return "it has no endpoint verification pass; test the connection before enabling it"
+    if api_key_present and not state.verification.credential_sent:
+        return (
+            "its endpoint verification did not use its credential; test the "
+            "endpoint with its credential"
+        )
+    return None
 
 
 def health_route(definition: IntegrationDefinition) -> tuple[str, str]:
@@ -204,6 +284,7 @@ __all__ = [
     "EndpointState",
     "effective_endpoint",
     "endpoint_state",
+    "health_body_problem",
     "health_route",
     "probe_headers",
     "probe_timeouts",
@@ -211,4 +292,5 @@ __all__ = [
     "provider_credential",
     "routes_for",
     "same_origin",
+    "startup_verification_problem",
 ]

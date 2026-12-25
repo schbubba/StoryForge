@@ -11,9 +11,14 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from .database import Database
+
+#: How long a successful endpoint test stays fresh. After this interval the
+#: operator must test the connection again before enabling or moving a provider,
+#: and a restart does not register that provider until it passes again.
+VERIFICATION_MAX_AGE = timedelta(hours=24)
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,6 +40,16 @@ class VerificationRecord:
             and self.health_method == health_method
             and self.health_path == health_path
         )
+
+    def is_fresh(self, now: datetime | None = None) -> bool:
+        """Whether the pass is still inside the revalidation window."""
+        moment = now or datetime.now(UTC)
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=UTC)
+        verified_at = self.verified_at
+        if verified_at.tzinfo is None:
+            verified_at = verified_at.replace(tzinfo=UTC)
+        return moment - verified_at <= VERIFICATION_MAX_AGE
 
 
 class IntegrationVerificationStore:
@@ -159,4 +174,8 @@ class IntegrationVerificationStore:
             own.commit()
 
 
-__all__ = ["IntegrationVerificationStore", "VerificationRecord"]
+__all__ = [
+    "IntegrationVerificationStore",
+    "VERIFICATION_MAX_AGE",
+    "VerificationRecord",
+]

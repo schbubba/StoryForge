@@ -15,6 +15,7 @@ import socket
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -34,10 +35,14 @@ from inference.integrations import (
 )
 from inference.main import create_app
 from inference.providers.registration import resolve_provider_configs
+from inference.services.provider_discovery import ProviderDiscoveryService
 from inference.services.provider_verification import (
     endpoint_state,
+    health_body_problem,
     probe_timeouts,
+    routes_for,
     same_origin,
+    startup_verification_problem,
 )
 from inference.storage.config import (
     REDACTED_SECRET,
@@ -59,7 +64,11 @@ class _Handler(BaseHTTPRequestHandler):
         server.seen.append(self.path)  # type: ignore[attr-defined]
         server.auth.append(self.headers.get("Authorization"))  # type: ignore[attr-defined]
         server.keys.append(self.headers.get("x-api-key"))  # type: ignore[attr-defined]
-        body = json.dumps({"object": "list", "data": []}).encode()
+        body = (
+            server.body  # type: ignore[attr-defined]
+            if server.body is not None  # type: ignore[attr-defined]
+            else json.dumps({"object": "list", "data": []}).encode()
+        )
         self.send_response(server.status)  # type: ignore[attr-defined]
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
@@ -72,10 +81,14 @@ class _Handler(BaseHTTPRequestHandler):
 
 @contextmanager
 def _stub_endpoint(
-    status: int = 200, *, keys: list[str | None] | None = None
+    status: int = 200,
+    *,
+    keys: list[str | None] | None = None,
+    body: bytes | None = None,
 ) -> Iterator[tuple[str, list[str], list[str | None]]]:
     server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
     server.status = status  # type: ignore[attr-defined]
+    server.body = body  # type: ignore[attr-defined]
     server.seen = []  # type: ignore[attr-defined]
     server.auth = []  # type: ignore[attr-defined]
     server.keys = keys if keys is not None else []  # type: ignore[attr-defined]
@@ -861,3 +874,293 @@ def test_a_bad_endpoint_is_refused_when_the_document_is_validated(tmp_path):
         )
 
     assert "http" in str(caught.value)
+
+
+def test_a_200_with_a_non_json_body_is_not_a_pass(tmp_path):
+    client, token, _, verifications = _client(tmp_path)
+    with _stub_endpoint(200, body=b"<html>ok</html>") as (base_url, _, _):
+        with client:
+            response = client.post(
+                "/v1/admin/integrations/lmstudio/verify",
+                headers=_auth(token),
+                json={"base_url": base_url},
+            )
+
+    assert response.status_code == 502
+    assert response.json()["error"]["code"] == "provider_protocol_error"
+    assert verifications.get("lmstudio") is None
+
+
+def test_a_model_list_without_a_data_array_is_not_a_pass(tmp_path):
+    client, token, _, verifications = _client(tmp_path)
+    body = json.dumps({"object": "list"}).encode()
+    with _stub_endpoint(200, body=body) as (base_url, _, _):
+        with client:
+            response = client.post(
+                "/v1/admin/integrations/lmstudio/verify",
+                headers=_auth(token),
+                json={"base_url": base_url},
+            )
+
+    assert response.status_code == 502
+    assert response.json()["error"]["code"] == "provider_protocol_error"
+    assert verifications.get("lmstudio") is None
+
+
+def test_a_model_list_entry_that_is_not_an_object_is_not_a_pass(tmp_path):
+    client, token, _, verifications = _client(tmp_path)
+    body = json.dumps({"data": ["not-an-object"]}).encode()
+    with _stub_endpoint(200, body=body) as (base_url, _, _):
+        with client:
+            response = client.post(
+                "/v1/admin/integrations/lmstudio/verify",
+                headers=_auth(token),
+                json={"base_url": base_url},
+            )
+
+    assert response.status_code == 502
+    assert verifications.get("lmstudio") is None
+
+
+def test_a_dedicated_health_route_requires_status_ok(tmp_path):
+    client, token, _, verifications = _client(tmp_path)
+    with _stub_endpoint(200, body=json.dumps({"status": "ok"}).encode()) as (
+        base_url,
+        _,
+        _,
+    ):
+        with client:
+            passed = client.post(
+                "/v1/admin/integrations/llamacpp/verify",
+                headers=_auth(token),
+                json={"base_url": base_url},
+            )
+    assert passed.status_code == 200
+    assert verifications.get("llamacpp") is not None
+
+    with _stub_endpoint(200, body=json.dumps({"status": "loading"}).encode()) as (
+        base_url,
+        _,
+        _,
+    ):
+        with client:
+            refused = client.post(
+                "/v1/admin/integrations/llamacpp/verify",
+                headers=_auth(token),
+                json={"base_url": base_url},
+            )
+    assert refused.status_code == 502
+    assert refused.json()["error"]["code"] == "provider_protocol_error"
+
+
+def test_health_body_problem_explains_each_bad_shape():
+    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+    lmstudio = catalog.get("inference", "lmstudio")
+    llamacpp = catalog.get("inference", "llamacpp")
+
+    assert (
+        health_body_problem(
+            lmstudio.definition,
+            text="",
+            routes=routes_for(lmstudio.definition),
+        )
+        == "the response body is empty"
+    )
+    assert (
+        health_body_problem(
+            lmstudio.definition,
+            text="not-json",
+            routes=routes_for(lmstudio.definition),
+        )
+        == "the response body is not valid JSON"
+    )
+    assert (
+        health_body_problem(
+            lmstudio.definition,
+            text="[]",
+            routes=routes_for(lmstudio.definition),
+        )
+        == "the response body is not a JSON object"
+    )
+    assert (
+        health_body_problem(
+            llamacpp.definition,
+            text=json.dumps({"status": "ok"}),
+            routes=routes_for(llamacpp.definition),
+        )
+        is None
+    )
+
+
+def test_an_expired_pass_is_stale_and_cannot_enable(tmp_path):
+    client, token, config, verifications = _client(tmp_path)
+    with _stub_endpoint(200) as (base_url, _, _):
+        old = datetime.now(UTC) - timedelta(hours=25)
+        verifications.record(
+            "lmstudio",
+            base_url=base_url,
+            health_method="GET",
+            health_path="models",
+            verified_at=old,
+        )
+        config.save(
+            with_config_version(
+                {**config.load(), "integration_endpoints": {"lmstudio": base_url}}
+            )
+        )
+        with client:
+            refused = client.put(
+                "/v1/admin/config",
+                headers=_auth(token),
+                json={"providers": {"lmstudio": True}},
+            )
+            view = client.get("/v1/admin/config", headers=_auth(token))
+            saved = client.put(
+                "/v1/admin/config",
+                headers=_auth(token),
+                json={"integration_endpoints": {"lmstudio": base_url}},
+            )
+
+    assert refused.status_code == 400
+    assert refused.json()["error"]["code"] == "invalid_request"
+    entry = next(
+        item for item in view.json()["integrations"] if item["definition_id"] == "lmstudio"
+    )
+    assert entry["verified"] is False
+    assert saved.status_code == 200
+    assert verifications.get("lmstudio") is None
+
+
+def test_startup_gate_skips_enabled_provider_without_a_fresh_matching_pass(tmp_path):
+    database = Database(tmp_path / "inference.db")
+    database.initialize()
+    verifications = IntegrationVerificationStore(database)
+    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+    settings = make_settings(providers={"lmstudio": True})
+    base_url = "http://127.0.0.1:1234/v1"
+
+    def build():
+        return ProviderDiscoveryService(
+            settings, verifications=verifications
+        ).build(catalog, environ={})
+
+    assert build() == []
+
+    verifications.record(
+        "lmstudio",
+        base_url=base_url,
+        health_method="GET",
+        health_path="models",
+    )
+    assert [provider.provider_id for provider in build()] == ["lmstudio"]
+
+    verifications.record(
+        "lmstudio",
+        base_url=base_url,
+        health_method="GET",
+        health_path="models",
+        verified_at=datetime.now(UTC) - timedelta(hours=25),
+    )
+    assert build() == []
+
+    verifications.record(
+        "lmstudio",
+        base_url=base_url,
+        health_method="GET",
+        health_path="health",
+    )
+    assert build() == []
+
+
+def test_startup_gate_requires_a_credential_bearing_pass_for_keyed_provider(tmp_path):
+    database = Database(tmp_path / "inference.db")
+    database.initialize()
+    verifications = IntegrationVerificationStore(database)
+    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+    settings = make_settings(
+        providers={"lmstudio": True},
+        integration_endpoints={"lmstudio": "http://127.0.0.1:1234/v1"},
+    )
+    environ = {"INFERENCE_INTEGRATIONS_LMSTUDIO__API_KEY": "super-secret"}
+
+    def build():
+        return ProviderDiscoveryService(
+            settings, verifications=verifications
+        ).build(catalog, environ=environ)
+
+    verifications.record(
+        "lmstudio",
+        base_url="http://127.0.0.1:1234/v1",
+        health_method="GET",
+        health_path="models",
+        credential_sent=False,
+    )
+    assert build() == []
+
+    verifications.record(
+        "lmstudio",
+        base_url="http://127.0.0.1:1234/v1",
+        health_method="GET",
+        health_path="models",
+        credential_sent=True,
+    )
+    assert [provider.provider_id for provider in build()] == ["lmstudio"]
+
+
+def test_startup_verification_problem_reports_route_changes(tmp_path):
+    database = Database(tmp_path / "inference.db")
+    database.initialize()
+    verifications = IntegrationVerificationStore(database)
+    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+    loaded = catalog.get("inference", "lmstudio")
+    settings = make_settings(
+        integration_endpoints={"lmstudio": "http://127.0.0.1:1234/v1"}
+    )
+    verifications.record(
+        "lmstudio",
+        base_url="http://127.0.0.1:1234/v1",
+        health_method="GET",
+        health_path="old-models",
+    )
+
+    problem = startup_verification_problem(loaded, settings, verifications, {})
+
+    assert problem is not None and "health route" in problem
+
+
+def test_app_startup_skips_enabled_provider_with_an_expired_pass(tmp_path):
+    client, token, _, verifications = _client(
+        tmp_path,
+        providers={"lmstudio": True},
+        integration_endpoints={"lmstudio": "http://127.0.0.1:1234/v1"},
+    )
+    verifications.record(
+        "lmstudio",
+        base_url="http://127.0.0.1:1234/v1",
+        health_method="GET",
+        health_path="models",
+        verified_at=datetime.now(UTC) - timedelta(hours=25),
+    )
+
+    with client:
+        providers = client.get("/v1/providers", headers=_auth(token))
+        config = client.get("/v1/admin/config", headers=_auth(token))
+
+    assert config.status_code == 200
+    assert providers.status_code == 200
+    assert [
+        entry["provider_id"] for entry in providers.json()["providers"]
+    ] == []
+
+
+def test_startup_gate_does_not_hide_an_unknown_adapter(tmp_path):
+    database = Database(tmp_path / "inference.db")
+    database.initialize()
+    verifications = IntegrationVerificationStore(database)
+    catalog = load_catalog(shipped_catalog(), adapters=KNOWN_ADAPTERS)
+    settings = make_settings(providers={"lmstudio": True})
+
+    with pytest.raises(ConfigurationError, match="no registered factory"):
+        ProviderDiscoveryService(
+            settings, adapter_factories={}, verifications=verifications
+        ).build(catalog, environ={})

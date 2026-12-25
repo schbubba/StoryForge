@@ -28,6 +28,7 @@ Status: index checked against the documentation tree on 2026-12-25. See
 | [Python inference service](inference-service.md) | Runtime configuration, providers, wire contract, API, authentication and branch workflow. |
 | [Provider credentials](design/provider-credentials.md) | Managed credential vault and deprecated environment fallback. |
 | [Provider acceptance requirements](provider-acceptance-requirements.md) | What a provider or media engine must pass before it counts as supported. |
+| [Live provider and media acceptance](reports/live-provider-acceptance.md) | Opt-in live acceptance harness, safe operator procedure and current blocked status. |
 | [Provider catalog research](provider-catalog-research.md) | Provider and adapter research notes; background reference. |
 | [Integration responsibility model](integration-responsibility-model.md) | Who owns integration, provider and customer responsibilities. |
 | [Provenance and IP register](provenance.md) | Asset provenance, licence decisions, open legal confirmations and maintenance steps. |

@@ -305,6 +305,13 @@ encrypted vault, not in the runtime SQLite document.
   speech (Kokoro, Deepgram Aura 2) and music (ACE-Step) engines. Real effect
   and generative video engines are not implemented; `timeline.render` uses
   ffmpeg to assemble stills and audio.
+- To run live acceptance, configure provider credentials in the service
+  environment or managed vault, start the service, then run
+  `python scripts/live_provider_acceptance.py --require-all` with
+  `STORYFORGE_LIVE_INFERENCE_TOKEN` and the per-case `STORYFORGE_LIVE_*`
+  selectors set. The harness reports unconfigured cases as `skipped` and writes
+  sanitized evidence without secrets, prompts or media bytes. No live run is
+  recorded yet; see [Live provider and media acceptance](reports/live-provider-acceptance.md).
 
 See [Provider credentials](design/provider-credentials.md),
 [Provider acceptance requirements](provider-acceptance-requirements.md) and

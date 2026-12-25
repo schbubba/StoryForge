@@ -150,7 +150,8 @@ exports, summary reports and generic operations MCP tools.
 - **Provider and model management:** the Python service owns provider and media
   configuration and the encrypted runtime vault. It discovers models, reports
   capability and locality, enables an inference provider only after its
-  endpoint passes a connection test, and can load or unload models. Provider
+  endpoint passes a response-validated 24-hour connection test, and can load
+  or unload models. Provider
   and media adapters use a declarative integration catalog with 11 inference
   and 10 media definitions and a deterministic mock harness. Settings provider
   controls apply to inference providers; media integration credentials use the
@@ -352,7 +353,7 @@ is described in the [UI README](ui/README.md).
 | Security audit | Separate hash-chained `audit.db` and `/v1` API (loopback default, optional authenticated HTTPS listener for remote runtimes); host and Python producers; scoped query, export, integrity and purge; verified audit backup and restore; audit excluded from partial host and project backups and included inside encrypted full-instance backups |
 | MCP gateway | Optional stdio gateway (`python -m inference.mcp`) and Network-mode Streamable HTTP `/mcp` with OAuth 2.1/PKCE and per-request API delegation; host `/api`, RBAC and audit stay authoritative; no database, catalog, execution engine or approval tools |
 | MCP surface | Workflow, project, run and artifact tools (`list_workflows`, `get_workflow`, `list_projects`, `get_project`, `list_runs`, `get_run`, `create_project`, `start_run`, `cancel_run`, `list_run_artifacts`, `get_artifact`); generic operations read tools (`list_operations`, `get_operation`, `list_work_items`, `get_work_item`, `list_queues`, `get_queue`, `list_calendars`, `get_resource_availability`, `list_events`) and confirmed writes (`create_work_item`, `update_work_item`, `request_reservation`); workflow, project, run and run-artifact resources; `run_workflow` prompt; the catalog lists the full surface and does not grant every tool to every identity (host RBAC and token scopes decide; `create_project` needs `run` and is denied to agent tokens); linked agent tokens can use read tools and confirmed `start_run` and `cancel_run` under the `agent` scope |
-| Inference and media | Mock test harness (`scripts/serve_mock_inference.py`); declarative integration catalog with 11 inference and 10 media definitions; capability and locality discovery; connection verification and managed encrypted vault; opt-in runtime Bearer keys with scopes; streaming SSE; reasoning and log probabilities; token usage and estimated cost; deterministic fake media engines; real OpenAI/Together image, Kokoro/Deepgram speech and ACE-Step music adapters; ffmpeg timeline render |
+| Inference and media | Mock test harness (`scripts/serve_mock_inference.py`); declarative integration catalog with 11 inference and 10 media definitions; capability and locality discovery; response-validated, 24-hour connection verification with startup gating and a managed encrypted vault; opt-in live provider/media acceptance harness (`scripts/live_provider_acceptance.py`, skipped until credentials are configured; no live run recorded); opt-in runtime Bearer keys with scopes; streaming SSE; reasoning and log probabilities; token usage and estimated cost; deterministic fake media engines; real OpenAI/Together image, Kokoro/Deepgram speech and ACE-Step music adapters; ffmpeg timeline render |
 
 ## Getting started
 
@@ -512,6 +513,7 @@ guides, design records and historical material.
 - [Provider credentials](docs/design/provider-credentials.md)
 - [Integration responsibility model](docs/integration-responsibility-model.md)
 - [Provider acceptance requirements](docs/provider-acceptance-requirements.md)
+- [Live provider and media acceptance](docs/reports/live-provider-acceptance.md)
 - [UI screenshots](docs/reports/ui-screenshots.md)
 - [UI icon system](docs/reports/ui-icons.md)
 - [OpenAPI contract](openapi.json)

@@ -298,7 +298,11 @@ def test_connection_verify_uses_vault_secret_and_returns_a_safe_summary(
 
     async def fake_check_endpoint(**kwargs):
         calls.append(kwargs)
-        return EndpointCheck(status_code=200, latency_ms=12.5)
+        return EndpointCheck(
+            status_code=200,
+            latency_ms=12.5,
+            text='{"object": "list", "data": []}',
+        )
 
     monkeypatch.setattr("inference.api.routes.check_endpoint", fake_check_endpoint)
     with caplog.at_level(logging.INFO, logger="inference.api.routes"):
@@ -427,6 +431,49 @@ def test_connection_verify_uses_vault_secret_and_returns_a_safe_summary(
     assert audit[1].passed is False
     assert audit[1].status_code == 401
     assert all(secret not in repr(record.__dict__) for record in caplog.records)
+
+
+def test_connection_verify_reports_an_incompatible_200_body(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    app, admin, _, vault, _ = _app(tmp_path)
+    assert vault is not None
+    vault.set("connection-conn-one", "connection-secret-value")
+
+    async def incompatible_check_endpoint(**kwargs):
+        return EndpointCheck(
+            status_code=200,
+            latency_ms=4.5,
+            text="<html>not json</html>",
+        )
+
+    monkeypatch.setattr(
+        "inference.api.routes.check_endpoint", incompatible_check_endpoint
+    )
+    with caplog.at_level(logging.WARNING):
+        with TestClient(app) as client:
+            response = client.post(
+                "/v1/admin/connections/conn-one/verify",
+                headers=_auth(admin),
+                json={"service_kind": "inference:openai"},
+            )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["passed"] is False
+    assert body["status_code"] == 200
+    assert body["detail"] == (
+        "Health route answered HTTP 200 but the response body was not "
+        "compatible: the response body is not valid JSON"
+    )
+    assert "connection-secret-value" not in response.text
+    warning = next(
+        record
+        for record in caplog.records
+        if getattr(record, "diagnostic_code", None)
+        == "integration.verification-failed"
+    )
+    assert warning.response_problem == "the response body is not valid JSON"
 
 
 def test_connection_verify_missing_secret_and_unavailable_vault_are_safe(
