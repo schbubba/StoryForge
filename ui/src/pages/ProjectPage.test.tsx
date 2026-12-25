@@ -119,6 +119,37 @@ function stubFetch(extra: Record<string, unknown> = {}) {
     if (/^\/api\/projects\/project_[12]\/connections$/.test(url)) {
       return Promise.resolve(reply({ grants: [] }));
     }
+    if (/^\/api\/projects\/project_[12]\/reporting\/catalog$/.test(url)) {
+      return Promise.resolve(
+        reply({
+          catalog: {
+            datasets: [],
+            supportedBlocks: [
+              'heading',
+              'paragraph',
+              'key_value',
+              'metrics',
+              'table',
+              'image',
+              'page_break',
+              'lineage',
+              'chart',
+            ],
+          },
+          formats: ['xlsx', 'docx'],
+        }),
+      );
+    }
+    if (/^\/api\/projects\/project_[12]\/reporting\/definitions$/.test(url)) {
+      return Promise.resolve(reply([]));
+    }
+    if (
+      /^\/api\/projects\/project_[12]\/reporting\/generations\?limit=50$/.test(
+        url,
+      )
+    ) {
+      return Promise.resolve(reply([]));
+    }
     if (url === '/api/connections') {
       return Promise.resolve(reply({ connections: [] }));
     }
@@ -1039,6 +1070,7 @@ describe('ProjectPage', () => {
       'Deliverables',
       'Export',
       'QA review',
+      'Reports',
       'Artifacts',
     ]);
     expect(await screen.findByText('No files uploaded yet.')).toBeInTheDocument();
@@ -1921,6 +1953,7 @@ describe('ProjectPage', () => {
         ['Deliverables', 'project-deliverables'],
         ['Export', 'project-export-heading'],
         ['QA review', 'project-qa'],
+        ['Reports', 'project-reports'],
         ['Artifacts', 'project-artifacts'],
       ] as const;
       expect(within(nav).getAllByRole('link')).toHaveLength(sections.length);

@@ -666,6 +666,7 @@ describe('App', () => {
       ['Runs', 'Runs'],
       ['Approvals', 'Approvals'],
       ['Batches', 'Batches'],
+      ['Reports', 'Reports'],
       ['Organizations', 'Organizations'],
       ['Settings', 'Settings'],
       ['Workflows', 'Workflows'],

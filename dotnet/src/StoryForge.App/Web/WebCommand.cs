@@ -890,6 +890,7 @@ public sealed class WebCommand
             new OrganizationDocumentApi(store),
             auditTrail);
         ReportingPublicationEndpoints.Map(app, reportingPublications, auditTrail, projects);
+        ReportingCatalogEndpoints.Map(app, projects);
         ReportingGenerationEndpoints.Map(app, reportingGenerations, auditTrail);
         QaEndpoints.Map(
             app,

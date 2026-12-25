@@ -4,6 +4,74 @@
  */
 
 export interface paths {
+    "/api/organizations/{organizationId}/reporting/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview bounded, redacted data allowed by a published organization report */
+        post: operations["previewOrganizationReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{projectId}/reporting/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview bounded, redacted data allowed by a published project report */
+        post: operations["previewProjectReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/organizations/{organizationId}/reporting/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the reporting catalog, supported blocks and available formats */
+        get: operations["getReportCatalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{projectId}/reporting/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the reporting catalog available to a project's report definitions */
+        get: operations["getProjectReportCatalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/organizations/{organizationId}/reporting/projects/{projectId}/template": {
         parameters: {
             query?: never;
@@ -4955,6 +5023,89 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        ReportPreviewRequest: {
+            reportKey: string;
+            definitionVersion: number;
+            templateKey: string;
+            templateVersion: number;
+            parameters?: {
+                [key: string]: string | null;
+            } | null;
+            /** Format: date-time */
+            asOf?: string | null;
+            timeZone?: string | null;
+            locale?: string | null;
+        };
+        ReportPreviewResponse: {
+            reportKey: string;
+            definitionVersion: number;
+            templateKey: string;
+            templateVersion: number;
+            scopeKind: string;
+            projectId?: string | null;
+            /** Format: date-time */
+            asOf: string;
+            timeZone: string;
+            locale: string;
+            sensitivity: string;
+            datasets: components["schemas"]["ReportPreviewDataset"][];
+            warnings: string[];
+        };
+        ReportPreviewDataset: {
+            bindingId: string;
+            providerId: string;
+            label: string;
+            totalRowCount: number;
+            returnedRowCount: number;
+            truncated: boolean;
+            previewLimit: number;
+            columns: components["schemas"]["ReportPreviewColumn"][];
+            rows: (string | null)[][];
+        };
+        ReportPreviewColumn: {
+            name: string;
+            label: string;
+            valueType: string;
+            sensitivity: string;
+            redacted: boolean;
+        };
+        ReportCatalogResponse: {
+            catalog: components["schemas"]["ReportCatalog"];
+            formats: string[];
+        };
+        ReportCatalog: {
+            datasets: components["schemas"]["ReportDatasetDescriptor"][];
+            supportedBlocks: string[];
+            limits?: components["schemas"]["ReportLimits"];
+        };
+        ReportDatasetDescriptor: {
+            id: string;
+            label: string;
+            description: string;
+            fields: components["schemas"]["ReportFieldDescriptor"][];
+            defaultRowLimit: number;
+            maxRowLimit: number;
+        };
+        ReportFieldDescriptor: {
+            name: string;
+            label: string;
+            valueType: string;
+            sensitivity: string;
+            reportable: boolean;
+            maxLength?: number | null;
+        };
+        ReportLimits: {
+            defaultRowLimit: number;
+            maxRowsPerTable: number;
+            maxSections: number;
+            /** Format: int64 */
+            maxSnapshotBytes: number;
+            maxOutputBytes: number;
+            maxAssets: number;
+            maxAssetBytes: number;
+            snapshotRetentionDays: number;
+            renderTimeoutSeconds: number;
+        };
         ReportProjectTemplateOverride: {
             organizationId: string;
             projectId: string;
@@ -8288,6 +8439,192 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    previewOrganizationReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Bounded preview data with sensitive fields redacted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportPreviewResponse"];
+                };
+            };
+            /** @description The preview request or scope is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportingProblem"];
+                };
+            };
+            /** @description Not permitted. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportingProblem"];
+                };
+            };
+            /** @description Report version or scope not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportingProblem"];
+                };
+            };
+        };
+    };
+    previewProjectReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Bounded preview data with sensitive fields redacted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportPreviewResponse"];
+                };
+            };
+            /** @description The preview request or scope is invalid. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportingProblem"];
+                };
+            };
+            /** @description Not permitted. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportingProblem"];
+                };
+            };
+            /** @description Report version or project not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportingProblem"];
+                };
+            };
+        };
+    };
+    getReportCatalog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The catalog available to organization-scoped report definitions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportCatalogResponse"];
+                };
+            };
+            /** @description Not permitted. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportingProblem"];
+                };
+            };
+            /** @description Organization not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportingProblem"];
+                };
+            };
+        };
+    };
+    getProjectReportCatalog: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The catalog available to project-scoped report definitions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportCatalogResponse"];
+                };
+            };
+            /** @description Not permitted. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportingProblem"];
+                };
+            };
+            /** @description Project not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportingProblem"];
+                };
+            };
+        };
+    };
     getProjectReportTemplateOverride: {
         parameters: {
             query?: never;

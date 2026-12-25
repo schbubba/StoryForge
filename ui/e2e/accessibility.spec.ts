@@ -90,6 +90,10 @@ async function scanPages(
   await waitForPage(page, 'Operations today');
   findings.push(...(await scan(page, 'operations today')));
 
+  await page.goto(`${base}/reporting`);
+  await waitForPage(page, 'Reports');
+  findings.push(...(await scan(page, 'reporting')));
+
   await page.goto(`${base}/organizations`);
   await waitForPage(page, 'Organizations');
   findings.push(...(await scan(page, 'organizations')));
@@ -271,6 +275,7 @@ test('key pages do not overflow horizontally at mobile, tablet and desktop width
     { path: '/runs', heading: 'Runs' },
     { path: '/approvals', heading: 'Approvals' },
     { path: '/operations', heading: 'Operations today' },
+    { path: '/reporting', heading: 'Reports' },
     { path: '/organizations', heading: 'Organizations' },
     { path: '/settings', heading: 'Settings' },
   ];

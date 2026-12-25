@@ -43,6 +43,32 @@ public sealed class ReportingPublicationApiTests
             var organizationId = OrganizationIds.LocalOrganization;
             var basePath = $"/api/organizations/{organizationId}/reporting";
 
+            using (var catalogResponse = await owner.GetAsync($"{basePath}/catalog"))
+            {
+                Assert.Equal(HttpStatusCode.OK, catalogResponse.StatusCode);
+                using var json = JsonDocument.Parse(await catalogResponse.Content.ReadAsStringAsync());
+                Assert.Equal(
+                    ["docx", "xlsx"],
+                    json.RootElement.GetProperty("formats")
+                        .EnumerateArray()
+                        .Select(item => item.GetString()!)
+                        .ToArray());
+                var catalog = json.RootElement.GetProperty("catalog");
+                Assert.Contains(
+                    "table",
+                    catalog.GetProperty("supportedBlocks")
+                        .EnumerateArray()
+                        .Select(item => item.GetString()!));
+                Assert.True(catalog.GetProperty("limits").GetProperty("maxRowsPerTable").GetInt32() > 0);
+                var datasetIds = catalog.GetProperty("datasets")
+                    .EnumerateArray()
+                    .Select(item => item.GetProperty("id").GetString()!)
+                    .ToArray();
+                Assert.NotEmpty(datasetIds);
+                Assert.All(datasetIds, id =>
+                    Assert.True(id.StartsWith("operations.", StringComparison.Ordinal), id));
+            }
+
             using (var defaultBranding = await owner.GetAsync($"{basePath}/branding"))
             {
                 Assert.Equal(HttpStatusCode.OK, defaultBranding.StatusCode);
@@ -200,6 +226,27 @@ public sealed class ReportingPublicationApiTests
                 Assert.True(createProject.StatusCode == HttpStatusCode.Created, body);
                 using var json = JsonDocument.Parse(body);
                 projectId = json.RootElement.GetProperty("projectId").GetString()!;
+            }
+
+            using (var projectCatalogResponse = await owner.GetAsync(
+                $"/api/projects/{projectId}/reporting/catalog"))
+            {
+                Assert.Equal(HttpStatusCode.OK, projectCatalogResponse.StatusCode);
+                using var json = JsonDocument.Parse(await projectCatalogResponse.Content.ReadAsStringAsync());
+                var datasetIds = json.RootElement.GetProperty("catalog").GetProperty("datasets")
+                    .EnumerateArray()
+                    .Select(item => item.GetProperty("id").GetString()!)
+                    .ToArray();
+                Assert.Contains("project.metadata", datasetIds);
+                Assert.Contains("operations.work_items", datasetIds);
+                Assert.DoesNotContain(datasetIds, id => id.StartsWith("project.", StringComparison.Ordinal) is false
+                    && id.StartsWith("operations.", StringComparison.Ordinal) is false);
+            }
+
+            using (var missingProjectCatalog = await owner.GetAsync(
+                "/api/projects/project_missing/reporting/catalog"))
+            {
+                Assert.Equal(HttpStatusCode.NotFound, missingProjectCatalog.StatusCode);
             }
 
             using (var putOverrideRequest = await SendAsync(

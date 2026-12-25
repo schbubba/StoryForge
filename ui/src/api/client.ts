@@ -7,6 +7,7 @@ import { diagnosticsApi } from './diagnosticsApi';
 import { operationsApi } from './operationsApi';
 import { organizationsApi } from './organizationsApi';
 import { projectsApi } from './projectsApi';
+import { reportingApi } from './reportingApi';
 import { serviceIdentitiesApi } from './serviceIdentitiesApi';
 import { runsApi } from './runsApi';
 import { settingsApi } from './settingsApi';
@@ -101,6 +102,27 @@ export type {
   QaSummary,
   Readiness,
   ReadinessSummary,
+  ReportBinding,
+  ReportBranding,
+  ReportBrandingResponse,
+  ReportCatalog,
+  ReportCatalogResponse,
+  ReportDatasetDescriptor,
+  ReportDefinition,
+  ReportDefinitionVersion,
+  ReportFieldDescriptor,
+  ReportGeneration,
+  ReportGenerationRefreshRequest,
+  ReportGenerationRequest,
+  ReportParameter,
+  ReportPreviewColumn,
+  ReportPreviewDataset,
+  ReportPreviewRequest,
+  ReportPreviewResponse,
+  ReportProjectTemplateOverride,
+  ReportSection,
+  ReportTemplate,
+  ReportTemplateVersion,
   ServiceIdentity,
   ServiceIdentityCreateRequest,
   ServiceIdentityCreated,
@@ -135,6 +157,7 @@ export const api = {
   ...connectionsApi,
   ...operationsApi,
   ...organizationsApi,
+  ...reportingApi,
   ...serviceIdentitiesApi,
   ...workflowsApi,
   ...workflowBuilderApi,

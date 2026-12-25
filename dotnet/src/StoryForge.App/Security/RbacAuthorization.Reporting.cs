@@ -27,6 +27,8 @@ internal static partial class RbacRoutePolicy
             RbacPermissions.ReportingRead);
 
         // Reporting definitions, templates, branding and generations.
+        Org("GET", "/api/organizations/{organizationId}/reporting/catalog",
+            RbacPermissions.ReportingRead);
         Org("GET", "/api/organizations/{organizationId}/reporting/definitions",
             RbacPermissions.ReportingRead);
         Org("GET", "/api/organizations/{organizationId}/reporting/definitions/{reportKey}",
@@ -73,6 +75,8 @@ internal static partial class RbacRoutePolicy
             RbacPermissions.ReportingRead);
         Org("GET", "/api/organizations/{organizationId}/reporting/generations/{generationId}/download",
             RbacPermissions.ReportingRead);
+        Org("POST", "/api/organizations/{organizationId}/reporting/preview",
+            RbacPermissions.ReportingGenerate, humanOnly: true);
         Org("POST", "/api/organizations/{organizationId}/reporting/generations",
             RbacPermissions.ReportingGenerate, humanOnly: true);
         Org("POST", "/api/organizations/{organizationId}/reporting/generations/{generationId}/refresh",
@@ -81,6 +85,8 @@ internal static partial class RbacRoutePolicy
             RbacPermissions.ReportingGenerate, humanOnly: true);
         Org("POST", "/api/organizations/{organizationId}/reporting/generations/{generationId}/cancel",
             RbacPermissions.ReportingGenerate, humanOnly: true);
+        Project("GET", "/api/projects/{projectId}/reporting/catalog",
+            RbacPermissions.ReportingRead);
         Project("GET", "/api/projects/{projectId}/reporting/definitions",
             RbacPermissions.ReportingRead);
         Project("GET", "/api/projects/{projectId}/reporting/generations",
@@ -89,6 +95,8 @@ internal static partial class RbacRoutePolicy
             RbacPermissions.ReportingRead);
         Project("GET", "/api/projects/{projectId}/reporting/generations/{generationId}/download",
             RbacPermissions.ReportingRead);
+        Project("POST", "/api/projects/{projectId}/reporting/preview",
+            RbacPermissions.ReportingGenerate, humanOnly: true);
         Project("POST", "/api/projects/{projectId}/reporting/generations",
             RbacPermissions.ReportingGenerate, humanOnly: true);
         Project("POST", "/api/projects/{projectId}/reporting/generations/{generationId}/refresh",

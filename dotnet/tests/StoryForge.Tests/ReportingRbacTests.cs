@@ -179,6 +179,7 @@ public sealed class ReportingRbacTests
                      ("GET", "/api/organizations/{organizationId}/documents"),
                      ("GET", "/api/organizations/{organizationId}/documents/{artifactId}/versions/{version:int}"),
                      ("GET", "/api/organizations/{organizationId}/documents/{artifactId}/versions/{version:int}/content"),
+                     ("GET", "/api/organizations/{organizationId}/reporting/catalog"),
                      ("GET", "/api/organizations/{organizationId}/reporting/definitions"),
                      ("GET", "/api/organizations/{organizationId}/reporting/definitions/{reportKey}"),
                      ("GET", "/api/organizations/{organizationId}/reporting/definitions/{reportKey}/versions/{version:int}"),
@@ -188,6 +189,7 @@ public sealed class ReportingRbacTests
                      ("GET", "/api/organizations/{organizationId}/reporting/branding"),
                      ("GET", "/api/organizations/{organizationId}/reporting/generations"),
                      ("GET", "/api/organizations/{organizationId}/reporting/generations/{generationId}"),
+                     ("GET", "/api/projects/{projectId}/reporting/catalog"),
                      ("GET", "/api/projects/{projectId}/reporting/definitions"),
                      ("GET", "/api/projects/{projectId}/reporting/generations"),
                      ("GET", "/api/projects/{projectId}/reporting/generations/{generationId}"),
@@ -231,10 +233,12 @@ public sealed class ReportingRbacTests
 
         foreach (var (method, pattern) in new[]
                  {
+                     ("POST", "/api/organizations/{organizationId}/reporting/preview"),
                      ("POST", "/api/organizations/{organizationId}/reporting/generations"),
                      ("POST", "/api/organizations/{organizationId}/reporting/generations/{generationId}/refresh"),
                      ("POST", "/api/organizations/{organizationId}/reporting/generations/{generationId}/regenerate"),
                      ("POST", "/api/organizations/{organizationId}/reporting/generations/{generationId}/cancel"),
+                     ("POST", "/api/projects/{projectId}/reporting/preview"),
                      ("POST", "/api/projects/{projectId}/reporting/generations"),
                      ("POST", "/api/projects/{projectId}/reporting/generations/{generationId}/refresh"),
                      ("POST", "/api/projects/{projectId}/reporting/generations/{generationId}/regenerate"),

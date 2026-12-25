@@ -59,6 +59,9 @@ internal sealed partial class ReportingGenerationService
             [ReportFormats.Docx] = new DocxReportRenderer(),
         };
 
+    public static IReadOnlyList<string> SupportedFormats { get; } =
+        Renderers.Keys.OrderBy(format => format, StringComparer.Ordinal).ToArray();
+
     private readonly ReportingStore _store;
     private readonly ReportPublicationService _publications;
     private readonly RbacService _rbac;

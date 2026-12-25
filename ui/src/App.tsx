@@ -27,6 +27,7 @@ import { ProjectPage } from './pages/ProjectPage';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { QueueDetailPage } from './pages/QueueDetailPage';
 import { QueuesPage } from './pages/QueuesPage';
+import { ReportingPage } from './pages/ReportingPage';
 import { RulesFailuresPage } from './pages/RulesFailuresPage';
 import { SetupPage } from './pages/SetupPage';
 import { RunPage } from './pages/RunPage';
@@ -156,6 +157,7 @@ function AppContent() {
               path="operations/:operationId"
               element={<OperationDetailPage />}
             />
+            <Route path="reporting" element={<ReportingPage />} />
             <Route path="organizations" element={<OrganizationsPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="*" element={<NotFoundPage />} />
