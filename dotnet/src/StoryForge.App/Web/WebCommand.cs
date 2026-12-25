@@ -21,6 +21,7 @@ using StoryForge.App.Web.Logging;
 using StoryForge.App.Web.Mcp;
 using StoryForge.App.Web.Operations;
 using StoryForge.App.Web.Projects;
+using StoryForge.App.Web.Reporting;
 using StoryForge.App.Web.Settings;
 using StoryForge.App.Web.SystemApi;
 using StoryForge.App.Web.Uploads;
@@ -32,6 +33,7 @@ using StoryForge.Conductor.Workflows.Runs;
 using StoryForge.Core.Diagnostics;
 using StoryForge.Core.Workflows;
 using StoryForge.Operations;
+using StoryForge.Reporting;
 
 namespace StoryForge.App.Web;
 
@@ -696,6 +698,9 @@ public sealed class WebCommand
         var loader = new WorkflowPackageLoader(WorkflowStepTypeCatalog.Platform);
         var store = new WorkflowRunStore(Path.Combine(options.DataDirectory, "runs.db"));
         HostPermissions.RestrictFile(store.DatabasePath);
+        var reportingStore = new ReportingStore(Path.Combine(options.DataDirectory, "reporting.db"));
+        HostPermissions.RestrictFile(reportingStore.DatabasePath);
+        var reportingPublications = new ReportPublicationService(reportingStore);
         var operationsStore = new OperationsStore(
             Path.Combine(options.DataDirectory, "operations.db"));
         var runObserver = new OperationsRunObserver(operationsStore, options.DataDirectory);
@@ -865,6 +870,7 @@ public sealed class WebCommand
             app,
             new OrganizationDocumentApi(store),
             auditTrail);
+        ReportingPublicationEndpoints.Map(app, reportingPublications, auditTrail, projects);
         QaEndpoints.Map(
             app,
             new QaApi(

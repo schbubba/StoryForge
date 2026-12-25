@@ -138,6 +138,73 @@ public static class ReportCompatibilityValidator
         }
     }
 
+    public static void ValidateRenderers(
+        ReportDefinition definition,
+        IReadOnlyCollection<ReportRendererCapabilities> renderers)
+    {
+        ReportDefinitionValidator.Validate(definition);
+        if (renderers is null || renderers.Count == 0)
+        {
+            throw Invalid("No report renderers are configured.", UnsupportedFormatCode);
+        }
+
+        foreach (var capabilities in renderers)
+        {
+            ValidateCapabilities(capabilities);
+        }
+
+        foreach (var format in definition.Formats)
+        {
+            var matching = renderers
+                .Where(capabilities => string.Equals(
+                    capabilities.Format,
+                    format,
+                    StringComparison.Ordinal))
+                .ToArray();
+            if (matching.Length == 0)
+            {
+                throw Invalid(
+                    $"No renderer supports format '{format}'.",
+                    UnsupportedFormatCode);
+            }
+
+            foreach (var capabilities in matching)
+            {
+                ValidateRenderer(definition, capabilities);
+            }
+        }
+    }
+
+    public static void ValidateTemplateCapabilities(
+        ReportTemplate template,
+        IReadOnlyCollection<ReportRendererCapabilities> renderers,
+        ReportBranding? branding = null)
+    {
+        ReportTemplateValidator.Validate(template, branding);
+        if (renderers is null || renderers.Count == 0)
+        {
+            throw Invalid("No report renderers are configured.", UnsupportedFormatCode);
+        }
+
+        foreach (var capabilities in renderers)
+        {
+            ValidateCapabilities(capabilities);
+        }
+
+        var unsupported = template.AllowedBlocks
+            .Distinct(StringComparer.Ordinal)
+            .Where(block => !renderers.Any(capabilities =>
+                capabilities.SupportedBlocks.Contains(block)))
+            .OrderBy(block => block, StringComparer.Ordinal)
+            .ToArray();
+        if (unsupported.Length > 0)
+        {
+            throw Invalid(
+                $"No renderer supports template blocks: {string.Join(", ", unsupported)}.",
+                UnsupportedBlockCode);
+        }
+    }
+
     public static ReportTemplateBinding ValidateTemplateBinding(ReportTemplateBinding binding)
     {
         ArgumentNullException.ThrowIfNull(binding);
