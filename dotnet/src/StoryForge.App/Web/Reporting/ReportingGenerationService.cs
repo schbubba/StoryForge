@@ -763,7 +763,7 @@ internal sealed partial class ReportingGenerationService
             var auditRequest = new ReportGenerationAuditRequest(
                 ReportingAuditEvents.Generated,
                 "render",
-                "success",
+                ReportingAuditContract.SuccessOutcome,
                 GeneratedMetadata(
                     auditJob,
                     snapshot,
@@ -1161,7 +1161,7 @@ internal sealed partial class ReportingGenerationService
             request,
             ReportingAuditEvents.GenerationCancelled,
             "cancel",
-            "cancelled",
+            ReportingAuditContract.SuccessOutcome,
             metadata,
             now);
     }
@@ -1229,7 +1229,7 @@ internal sealed partial class ReportingGenerationService
                 request,
                 ReportingAuditEvents.GenerationCancelled,
                 "cancel",
-                "cancelled",
+                ReportingAuditContract.SuccessOutcome,
                 cancelMetadata,
                 now);
             return;
@@ -1269,7 +1269,7 @@ internal sealed partial class ReportingGenerationService
                 request,
                 ReportingAuditEvents.GenerationFailed,
                 "fail",
-                "failure",
+                ReportingAuditContract.FailureOutcome,
                 metadata,
                 now);
         }
