@@ -123,6 +123,71 @@ public sealed class ReportingPublicationApiTests
                 Assert.Equal(HttpStatusCode.OK, publishTemplateAgain.StatusCode);
             }
 
+            using (var rejectPublishedUpdate = await SendAsync(
+                owner,
+                HttpMethod.Put,
+                $"{basePath}/templates/default-project/versions/1",
+                Template(organizationId) with { Version = 1, FooterText = "Cannot change" },
+                csrf))
+            {
+                Assert.Equal(HttpStatusCode.Conflict, rejectPublishedUpdate.StatusCode);
+                Assert.Contains(
+                    "report.version.immutable",
+                    await rejectPublishedUpdate.Content.ReadAsStringAsync(),
+                    StringComparison.Ordinal);
+            }
+
+            using (var createTemplateV2 = await SendAsync(
+                owner,
+                HttpMethod.Post,
+                $"{basePath}/templates/default-project/versions",
+                Template(organizationId) with { Version = 0, FooterText = "Version two" },
+                csrf))
+            {
+                var body = await createTemplateV2.Content.ReadAsStringAsync();
+                Assert.True(createTemplateV2.StatusCode == HttpStatusCode.Created, body);
+                using var json = JsonDocument.Parse(body);
+                Assert.Equal(2, json.RootElement.GetProperty("template").GetProperty("version").GetInt32());
+            }
+
+            using (var updateTemplateV2 = await SendAsync(
+                owner,
+                HttpMethod.Put,
+                $"{basePath}/templates/default-project/versions/2",
+                Template(organizationId) with { Version = 2, FooterText = "Version two updated" },
+                csrf))
+            {
+                Assert.Equal(HttpStatusCode.OK, updateTemplateV2.StatusCode);
+            }
+
+            using (var publishTemplateV2 = await SendAsync(
+                owner,
+                HttpMethod.Post,
+                $"{basePath}/templates/default-project/versions/2/publish",
+                null,
+                csrf))
+            {
+                Assert.Equal(HttpStatusCode.OK, publishTemplateV2.StatusCode);
+                using var json = JsonDocument.Parse(await publishTemplateV2.Content.ReadAsStringAsync());
+                Assert.Equal("published", json.RootElement.GetProperty("template").GetProperty("status").GetString());
+            }
+
+            using (var pinnedV1 = await owner.GetAsync(
+                $"{basePath}/templates/default-project/versions/1"))
+            {
+                Assert.Equal(HttpStatusCode.OK, pinnedV1.StatusCode);
+                using var json = JsonDocument.Parse(await pinnedV1.Content.ReadAsStringAsync());
+                Assert.Equal("Updated footer", json.RootElement.GetProperty("template").GetProperty("footerText").GetString());
+            }
+
+            using (var publishedV2 = await owner.GetAsync(
+                $"{basePath}/templates/default-project/versions/2"))
+            {
+                Assert.Equal(HttpStatusCode.OK, publishedV2.StatusCode);
+                using var json = JsonDocument.Parse(await publishedV2.Content.ReadAsStringAsync());
+                Assert.Equal("Version two updated", json.RootElement.GetProperty("template").GetProperty("footerText").GetString());
+            }
+
             string projectId;
             using (var createProject = await SendAsync(
                 owner,
@@ -291,6 +356,32 @@ public sealed class ReportingPublicationApiTests
                 Assert.Equal(HttpStatusCode.Conflict, republishArchived.StatusCode);
                 var text = await republishArchived.Content.ReadAsStringAsync();
                 Assert.Contains("report.version.immutable", text, StringComparison.Ordinal);
+            }
+
+            using (var archiveTemplate = await SendAsync(
+                owner,
+                HttpMethod.Post,
+                $"{basePath}/templates/default-project/versions/2/archive",
+                null,
+                csrf))
+            {
+                Assert.Equal(HttpStatusCode.OK, archiveTemplate.StatusCode);
+                using var json = JsonDocument.Parse(await archiveTemplate.Content.ReadAsStringAsync());
+                Assert.Equal("archived", json.RootElement.GetProperty("template").GetProperty("status").GetString());
+            }
+
+            using (var republishArchivedTemplate = await SendAsync(
+                owner,
+                HttpMethod.Post,
+                $"{basePath}/templates/default-project/versions/2/publish",
+                null,
+                csrf))
+            {
+                Assert.Equal(HttpStatusCode.Conflict, republishArchivedTemplate.StatusCode);
+                Assert.Contains(
+                    "report.version.immutable",
+                    await republishArchivedTemplate.Content.ReadAsStringAsync(),
+                    StringComparison.Ordinal);
             }
 
             using (var foreign = await owner.GetAsync(
@@ -480,7 +571,7 @@ public sealed class ReportingPublicationApiTests
             "Default project template",
             new ReportPageSettings(),
             new ReportTypography(
-                ["Segoe UI", "Arial"],
+                ["Segoe UI", "Arial", "sans-serif"],
                 10,
                 new Dictionary<string, string> { ["primary"] = "#112233" }),
             HeaderText: "Confidential",

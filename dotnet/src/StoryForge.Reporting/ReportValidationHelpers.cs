@@ -159,6 +159,10 @@ internal static partial class ReportValidationHelpers
         return color;
     }
 
+    private static readonly HashSet<string> GenericFontFallbacks = new(
+        ["sans-serif", "serif", "monospace"],
+        StringComparer.OrdinalIgnoreCase);
+
     private static readonly HashSet<string> AllowedFontFamilies = new(
         [
             "Aptos",
@@ -197,6 +201,9 @@ internal static partial class ReportValidationHelpers
             "Verdana",
         ],
         StringComparer.OrdinalIgnoreCase);
+
+    public static bool IsGenericFontFallback(string? value) =>
+        value is not null && GenericFontFallbacks.Contains(value.Trim());
 
     public static string RequireFontFamily(string? value, string field, string code)
     {

@@ -129,7 +129,7 @@ public sealed class ReportingStoreBackupTests
             ReportDefinitionStatuses.Draft,
             "Default project template",
             new ReportPageSettings(),
-            new ReportTypography(["Segoe UI", "Arial"]),
+            new ReportTypography(["Segoe UI", "Arial", "sans-serif"]),
             HeaderText: null,
             FooterText: "Confidential report",
             LogoAssetId: null,

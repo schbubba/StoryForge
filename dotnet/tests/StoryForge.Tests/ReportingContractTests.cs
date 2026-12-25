@@ -429,7 +429,7 @@ public sealed class ReportingContractTests
             "Default project template",
             new ReportPageSettings(),
             new ReportTypography(
-                ["Segoe UI", "Arial"],
+                ["Segoe UI", "Arial", "sans-serif"],
                 10,
                 new Dictionary<string, string> { ["primary"] = "#112233" }),
             HeaderText: null,

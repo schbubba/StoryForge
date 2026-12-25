@@ -280,6 +280,306 @@ public sealed class ReportingProjectDataProviderTests
     }
 
     [Fact]
+    public void Project_deliverable_matches_declared_output_family_revisions_and_pages()
+    {
+        using var fixture = new ReportingProviderFixture();
+        var project = fixture.Projects.CreateInOrganization(
+            "Deliverable semantics project",
+            null,
+            null,
+            UserIds.LocalOwner,
+            "org_a");
+        var directory = ProjectStorage.ArtifactsDirectory(
+            fixture.Runs.DatabasePath,
+            project.ProjectId);
+        Directory.CreateDirectory(directory);
+
+        var binaryPath = Path.Combine(
+            TestWorkflowPackages.AllDirectory,
+            "freelancer-onboarding-kit");
+        var binaryLoaded = new WorkflowPackageLoader(WorkflowStepTypeCatalog.Platform)
+            .Load(binaryPath);
+        Assert.True(binaryLoaded.IsValid);
+        var binaryPackage = binaryLoaded.Package!;
+        var binaryBytes = Encoding.UTF8.GetBytes("BINARY_DELIVERABLE");
+        var binaryHash = Convert.ToHexString(
+                System.Security.Cryptography.SHA256.HashData(binaryBytes))
+            .ToLowerInvariant();
+        File.WriteAllBytes(Path.Combine(directory, binaryHash + ".zip"), binaryBytes);
+        fixture.Runs.CreateRun(
+            "run_binary",
+            binaryPackage,
+            "{}",
+            null,
+            null,
+            project.ProjectId,
+            new string('b', 64),
+            binaryPath);
+        fixture.Runs.Transition("run_binary", WorkflowRunStatuses.Succeeded, null, "run.succeeded");
+        fixture.Runs.AddArtifact(new WorkflowArtifactRecord(
+            "run_binary",
+            "bundle",
+            1,
+            binaryHash,
+            "application/zip",
+            ProjectStorage.ArtifactRelativePath(project.ProjectId, binaryHash + ".zip"),
+            binaryBytes.LongLength,
+            "step:bundle#1",
+            Now.AddMinutes(-3),
+            Slot: "bundle"));
+        fixture.Runs.AddArtifact(new WorkflowArtifactRecord(
+            "run_binary",
+            "bundle",
+            1,
+            binaryHash,
+            "application/json",
+            ProjectStorage.ArtifactRelativePath(project.ProjectId, binaryHash + ".zip"),
+            binaryBytes.LongLength,
+            "step:bundle#1",
+            Now.AddMinutes(-2),
+            Slot: "manifest"));
+        fixture.Runs.AddArtifact(new WorkflowArtifactRecord(
+            "run_binary",
+            "bundle",
+            2,
+            binaryHash,
+            "application/json",
+            ProjectStorage.ArtifactRelativePath(project.ProjectId, binaryHash + ".zip"),
+            binaryBytes.LongLength,
+            "step:bundle#2",
+            Now.AddMinutes(-1),
+            Slot: "manifest"));
+
+        var binaryRequest = new ReportProviderRequest(
+            "org_a",
+            project.ProjectId,
+            DateTimeOffset.UtcNow.AddMinutes(5),
+            "UTC",
+            new Dictionary<string, string?>
+            {
+                ["workflowId"] = binaryPackage.Id,
+                ["workflowVersion"] = binaryPackage.Version,
+                ["outputName"] = "kit",
+            });
+        var binaryDataset = fixture.Providers.Resolve("project.deliverable", binaryRequest);
+        var binaryRow = Assert.Single(binaryDataset.Rows);
+        Assert.Equal(
+            $"{binaryPackage.Id}:bundle:bundle",
+            Text(binaryRow, binaryDataset, "artifact_id"));
+        Assert.Equal(1, Number(binaryRow, binaryDataset, "artifact_version"));
+
+        var jsonPath = Path.Combine(
+            TestWorkflowPackages.AllDirectory,
+            "statement-of-work");
+        var jsonLoaded = new WorkflowPackageLoader(WorkflowStepTypeCatalog.Platform)
+            .Load(jsonPath);
+        Assert.True(jsonLoaded.IsValid);
+        var jsonPackage = jsonLoaded.Package!;
+        var jsonBytes = Encoding.UTF8.GetBytes("""{"text":"SOURCE"}""");
+        var jsonHash = Convert.ToHexString(
+                System.Security.Cryptography.SHA256.HashData(jsonBytes))
+            .ToLowerInvariant();
+        File.WriteAllBytes(Path.Combine(directory, jsonHash + ".json"), jsonBytes);
+        fixture.Runs.CreateRun(
+            "run_json",
+            jsonPackage,
+            "{}",
+            null,
+            null,
+            project.ProjectId,
+            new string('c', 64),
+            jsonPath);
+        fixture.Runs.Transition("run_json", WorkflowRunStatuses.Succeeded, null, "run.succeeded");
+        fixture.Runs.AddArtifact(new WorkflowArtifactRecord(
+            "run_json",
+            "draft",
+            1,
+            jsonHash,
+            "application/json",
+            ProjectStorage.ArtifactRelativePath(project.ProjectId, jsonHash + ".json"),
+            jsonBytes.LongLength,
+            "step:draft#1",
+            Now.AddMinutes(-2)));
+        var revisionContent = """{"text":"REVISION"}""";
+        var revisionBytes = Encoding.UTF8.GetBytes(revisionContent);
+        var revisionHash = Convert.ToHexString(
+                System.Security.Cryptography.SHA256.HashData(revisionBytes))
+            .ToLowerInvariant();
+        File.WriteAllBytes(Path.Combine(directory, revisionHash + ".json"), revisionBytes);
+        fixture.Runs.AddArtifactRevision(
+            "rev_deliverable",
+            project.ProjectId,
+            $"{jsonPackage.Id}:draft",
+            1,
+            "Tighten the wording",
+            "user_owner",
+            "application/json",
+            ProjectStorage.ArtifactRelativePath(
+                project.ProjectId,
+                revisionHash + ".json"),
+            revisionBytes.LongLength,
+            revisionHash);
+        var jsonRequest = new ReportProviderRequest(
+            "org_a",
+            project.ProjectId,
+            DateTimeOffset.UtcNow.AddMinutes(5),
+            "UTC",
+            new Dictionary<string, string?>
+            {
+                ["workflowId"] = jsonPackage.Id,
+                ["workflowVersion"] = jsonPackage.Version,
+                ["outputName"] = "draft",
+            });
+        var revised = fixture.Providers.Resolve("project.deliverable", jsonRequest);
+        var revisedRow = Assert.Single(revised.Rows);
+        Assert.Equal(2, Number(revisedRow, revised, "artifact_version"));
+        var revisedContent = fixture.Providers.Resolve(
+            "project.deliverable",
+            jsonRequest with
+            {
+                GrantedConfidentialFields = new HashSet<string>(
+                    ["content"],
+                    StringComparer.Ordinal),
+            });
+        Assert.Equal(revisionContent, Text(revisedContent.Rows[0], revisedContent, "content"));
+
+        var pagingProject = fixture.Projects.CreateInOrganization(
+            "Deliverable paging project",
+            null,
+            null,
+            UserIds.LocalOwner,
+            "org_a");
+        var pagingDirectory = ProjectStorage.ArtifactsDirectory(
+            fixture.Runs.DatabasePath,
+            pagingProject.ProjectId);
+        Directory.CreateDirectory(pagingDirectory);
+        File.WriteAllBytes(Path.Combine(pagingDirectory, jsonHash + ".json"), jsonBytes);
+        fixture.Runs.CreateRun(
+            "run_paged",
+            jsonPackage,
+            "{}",
+            null,
+            null,
+            pagingProject.ProjectId,
+            new string('d', 64),
+            jsonPath);
+        fixture.Runs.Transition("run_paged", WorkflowRunStatuses.Succeeded, null, "run.succeeded");
+        for (var attempt = 1; attempt <= 501; attempt++)
+        {
+            fixture.Runs.AddArtifact(new WorkflowArtifactRecord(
+                "run_paged",
+                "draft",
+                attempt,
+                jsonHash,
+                "application/json",
+                ProjectStorage.ArtifactRelativePath(
+                    pagingProject.ProjectId,
+                    jsonHash + ".json"),
+                jsonBytes.LongLength,
+                $"step:draft#{attempt}",
+                Now.AddMinutes(-1)));
+        }
+
+        var paged = fixture.Providers.Resolve(
+            "project.deliverable",
+            jsonRequest with { ProjectId = pagingProject.ProjectId });
+        Assert.Equal(501, Number(paged.Rows[0], paged, "artifact_version"));
+    }
+
+    [Fact]
+    public void Registry_rejects_provider_output_outside_request_bounds_and_metadata()
+    {
+        var descriptor = new ReportDatasetDescriptor(
+            "synthetic.bounds",
+            "Synthetic bounds",
+            "Test provider for output metadata enforcement.",
+            [new ReportFieldDescriptor(
+                "value",
+                "Value",
+                ReportValueTypes.Text,
+                ReportSensitivities.Internal,
+                true)],
+            10,
+            10);
+        ReportDataset Project(ReportProviderRequest request, int rows = 1) =>
+            ReportDatasetProjector.Project(
+                descriptor,
+                Enumerable.Range(0, rows)
+                    .Select(index => new Dictionary<string, object?>
+                    {
+                        ["value"] = $"VALUE_{index}",
+                    })
+                    .ToArray(),
+                rows,
+                false,
+                request,
+                [new ReportSourceReference(
+                    "probe",
+                    "org_a",
+                    "1",
+                    descriptor.Id,
+                    request.AsOf,
+                    rows)]);
+        var request = new ReportProviderRequest(
+            "org_a",
+            null,
+            Now,
+            "UTC",
+            RowLimit: 1);
+        Assert.Equal(
+            ReportingErrorCodes.RequestFailed,
+            Assert.Throws<ReportingValidationException>(() =>
+                new ReportDataProviderRegistry(
+                    [new DelegateProvider(descriptor, current => Project(current, rows: 2))])
+                    .Resolve(descriptor.Id, request)).Code);
+        Assert.Equal(
+            ReportingErrorCodes.RequestFailed,
+            Assert.Throws<ReportingValidationException>(() =>
+                new ReportDataProviderRegistry(
+                    [new DelegateProvider(descriptor, current => Project(current) with
+                    {
+                        AsOf = current.AsOf.AddMinutes(1),
+                    })])
+                    .Resolve(descriptor.Id, request with { RowLimit = 10 })).Code);
+        Assert.Equal(
+            ReportingErrorCodes.RequestFailed,
+            Assert.Throws<ReportingValidationException>(() =>
+                new ReportDataProviderRegistry(
+                    [new DelegateProvider(descriptor, current => Project(current) with
+                    {
+                        TimeZone = "America/New_York",
+                    })])
+                    .Resolve(descriptor.Id, request with { RowLimit = 10 })).Code);
+        Assert.Equal(
+            ReportingErrorCodes.RequestFailed,
+            Assert.Throws<ReportingValidationException>(() =>
+                new ReportDataProviderRegistry(
+                    [new DelegateProvider(descriptor, current => Project(current) with
+                    {
+                        ProviderId = "synthetic.other",
+                    })])
+                    .Resolve(descriptor.Id, request with { RowLimit = 10 })).Code);
+        Assert.Equal(
+            ReportingErrorCodes.RequestFailed,
+            Assert.Throws<ReportingValidationException>(() =>
+                new ReportDataProviderRegistry(
+                    [new DelegateProvider(descriptor, current => Project(current) with
+                    {
+                        SourceReferences =
+                        [
+                            new ReportSourceReference(
+                                "probe",
+                                "org_a",
+                                "1",
+                                "synthetic.other",
+                                current.AsOf,
+                                1),
+                        ],
+                    })])
+                    .Resolve(descriptor.Id, request with { RowLimit = 10 })).Code);
+    }
+
+    [Fact]
     public void Registry_projects_confidential_and_restricted_fields_without_grant()
     {
         var descriptor = new ReportDatasetDescriptor(
@@ -469,5 +769,16 @@ public sealed class ReportingProjectDataProviderTests
 
         public ReportDataset Resolve(ReportProviderRequest request) =>
             throw new InvalidOperationException("THROW_SECRET");
+    }
+
+    private sealed class DelegateProvider(
+        ReportDatasetDescriptor descriptor,
+        Func<ReportProviderRequest, ReportDataset> resolve) : IReportDataProvider
+    {
+        public string ProviderId => descriptor.Id;
+
+        public ReportDatasetDescriptor Descriptor => descriptor;
+
+        public ReportDataset Resolve(ReportProviderRequest request) => resolve(request);
     }
 }

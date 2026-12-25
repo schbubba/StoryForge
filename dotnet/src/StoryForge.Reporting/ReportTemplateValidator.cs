@@ -75,6 +75,14 @@ public static class ReportTemplateValidator
                 UnsafeFieldCode);
         }
 
+        if (!ReportValidationHelpers.IsGenericFontFallback(
+                template.Typography.FontFamilies[^1]))
+        {
+            throw Invalid(
+                "typography.fontFamilies must end with a generic fallback family (sans-serif, serif or monospace).",
+                InvalidCode);
+        }
+
         if (template.Typography.BaseFontSizePt is < 6 or > 48)
         {
             throw Invalid("typography.baseFontSizePt must be between 6 and 48.", InvalidCode);

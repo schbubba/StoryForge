@@ -183,7 +183,8 @@ public sealed class ReportDataProviderRegistry
         ReportProviderRequest request)
     {
         if (dataset is null
-            || !string.Equals(dataset.DatasetId, provider.ProviderId, StringComparison.Ordinal))
+            || !string.Equals(dataset.DatasetId, provider.ProviderId, StringComparison.Ordinal)
+            || !string.Equals(dataset.ProviderId, provider.ProviderId, StringComparison.Ordinal))
         {
             throw ProviderFailed();
         }
@@ -229,6 +230,18 @@ public sealed class ReportDataProviderRegistry
             {
                 throw FieldNotAllowed();
             }
+        }
+
+        var rowLimit = request.RowLimit ?? provider.Descriptor.DefaultRowLimit;
+        if (dataset.ReturnedRowCount > rowLimit
+            || dataset.Rows.Count > rowLimit
+            || dataset.AsOf != request.AsOf
+            || !string.Equals(dataset.TimeZone, request.TimeZone, StringComparison.Ordinal)
+            || dataset.SourceReferences.Any(reference =>
+                !string.Equals(reference.ProviderId, provider.ProviderId, StringComparison.Ordinal)
+                || reference.AsOf != request.AsOf))
+        {
+            throw ProviderFailed();
         }
     }
 

@@ -262,6 +262,7 @@ public sealed class ReportPublicationService
                 "report.template.incompatible");
         }
 
+        ValidateTemplate(template.Template);
         ReportCompatibilityValidator.ValidateTemplate(definition, template.Template);
         ReportCompatibilityValidator.ValidateRenderers(definition, _renderers);
     }

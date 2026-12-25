@@ -309,18 +309,17 @@ internal sealed class ProjectDeliverableDataProvider : IReportDataProvider
             throw ReportingProjectSupport.BindingNotFound();
         }
 
-        var runs = _runs.ListRuns(
-                limit: 500,
-                projectId: request.ProjectId,
-                workflowId: workflowId,
-                workflowVersion: workflowVersion)
+        var runs = ListDeliverableRuns(
+                request.ProjectId,
+                workflowId,
+                workflowVersion,
+                request.AsOf)
             .Where(run => string.Equals(run.ProjectId, request.ProjectId, StringComparison.Ordinal)
                 && (run.OrganizationId is null
                     || string.Equals(
                         run.OrganizationId,
                         request.OrganizationId,
-                        StringComparison.Ordinal))
-                && run.CreatedAt <= request.AsOf)
+                        StringComparison.Ordinal)))
             .ToArray();
         if (requestedRunId is not null)
         {
@@ -335,16 +334,42 @@ internal sealed class ProjectDeliverableDataProvider : IReportDataProvider
         }
 
         var runIds = runs.Select(run => run.RunId).ToHashSet(StringComparer.Ordinal);
-        var candidate = _runs.ListProjectArtifacts(request.ProjectId, limit: 500)
-            .Where(artifact => artifact.RunId is not null
-                && runIds.Contains(artifact.RunId)
-                && string.Equals(artifact.StepId, sourceStep, StringComparison.Ordinal)
-                && IsFamilyMatch(artifact.ArtifactId, workflowId, sourceStep)
-                && artifact.CreatedAt <= request.AsOf)
-            .OrderByDescending(artifact => artifact.Version)
-            .ThenByDescending(artifact => artifact.CreatedAt)
-            .FirstOrDefault()
-            ?? throw ReportingProjectSupport.BindingNotFound();
+        var artifacts = ListProjectArtifacts(request.ProjectId)
+            .Where(artifact => artifact.CreatedAt <= request.AsOf
+                && !string.Equals(
+                    artifact.ArtifactType,
+                    ArtifactApi.UploadType,
+                    StringComparison.Ordinal))
+            .ToArray();
+        var targets = OutputFamilyTargets(package, output, workflowId, sourceStep);
+        ProjectArtifactRecord? candidate = null;
+        foreach (var target in targets)
+        {
+            candidate = artifacts
+                .Where(artifact => FamilyMatchesTarget(artifact.ArtifactId, target)
+                    && ((artifact.RunId is not null
+                            && runIds.Contains(artifact.RunId)
+                            && string.Equals(
+                                artifact.StepId,
+                                sourceStep,
+                                StringComparison.Ordinal))
+                        || string.Equals(
+                            artifact.ArtifactType,
+                            "revision",
+                            StringComparison.Ordinal)))
+                .OrderByDescending(artifact => artifact.Version)
+                .ThenByDescending(artifact => artifact.CreatedAt)
+                .FirstOrDefault();
+            if (candidate is not null)
+            {
+                break;
+            }
+        }
+
+        if (candidate is null)
+        {
+            throw ReportingProjectSupport.BindingNotFound();
+        }
         var row = new Dictionary<string, object?>(StringComparer.Ordinal)
         {
             ["workflow_id"] = workflowId,
@@ -402,10 +427,89 @@ internal sealed class ProjectDeliverableDataProvider : IReportDataProvider
         return string.Equals(source, "inputs", StringComparison.Ordinal) ? null : source;
     }
 
-    private static bool IsFamilyMatch(string artifactId, string workflowId, string stepId)
+    private static string? OutputSourcePort(string from)
     {
-        var family = $"{workflowId}:{stepId}";
-        return string.Equals(artifactId, family, StringComparison.Ordinal)
-            || artifactId.StartsWith(family + ":", StringComparison.Ordinal);
+        var dot = from.IndexOf('.', StringComparison.Ordinal);
+        if (dot <= 0 || dot == from.Length - 1)
+        {
+            return null;
+        }
+
+        return from[(dot + 1)..];
+    }
+
+    private static bool OutputModelIsBinary(
+        WorkflowPackageDetailDto package,
+        WorkflowOutputDto output) =>
+        package.Models.Any(model =>
+            string.Equals(model.Path, output.Model, StringComparison.Ordinal)
+            && string.Equals(model.Kind, "binary", StringComparison.OrdinalIgnoreCase));
+
+    private static IReadOnlyList<(string Id, bool IncludeSlots)> OutputFamilyTargets(
+        WorkflowPackageDetailDto package,
+        WorkflowOutputDto output,
+        string workflowId,
+        string stepId)
+    {
+        var jsonFamily = $"{workflowId}:{stepId}";
+        if (!OutputModelIsBinary(package, output))
+        {
+            return [(jsonFamily, false)];
+        }
+
+        var port = OutputSourcePort(output.From);
+        return port is null
+            ? [(jsonFamily, false)]
+            : [($"{jsonFamily}:{port}", true), (jsonFamily, false)];
+    }
+
+    private static bool FamilyMatchesTarget(
+        string artifactId,
+        (string Id, bool IncludeSlots) target) =>
+        string.Equals(artifactId, target.Id, StringComparison.Ordinal)
+        || (target.IncludeSlots
+            && artifactId.StartsWith(target.Id + ":", StringComparison.Ordinal));
+
+    private IReadOnlyList<WorkflowRunRecord> ListDeliverableRuns(
+        string projectId,
+        string workflowId,
+        string workflowVersion,
+        DateTimeOffset asOf)
+    {
+        const int pageSize = 500;
+        var runs = new List<WorkflowRunRecord>();
+        for (var offset = 0; ; offset += pageSize)
+        {
+            var page = _runs.ListRuns(
+                limit: pageSize,
+                offset: offset,
+                projectId: projectId,
+                workflowId: workflowId,
+                workflowVersion: workflowVersion);
+            runs.AddRange(page.Where(run => run.CreatedAt <= asOf));
+            if (page.Count < pageSize)
+            {
+                break;
+            }
+        }
+
+        return runs;
+    }
+
+    private IReadOnlyList<ProjectArtifactRecord> ListProjectArtifacts(string projectId)
+    {
+        const int pageSize = 500;
+        var artifacts = new List<ProjectArtifactRecord>();
+        for (var offset = 0; ; offset += pageSize)
+        {
+            var page = _runs.ListProjectArtifacts(projectId, limit: pageSize, offset: offset);
+            artifacts.AddRange(page);
+            if (page.Count < pageSize)
+            {
+                break;
+            }
+        }
+
+        return artifacts;
     }
 }

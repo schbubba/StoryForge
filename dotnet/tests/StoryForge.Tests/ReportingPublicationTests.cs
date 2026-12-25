@@ -146,6 +146,13 @@ public sealed class ReportingPublicationTests
         Assert.Equal(2, store.AppliedMigrations().Count);
         Assert.Equal(2, store.SchemaVersion);
 
+        Assert.Equal("report.template.invalid", Assert.Throws<ReportingValidationException>(() =>
+            ReportTemplateValidator.Validate(
+                Template("org_a") with
+                {
+                    Typography = new ReportTypography(["Segoe UI", "Arial"], 10),
+                })).Code);
+
         var defaultBranding = service.GetBranding("org_a");
         Assert.Equal(ReportingSchemaVersions.Branding, defaultBranding.SchemaVersion);
         var logoBranding = defaultBranding with
@@ -167,7 +174,7 @@ public sealed class ReportingPublicationTests
                 Template("org_a") with
                 {
                     Version = 2,
-                    Typography = new ReportTypography(["Arial"], 10)
+                    Typography = new ReportTypography(["Arial", "sans-serif"], 10)
                     {
                         Colors = new Dictionary<string, string> { ["primary"] = "expression(alert(1))" },
                     },
@@ -237,6 +244,16 @@ public sealed class ReportingPublicationTests
         Assert.Equal(1, service.GetProjectTemplateOverride("org_a", "proj_1")!.TemplateVersion);
         Assert.True(store.ClearProjectTemplateOverride("org_a", "proj_1"));
         Assert.Null(service.GetProjectTemplateOverride("org_a", "proj_1"));
+
+        service.SetBranding(defaultBranding, Now.AddMinutes(11));
+        Assert.Equal("report.template.logo-not-found", Assert.Throws<ReportingValidationException>(() =>
+            service.CreateDefinitionDraft(
+                Definition("org_a") with
+                {
+                    ReportKey = "logo-after-branding",
+                    Version = 0,
+                },
+                Now.AddMinutes(11))).Code);
     }
 
     [Fact]
@@ -314,7 +331,7 @@ public sealed class ReportingPublicationTests
             "Default project template",
             new ReportPageSettings(),
             new ReportTypography(
-                ["Segoe UI", "Arial"],
+                ["Segoe UI", "Arial", "sans-serif"],
                 10,
                 new Dictionary<string, string> { ["primary"] = "#112233" }),
             HeaderText: "Confidential",
