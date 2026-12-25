@@ -143,29 +143,32 @@ public sealed class SystemApiTests
         var port = ((IPEndPoint)listener.LocalEndpoint).Port;
         var accepted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var responderStop = new CancellationTokenSource();
         var requests = 0;
         var responder = Task.Run(async () =>
         {
             try
             {
-                while (true)
+                while (!responderStop.IsCancellationRequested)
                 {
-                    using var client = await listener.AcceptTcpClientAsync();
+                    using var client = await listener.AcceptTcpClientAsync(responderStop.Token);
                     Interlocked.Increment(ref requests);
                     accepted.TrySetResult(true);
                     var stream = client.GetStream();
                     var buffer = new byte[1024];
-                    await stream.ReadAsync(buffer);
-                    await release.Task;
+                    await stream.ReadAsync(buffer, responderStop.Token);
+                    await release.Task.WaitAsync(responderStop.Token);
                     var response = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}"u8.ToArray();
-                    await stream.WriteAsync(response);
-                    await stream.FlushAsync();
+                    await stream.WriteAsync(response, responderStop.Token);
+                    await stream.FlushAsync(responderStop.Token);
                 }
             }
             catch (Exception exception) when (
                 exception is ObjectDisposedException
                     or SocketException
-                    or OperationCanceledException)
+                    or OperationCanceledException
+                    || (exception is InvalidOperationException
+                        && responderStop.IsCancellationRequested))
             {
                 // The listener stops when the test finishes.
             }
@@ -195,6 +198,7 @@ public sealed class SystemApiTests
         }
         finally
         {
+            responderStop.Cancel();
             listener.Stop();
             await responder.WaitAsync(TimeSpan.FromSeconds(5));
             Delete(data);
