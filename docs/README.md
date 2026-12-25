@@ -74,6 +74,7 @@ behavior. Current operating steps live in the guides above.
 - [Review cadence](design/review-cadence.md)
 - [Security audit](design/security-audit.md)
 - [Story-production scope decision](design/story-production-scope.md)
+- [Unified platform calendar](design/platform-calendar.md)
 - [User ownership layer](design/user-ownership-layer.md)
 - [Vocabulary frequency](design/vocabulary-frequency.md)
 - [Weekly review cycle](design/weekly-review-cycle.md)
