@@ -1,3 +1,5 @@
+using StoryForge.Reporting.Renderers;
+
 namespace StoryForge.Reporting;
 
 /// <summary>
@@ -234,13 +236,13 @@ public static class ReportRendererDefaults
     public static IReadOnlyList<ReportRendererCapabilities> Create() =>
     [
         new ReportRendererCapabilities(
-            "xlsx.closedxml",
-            "1.0.0",
+            XlsxReportRenderer.Id,
+            XlsxReportRenderer.Version,
             ReportFormats.Xlsx,
             new HashSet<string>(ReportBlockKinds.All, StringComparer.Ordinal)),
         new ReportRendererCapabilities(
-            "docx.openxml",
-            "1.0.0",
+            DocxReportRenderer.Id,
+            DocxReportRenderer.Version,
             ReportFormats.Docx,
             new HashSet<string>(ReportBlockKinds.All, StringComparer.Ordinal)),
         new ReportRendererCapabilities(
