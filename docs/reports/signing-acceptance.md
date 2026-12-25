@@ -1,6 +1,9 @@
 # Signed release artifacts and update-check acceptance (2026-12-23)
 
 Issue #979: signed release artifacts and a verified, opt-in update check.
+Issue #979 is tracked in the external-dependency backlog; production signing
+credentials remain external and this report remains the acceptance record. See
+the [external-dependency backlog](../backlog/README.md).
 Base commit: `45dd830` plus this branch's uncommitted changes. Host tests and
 helpers ran on Windows 11 with .NET SDK 8 and Python 3.11 from the project
 virtual environment. No production signing key or trusted code-signing

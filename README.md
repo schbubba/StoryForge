@@ -479,6 +479,7 @@ guides, design records and historical material.
 - [Compatibility, deprecation and release notes](docs/compatibility.md)
 - [Maintainer handover](docs/handover.md)
 - [Support model](docs/support.md)
+- [External-dependency backlog](docs/backlog/README.md)
 - [Changelog](CHANGELOG.md)
 - [StoryForge target architecture](docs/design/architecture.md)
 - [Review cadence and maintainability review](docs/design/review-cadence.md)

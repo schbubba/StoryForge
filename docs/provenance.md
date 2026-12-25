@@ -3,7 +3,9 @@
 This register records the project licence decision, the ownership and licence
 evidence for repository material, and the open items that need owner or legal
 review. It is an engineering record, not legal advice, a legal opinion, a
-clearance search or a guarantee of ownership.
+clearance search or a guarantee of ownership. The owner/legal confirmations and
+remaining metadata follow-up moved from former issue #997 are tracked in the
+[external-dependency backlog](backlog/README.md).
 
 ## Decision and sign-off record
 

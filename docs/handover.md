@@ -1,9 +1,12 @@
 # Maintainer handover and support-readiness package
 
-Status: draft handover package prepared on 2026-12-23 for issue #986. It
-records what is in the repository today and which ownership or external
-confirmations are still open. It does not contain credentials, private personal
-data, account recovery data or a contractual service-level agreement.
+Status: draft handover package prepared on 2026-12-23 for issue #986; issue
+#986 moved to the [external-dependency backlog](backlog/README.md) on
+2026-12-25 because the remaining ownership and external confirmations are not
+in the repository. This package is not complete. It records what is in the
+repository today and which ownership or external confirmations are still open.
+It does not contain credentials, private personal data, account recovery data
+or a contractual service-level agreement.
 
 Related documents: [support model](support.md),
 [compatibility policy](compatibility.md), [operator guide](operator-guide.md),
@@ -55,7 +58,8 @@ Key decisions already recorded in the repository:
   inventory. See [LICENSE](../LICENSE), [NOTICE](../NOTICE),
   [CONTRIBUTING.md](../CONTRIBUTING.md), [provenance](provenance.md) and
   [supply-chain policy](supply-chain/README.md). Formal legal review and the
-  copyright holder's legal name remain open (issue #997).
+  copyright holder's legal name remain external dependencies in the
+  [external-dependency backlog](backlog/README.md).
 - **Compatibility policy:** contract versions, v1 freeze trigger, deprecation
   window, migrations and changelog process. See
   [compatibility policy](compatibility.md) (effective 2026-12-23).
@@ -242,8 +246,9 @@ items:
 - Keep GitHub private vulnerability reporting enabled and monitor advisory
   notifications; if repository settings change, update
   [SECURITY.md](../SECURITY.md). It was enabled and verified on 2026-12-23.
-- Final legal/provenance confirmations (issue #997) and production
-  signing-key/certificate custody for the existing signing hooks.
+- Final legal/provenance confirmations and production signing-key/certificate
+  custody for the existing signing hooks. Both are external dependencies in the
+  [external-dependency backlog](backlog/README.md).
 
 ## Known risks and limitations
 
@@ -281,15 +286,18 @@ items:
   risk registers.
 - **Licence and legal status:** owner approved the proprietary policy
   direction on 2026-12-23, but formal legal review, final copyright-holder
-  wording and some package metadata confirmations remain open (issue #997).
-  The repository documents are not legal advice or clearance opinions.
+  wording and some package metadata confirmations remain external dependencies
+  in the [external-dependency backlog](backlog/README.md). The repository
+  documents are not legal advice or clearance opinions.
 - **Provider and media limits:** live provider runs are not in the automated
   suites; effects and generative video use deterministic fakes; `timeline.render`
   needs ffmpeg. See [provider acceptance requirements](provider-acceptance-requirements.md).
 - **Documentation debt:** design records contain plans and historical notes
   that are not all shipped behavior. The [docs index](README.md) separates
-  current guides, design records and history; issue #985 covers the guides and
-  link gate, issue #967 covers workflow examples and authoring guidance.
+  current guides, design records and history; the
+  [external-dependency backlog](backlog/README.md) records the remaining
+  clean-environment guide acceptance, and workflow examples and authoring
+  guidance are in the workflow docs.
 - **CI gate scope:** `main` requires `Python tests`, `OpenAPI drift` and
   `C# client`; other jobs run and are treated as regressions but are not
   required checks. See [README contributing](../README.md#contributing).
@@ -298,15 +306,17 @@ items:
 
 - **Date:** 2026-12-23
 - **Reviewer:** independent `freebuff-auditor` re-review, no files changed.
-- **Result:** draft package only; **not a clean pass**. Do not mark handover
-  complete or close issue #986 from this record.
+- **Result:** draft package only; **not a clean pass**. This record does not
+  complete handover acceptance; remaining external dependencies are in the
+  [external-dependency backlog](backlog/README.md).
 - **Checked:** docs were compared with repository source constants and routes.
   Focused checks passed: docs link check, 27 Python tests, Ruff, and the
   focused .NET workflow-builder copy/import schema test. `git diff --check` was
   clean.
 - **Open gaps:**
   - No clean-environment host/UI install, run or browser walkthrough at the
-    time of this review (#985 remains open). Later #977/#976/#979 work added
+    time of this review; the remaining guide acceptance is in the
+    [external-dependency backlog](backlog/README.md). Later #977/#976/#979 work added
     real-package upgrade/rollback, full-backup restore and signing smoke checks
     on Linux and Windows CI runners, but not a physical clean-machine drill.
   - At the time of the #986 draft review, security disclosure was incomplete:
@@ -319,8 +329,9 @@ items:
     administrator; only `schbubba` is recorded.
   - No owner confirmation for external domain/DNS/brand assets/accounts or for
     internal support targets and release cadence.
-  - Legal/provenance confirmations (issue #997) remain open. Later #979 work
-    added signing hooks and a manual update-check CLI (production certificate
+  - Legal/provenance confirmations remain external dependencies in the
+    [external-dependency backlog](backlog/README.md). Later #979 work added
+    signing hooks and a manual update-check CLI (production certificate
     custody is still an owner decision), and #976 work added encrypted
     full-instance backup/restore with schedule and retention; see the updated
     sections above.
@@ -350,12 +361,13 @@ This was not a fresh machine or VM and not a second-reviewer handover review.
   runtime ran a loopback OpenAI-compatible stub, not a live provider.
 - **Still open:** a fresh physical machine or VM; an explicit LAN address and
   firewall check; HTTPS UI sign-in in a browser that trusts the test
-  certificate; physical Android/iOS pairing and pinned-TLS behavior (#980);
+  certificate; physical Android/iOS pairing and pinned-TLS behavior;
   second-reviewer handover review; named subsystem owners, backup maintainers
   and an alternate repository administrator; owner confirmations for external
   accounts/DNS/brand assets, support targets and release cadence; external
-  account/key inventory; legal and provenance confirmations (#997); and the
-  #979 decision. Issue #985 and #986 stay open.
+  account/key inventory; legal and provenance confirmations; and the
+  production-signing decision. These are tracked in the
+  [external-dependency backlog](backlog/README.md), not marked complete.
 
 ## Design-decision index
 
@@ -364,7 +376,7 @@ This was not a fresh machine or VM and not a second-reviewer handover review.
 | [Brand decision](design/brand-decision.md) | Owner decision, 2026-12-23: retain StoryForge; clean legacy user-visible names; keep "A StrangeWave project" in README and About only; preserve compatibility identifiers. |
 | [Story-production scope](design/story-production-scope.md) | Owner decision, 2026-12-23: Option 3; archive story packages from default distribution; preserve identities and compatibility notes. |
 | [Compatibility policy](compatibility.md) | Current engineering policy, 2026-12-23; v1 not frozen until first external client; contract versions and deprecation/support windows recorded. |
-| [Provenance and IP register](provenance.md) | Owner approved proprietary direction on 2026-12-23; legal review and copyright-holder confirmation pending (#997). |
+| [Provenance and IP register](provenance.md) | Owner approved proprietary direction on 2026-12-23; legal review and copyright-holder confirmation remain external dependencies in the [external-dependency backlog](backlog/README.md). |
 | [Supply-chain policy](supply-chain/README.md) | Current licence policy, SBOM generation and exceptions; engineering evidence, not legal clearance. |
 | [Target architecture](design/architecture.md) | Target design with current-state notes and API inventory; §6.1 points to the compatibility policy. |
 | [Declarative workflow packages](design/declarative-workflows.md) | Package format and validation; schema v1/v2 rules. |

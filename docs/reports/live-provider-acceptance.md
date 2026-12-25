@@ -8,7 +8,7 @@ they do not prove a real provider account, model server or local engine works.
 
 | Date | Commit | Status | Notes |
 | --- | --- | --- | --- |
-| 2026-12-25 | none | **Not run: blocked on credentials and hardware** | No provider credentials, local model server or media engine installs are available in this environment. Issue #975 stays open. |
+| 2026-12-25 | none | **Not run: blocked on credentials and hardware** | No provider credentials, local model server or media engine installs are available in this environment. Issue #975 is tracked in the [external-dependency backlog](../backlog/README.md); acceptance remains unmet. |
 
 A skipped run does not satisfy this requirement. Record a new row only after a
 real live run passes all four cases (text, image, speech and music).
@@ -50,7 +50,8 @@ real live run passes all four cases (text, image, speech and music).
    for text; artifact count and bytes for media) and a safe error code.
    Provider error messages are omitted from the evidence.
 7. Review the generated file for secrets before committing it. Add a result row
-   to this report with the date, commit and outcome, and comment on #975.
+   to this report with the date, commit and outcome, and update the
+   [external-dependency backlog](../backlog/README.md).
 
 ## What the harness checks
 

@@ -901,8 +901,9 @@ STORYFORGE__UPDATE__PUBLICKEYPATH=/etc/storyforge/update-public-key.pem \
 Exit code 0 means the check succeeded (an update may or may not be available),
 2 is usage and 3 is a failed or unconfigured check. This is not an automatic
 background updater: upgrades stay the documented explicit install/rollback flow.
-See [the signing acceptance report](reports/signing-acceptance.md) and issue #997
-for the pending production certificate/key decision.
+See [the signing acceptance report](reports/signing-acceptance.md) and the
+[external-dependency backlog](backlog/README.md) for the pending production
+certificate/key decision.
 
 ## Limits
 

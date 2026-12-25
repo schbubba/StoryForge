@@ -436,10 +436,11 @@ Still open or not covered by this run:
   not done because the test certificate was not trusted in the isolated
   browser profile (HTTPS login, pairing pages and protected APIs were checked
   with a CA-verified client).
-- No physical Android/iOS device or native pinned-TLS client (#980). Pairing,
-  revocation, certificate change and old-fingerprint rejection were checked with
-  HTTPS API calls and the pairing pages. The replacement test certificate had a
-  blank subject and an IP SAN, and had 29 days remaining.
+- No physical Android/iOS device or native pinned-TLS client; physical device
+  verification is in the [external-dependency backlog](backlog/README.md).
+  Pairing, revocation, certificate change and old-fingerprint rejection were
+  checked with HTTPS API calls and the pairing pages. The replacement test
+  certificate had a blank subject and an IP SAN, and had 29 days remaining.
 - No live model provider; workflow execution used the loopback stub. The
   artifact was opened in local mode before Network mode, not over HTTPS in Edge.
 - Two-version package upgrade/rollback:
@@ -450,5 +451,6 @@ Still open or not covered by this run:
   installs, rolled back to A and verified the data again, and reported the
   incompatible step-contract runtime as degraded with a clear detail. The script
   uses a loopback runtime stub, not a live provider or a fresh machine.
-- #985 and #986 stay open because owner/legal (#997), #979 and handover
-  ownership items remain open.
+- The remaining clean-environment, owner/legal, production-signing and handover
+  ownership items are in the [external-dependency backlog](backlog/README.md);
+  this partial run does not complete them.

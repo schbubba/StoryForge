@@ -122,9 +122,11 @@ acknowledgement), not to a complete fix.
 - Release artifacts are marked unsigned unless the release owner supplies
   external signing secrets; the verified update check is manual CLI only.
   Encrypted full-instance backups support schedule and retention, and real-package
-  upgrade/rollback acceptance runs in CI with a runtime stub; clean-environment
-  host install (#985), deployment/preflight portability (#987), a physical
-  clean-machine drill and manual screen-reader verification remain known limits.
+  upgrade/rollback acceptance runs in CI with a runtime stub. Clean-environment
+  host install and a physical clean-machine drill are external dependencies in
+  the [external-dependency backlog](backlog/README.md); deployment/preflight
+  portability is in the [deployment guide](deployment-guide.md); manual
+  screen-reader verification remains a known limit.
 - Project ownership transfer and some project membership actions remain
   API-only. Organization onboarding, lifecycle, leave and service-identity
   management are available in the Organizations page. Point users to the
