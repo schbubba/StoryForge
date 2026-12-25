@@ -12,6 +12,11 @@ public sealed record ReportBrandingResponseDto(
     ReportBranding Branding,
     DateTimeOffset? UpdatedAt);
 
+/// <summary>Catalog metadata and generation formats available to a report editor.</summary>
+public sealed record ReportCatalogResponseDto(
+    ReportCatalog Catalog,
+    IReadOnlyList<string> Formats);
+
 /// <summary>Request body for a controlled project template override.</summary>
 public sealed record ReportProjectTemplateOverrideRequestDto(
     string TemplateKey,

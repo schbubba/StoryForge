@@ -332,3 +332,22 @@ No new defects were found in this pass and no UI code changed.
 
 This report does not claim legal compliance certification. It records the
 automated and manual evidence obtained on the dates and environment above.
+
+## R12 reporting UI coverage (2026-12-25)
+
+`ui/e2e/reporting.spec.ts` covers the organization reporting workspace and
+project Reports section in Chromium against the built host and UI: report
+template draft, publication, new version, archive and version selection;
+catalog-driven definition draft with binding and field controls, publication
+and accessibility scan; project template override, bounded preview, generation
+start, authenticated download, source lineage and version comparison. The spec
+runs `expectAxePass` on the populated reporting draft editor and on the project
+reports preview state.
+
+`ui/e2e/accessibility.spec.ts` adds `/reporting` to the light/dark axe scan
+pages and to the 320, 360, 768 and 1280 px horizontal-overflow route matrix.
+Targeted runs passed: reporting browser E2E (1 test), accessibility suite
+(3 tests, including the expanded route matrix), `npm test` (78 files, 520
+tests), `npm run build`, `npm run build:shell`, `npm run typecheck:e2e` and the
+OpenAPI generation/drift checks. The existing 2026-12-16 screenshot set in
+`ui-screenshots.md` was not regenerated for the new reporting screens.

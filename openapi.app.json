@@ -11,6 +11,246 @@
     }
   ],
   "paths": {
+      "/api/organizations/{organizationId}/reporting/preview": {
+        "post": {
+          "tags": ["reporting"],
+          "operationId": "previewOrganizationReport",
+          "summary": "Preview bounded, redacted data allowed by a published organization report",
+          "parameters": [
+            {
+              "name": "organizationId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportPreviewRequest"
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "Bounded preview data with sensitive fields redacted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportPreviewResponse"
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "The preview request or scope is invalid.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "Not permitted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "Report version or scope not found.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/projects/{projectId}/reporting/preview": {
+        "post": {
+          "tags": ["reporting"],
+          "operationId": "previewProjectReport",
+          "summary": "Preview bounded, redacted data allowed by a published project report",
+          "parameters": [
+            {
+              "name": "projectId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "requestBody": {
+            "required": true,
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportPreviewRequest"
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "Bounded preview data with sensitive fields redacted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportPreviewResponse"
+                  }
+                }
+              }
+            },
+            "400": {
+              "description": "The preview request or scope is invalid.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "Not permitted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "Report version or project not found.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/organizations/{organizationId}/reporting/catalog": {
+        "get": {
+          "tags": [
+            "reporting"
+          ],
+          "operationId": "getReportCatalog",
+          "summary": "Get the reporting catalog, supported blocks and available formats",
+          "parameters": [
+            {
+              "name": "organizationId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "The catalog available to organization-scoped report definitions.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportCatalogResponse"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "Not permitted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "Organization not found.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/projects/{projectId}/reporting/catalog": {
+        "get": {
+          "tags": [
+            "reporting"
+          ],
+          "operationId": "getProjectReportCatalog",
+          "summary": "Get the reporting catalog available to a project's report definitions",
+          "parameters": [
+            {
+              "name": "projectId",
+              "in": "path",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "The catalog available to project-scoped report definitions.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportCatalogResponse"
+                  }
+                }
+              }
+            },
+            "403": {
+              "description": "Not permitted.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            },
+            "404": {
+              "description": "Project not found.",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/ReportingProblem"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
       "/api/organizations/{organizationId}/reporting/projects/{projectId}/template": {
         "get": {
           "tags": [
@@ -20481,6 +20721,343 @@
   },
   "components": {
     "schemas": {
+        "ReportPreviewRequest": {
+          "type": "object",
+          "required": [
+            "reportKey",
+            "definitionVersion",
+            "templateKey",
+            "templateVersion"
+          ],
+          "properties": {
+            "reportKey": {
+              "type": "string"
+            },
+            "definitionVersion": {
+              "type": "integer"
+            },
+            "templateKey": {
+              "type": "string"
+            },
+            "templateVersion": {
+              "type": "integer"
+            },
+            "parameters": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "nullable": true
+              },
+              "nullable": true
+            },
+            "asOf": {
+              "type": "string",
+              "format": "date-time",
+              "nullable": true
+            },
+            "timeZone": {
+              "type": "string",
+              "nullable": true
+            },
+            "locale": {
+              "type": "string",
+              "nullable": true
+            }
+          }
+        },
+        "ReportPreviewResponse": {
+          "type": "object",
+          "required": [
+            "reportKey",
+            "definitionVersion",
+            "templateKey",
+            "templateVersion",
+            "scopeKind",
+            "asOf",
+            "timeZone",
+            "locale",
+            "sensitivity",
+            "datasets",
+            "warnings"
+          ],
+          "properties": {
+            "reportKey": {
+              "type": "string"
+            },
+            "definitionVersion": {
+              "type": "integer"
+            },
+            "templateKey": {
+              "type": "string"
+            },
+            "templateVersion": {
+              "type": "integer"
+            },
+            "scopeKind": {
+              "type": "string"
+            },
+            "projectId": {
+              "type": "string",
+              "nullable": true
+            },
+            "asOf": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "timeZone": {
+              "type": "string"
+            },
+            "locale": {
+              "type": "string"
+            },
+            "sensitivity": {
+              "type": "string"
+            },
+            "datasets": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/ReportPreviewDataset"
+              }
+            },
+            "warnings": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "ReportPreviewDataset": {
+          "type": "object",
+          "required": [
+            "bindingId",
+            "providerId",
+            "label",
+            "totalRowCount",
+            "returnedRowCount",
+            "truncated",
+            "previewLimit",
+            "columns",
+            "rows"
+          ],
+          "properties": {
+            "bindingId": {
+              "type": "string"
+            },
+            "providerId": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "totalRowCount": {
+              "type": "integer"
+            },
+            "returnedRowCount": {
+              "type": "integer"
+            },
+            "truncated": {
+              "type": "boolean"
+            },
+            "previewLimit": {
+              "type": "integer"
+            },
+            "columns": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/ReportPreviewColumn"
+              }
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "nullable": true
+                }
+              }
+            }
+          }
+        },
+        "ReportPreviewColumn": {
+          "type": "object",
+          "required": [
+            "name",
+            "label",
+            "valueType",
+            "sensitivity",
+            "redacted"
+          ],
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "valueType": {
+              "type": "string"
+            },
+            "sensitivity": {
+              "type": "string"
+            },
+            "redacted": {
+              "type": "boolean"
+            }
+          }
+        },
+        "ReportCatalogResponse": {
+          "type": "object",
+          "required": [
+            "catalog",
+            "formats"
+          ],
+          "properties": {
+            "catalog": {
+              "$ref": "#/components/schemas/ReportCatalog"
+            },
+            "formats": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "ReportCatalog": {
+          "type": "object",
+          "required": [
+            "datasets",
+            "supportedBlocks"
+          ],
+          "properties": {
+            "datasets": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/ReportDatasetDescriptor"
+              }
+            },
+            "supportedBlocks": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "limits": {
+              "$ref": "#/components/schemas/ReportLimits"
+            }
+          }
+        },
+        "ReportDatasetDescriptor": {
+          "type": "object",
+          "required": [
+            "id",
+            "label",
+            "description",
+            "fields",
+            "defaultRowLimit",
+            "maxRowLimit"
+          ],
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "description": {
+              "type": "string"
+            },
+            "fields": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/ReportFieldDescriptor"
+              }
+            },
+            "defaultRowLimit": {
+              "type": "integer"
+            },
+            "maxRowLimit": {
+              "type": "integer"
+            }
+          }
+        },
+        "ReportFieldDescriptor": {
+          "type": "object",
+          "required": [
+            "name",
+            "label",
+            "valueType",
+            "sensitivity",
+            "reportable"
+          ],
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "valueType": {
+              "type": "string"
+            },
+            "sensitivity": {
+              "type": "string"
+            },
+            "reportable": {
+              "type": "boolean"
+            },
+            "maxLength": {
+              "type": "integer",
+              "nullable": true
+            }
+          }
+        },
+        "ReportLimits": {
+          "type": "object",
+          "required": [
+            "defaultRowLimit",
+            "maxRowsPerTable",
+            "maxSections",
+            "maxSnapshotBytes",
+            "maxOutputBytes",
+            "maxAssets",
+            "maxAssetBytes",
+            "snapshotRetentionDays",
+            "renderTimeoutSeconds"
+          ],
+          "properties": {
+            "defaultRowLimit": {
+              "type": "integer"
+            },
+            "maxRowsPerTable": {
+              "type": "integer"
+            },
+            "maxSections": {
+              "type": "integer"
+            },
+            "maxSnapshotBytes": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "maxOutputBytes": {
+              "type": "integer"
+            },
+            "maxAssets": {
+              "type": "integer"
+            },
+            "maxAssetBytes": {
+              "type": "integer"
+            },
+            "snapshotRetentionDays": {
+              "type": "integer"
+            },
+            "renderTimeoutSeconds": {
+              "type": "integer"
+            }
+          }
+        },
         "ReportProjectTemplateOverride": {
           "type": "object",
           "required": [

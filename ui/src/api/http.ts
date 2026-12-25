@@ -83,6 +83,7 @@ function etagFrom(response: Response): string | null {
 
 type ProblemBody = {
   error?: string;
+  message?: string;
   title?: string;
   detail?: string;
   code?: string;
@@ -111,6 +112,7 @@ function buildApiError(path: string, response: Response, text: string): ApiError
   const problem = parseProblem(text);
   const message =
     problem?.error ??
+    problem?.message ??
     problem?.detail ??
     problem?.title ??
     `Request failed with status ${response.status}.`;

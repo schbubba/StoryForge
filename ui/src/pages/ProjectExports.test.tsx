@@ -162,6 +162,33 @@ function stubFetch(extra: Record<string, unknown> = {}) {
     if (url === '/api/projects/project_1/qa/status') {
       return Promise.resolve(reply(qaReady));
     }
+    if (url === '/api/projects/project_1/reporting/catalog') {
+      return Promise.resolve(
+        reply({
+          catalog: {
+            datasets: [],
+            supportedBlocks: [
+              'heading',
+              'paragraph',
+              'key_value',
+              'metrics',
+              'table',
+              'image',
+              'page_break',
+              'lineage',
+              'chart',
+            ],
+          },
+          formats: ['xlsx', 'docx'],
+        }),
+      );
+    }
+    if (url === '/api/projects/project_1/reporting/definitions') {
+      return Promise.resolve(reply([]));
+    }
+    if (url === '/api/projects/project_1/reporting/generations?limit=50') {
+      return Promise.resolve(reply([]));
+    }
     if (url.includes('/ratings?projectId=')) {
       return Promise.resolve(reply({ ratings: [], count: 0, average: null }));
     }

@@ -38,9 +38,14 @@ open list. Do not copy generic React advice or duplicate the root process rules.
     edit/archive/restore actions, uploads, runs, approval queue, deliverables,
     export, QA review, artifact list/pagination and selected artifact; delegates
     actions, edit, uploads, deliverables, export, QA review, and artifact
-    detail/preview/diff/review, and links to the project's artifact browser. It
+    detail/preview/diff/review,     and links to the project's artifact browser. It
     loads the session actor and scopes for review actions and refreshes
-    artifacts plus the QA and export panels after review changes.
+    artifacts plus the QA and export panels after review changes. The Reports
+    section (`project-reports`) delegates to `ProjectReportsPanel`: it records
+    a published organization template override (`reporting.manage`), chooses
+    published project-scoped definitions, previews bounded redacted data,
+    starts generation jobs (`reporting.generate`), and shows generation
+    history, authorized `/download` links, lineage and version comparison.
   - `ArtifactsPage` (`/artifacts`): searchable artifact browser with URL query
     state (`project`, `q`, `artifact`, `version`, `compare`). A project selector
     defaults to the first project; it loads every artifact family page with
@@ -81,6 +86,17 @@ open list. Do not copy generic React advice or duplicate the root process rules.
     It needs `workflow.read`; without `workflow.write` it shows a read-only
     notice and disabled edit controls but still validates and exports saved
     drafts, and draft test runs need `workflow.execute` with the `run` scope.
+  - `ReportingPage` (`/reporting`): organization reporting workspace with
+    `reporting.read`; sections for catalog-driven definition drafts/publishing/
+    archiving/version selection (`DefinitionEditor` plus binding, block, create
+    and form children), template versions/allowed blocks (`TemplateEditor`
+    plus version, create and form children), branding (`BrandingPanel`) and
+    generation history (`ReportGenerationHistory` plus detail/compare children).
+    `reporting.manage` controls definition, template and branding edits;
+    `reporting.generate` controls previews, generation, refresh/regenerate and
+    cancel. The page loads `/api/organizations/{id}/reporting/catalog` first;
+    no active organization or missing `reporting.read` renders an empty or
+    permission-denied state without reporting requests.
   - `OrganizationsPage` (`/organizations`): pending invitations with
     accept/reject; organization list with active badge, status, roles and
     Make active/Manage actions; create organization; organization profile and
@@ -141,7 +157,7 @@ open list. Do not copy generic React advice or duplicate the root process rules.
 - `src/api/client.ts` is the main-app API facade: it composes domain modules
   (`authApi`, `settingsApi`, `diagnosticsApi`, `connectionsApi`,
   `organizationsApi`, `workflowsApi`, `workflowBuilderApi`, `runsApi`,
-  `projectsApi`, `artifactsApi`, `batchesApi`) and re-exports API types.
+  `projectsApi`, `artifactsApi`, `batchesApi`, `reportingApi`) and re-exports API types.
   Transport and shared error handling live in `src/api/http.ts`; type aliases
   live in `src/api/types.ts`. `src/lib/` holds formatting,
   certificate error helpers, host and fingerprint storage, native bridging,
@@ -152,7 +168,8 @@ open list. Do not copy generic React advice or duplicate the root process rules.
 
 - Routes inside `Layout`: `/`, `/workflow-builder`, `/projects`,
   `/projects/:projectId`, `/artifacts`, `/runs`, `/runs/:runId`, `/approvals`,
-  `/batches`, `/batches/:batchId`, `/organizations`, `/settings`, `*`; the app
+  `/batches`, `/batches/:batchId`, `/reporting`, `/organizations`, `/settings`,
+  `*`; the app
   root wraps content in `ErrorBoundary`. `/setup` is special: `App.tsx` checks
   `window.location.pathname === '/setup'` before the session check and renders
   `SetupPage` outside the main routes.
@@ -344,6 +361,17 @@ open list. Do not copy generic React advice or duplicate the root process rules.
   return `{ project, etag }`, and mutations send `If-Match` when an ETag is
   known. `api.uploadProjectFile` posts one FormData file; `requestText()` fetches
   artifact and upload content and returns raw text.
+- Reporting methods live in `src/api/reportingApi.ts`: organization and
+  project catalogs (`reportCatalog`, `projectReportCatalog`), definition and
+  template version list/get/create/update/publish/archive calls, branding,
+  project template override get/save, generation list/get/request/refresh/
+  regenerate/cancel for organization and project scopes, and non-persistent
+  preview calls. Generation create/refresh/regenerate requests send a stable
+  `Idempotency-Key` from `newReportingIdempotencyKey`. `reporting.read` maps to
+  the `read` scope fallback, `reporting.manage` to `admin`, and
+  `reporting.generate` to `run`. Generation downloads use the server-provided
+  `outputContentUrl` in an anchor; the UI does not fetch document bytes or
+  perform document rendering.
 - Review methods cover `getArtifactRatings`, `recordArtifactDecision`,
   `rateArtifact`, `listProjectRevisions`, `requestArtifactRevision`,
   `decideArtifactRevision`, `getProjectQaStatus` and `runProjectQaReport`. All
@@ -717,7 +745,7 @@ open list. Do not copy generic React advice or duplicate the root process rules.
      the script when done.
   3. Visit `/`, `/workflow-builder`, `/projects`, `/projects/{id}`, `/runs`,
      `/runs/{id}`, `/approvals`, `/artifacts`, `/batches`, `/batches/{id}`,
-     `/organizations`, `/settings`, and a missing route at about 375 px and
+     `/reporting`, `/organizations`, `/settings`, and a missing route at about 375 px and
      1280 px. Check no page horizontal overflow, wide tables scroll only inside
      `.table-wrap`, no visible control is unlabeled, and every route has one
      `h1`.

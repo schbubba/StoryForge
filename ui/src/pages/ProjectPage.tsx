@@ -23,6 +23,7 @@ import { ProjectDeliverables } from '../components/ProjectDeliverables';
 import { ProjectExportPanel } from '../components/ProjectExportPanel';
 import { ProjectOverviewSection } from '../components/ProjectOverviewSection';
 import { ProjectQaPanel } from '../components/ProjectQaPanel';
+import { ProjectReportsPanel } from '../components/reporting/ProjectReportsPanel';
 import { ProjectRunsSection } from '../components/ProjectRunsSection';
 import { ProjectUploads } from '../components/ProjectUploads';
 import { SectionNav } from '../components/SectionNav';
@@ -236,6 +237,7 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
               { id: 'project-deliverables', label: 'Deliverables' },
               { id: 'project-export-heading', label: 'Export' },
               { id: 'project-qa', label: 'QA review' },
+              { id: 'project-reports', label: 'Reports' },
               { id: 'project-artifacts', label: 'Artifacts' },
             ]}
           />
@@ -304,6 +306,24 @@ function ProjectPageContent({ projectId }: { projectId: string }) {
           />
 
           <ProjectQaPanel projectId={projectId} refreshToken={qaRefresh} />
+
+          <section
+            className="card project-section"
+            aria-labelledby="project-reports"
+          >
+            <h2 id="project-reports" tabIndex={-1}>
+              Reports
+            </h2>
+            <p className="muted small">
+              Choose a published project report definition, preview allowed
+              data, start generation, and track jobs, downloads, lineage and
+              version comparisons.
+            </p>
+            <ProjectReportsPanel
+              projectId={projectId}
+              projectOrganizationId={project.organizationId}
+            />
+          </section>
 
           <ProjectArtifactsSection
             projectId={projectId}

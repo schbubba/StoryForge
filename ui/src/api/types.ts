@@ -285,3 +285,32 @@ export type TokenCreateRequest = {
   scopes: string[];
   expiresInDays?: number;
 };
+export type ReportCatalogResponse = components['schemas']['ReportCatalogResponse'];
+export type ReportCatalog = components['schemas']['ReportCatalog'];
+export type ReportDatasetDescriptor =
+  components['schemas']['ReportDatasetDescriptor'];
+export type ReportFieldDescriptor = components['schemas']['ReportFieldDescriptor'];
+export type ReportDefinition = components['schemas']['ReportDefinition'];
+export type ReportDefinitionVersion =
+  components['schemas']['ReportDefinitionVersion'];
+export type ReportTemplate = components['schemas']['ReportTemplate'];
+export type ReportTemplateVersion = components['schemas']['ReportTemplateVersion'];
+export type ReportBranding = components['schemas']['ReportBranding'];
+export type ReportBrandingResponse =
+  components['schemas']['ReportBrandingResponse'];
+export type ReportProjectTemplateOverride =
+  components['schemas']['ReportProjectTemplateOverride'];
+export type ReportGeneration = components['schemas']['ReportGenerationDto'];
+export type ReportGenerationRequest =
+  components['schemas']['ReportGenerationRequestDto'];
+export type ReportGenerationRefreshRequest =
+  components['schemas']['ReportGenerationRefreshRequestDto'];
+export type ReportPreviewRequest = components['schemas']['ReportPreviewRequest'];
+export type ReportPreviewResponse =
+  components['schemas']['ReportPreviewResponse'];
+export type ReportPreviewDataset =
+  components['schemas']['ReportPreviewDataset'];
+export type ReportPreviewColumn = components['schemas']['ReportPreviewColumn'];
+export type ReportSection = components['schemas']['ReportSection'];
+export type ReportBinding = components['schemas']['ReportBinding'];
+export type ReportParameter = components['schemas']['ReportParameter'];

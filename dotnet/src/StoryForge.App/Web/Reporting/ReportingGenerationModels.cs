@@ -18,6 +18,52 @@ public sealed record ReportGenerationRefreshRequestDto(
     string? TimeZone = null,
     string? Locale = null);
 
+/// <summary>Request body for a non-persistent, redacted report data preview.</summary>
+public sealed record ReportPreviewRequestDto(
+    string ReportKey,
+    int DefinitionVersion,
+    string TemplateKey,
+    int TemplateVersion,
+    IReadOnlyDictionary<string, string?>? Parameters = null,
+    DateTimeOffset? AsOf = null,
+    string? TimeZone = null,
+    string? Locale = null);
+
+/// <summary>One column in a preview sample, with its redaction state.</summary>
+public sealed record ReportPreviewColumnDto(
+    string Name,
+    string Label,
+    string ValueType,
+    string Sensitivity,
+    bool Redacted);
+
+/// <summary>Bounded sample of one definition binding for preview display.</summary>
+public sealed record ReportPreviewDatasetDto(
+    string BindingId,
+    string ProviderId,
+    string Label,
+    int TotalRowCount,
+    int ReturnedRowCount,
+    bool Truncated,
+    int PreviewLimit,
+    IReadOnlyList<ReportPreviewColumnDto> Columns,
+    IReadOnlyList<IReadOnlyList<string?>> Rows);
+
+/// <summary>Redacted preview of the data allowed by a published definition.</summary>
+public sealed record ReportPreviewResponseDto(
+    string ReportKey,
+    int DefinitionVersion,
+    string TemplateKey,
+    int TemplateVersion,
+    string ScopeKind,
+    string? ProjectId,
+    DateTimeOffset AsOf,
+    string TimeZone,
+    string Locale,
+    string Sensitivity,
+    IReadOnlyList<ReportPreviewDatasetDto> Datasets,
+    IReadOnlyList<string> Warnings);
+
 /// <summary>One typed provenance reference for a generation.</summary>
 public sealed record ReportSourceReferenceDto(
     string SourceType,

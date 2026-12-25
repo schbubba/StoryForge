@@ -19,6 +19,10 @@ const labels: Record<string, string> = {
   requested: 'Pending',
   accepted: 'Accepted',
   rolled_back: 'Rolled back',
+  completed: 'Completed',
+  draft: 'Draft',
+  published: 'Published',
+  archived: 'Archived',
 };
 
 export function StatusBadge({ status }: StatusBadgeProps) {
