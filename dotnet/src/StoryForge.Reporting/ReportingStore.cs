@@ -197,6 +197,24 @@ public sealed partial class ReportingStore
                 ON report_source_references (
                     organization_id, generation_id, created_at, reference_id);
             """),
+        new(
+            2,
+            "reporting_branding_and_project_overrides",
+            """
+            CREATE TABLE IF NOT EXISTS report_branding (
+                organization_id TEXT PRIMARY KEY,
+                branding_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS report_project_template_overrides (
+                organization_id TEXT NOT NULL,
+                project_id TEXT NOT NULL,
+                template_key TEXT NOT NULL,
+                template_version INTEGER NOT NULL CHECK (template_version > 0),
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (organization_id, project_id)
+            );
+            """),
     ];
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)

@@ -387,6 +387,18 @@ public sealed class ReportingContractTests
                     ReportSensitivities.Internal,
                     Reportable: true),
                 new ReportFieldDescriptor(
+                    "open",
+                    "Open",
+                    ReportValueTypes.Integer,
+                    ReportSensitivities.Internal,
+                    Reportable: true),
+                new ReportFieldDescriptor(
+                    "overdue",
+                    "Overdue",
+                    ReportValueTypes.Integer,
+                    ReportSensitivities.Internal,
+                    Reportable: true),
+                new ReportFieldDescriptor(
                     "contact_email",
                     "Contact email",
                     ReportValueTypes.Text,
@@ -417,7 +429,7 @@ public sealed class ReportingContractTests
             "Default project template",
             new ReportPageSettings(),
             new ReportTypography(
-                ["Segoe UI", "Arial"],
+                ["Segoe UI", "Arial", "sans-serif"],
                 10,
                 new Dictionary<string, string> { ["primary"] = "#112233" }),
             HeaderText: null,

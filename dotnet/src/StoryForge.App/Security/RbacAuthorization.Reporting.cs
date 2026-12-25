@@ -63,6 +63,10 @@ internal static partial class RbacRoutePolicy
             RbacPermissions.ReportingRead);
         Org("PUT", "/api/organizations/{organizationId}/reporting/branding",
             RbacPermissions.ReportingManage, humanOnly: true);
+        Org("GET", "/api/organizations/{organizationId}/reporting/projects/{projectId}/template",
+            RbacPermissions.ReportingRead);
+        Org("PUT", "/api/organizations/{organizationId}/reporting/projects/{projectId}/template",
+            RbacPermissions.ReportingManage, humanOnly: true);
         Org("GET", "/api/organizations/{organizationId}/reporting/generations",
             RbacPermissions.ReportingRead);
         Org("GET", "/api/organizations/{organizationId}/reporting/generations/{generationId}",

@@ -86,7 +86,7 @@ public sealed class ReportingStoreBackupTests
         Assert.True(result.FilesRestored > 0);
 
         var restored = new ReportingStore(Path.Combine(restoredDirectory, "reporting.db"));
-        Assert.Single(restored.AppliedMigrations());
+        Assert.Equal(2, restored.AppliedMigrations().Count);
         var template = restored.GetTemplateVersion("org_a", "default-project", 1)!;
         Assert.Equal(ReportDefinitionStatuses.Published, template.Template.Status);
         var definition = restored.GetDefinitionVersion("org_a", "client-status-report", 1)!;
@@ -129,7 +129,7 @@ public sealed class ReportingStoreBackupTests
             ReportDefinitionStatuses.Draft,
             "Default project template",
             new ReportPageSettings(),
-            new ReportTypography(["Segoe UI", "Arial"]),
+            new ReportTypography(["Segoe UI", "Arial", "sans-serif"]),
             HeaderText: null,
             FooterText: "Confidential report",
             LogoAssetId: null,

@@ -206,7 +206,7 @@ public static class ReportDatasetValidator
         }
 
         ReportingIdentifiers.Validate(reference.SourceType, "sourceReference.sourceType", code);
-        ReportingIdentifiers.Validate(reference.SourceId, "sourceReference.sourceId", code);
+        ValidateSourceId(reference.SourceId, code);
         ReportingIdentifiers.Validate(reference.ProviderId, "sourceReference.providerId", code);
         ReportValidationHelpers.OptionalText(
             reference.SourceVersion,
@@ -226,6 +226,26 @@ public static class ReportDatasetValidator
         ReportValidationHelpers.OptionalSnapshotHash(
             reference.SnapshotHash,
             "sourceReference.snapshotHash");
+    }
+
+    private static void ValidateSourceId(string? value, string code)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.Length > 200)
+        {
+            throw Invalid(
+                "sourceReference.sourceId must be a bounded source identifier.",
+                code);
+        }
+
+        if (!string.Equals(value, value.Trim(), StringComparison.Ordinal)
+            || value.Any(character => char.IsWhiteSpace(character)
+                || char.IsControl(character)
+                || character is '/' or '\\' or '@'))
+        {
+            throw Invalid(
+                "sourceReference.sourceId must be a safe source identifier.",
+                code);
+        }
     }
 
     private static ReportingValidationException Invalid(string message, string code) =>

@@ -159,6 +159,52 @@ internal static partial class ReportValidationHelpers
         return color;
     }
 
+    private static readonly HashSet<string> GenericFontFallbacks = new(
+        ["sans-serif", "serif", "monospace"],
+        StringComparer.OrdinalIgnoreCase);
+
+    private static readonly HashSet<string> AllowedFontFamilies = new(
+        [
+            "Aptos",
+            "Arial",
+            "Arial Nova",
+            "Calibri",
+            "Calibri Light",
+            "Cascadia Mono",
+            "Courier",
+            "Fira Sans",
+            "IBM Plex Sans",
+            "Inter",
+            "Lato",
+            "Open Sans",
+            "Roboto",
+            "Source Sans 3",
+            "Times",
+            "sans-serif",
+            "serif",
+            "monospace",
+            "Cambria",
+            "Consolas",
+            "Courier New",
+            "DejaVu Sans",
+            "DejaVu Serif",
+            "Georgia",
+            "Helvetica",
+            "Liberation Sans",
+            "Liberation Serif",
+            "Noto Sans",
+            "Noto Serif",
+            "Segoe UI",
+            "Tahoma",
+            "Times New Roman",
+            "Trebuchet MS",
+            "Verdana",
+        ],
+        StringComparer.OrdinalIgnoreCase);
+
+    public static bool IsGenericFontFallback(string? value) =>
+        value is not null && GenericFontFallbacks.Contains(value.Trim());
+
     public static string RequireFontFamily(string? value, string field, string code)
     {
         var family = value?.Trim() ?? string.Empty;
@@ -169,7 +215,33 @@ internal static partial class ReportValidationHelpers
                 code);
         }
 
+        if (!AllowedFontFamilies.Contains(family))
+        {
+            throw Invalid(
+                $"{field} must name an approved safe font family.",
+                code);
+        }
+
         return family;
+    }
+
+    public static string RejectExternalReferences(string value, string field, string code)
+    {
+        var lower = value.ToLowerInvariant();
+        if (lower.Contains("url(", StringComparison.Ordinal)
+            || lower.Contains("http://", StringComparison.Ordinal)
+            || lower.Contains("https://", StringComparison.Ordinal)
+            || lower.Contains("javascript:", StringComparison.Ordinal)
+            || lower.Contains("@import", StringComparison.Ordinal)
+            || lower.Contains("data:", StringComparison.Ordinal)
+            || lower.Contains("expression(", StringComparison.Ordinal))
+        {
+            throw Invalid(
+                $"{field} must not contain URLs, CSS expressions or remote resource references.",
+                code);
+        }
+
+        return value;
     }
 
     public static string? OptionalSnapshotHash(string? value, string field)

@@ -6,7 +6,7 @@ public static class ReportTemplateValidator
     public const string UnsafeFieldCode = "report.template.unsafe-field";
     public const string InvalidCode = "report.template.invalid";
 
-    public static ReportTemplate Validate(ReportTemplate template)
+    public static ReportTemplate Validate(ReportTemplate template, ReportBranding? branding = null)
     {
         ArgumentNullException.ThrowIfNull(template);
         if (!string.Equals(
@@ -25,11 +25,13 @@ public static class ReportTemplateValidator
             throw Invalid("status must be draft, published or archived.", "report.status.invalid");
         }
 
-        ReportValidationHelpers.RequireText(
+        var title = ReportValidationHelpers.RequireText(
             template.Title,
             ReportingLimits.MaxTitleLength,
             "title",
-            InvalidCode);
+            InvalidCode,
+            plain: true);
+        ReportValidationHelpers.RejectExternalReferences(title, "title", UnsafeFieldCode);
 
         if (template.Page is null)
         {
@@ -73,6 +75,14 @@ public static class ReportTemplateValidator
                 UnsafeFieldCode);
         }
 
+        if (!ReportValidationHelpers.IsGenericFontFallback(
+                template.Typography.FontFamilies[^1]))
+        {
+            throw Invalid(
+                "typography.fontFamilies must end with a generic fallback family (sans-serif, serif or monospace).",
+                InvalidCode);
+        }
+
         if (template.Typography.BaseFontSizePt is < 6 or > 48)
         {
             throw Invalid("typography.baseFontSizePt must be between 6 and 48.", InvalidCode);
@@ -103,18 +113,33 @@ public static class ReportTemplateValidator
             }
         }
 
-        ReportValidationHelpers.OptionalText(
+        var header = ReportValidationHelpers.OptionalText(
             template.HeaderText,
             ReportingLimits.MaxTitleLength,
             "headerText",
             UnsafeFieldCode,
             plain: true);
-        ReportValidationHelpers.OptionalText(
+        if (header is not null)
+        {
+            ReportValidationHelpers.RejectExternalReferences(
+                header,
+                "headerText",
+                UnsafeFieldCode);
+        }
+
+        var footer = ReportValidationHelpers.OptionalText(
             template.FooterText,
             ReportingLimits.MaxTitleLength,
             "footerText",
             UnsafeFieldCode,
             plain: true);
+        if (footer is not null)
+        {
+            ReportValidationHelpers.RejectExternalReferences(
+                footer,
+                "footerText",
+                UnsafeFieldCode);
+        }
 
         if (!string.IsNullOrWhiteSpace(template.LogoAssetId)
             && !ReportingIdentifiers.IsValid(template.LogoAssetId))
@@ -141,6 +166,11 @@ public static class ReportTemplateValidator
             {
                 throw Invalid($"Block kind '{block}' is listed more than once.", InvalidCode);
             }
+        }
+
+        if (branding is not null)
+        {
+            ReportBrandingValidator.ValidateTemplateLogo(template, branding);
         }
 
         return template;

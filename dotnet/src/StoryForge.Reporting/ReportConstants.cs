@@ -5,6 +5,7 @@ public static class ReportingSchemaVersions
     public const string Definition = "storyforge.report-definition/v1";
     public const string Template = "storyforge.report-template/v1";
     public const string DocumentModel = "storyforge.report-document-model/v1";
+    public const string Branding = "storyforge.report-branding/v1";
 }
 
 public static class ReportDefinitionStatuses

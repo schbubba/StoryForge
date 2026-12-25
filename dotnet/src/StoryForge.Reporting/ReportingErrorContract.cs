@@ -13,6 +13,15 @@ public static class ReportingErrorCodes
     public const string VersionInvalid = "report.version.invalid";
     public const string ValidationFailed = "reporting.validation-failed";
     public const string RequestFailed = "report.request.failed";
+    public const string NotFound = "report.not_found";
+    public const string RequestInvalid = "report.request.invalid";
+    public const string VersionExists = "report.version.exists";
+    public const string VersionImmutable = "report.version.immutable";
+    public const string TemplateNotFound = "report.template.not_found";
+    public const string TemplateLogoNotFound = "report.template.logo-not-found";
+    public const string BrandingInvalid = "report.branding.invalid";
+    public const string BrandingLogoInvalid = "report.branding.logo.invalid";
+    public const string ProjectTemplateNotFound = "report.project-template.not-found";
 }
 
 /// <summary>Safe Problem Details payload for a reporting error.</summary>
@@ -47,6 +56,64 @@ public static class ReportingErrorContract
                 "The report request is not valid.",
             [ReportingErrorCodes.RequestFailed] =
                 "The report request failed.",
+            [ReportingErrorCodes.NotFound] =
+                "The report resource was not found.",
+            [ReportingErrorCodes.RequestInvalid] =
+                "The report request is not valid.",
+            [ReportingErrorCodes.VersionExists] =
+                "That report version already exists.",
+            [ReportingErrorCodes.VersionImmutable] =
+                "Published report versions are immutable.",
+            [ReportingErrorCodes.TemplateNotFound] =
+                "The report template version was not found.",
+            [ReportingErrorCodes.TemplateLogoNotFound] =
+                "The template logo is not a validated organization branding asset.",
+            [ReportingErrorCodes.BrandingInvalid] =
+                "The report branding defaults are not valid.",
+            [ReportingErrorCodes.BrandingLogoInvalid] =
+                "The report branding logo is not valid.",
+            [ReportingErrorCodes.ProjectTemplateNotFound] =
+                "Published report template version was not found.",
+            ["report.version.invalid"] =
+                "A report version is invalid.",
+            ["report.status.invalid"] =
+                "The report status is not valid.",
+            ["report.scope.invalid"] =
+                "The report scope is not valid.",
+            ["report.policy.invalid"] =
+                "The report policy is not valid.",
+            ["report.format.invalid"] =
+                "The report format is not supported.",
+            ["report.parameter.invalid"] =
+                "A report parameter is not valid.",
+            ["report.field.not_found"] =
+                "A requested report field was not found.",
+            ["report.block.unknown"] =
+                "A requested report block is not supported.",
+            ["report.section.invalid"] =
+                "A report section is not valid.",
+            ["report.definition.invalid"] =
+                "The report definition is not valid.",
+            ["report.template.unsafe-field"] =
+                "The report template contains an unsafe field.",
+            ["report.template.invalid"] =
+                "The report template is not valid.",
+            ["report.template.scope-mismatch"] =
+                "The report template belongs to a different organization.",
+            ["report.template.version-mismatch"] =
+                "The report template version does not match the definition.",
+            ["report.template.block-not-allowed"] =
+                "The report template does not allow a requested block.",
+            ["report.template.not-published"] =
+                "The report template version must be published.",
+            ["report.branding.corrupt"] =
+                "Stored report branding is not valid.",
+            ["report.renderer.unsupported-block"] =
+                "A requested report block is not supported by the renderer.",
+            ["report.renderer.unsupported-format"] =
+                "The report format is not supported by a configured renderer.",
+            ["report.renderer.invalid-capabilities"] =
+                "A report renderer capability declaration is not valid.",
         };
 
     public static IReadOnlyDictionary<string, string> Messages => SafeMessages;
