@@ -32,6 +32,8 @@ from ..providers.registration import (
 )
 from ..storage.credentials import CredentialResolver
 from ..storage.vault import SecretStore
+from ..storage.verification import IntegrationVerificationStore
+from .provider_verification import startup_verification_problem
 
 logger = get_logger(__name__)
 
@@ -46,6 +48,7 @@ class ProviderDiscoveryService:
         secret_store: SecretStore | None = None,
         credential_resolver: CredentialResolver | None = None,
         occurrence_store: object | None = None,
+        verifications: IntegrationVerificationStore | None = None,
     ) -> None:
         self._settings = settings
         self._occurrence_store = occurrence_store
@@ -57,6 +60,7 @@ class ProviderDiscoveryService:
         )
         self._secret_store = secret_store
         self._credential_resolver = credential_resolver
+        self._verifications = verifications
         self._health_ttl = settings.provider_health_cache_seconds
         self._clock = health_clock
         self._health_cache: dict[str, tuple[float, HealthReport]] = {}
@@ -122,6 +126,23 @@ class ProviderDiscoveryService:
                         "adapter": config.adapter,
                     },
                 )
+            loaded = catalog.get("inference", config.definition_id)
+            if loaded is not None and self._verifications is not None:
+                problem = startup_verification_problem(
+                    loaded,
+                    self._settings,
+                    self._verifications,
+                    environ,
+                    api_key_present=config.api_key is not None,
+                )
+                if problem is not None:
+                    logger.warning(
+                        "Provider '%s' was not registered: %s",
+                        config.definition_id,
+                        problem,
+                        extra={"provider_id": config.definition_id},
+                    )
+                    continue
             try:
                 provider = factory(config, self._settings)
             except Exception:  # noqa: BLE001 - a bad provider must not stop the service

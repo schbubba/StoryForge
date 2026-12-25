@@ -319,23 +319,40 @@ def test_record_connection_verification_logs_and_records_failure(
             status_code=401,
             latency_ms=2.0,
         )
+        verification.record_connection_verification(
+            container,
+            actor=actor,
+            passed=False,
+            integration_id="openai",
+            connection_id="conn-one",
+            service_kind="inference:openai",
+            health_route="GET models",
+            status_code=200,
+            latency_ms=2.5,
+            response_problem="the response body is not valid JSON",
+        )
 
-    assert len(recorded) == 1
+    assert len(recorded) == 2
     occurrence = recorded[0]
     assert occurrence.code == "integration.verification-failed"
     assert occurrence.operation == "connection.verify"
     assert occurrence.connection_id == "conn-one"
     assert occurrence.details["http_status"] == 401
+    incompatible = recorded[1]
+    assert incompatible.details["http_status"] == 200
+    assert "response body was not compatible" in incompatible.message
+    assert "the response body is not valid JSON" in incompatible.message
     messages = [
         record
         for record in caplog.records
         if record.getMessage() == "Connection verified through the admin API"
     ]
-    assert len(messages) == 2
+    assert len(messages) == 3
     assert messages[0].passed is True
     assert messages[0].status_code == 200
     assert messages[1].passed is False
     assert messages[1].diagnostic_code == "integration.verification-failed"
+    assert messages[2].response_problem == "the response body is not valid JSON"
 
 
 def test_credential_audit_event_builds_credentials_event() -> None:
@@ -753,7 +770,11 @@ async def test_probe_health_route_returns_check_and_records_failure(
 
     async def healthy(**kwargs) -> EndpointCheck:
         calls.append(kwargs)
-        return EndpointCheck(status_code=200, latency_ms=1.5)
+        return EndpointCheck(
+            status_code=200,
+            latency_ms=1.5,
+            text='{"object": "list", "data": []}',
+        )
 
     monkeypatch.setattr(routes, "check_endpoint", healthy)
     container = SimpleNamespace(audit=_Audit())

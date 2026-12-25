@@ -269,10 +269,11 @@ async def verify_model(
 
 @dataclass(frozen=True, slots=True)
 class EndpointCheck:
-    """The raw answer to one health request: the status code and its latency."""
+    """The raw answer to one health request: status, latency and body text."""
 
     status_code: int
     latency_ms: float
+    text: str = ""
 
 
 async def check_endpoint(
@@ -319,6 +320,7 @@ async def check_endpoint(
     return EndpointCheck(
         status_code=result.status_code,
         latency_ms=round((time.perf_counter() - started) * 1000, 2),
+        text=result.text,
     )
 
 

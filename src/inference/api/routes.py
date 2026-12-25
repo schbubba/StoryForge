@@ -35,6 +35,7 @@ from ..contracts.exceptions import (
     InvalidRequestError,
     ProviderAuthenticationError,
     ProviderExecutionError,
+    ProviderProtocolError,
 )
 from ..contracts.media import MediaRequest, MediaResponse
 from ..contracts.models import HealthReport, HealthStatus, ModelInfo, ProviderInfo
@@ -57,6 +58,7 @@ from ..services.container import ServiceContainer
 from ..services.provider_verification import (
     effective_endpoint,
     endpoint_state,
+    health_body_problem,
     health_route,
     provider_credential,
     routes_for,
@@ -1273,11 +1275,12 @@ async def verify_integration(
     catalog: IntegrationCatalog = Depends(get_catalog),
     principal: Principal = Depends(require_scope(ApiScope.ADMIN)),
 ) -> IntegrationVerificationResponse:
-    """Send the declared health route once and record a 200.
+    """Send the declared health route once and record a compatible 200.
 
     A test may name an endpoint that is not saved yet, so an operator can prove
-    a value before it is stored. A 200 makes the definition verifiable; any
-    other answer is a typed provider error and no record is kept.
+    a value before it is stored. A 200 with the declared response shape makes
+    the definition verifiable; any other answer is a typed provider error and
+    no record is kept.
     """
     await _audit_preflight(
         container,
@@ -1309,6 +1312,7 @@ async def verify_integration(
         container, loaded, definition, request, base_url, settings_now
     )
     method, path = health_route(definition)
+    routes = routes_for(definition)
 
     async def audit_outcome(
         outcome: str, severity: str, status_code: int | None = None
@@ -1340,7 +1344,7 @@ async def verify_integration(
         settings_now=settings_now,
         base_url=base_url,
         credential=api_key,
-        routes=routes_for(definition),
+        routes=routes,
         operation="integration.verify",
         integration_id=integration_id,
         connection_id=None,
@@ -1368,6 +1372,28 @@ async def verify_integration(
                 ),
                 provider_id=integration_id,
             )
+        verification_failure_occurrence(
+            error,
+            operation="integration.verify",
+            integration_id=integration_id,
+            details={
+                "http_status": check.status_code,
+                "status_code": check.status_code,
+            },
+        )
+        raise error
+    body_problem = health_body_problem(
+        definition, text=check.text, routes=routes
+    )
+    if body_problem is not None:
+        await audit_outcome("failure", "warning", check.status_code)
+        error = ProviderProtocolError(
+            (
+                f"Integration '{integration_id}' health response was not "
+                f"compatible: {body_problem}"
+            ),
+            provider_id=integration_id,
+        )
         verification_failure_occurrence(
             error,
             operation="integration.verify",
@@ -1667,7 +1693,12 @@ async def verify_connection(
         },
         check=check_endpoint,
     )
-    passed = check.status_code == 200
+    body_problem = (
+        health_body_problem(definition, text=check.text, routes=routes)
+        if check.status_code == 200
+        else None
+    )
+    passed = check.status_code == 200 and body_problem is None
     checked_at = datetime.now(UTC)
     await audit_verification(
         container,
@@ -1695,14 +1726,21 @@ async def verify_connection(
         health_route=f"{method} {path}",
         status_code=check.status_code,
         latency_ms=check.latency_ms,
+        response_problem=body_problem,
     )
+    detail = f"Health route answered HTTP {check.status_code}."
+    if body_problem is not None:
+        detail = (
+            f"Health route answered HTTP {check.status_code} but the response "
+            f"body was not compatible: {body_problem}"
+        )
     return ConnectionVerificationResponse(
         service_kind=request.service_kind,
         passed=passed,
         status_code=check.status_code,
         latency_ms=check.latency_ms,
         checked_at=checked_at,
-        detail=f"Health route answered HTTP {check.status_code}.",
+        detail=detail,
     )
 
 

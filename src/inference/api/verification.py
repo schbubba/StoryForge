@@ -95,6 +95,7 @@ def record_connection_verification(
     health_route: str,
     status_code: int,
     latency_ms: float,
+    response_problem: str | None = None,
 ) -> None:
     """Log one connection verification outcome and persist a failure occurrence."""
     log_extra = {
@@ -106,17 +107,22 @@ def record_connection_verification(
         "status_code": status_code,
         "latency_ms": latency_ms,
     }
+    if response_problem is not None:
+        log_extra["response_problem"] = response_problem
     if passed:
         logger.info("Connection verified through the admin API", extra=log_extra)
         return
+    message = (
+        f"Integration '{integration_id}' connection verification returned "
+        f"HTTP {status_code}"
+    )
+    if response_problem is not None:
+        message = f"{message}: response body was not compatible: {response_problem}"
     occurrence = build_occurrence(
         severity="warning",
         code="integration.verification-failed",
         operation="connection.verify",
-        message=(
-            f"Integration '{integration_id}' connection verification returned "
-            f"HTTP {status_code}"
-        ),
+        message=message,
         source_boundary="integration.catalog",
         provider_id=integration_id,
         integration_id=integration_id,

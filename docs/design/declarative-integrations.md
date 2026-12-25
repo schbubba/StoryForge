@@ -410,14 +410,18 @@ without an override file.
 
 A new `providers` entry must pass endpoint verification first. The admin API
 `POST /v1/admin/integrations/{id}/verify` sends the definition's `health` route
-with the adapter's credential and records an HTTP 200, tied to that endpoint,
-method and route. `PUT /v1/admin/config` refuses an enable through either channel
-— a `providers` entry or a legacy group's `enabled` flag — while no matching
-record exists, and an endpoint change makes the record stop matching; the next
-successful `PUT` clears it. This check belongs to
-the admin API, not to startup: a deployment that enabled a provider before the
-rule existed keeps starting, and startup never calls a provider to decide
-whether to start.
+with the adapter's credential and records a pass only for HTTP 200 with a
+compatible response body, tied to that endpoint, method, route and credential
+use. A pass expires after 24 hours. `PUT /v1/admin/config` refuses an enable
+through either channel — a `providers` entry or a legacy group's `enabled`
+flag — while no fresh matching record exists, and an endpoint or health-route
+change makes the record stop matching; the next successful `PUT` clears it.
+Startup never calls a provider to decide whether to start, but it checks the
+stored pass: an enabled HTTP provider without a fresh, matching,
+credential-bearing pass is not registered and a warning names the reason. The
+service still starts so the operator can verify the connection again and
+restart. A definition whose health route changed takes effect at restart and
+is skipped until it passes verification again.
 
 The catalog is the only registration path: a provider that no definition names
 is never built. The shipped `openai` definition names its settings group as a

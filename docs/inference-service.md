@@ -884,7 +884,7 @@ off.
 | GET | `/v1/auth/me` | Key id, name and scopes for the calling token |
 | GET | `/v1/admin/config` | Persisted runtime configuration with secrets redacted, plus each inference definition's endpoint, health route, verification state and declared `public_config` fields |
 | PUT | `/v1/admin/config` | Validate and persist the supplied runtime settings; omitted ones stay stored. Refuses `providers.<id>: true` until the endpoint has passed verification and rejects plaintext provider keys |
-| POST | `/v1/admin/integrations/{integration_id}/verify` | Send the definition's health route once with the live credential; HTTP 200 records a pass. An optional `base_url` tests an endpoint before it is saved |
+| POST | `/v1/admin/integrations/{integration_id}/verify` | Send the definition's health route once with the live credential; an HTTP 200 with a compatible response body records a 24-hour pass. An optional `base_url` tests an endpoint before it is saved |
 | GET | `/v1/admin/connections/{connection_id}/credential` | Read whether the vault holds a secret for one user connection; returns non-secret status only and requires the `admin` scope |
 | PUT | `/v1/admin/connections/{connection_id}/credential` | Set `{"api_key": "..."}` in the vault or remove it with `{"api_key": null}`; write-only, returns non-secret status, applies live without a restart and requires the `admin` scope |
 | POST | `/v1/admin/connections/{connection_id}/verify` | Resolve the user connection's vault secret and send the definition's declared health route; returns a non-secret pass/fail summary and never returns or logs the secret |
@@ -1129,9 +1129,16 @@ test. The test runs in this service, not in the client:
 - `POST /v1/admin/integrations/{id}/verify` sends the `health` route the
   definition declares (`GET`), with the adapter's protocol and credential.
 - An optional `{"base_url": "..."}` body tests an endpoint before it is saved.
-- HTTP 200 records a pass, tied to that endpoint, health route and whether the
-  credential was sent. Any other answer is a typed provider error and records
-  nothing. A `503` while an engine loads is not a pass.
+- HTTP 200 records a pass only when the response body matches the declared
+  probe: a model-list route must return a JSON object with a `data` array of
+  objects, and a dedicated health route must return a JSON object with status
+  `ok`. A wrong or empty body is `provider_protocol_error`. Any non-200 answer
+  is a typed provider error. Neither records a pass; a `503` while an engine
+  loads is not a pass.
+- A pass is tied to the endpoint, health route and whether the credential was
+  sent, and expires after 24 hours. The running service keeps probing provider
+  health; after expiry `GET /v1/admin/config` shows `verified: false`, and the
+  operator runs Test connection again before enabling, moving or restarting.
 - `PUT /v1/admin/config` refuses `providers.<id>: true` until a pass describes
   the endpoint and route the document would leave in place. A legacy settings
   group's own `enabled` flag and a group `base_url` change follow the same rule.
@@ -1141,8 +1148,13 @@ test. The test runs in this service, not in the client:
   immediately. A later enable or endpoint move needs a new pass.
 - The host Settings page exposes provider endpoint, credential, Test connection
   and Enable controls through the host provider routes.
-- The pass is stored in SQLite and survives a restart. A restart does not
-  change the endpoint, so the pass still describes it.
+- The pass is stored in SQLite and survives a restart inside the 24-hour
+  window. Startup does not treat a stale or missing pass as valid: an enabled
+  HTTP provider without a fresh, matching, credential-bearing pass (where a key
+  is configured) is not registered. The service still starts and logs a
+  warning naming the provider and reason, so the operator can test the
+  connection again and restart. This also covers a definition whose health
+  route changed or a provider enabled by editing the stored document.
 - `GET /v1/admin/config` reports `base_url`, `health_route`, `verified` and
   `verified_at` for each definition.
 
@@ -1153,9 +1165,25 @@ The endpoint an operator chooses lives in `integration_endpoints`:
 ```
 
 It wins over the named settings group's `base_url`, which wins over the
-definition's `endpoint.default`. Startup does not verify: an existing deployment
-that enabled a provider before this check keeps running, and startup never calls
-a provider to decide whether to start.
+definition's `endpoint.default`. Startup does not call a provider to decide
+whether to start; it checks the stored pass instead and skips any enabled HTTP
+provider that does not have a fresh, matching pass.
+
+### Live provider acceptance
+
+The opt-in harness is `scripts/live_provider_acceptance.py`. It uses the running
+service and its configured provider credentials; the harness itself reads only
+the service token from `STORYFORGE_LIVE_INFERENCE_TOKEN` and never prints
+secrets, prompts or media bytes. It runs only cases explicitly selected with
+`STORYFORGE_LIVE_TEXT_PROVIDER` and `STORYFORGE_LIVE_TEXT_MODEL`,
+`STORYFORGE_LIVE_IMAGE_ENGINE`, `STORYFORGE_LIVE_SPEECH_ENGINE` and
+`STORYFORGE_LIVE_MUSIC_ENGINE`. Missing configuration is reported as `skipped`;
+skipped runs do not satisfy live acceptance. JSON evidence records the date,
+commit, service context, provider/model, endpoint/protocol, request parameters,
+pass/fail and latency/usage. Set provider credentials in the service
+environment or managed vault before starting it; do not put keys in command
+arguments or evidence files. See
+[Live provider and media acceptance](reports/live-provider-acceptance.md).
 
 ## MCP stdio gateway
 
@@ -1329,22 +1357,21 @@ No contract, service or API change is required.
   `openai` section in `/v1/admin/config`; `anthropic` has no section, so its model
   defaults decide. A second provider on the same adapter shares it. A definition can supply a scalar or a list of literal
   strings; a `${...}` reference still supplies one scalar.
-- **The OpenAI-compatible adapter is live-tested only against a local LM Studio.**
-  A loopback `http` endpoint without a key and with `locality=local`, model
-  discovery and one chat completion are verified. OpenAI's own account behaviour - specific model limits and the
-  `json_schema` envelope - is checked against the stub transport and the published
-  contract only. Non-chat catalogue families are hidden by
-  `openai.excluded_model_patterns`; an operator can override the list in the
-  `openai` section.
-- **llama.cpp is not live-tested.** Its definition follows the documented
-  `llama-server` contract: the definition's port 9931, `/v1/health`, `max_tokens`, `json_schema`
-  and OpenAI-shaped errors. The automated tests use a stub transport. A live run
-  against a real server and a GGUF model is still to do.
-- **Anthropic is not live-tested.** The Messages API adapter follows the
-  published contract: `v1/messages`, `v1/models`, `x-api-key`,
-  `anthropic-version`, content blocks and SSE event names. The automated tests use
-  `httpx.MockTransport`, so no request has reached a real account yet. Treat the
-  first live run as the check of the request and stream shapes.
+- **Live provider and media acceptance is opt-in and not yet recorded with
+  credentials.** The OpenAI-compatible adapter has been exercised against a
+  local LM Studio; llama.cpp, Anthropic and the hosted media adapters are not
+  live-tested in normal CI. OpenAI's own account behaviour, model limits and
+  the `json_schema` envelope are checked against the stub transport and the
+  published contract only. Run `scripts/live_provider_acceptance.py` with real
+  credentials to record the required text, image, speech and music run; a
+  skipped run leaves the live acceptance criterion open. See
+  [Live provider and media acceptance](reports/live-provider-acceptance.md).
+- **llama.cpp and Anthropic live runs remain to do.** Their definitions follow
+  the documented contracts: llama.cpp port 9931, `/v1/health` status `ok`,
+  `max_tokens`, `json_schema` and OpenAI-shaped errors; Anthropic `v1/messages`,
+  `v1/models`, `x-api-key`, `anthropic-version`, content blocks and SSE event
+  names. The automated tests use stub transports, so treat the first live run
+  as the check of request, response and health-body shapes.
 - Authentication is opt-in and there is no request-rate limiter. A non-loopback bind
   is refused without authentication and remote clients are refused while it is off, but
   any local process still shares the machine's quota. A limiter is deliberately not
