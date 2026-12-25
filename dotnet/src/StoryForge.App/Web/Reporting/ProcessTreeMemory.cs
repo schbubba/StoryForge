@@ -5,8 +5,10 @@ using System.Runtime.InteropServices;
 namespace StoryForge.App.Web.Reporting;
 
 /// <summary>
-/// Measures the combined resident working set of a process and its descendants.
-/// Windows uses a Toolhelp snapshot; Linux reads /proc. Unsupported or
+/// Measures the combined memory of a process and its descendants. Windows sums
+/// working-set bytes with a Toolhelp snapshot; Linux sums proportional set size
+/// (PSS) from /proc/.../smaps_rollup with a resident fallback, so shared
+/// Chromium pages are counted once across the process tree. Unsupported or
 /// transiently vanishing processes count as zero so monitoring never crashes
 /// the host worker loop.
 /// </summary>
@@ -68,14 +70,30 @@ internal static class ProcessTreeMemory
             CloseHandle(snapshot);
         }
 
-        return SumTree(rootPid, parents);
+        var total = 0L;
+        foreach (var pid in TreePids(rootPid, parents))
+        {
+            total += WorkingSet(pid);
+        }
+
+        return total;
     }
 
     private static long MeasureLinux(int rootPid)
     {
+        var parents = ReadLinuxParents();
+        var total = 0L;
+        foreach (var pid in TreePids(rootPid, parents))
+        {
+            total += ReadLinuxMemory(pid);
+        }
+
+        return total;
+    }
+
+    private static Dictionary<int, int> ReadLinuxParents()
+    {
         var parents = new Dictionary<int, int>();
-        var pageSize = Environment.SystemPageSize;
-        var resident = new Dictionary<int, long>();
         foreach (var directory in Directory.EnumerateDirectories("/proc"))
         {
             var name = Path.GetFileName(directory);
@@ -97,19 +115,16 @@ internal static class ProcessTreeMemory
                     ' ',
                     StringSplitOptions.RemoveEmptyEntries);
                 if (tail.Length < 2
-                    || !int.TryParse(tail[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var parent))
+                    || !int.TryParse(
+                        tail[1],
+                        NumberStyles.Integer,
+                        CultureInfo.InvariantCulture,
+                        out var parent))
                 {
                     continue;
                 }
 
                 parents[pid] = parent;
-                var statm = File.ReadAllText(Path.Combine(directory, "statm"))
-                    .Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                if (statm.Length >= 2
-                    && long.TryParse(statm[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var pages))
-                {
-                    resident[pid] = pages * pageSize;
-                }
             }
             catch (Exception exception) when (exception is IOException
                 or UnauthorizedAccessException
@@ -119,13 +134,84 @@ internal static class ProcessTreeMemory
             }
         }
 
-        return SumTree(rootPid, parents, resident);
+        return parents;
     }
 
-    private static long SumTree(
-        int rootPid,
-        IReadOnlyDictionary<int, int> parents,
-        IReadOnlyDictionary<int, long>? knownResident = null)
+    private static long ReadLinuxMemory(int pid)
+    {
+        var directory = Path.Combine(
+            "/proc",
+            pid.ToString(CultureInfo.InvariantCulture));
+        try
+        {
+            foreach (var line in File.ReadLines(Path.Combine(directory, "smaps_rollup")))
+            {
+                if (!line.StartsWith("Pss:", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var parts = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length >= 2
+                    && long.TryParse(
+                        parts[1],
+                        NumberStyles.Integer,
+                        CultureInfo.InvariantCulture,
+                        out var kilobytes)
+                    && kilobytes >= 0)
+                {
+                    return kilobytes * 1024;
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException
+            or UnauthorizedAccessException
+            or InvalidOperationException)
+        {
+            // Fall back to resident pages when smaps_rollup is unavailable.
+        }
+
+        try
+        {
+            var statm = File.ReadAllText(Path.Combine(directory, "statm"))
+                .Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (statm.Length >= 2
+                && long.TryParse(
+                    statm[1],
+                    NumberStyles.Integer,
+                    CultureInfo.InvariantCulture,
+                    out var pages)
+                && pages >= 0)
+            {
+                return pages * Environment.SystemPageSize;
+            }
+        }
+        catch (Exception exception) when (exception is IOException
+            or UnauthorizedAccessException
+            or InvalidOperationException)
+        {
+            // The process exited while /proc was being read.
+        }
+
+        return 0;
+    }
+
+    private static long WorkingSet(int pid)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(pid);
+            return process.WorkingSet64;
+        }
+        catch (Exception exception) when (exception is ArgumentException
+            or InvalidOperationException
+            or System.ComponentModel.Win32Exception)
+        {
+            return 0;
+        }
+    }
+
+    private static List<int> TreePids(int rootPid, IReadOnlyDictionary<int, int> parents)
     {
         var children = new Dictionary<int, List<int>>();
         foreach (var pair in parents)
@@ -144,10 +230,10 @@ internal static class ProcessTreeMemory
             list.Add(pair.Key);
         }
 
+        var result = new List<int>();
         var queue = new Queue<int>();
         var visited = new HashSet<int>();
         queue.Enqueue(rootPid);
-        var total = 0L;
         while (queue.Count > 0)
         {
             var pid = queue.Dequeue();
@@ -156,27 +242,7 @@ internal static class ProcessTreeMemory
                 continue;
             }
 
-            if (knownResident is not null)
-            {
-                if (knownResident.TryGetValue(pid, out var bytes))
-                {
-                    total += bytes;
-                }
-            }
-            else
-            {
-                try
-                {
-                    using var process = Process.GetProcessById(pid);
-                    total += process.WorkingSet64;
-                }
-                catch (Exception exception) when (exception is ArgumentException
-                    or InvalidOperationException
-                    or System.ComponentModel.Win32Exception)
-                {
-                }
-            }
-
+            result.Add(pid);
             if (children.TryGetValue(pid, out var list))
             {
                 foreach (var child in list)
@@ -186,7 +252,7 @@ internal static class ProcessTreeMemory
             }
         }
 
-        return total;
+        return result;
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]

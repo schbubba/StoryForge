@@ -138,6 +138,9 @@ described above.
 - The host enforces the 60-second render timeout, 25 MB output cap and 768 MB
   process-tree memory cap (owner-approved in R9), killing the process tree on
   cancellation, timeout or limit failure and never exposing a partial output.
+  Windows sums process working-set bytes; Linux sums proportional set size
+  (PSS) from `/proc/<pid>/smaps_rollup` with a resident fallback, so shared
+  Chromium pages are counted once across the process tree.
 - Headers and footers use Playwright `DisplayHeaderFooter` templates because
   Chromium does not honor CSS `@page` margin boxes.
 - Fonts are system fonts with a documented Segoe UI/Arial/sans-serif stack; no
