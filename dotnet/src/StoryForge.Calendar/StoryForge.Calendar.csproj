@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>StoryForge.Calendar</RootNamespace>
+    <AssemblyName>StoryForge.Calendar</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\StoryForge.Core\StoryForge.Core.csproj" />
+  </ItemGroup>
+
+</Project>

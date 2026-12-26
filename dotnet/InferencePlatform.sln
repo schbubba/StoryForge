@@ -33,6 +33,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "StoryForge.Operations", "sr
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "StoryForge.Reporting", "src\StoryForge.Reporting\StoryForge.Reporting.csproj", "{949FCCE4-13B9-4494-91D5-1FCA3CA791EB}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "StoryForge.Calendar", "src\StoryForge.Calendar\StoryForge.Calendar.csproj", "{571BA304-5E70-4098-906D-20653C024685}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -91,6 +93,10 @@ Global
 		{949FCCE4-13B9-4494-91D5-1FCA3CA791EB}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{949FCCE4-13B9-4494-91D5-1FCA3CA791EB}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{949FCCE4-13B9-4494-91D5-1FCA3CA791EB}.Release|Any CPU.Build.0 = Release|Any CPU
+		{571BA304-5E70-4098-906D-20653C024685}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{571BA304-5E70-4098-906D-20653C024685}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{571BA304-5E70-4098-906D-20653C024685}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{571BA304-5E70-4098-906D-20653C024685}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -109,5 +115,6 @@ Global
 		{F96077C3-6222-4915-947B-E4AE10EFAE52} = {B1A76733-9B63-4C63-BB23-03E57D9B857D}
 		{7C43F1DF-BECC-4F51-B3F6-45F5BFEED895} = {B1A76733-9B63-4C63-BB23-03E57D9B857D}
 		{949FCCE4-13B9-4494-91D5-1FCA3CA791EB} = {B1A76733-9B63-4C63-BB23-03E57D9B857D}
+		{571BA304-5E70-4098-906D-20653C024685} = {B1A76733-9B63-4C63-BB23-03E57D9B857D}
 	EndGlobalSection
 EndGlobal

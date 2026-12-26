@@ -1,3 +1,4 @@
+using StoryForge.Core.Time;
 using StoryForge.Operations;
 using StoryForge.Reporting;
 
@@ -121,24 +122,8 @@ internal sealed class OperationsSummaryDataProvider : IReportDataProvider
             [source]);
     }
 
-    private static DateTimeOffset LocalMidnightUtc(DateTime localDate, TimeZoneInfo zone)
-    {
-        var unspecified = DateTime.SpecifyKind(localDate, DateTimeKind.Unspecified);
-        if (zone.IsInvalidTime(unspecified))
-        {
-            return new DateTimeOffset(
-                TimeZoneInfo.ConvertTimeToUtc(unspecified.AddHours(1), zone));
-        }
-
-        if (zone.IsAmbiguousTime(unspecified))
-        {
-            var offset = zone.GetAmbiguousTimeOffsets(unspecified).Max();
-            return new DateTimeOffset(unspecified, offset).ToUniversalTime();
-        }
-
-        return new DateTimeOffset(
-            TimeZoneInfo.ConvertTimeToUtc(unspecified, zone)).ToUniversalTime();
-    }
+    private static DateTimeOffset LocalMidnightUtc(DateTime localDate, TimeZoneInfo zone) =>
+        PlatformTimeZones.ResolveLocal(zone, localDate);
 
     private static ReportingValidationException ProviderFailed() =>
         new(

@@ -1,4 +1,5 @@
 using System.Globalization;
+using StoryForge.Core.Time;
 
 namespace StoryForge.Operations;
 
@@ -17,36 +18,8 @@ public static class OperationsCalendarResolver
     public static DateTimeOffset ResolveLocal(
         TimeZoneInfo zone,
         DateOnly date,
-        int minutesFromMidnight)
-    {
-        var local = date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified)
-            .AddMinutes(minutesFromMidnight);
-        if (zone.IsInvalidTime(local))
-        {
-            var candidate = local;
-            for (var step = 0; step < 24 * 60 && zone.IsInvalidTime(candidate); step++)
-            {
-                candidate = candidate.AddMinutes(1);
-            }
-
-            local = candidate;
-        }
-
-        if (zone.IsAmbiguousTime(local))
-        {
-            var offset = zone.GetAmbiguousTimeOffsets(local).Max();
-            return new DateTimeOffset(
-                    DateTime.SpecifyKind(local, DateTimeKind.Unspecified),
-                    offset)
-                .ToUniversalTime();
-        }
-
-        return new DateTimeOffset(
-                TimeZoneInfo.ConvertTimeToUtc(
-                    DateTime.SpecifyKind(local, DateTimeKind.Unspecified),
-                    zone))
-            .ToUniversalTime();
-    }
+        int minutesFromMidnight) =>
+        PlatformTimeZones.ResolveLocal(zone, date, minutesFromMidnight);
 
     public static IReadOnlyList<OperationsCalendarInterval> GetOpenWindows(
         OperationsCalendarRecord calendar,

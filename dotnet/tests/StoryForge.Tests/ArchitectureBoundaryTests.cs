@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using StoryForge.App.Web;
+using StoryForge.Calendar;
 using StoryForge.Conductor.Workflows;
 using StoryForge.Core.Artifacts;
 using StoryForge.Core.Workflows;
@@ -88,6 +89,78 @@ public sealed class ArchitectureBoundaryTests
                 .Select(reference => reference.Name);
             Assert.DoesNotContain("StoryForge.Operations", references);
         }
+    }
+
+    [Fact]
+    public void Calendar_references_only_core_and_host_modules_do_not_reference_calendar()
+    {
+        var calendarReferences = typeof(CalendarRecord).Assembly
+            .GetReferencedAssemblies()
+            .Select(reference => reference.Name)
+            .ToArray();
+        Assert.Contains("StoryForge.Core", calendarReferences);
+        foreach (var forbidden in new[]
+                 {
+                     "StoryForge.Operations",
+                     "StoryForge.Conductor",
+                     "StoryForge.Reporting",
+                     "StoryForge.App",
+                     "Microsoft.Data.Sqlite",
+                 })
+        {
+            Assert.DoesNotContain(forbidden, calendarReferences);
+        }
+
+        foreach (var assembly in new[]
+                 {
+                     typeof(WebCommand).Assembly,
+                     typeof(OperationsStore).Assembly,
+                     typeof(WorkflowPackage).Assembly,
+                     typeof(ArtifactGraph).Assembly,
+                 })
+        {
+            var references = assembly
+                .GetReferencedAssemblies()
+                .Select(reference => reference.Name);
+            Assert.DoesNotContain("StoryForge.Calendar", references);
+        }
+    }
+
+    [Fact]
+    public void Calendar_core_has_no_host_database_route_or_provider_code()
+    {
+        var root = RepositoryRoot();
+        var sourceDirectory = Path.Combine(root, "dotnet", "src", "StoryForge.Calendar");
+        var files = Directory.GetFiles(sourceDirectory, "*.cs", SearchOption.TopDirectoryOnly);
+        Assert.NotEmpty(files);
+        foreach (var file in files)
+        {
+            var text = File.ReadAllText(file);
+            foreach (var forbidden in new[]
+                     {
+                         "Microsoft.Data.Sqlite",
+                         "SqliteConnection",
+                         "MapGet(",
+                         "MapPost(",
+                         "MapPut(",
+                         "MapDelete(",
+                         "WebApplication",
+                         "RequireAuthorization",
+                         "OAuth",
+                         "GoogleCalendar",
+                         "EventKit",
+                         "CalDav",
+                     })
+            {
+                Assert.DoesNotContain(forbidden, text, StringComparison.Ordinal);
+            }
+        }
+
+        var project = File.ReadAllText(Path.Combine(
+            sourceDirectory,
+            "StoryForge.Calendar.csproj"));
+        Assert.DoesNotContain("PackageReference", project, StringComparison.Ordinal);
+        Assert.Contains("StoryForge.Core.csproj", project, StringComparison.Ordinal);
     }
 
     [Fact]
