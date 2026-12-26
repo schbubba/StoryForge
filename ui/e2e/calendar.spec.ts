@@ -33,15 +33,16 @@ test('calendar views, event flows, filters, keyboard navigation and responsive r
 
   await page.goto(`${base}/calendar?view=agenda&date=${today}`);
   await waitForPage(page, 'Calendar');
+  const viewTabs = page.getByRole('group', { name: 'Calendar view' });
   await expect(page.getByRole('region', { name: 'Agenda view' })).toBeVisible();
   await expect(page.getByText(/Display time zone:/)).toBeVisible();
 
   // Day, week, month and agenda views.
-  await page.getByRole('button', { name: 'Day' }).click();
+  await viewTabs.getByRole('button', { name: 'Day', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Day view' })).toBeVisible();
-  await page.getByRole('button', { name: 'Week' }).click();
+  await viewTabs.getByRole('button', { name: 'Week', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Week view' })).toBeVisible();
-  await page.getByRole('button', { name: 'Month' }).click();
+  await viewTabs.getByRole('button', { name: 'Month', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Month view' })).toBeVisible();
 
   // Month grid keyboard navigation and Escape to the agenda.
@@ -54,6 +55,7 @@ test('calendar views, event flows, filters, keyboard navigation and responsive r
   await expect(dayButtons.nth(1)).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('region', { name: 'Agenda view' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Agenda' })).toBeFocused();
   await expect(page).toHaveURL(/view=agenda/);
 
   // Operational overlay filter changes URL and requests.
@@ -201,10 +203,10 @@ test('calendar views, event flows, filters, keyboard navigation and responsive r
   await page.goto(`${base}/calendar`);
   await waitForPage(page, 'Calendar');
   await expect(page.getByRole('region', { name: 'Agenda view' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Agenda' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
+  const mobileViewTabs = page.getByRole('group', { name: 'Calendar view' });
+  await expect(
+    mobileViewTabs.getByRole('button', { name: 'Agenda', exact: true }),
+  ).toHaveAttribute('aria-pressed', 'true');
   await expectNoHorizontalOverflow(page, 'calendar mobile agenda');
   const filtersToggle = page.getByRole('button', { name: 'Filters' });
   await expect(filtersToggle).toBeVisible();
@@ -213,7 +215,9 @@ test('calendar views, event flows, filters, keyboard navigation and responsive r
     page.getByRole('complementary', { name: 'Calendar filters' }),
   ).toBeVisible();
   await expectNoHorizontalOverflow(page, 'calendar mobile filters');
-  await page.getByRole('button', { name: 'Month' }).click();
+  await mobileViewTabs
+    .getByRole('button', { name: 'Month', exact: true })
+    .click();
   await expect(page.getByRole('region', { name: 'Month view' })).toBeVisible();
   await expectNoHorizontalOverflow(page, 'calendar mobile month');
 });
