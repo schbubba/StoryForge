@@ -354,3 +354,30 @@ tests), `npm run build`, `npm run build:shell`, `npm run typecheck:e2e` and the
 OpenAPI generation/drift checks. The organization and project reporting screens
 were added to the screenshot baseline in `ui-screenshots.md` on 2026-12-25
 (screens `31` to `32c`).
+
+## Platform calendar UI coverage (2026-12-26)
+
+Issue #1109 adds the web calendar at `/calendar` and the independent
+`ui/e2e/calendar.spec.ts` Playwright spec. The spec covers Day, Week, Month and
+Agenda views, month-grid arrow navigation and Escape to the agenda, operational
+overlay filters, native recurring-event create, single-occurrence edit, series
+edit and series cancel, simple event cancel confirmation, light and dark axe
+scans of the populated agenda with an event, desktop and 200% zoom overflow
+checks, reduced-motion transition removal, the 360 px default agenda, the
+filter sheet and the reflowed narrow month view. The Playwright spec has not
+been run in the local change session; its result is recorded by the CI Browser
+E2E job.
+
+Observed local Vitest coverage passes (81 files, 544 tests) for the calendar
+date/time-zone helpers, owner action mapping, page views, URL reload and Back
+state, filters, partial result warning, private Busy redaction, viewer-hidden
+write controls, permission-hidden overlays, server-allowed operational actions
+with safe errors, failed-action refresh and focus handling, agenda cursor
+paging, deeplink fallback, month-grid keyboard navigation, narrow
+default agenda, responsive CSS reflow and coarse-pointer target rules.
+`npm run build`, `npm run build:shell` and `npm run typecheck:e2e` also pass.
+These checks are
+automated component and style tests; they do not replace a screen-reader
+manual pass. No manual keyboard or screen-reader acceptance walk was performed
+for #1109 in this session, and this report makes no manual pass claim for the
+calendar.

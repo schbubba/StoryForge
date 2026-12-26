@@ -11,6 +11,7 @@ const links = [
   { to: '/runs', label: 'Runs' },
   { to: '/approvals', label: 'Approvals' },
   { to: '/operations', label: 'Operations' },
+  { to: '/calendar', label: 'Calendar' },
   { to: '/reporting', label: 'Reports' },
   { to: '/batches', label: 'Batches' },
   { to: '/organizations', label: 'Organizations' },

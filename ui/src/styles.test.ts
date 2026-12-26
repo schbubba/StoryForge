@@ -71,6 +71,13 @@ describe('responsive and accessibility styles', () => {
     );
   });
 
+  it('provides responsive calendar grids and coarse-pointer targets', () => {
+    expect(css).toMatch(/@media \(max-width: 900px\)[\s\S]*\.calendar-filters-toggle[\s\S]*display:\s*inline-flex/);
+    expect(css).toMatch(/@media \(max-width: 600px\)[\s\S]*\.calendar-grid-row[\s\S]*flex-direction:\s*column/);
+    expect(css).toMatch(/@media \(pointer: coarse\)[\s\S]*\.calendar-entry[\s\S]*min-height:\s*2\.75rem/);
+    expect(css).toMatch(/\.calendar-layout[\s\S]*grid-template-columns/);
+  });
+
   it('meets contrast targets in light and dark themes', () => {
     const lightBlock = css.match(/:root\s*\{([\s\S]*?)\}/)?.[1];
     const darkBlock = css.match(
