@@ -367,6 +367,49 @@ def _media_payload(
     return payload, parameters
 
 
+def _media_usage(artifacts: object) -> dict[str, int] | None:
+    if not isinstance(artifacts, list) or not artifacts:
+        return None
+    byte_count = sum(
+        entry.get("byte_length", 0)
+        for entry in artifacts
+        if isinstance(entry, dict)
+        and isinstance(entry.get("byte_length"), int)
+        and not isinstance(entry.get("byte_length"), bool)
+    )
+    return {"artifacts": len(artifacts), "bytes": byte_count}
+
+
+def _media_result(
+    case: AcceptanceCase,
+    engine: str,
+    meta: DefinitionMeta,
+    *,
+    status: str,
+    request_parameters: dict[str, Any],
+    latency_ms: float | None = None,
+    usage: dict[str, int] | None = None,
+    error_code: str | None = None,
+    model: str | None = None,
+    execution: str | None = None,
+) -> CaseResult:
+    return CaseResult(
+        kind=case.kind,
+        status=status,
+        engine=engine,
+        model=model if model is not None else meta.model,
+        endpoint=meta.endpoint,
+        protocol=meta.protocol,
+        adapter=meta.adapter,
+        execution=execution if execution is not None else meta.execution,
+        operations=("media.generate",),
+        request_parameters=request_parameters,
+        latency_ms=latency_ms,
+        usage=usage,
+        error_code=error_code,
+    )
+
+
 def _media_case(
     client: httpx.Client,
     base_url: str,
@@ -400,31 +443,21 @@ def _media_case(
             f"{base_url}/v1/media/generate", headers=headers, json=payload
         )
     except httpx.HTTPError:
-        return CaseResult(
-            kind=case.kind,
+        return _media_result(
+            case,
+            engine,
+            meta,
             status="failed",
-            engine=engine,
-            model=meta.model,
-            endpoint=meta.endpoint,
-            protocol=meta.protocol,
-            adapter=meta.adapter,
-            execution=meta.execution,
-            operations=("media.generate",),
             request_parameters=parameters,
             error_code="network_error",
         )
     latency_ms = round((time.perf_counter() - started) * 1000, 2)
     if response.status_code != 200:
-        return CaseResult(
-            kind=case.kind,
+        return _media_result(
+            case,
+            engine,
+            meta,
             status="failed",
-            engine=engine,
-            model=meta.model,
-            endpoint=meta.endpoint,
-            protocol=meta.protocol,
-            adapter=meta.adapter,
-            execution=meta.execution,
-            operations=("media.generate",),
             request_parameters=parameters,
             latency_ms=latency_ms,
             error_code=_safe_error_code(response),
@@ -444,38 +477,19 @@ def _media_case(
         and isinstance(artifacts, list)
         and bool(artifacts)
     )
-    usage: dict[str, int] | None = None
-    if isinstance(artifacts, list) and artifacts:
-        byte_count = sum(
-            entry.get("byte_length", 0)
-            for entry in artifacts
-            if isinstance(entry, dict)
-            and isinstance(entry.get("byte_length"), int)
-            and not isinstance(entry.get("byte_length"), bool)
-        )
-        usage = {"artifacts": len(artifacts), "bytes": byte_count}
     model_id = provenance.get("model_id")
     execution = provenance.get("execution")
-    return CaseResult(
-        kind=case.kind,
+    return _media_result(
+        case,
+        engine,
+        meta,
         status="passed" if passed else "failed",
-        engine=engine,
-        model=(
-            model_id
-            if isinstance(model_id, str)
-            else meta.model
-        ),
-        endpoint=meta.endpoint,
-        protocol=meta.protocol,
-        adapter=meta.adapter,
-        execution=(
-            execution if isinstance(execution, str) else meta.execution
-        ),
-        operations=("media.generate",),
         request_parameters=parameters,
         latency_ms=latency_ms,
-        usage=usage,
+        usage=_media_usage(artifacts),
         error_code=None if passed else _safe_error_code(response),
+        model=model_id if isinstance(model_id, str) else None,
+        execution=execution if isinstance(execution, str) else None,
     )
 
 

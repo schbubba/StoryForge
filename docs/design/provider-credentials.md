@@ -103,6 +103,35 @@ vault entry fails closed. The resolve route returns the bundle only to the
 trusted host over the runtime admin boundary and must never be exposed through
 the host API.
 
+## Operations integration connection secrets
+
+Operations integration connection secrets use the same managed vault, vault
+only, with no environment fallback. A connection stores the canonical reference
+`vault://integrations/{organizationId}/{connectionId}`; the runtime derives a
+fixed-length `connection-integration-<sha256>` vault entry from the validated
+organization and connection segments. Creating a connection with a blank or
+omitted `secretReference` selects that canonical reference. A custom reference
+fails closed unless it matches the canonical form for the connection.
+
+Admin-only runtime routes back the host `RuntimeIntegrationSecretResolver`, which resolves only when the reference names
+the same organization and connection as the request:
+`PUT /v1/admin/integrations/connections/{organization_id}/{connection_id}/secret`
+sets or removes one secret with `{"secret": "..." | null}` and returns only
+non-secret status; `POST .../secret/resolve` returns the secret only to the
+trusted host over the runtime admin boundary. The update route audits
+`integration.secret.updated` with set/removed status and never logs or returns
+the secret. The resolve route must never be exposed through the host API. An
+unavailable, corrupt or missing vault entry, a mismatched organization or a
+nonsecret reference fails closed; inbound verification or dispatch records
+`secret.unavailable` or fails the action visibly.
+
+Migration from the retired `STORYFORGE_INTEGRATION_SECRET_*` environment
+variables: update an existing connection's `secretReference` to the canonical
+reference if it is not already canonical, write the value through the runtime
+admin `PUT` route (or rotate it), and restart or retry as needed. Remove the old
+environment variables after migration. Existing environment values are no
+longer read and do not fall back.
+
 ## Why
 
 `data/inference.db` once held `openai.api_key` in clear text on this host. The

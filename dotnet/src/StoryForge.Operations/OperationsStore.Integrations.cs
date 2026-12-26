@@ -56,7 +56,6 @@ public sealed partial class OperationsStore
                 "adapterKind must be webhook or signed_webhook.");
         }
 
-        var secretReference = IntegrationValidation.RequireSecretReference(input.SecretReference);
         var status = string.IsNullOrWhiteSpace(input.Status)
             ? IntegrationConnectionStatuses.Active
             : input.Status.Trim().ToLowerInvariant();
@@ -68,6 +67,9 @@ public sealed partial class OperationsStore
         var configJson = IntegrationValidation.NormalizeSafeConfig(
             input.Config, ConnectionConfigKeys);
         var id = OperationsIds.NewIntegrationConnection();
+        var secretReference = string.IsNullOrWhiteSpace(input.SecretReference)
+            ? IntegrationSecretReferences.BuildReference(organizationId, id)
+            : IntegrationValidation.RequireSecretReference(input.SecretReference);
         lock (_gate)
         {
             using var connection = Open();

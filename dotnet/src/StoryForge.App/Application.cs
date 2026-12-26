@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using StoryForge.App.Web;
+using StoryForge.App.Web.Calendar;
 using StoryForge.App.Web.Connections;
 using StoryForge.App.Web.Reporting;
 using StoryForge.App.Web.Settings;
@@ -58,7 +59,8 @@ public static class Application
         + "  StoryForge.App web [--workflows <dir>] [--data <dir>] [--ui <dir>]\n"
         + "      [--mode local|network] [--host <addr>] [--port <n>]\n"
         + "      [--cert <pfx>] [--cert-password-file <path>] [--create-cert]\n"
-        + "      [--reset-owner]\n"
+        + "      [--reset-owner] [--google-calendar] [--google-calendar-two-way]\n"
+        + "      [--google-calendar-client-id <id>] [--google-calendar-redirect-uri <uri>]\n"
         + "\n"
         + "A run is stored under <data>/runs.db and can pause for approval.\n"
         + "\n"
@@ -212,6 +214,14 @@ public static class Application
         var builder = Host.CreateApplicationBuilder(HostSettings());
         builder.Logging.ClearProviders();
         return BackupPolicy.FromConfiguration(builder.Configuration);
+    }
+
+    private static CalendarGoogleOptions BindGoogleCalendar(
+        CalendarGoogleOptions commandLine)
+    {
+        var builder = Host.CreateApplicationBuilder(HostSettings());
+        builder.Logging.ClearProviders();
+        return AppSetup.BindGoogleCalendarOptions(builder.Configuration, commandLine);
     }
 
     private static async Task<int> RunWorkflowAsync(
@@ -444,6 +454,7 @@ public static class Application
                 RateLimit = BindRateLimits(),
                 AuditRemoteUrl = BindAuditRemoteUrl(),
                 BackupPolicy = BindBackupPolicy(),
+                GoogleCalendar = BindGoogleCalendar(options.GoogleCalendar),
             };
 
             using var cancellation = new CancellationTokenSource();

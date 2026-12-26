@@ -5196,6 +5196,322 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/calendar/feeds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List feed publications for the active organization
+         * @description Human-only and requires calendar.write. Returns feed metadata without tokens or capability URLs. Personal owners see their own feeds; shared calendar feeds require calendar.manage.
+         */
+        get: operations["listCalendarFeeds"];
+        put?: never;
+        /**
+         * Create a read-only calendar feed
+         * @description Human-only and requires calendar.write. Personal owners use calendar.write; shared calendars require calendar.manage. The capability URL is returned only in this response and is never logged.
+         */
+        post: operations["createCalendarFeed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/calendar/feeds/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview field-selected feed entries without creating a feed
+         * @description Human-only and requires calendar.write. Private shared events are excluded from the preview unless visible to the caller.
+         */
+        post: operations["previewCalendarFeed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/calendar/feeds/{feedId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke a feed and its capability URL
+         * @description Human-only and requires calendar.write. Shared calendar feeds require calendar.manage. Revocation is immediate and audited.
+         */
+        delete: operations["revokeCalendarFeed"];
+        options?: never;
+        head?: never;
+        /**
+         * Update the selected fields of a feed
+         * @description Human-only and requires calendar.write. Shared calendar feeds require calendar.manage. The capability URL is unchanged.
+         */
+        patch: operations["updateCalendarFeed"];
+        trace?: never;
+    };
+    "/api/calendar/feeds/{feedId}/rotate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rotate a feed capability URL
+         * @description Human-only and requires calendar.write. Shared calendar feeds require calendar.manage. The previous capability URL stops working immediately; the new URL is returned only in this response.
+         */
+        post: operations["rotateCalendarFeed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/calendar/feeds/{token}.ics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a public read-only calendar feed
+         * @description Anonymous capability-URL route. The token is a feed selector and secret in the path; no account session is required. Unknown, revoked, malformed and permission-lost tokens return the same generic 404. Feed content is bounded, field-selected and rate limited.
+         */
+        get: operations["getPublicCalendarFeed"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/calendar/connections/google/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start the Google OAuth connection flow
+         * @description Human-only and requires calendar.write. Organization-managed connections require calendar.connections.manage. Fails closed when Google Calendar is not enabled or configured. No token or client secret is returned.
+         */
+        post: operations["startGoogleCalendarConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/calendar/connections/google/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Complete the Google OAuth connection callback
+         * @description Human-only and requires calendar.write. Validates OAuth state and PKCE, exchanges the code server-side, and stores tokens only in the managed vault. No token, authorization code or client secret is returned.
+         */
+        get: operations["googleCalendarConnectionCallback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/calendar/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Google Calendar connections visible to the caller
+         * @description Human-only and requires calendar.write. Tokens, authorization codes and client secrets are never returned.
+         */
+        get: operations["listCalendarConnections"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/calendar/connections/{connectionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Disconnect a Google Calendar connection
+         * @description Human-only and requires calendar.write. Organization-managed connections require calendar.connections.manage. Disconnecting stops future sync and removes stored credentials from the managed vault; copies already in Google Calendar are not deleted.
+         */
+        delete: operations["disconnectCalendarConnection"];
+        options?: never;
+        head?: never;
+        /**
+         * Disable a Google Calendar connection
+         * @description Human-only and requires calendar.write. Organization-managed connections require calendar.connections.manage. Disabling stops future sync and is audited.
+         */
+        patch: operations["disableCalendarConnection"];
+        trace?: never;
+    };
+    "/api/calendar/connections/{connectionId}/bindings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List story calendar bindings for a connection
+         * @description Human-only and requires calendar.write. Organization-managed connections require calendar.connections.manage.
+         */
+        get: operations["listCalendarBindings"];
+        put?: never;
+        /**
+         * Bind a story calendar to its app-created Google secondary calendar
+         * @description Human-only and requires calendar.write. Organization-managed connections require calendar.connections.manage. Direction follows the configured sync scope; creates a dedicated secondary Google calendar.
+         */
+        post: operations["createCalendarBinding"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/calendar/sync/bindings/{bindingId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change a binding sync status
+         * @description Human-only and requires calendar.write. Organization-managed connections require calendar.connections.manage. Pausing or disabling stops future sync for the binding.
+         */
+        patch: operations["updateCalendarBinding"];
+        trace?: never;
+    };
+    "/api/calendar/connections/{connectionId}/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run a bounded manual sync for a connection
+         * @description Human-only and requires calendar.write. Organization-managed connections require calendar.connections.manage. Enqueues eligible outbound changes, runs one bounded worker pass and returns counts without event content or tokens.
+         */
+        post: operations["manualSyncCalendarConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/calendar/sync/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get connection and binding sync status counts
+         * @description Human-only and requires calendar.write. Organization-managed connections require calendar.connections.manage. Counts are bounded projections with no event content or tokens.
+         */
+        get: operations["getCalendarSyncStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/calendar/sync/conflicts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List open sync conflicts
+         * @description Human-only and requires calendar.write. Organization-managed connections require calendar.connections.manage.
+         */
+        get: operations["listCalendarSyncConflicts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/calendar/sync/conflicts/{conflictId}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resolve a sync conflict in favor of local or external data
+         * @description Human-only and requires calendar.write. Organization-managed connections require calendar.connections.manage. Resolution is audited and never returns event content.
+         */
+        post: operations["resolveCalendarSyncConflict"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -8922,6 +9238,234 @@ export interface components {
         };
         PlatformCalendarRouteError: {
             error: string;
+        };
+        PlatformCalendarFeed: {
+            feedId: string;
+            calendarId: string;
+            organizationId: string;
+            scope: string;
+            publisherUserId: string;
+            fields: string[];
+            /** @description active or revoked */
+            status: string;
+            tokenVersion: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            rotatedAt: string | null;
+            /** Format: date-time */
+            revokedAt: string | null;
+            /** Format: date-time */
+            updatedAt: string;
+            version: number;
+            /** @description Capability URL returned only in the create and rotate responses; never carries a sample value or default. */
+            feedUrl?: string;
+        };
+        PlatformCalendarFeedList: {
+            feeds: components["schemas"]["PlatformCalendarFeed"][];
+        };
+        PlatformCalendarFeedCreateRequest: {
+            calendarId: string;
+            fields?: string[];
+        };
+        PlatformCalendarFeedUpdateRequest: {
+            fields: string[];
+        };
+        PlatformCalendarFeedPreviewRequest: {
+            calendarId: string;
+            fields?: string[];
+        };
+        PlatformCalendarFeedPreviewEntry: {
+            eventId: string;
+            title: string;
+            allDay: boolean;
+            /** Format: date-time */
+            startAt: string | null;
+            /** Format: date-time */
+            endAt: string | null;
+            /** Format: date */
+            startDate: string | null;
+            /** Format: date */
+            endDateExclusive: string | null;
+            timeZone: string;
+            status: string;
+            sequence: number;
+            description?: string;
+            location?: string;
+            reminders?: number[];
+        };
+        PlatformCalendarFeedPreview: {
+            calendarId: string;
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            to: string;
+            fields: string[];
+            entries: components["schemas"]["PlatformCalendarFeedPreviewEntry"][];
+            excludedPrivateCount: number;
+            entryCount: number;
+            truncated: boolean;
+            warnings: string[];
+        };
+        PlatformCalendarFeedRevoked: {
+            feedId: string;
+            /** @description revoked */
+            status: string;
+            /** Format: date-time */
+            revokedAt: string | null;
+            fields: string[];
+            version: number;
+        };
+        PlatformCalendarConnection: {
+            connectionId: string;
+            /** @description google */
+            provider: string;
+            /** @description user or organization */
+            ownerType: string;
+            ownerUserId: string;
+            /** @description active, disabled or disconnected; token fields are never returned */
+            status: string;
+            grantedScopes: string[];
+            accountLabel?: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /** Format: date-time */
+            revokedAt?: string | null;
+            version: number;
+        };
+        PlatformCalendarConnectionList: {
+            connections: components["schemas"]["PlatformCalendarConnection"][];
+        };
+        PlatformCalendarGoogleStartRequest: {
+            /** @description user (default) or organization; organization connections require calendar.connections.manage. */
+            ownerType?: string;
+            /** @description Safe in-app route to return to after the callback. */
+            returnRoute?: string;
+        };
+        PlatformCalendarGoogleStart: {
+            authorizationUrl: string;
+            state: string;
+            codeChallenge: string;
+            /** @description S256 */
+            codeChallengeMethod: string;
+            scopes: string[];
+            consentText: string;
+            returnRoute: string;
+        };
+        PlatformCalendarGoogleCallback: {
+            connection: components["schemas"]["PlatformCalendarConnection"];
+            returnRoute: string;
+        };
+        PlatformCalendarConnectionStatusRequest: {
+            /** @description disabled */
+            status: string;
+        };
+        PlatformCalendarBinding: {
+            bindingId: string;
+            connectionId: string;
+            calendarId: string;
+            /** @description outbound, inbound or two_way */
+            direction: string;
+            /** @description active, paused or disabled */
+            status: string;
+            externalCalendarId: string;
+            /** Format: date-time */
+            lastSuccessAt?: string | null;
+            lastErrorCode?: string | null;
+            version: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        PlatformCalendarBindingList: {
+            bindings: components["schemas"]["PlatformCalendarBinding"][];
+        };
+        PlatformCalendarBindingCreateRequest: {
+            calendarId: string;
+        };
+        PlatformCalendarBindingStatusRequest: {
+            /** @description active, paused or disabled */
+            status: string;
+        };
+        PlatformCalendarSyncBindingStatus: {
+            bindingId: string;
+            calendarId: string;
+            direction: string;
+            status: string;
+            externalCalendarId: string;
+            /** Format: date-time */
+            lastSuccessAt?: string | null;
+            lastErrorCode?: string | null;
+            pendingCount: number;
+            unknownCount: number;
+            failedCount: number;
+            conflictCount: number;
+            skippedUnsupportedCount: number;
+            version: number;
+        };
+        PlatformCalendarSyncConnectionStatus: {
+            connectionId: string;
+            provider: string;
+            ownerType: string;
+            status: string;
+            bindings: components["schemas"]["PlatformCalendarSyncBindingStatus"][];
+        };
+        PlatformCalendarSyncStatus: {
+            connections: components["schemas"]["PlatformCalendarSyncConnectionStatus"][];
+        };
+        PlatformCalendarSyncConflict: {
+            conflictId: string;
+            connectionId: string;
+            bindingId: string;
+            eventId: string;
+            fields: string[];
+            localVersion: number;
+            externalEtag?: string | null;
+            state: string;
+            version: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        PlatformCalendarSyncConflictList: {
+            conflicts: components["schemas"]["PlatformCalendarSyncConflict"][];
+        };
+        PlatformCalendarSyncConflictResolveRequest: {
+            /** @description local or external */
+            resolution: string;
+        };
+        PlatformCalendarSyncConflictResolved: {
+            conflictId: string;
+            state: string;
+            resolution: string;
+            eventId: string;
+            fieldsResolved: string[];
+            version: number;
+        };
+        PlatformCalendarSyncSkipped: {
+            eventId: string;
+            bindingId: string;
+            reasonCode: string;
+        };
+        PlatformCalendarSyncRunResult: {
+            claimed: number;
+            succeeded: number;
+            retried: number;
+            unknown: number;
+            skipped: number;
+            failed: number;
+            disabled: number;
+        };
+        PlatformCalendarManualSync: {
+            queued: boolean;
+            enqueued: number;
+            processed: number;
+            skipped: components["schemas"]["PlatformCalendarSyncSkipped"][];
+            result: components["schemas"]["PlatformCalendarSyncRunResult"];
         };
     };
     responses: never;
@@ -28665,6 +29209,1690 @@ export interface operations {
             };
             /** @description Event not found. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+        };
+    };
+    listCalendarFeeds: {
+        parameters: {
+            query?: {
+                /** @description Optional calendar filter. */
+                calendarId?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Feed list. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarFeedList"];
+                };
+            };
+            /** @description Invalid request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                };
+            };
+            /** @description Permission denied or resource is outside the active organization. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Resource not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Persistence is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+        };
+    };
+    createCalendarFeed: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Caller-generated key that makes this mutation safe to retry. */
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlatformCalendarFeedCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Feed created with its one-time capability URL. */
+            201: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarFeed"];
+                };
+            };
+            /** @description Invalid request or field selection. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                };
+            };
+            /** @description Permission denied or resource is outside the active organization. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Resource not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Conflict with the current resource state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Precondition failed for If-Match. */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Rate limit exceeded. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Audit or persistence is unavailable; the mutation failed closed. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+        };
+    };
+    previewCalendarFeed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PlatformCalendarFeedPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Bounded feed preview. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarFeedPreview"];
+                };
+            };
+            /** @description Invalid request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                };
+            };
+            /** @description Permission denied or resource is outside the active organization. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Resource not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Rate limit exceeded. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Persistence is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+        };
+    };
+    revokeCalendarFeed: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Caller-generated key that makes this mutation safe to retry. */
+                "Idempotency-Key": string;
+                /** @description Required when optimistic concurrency is enforced; use the ETag from the last read. */
+                "If-Match"?: string;
+            };
+            path: {
+                feedId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Feed revoked. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarFeedRevoked"];
+                };
+            };
+            /** @description Invalid request or field selection. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                };
+            };
+            /** @description Permission denied or resource is outside the active organization. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Resource not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Conflict with the current resource state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Precondition failed for If-Match. */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Rate limit exceeded. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Audit or persistence is unavailable; the mutation failed closed. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+        };
+    };
+    updateCalendarFeed: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Caller-generated key that makes this mutation safe to retry. */
+                "Idempotency-Key": string;
+                /** @description Required when optimistic concurrency is enforced; use the ETag from the last read. */
+                "If-Match"?: string;
+            };
+            path: {
+                feedId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlatformCalendarFeedUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Feed updated. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarFeed"];
+                };
+            };
+            /** @description Invalid request or field selection. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                };
+            };
+            /** @description Permission denied or resource is outside the active organization. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Resource not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Conflict with the current resource state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Precondition failed for If-Match. */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Rate limit exceeded. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Audit or persistence is unavailable; the mutation failed closed. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+        };
+    };
+    rotateCalendarFeed: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Caller-generated key that makes this mutation safe to retry. */
+                "Idempotency-Key": string;
+                /** @description Required when optimistic concurrency is enforced; use the ETag from the last read. */
+                "If-Match"?: string;
+            };
+            path: {
+                feedId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Feed rotated with its new one-time capability URL. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarFeed"];
+                };
+            };
+            /** @description Invalid request or field selection. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                };
+            };
+            /** @description Permission denied or resource is outside the active organization. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Resource not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Conflict with the current resource state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Precondition failed for If-Match. */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Rate limit exceeded. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Audit or persistence is unavailable; the mutation failed closed. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+        };
+    };
+    getPublicCalendarFeed: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Opaque feed selector and secret. */
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Read-only iCalendar feed. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    "Last-Modified"?: string;
+                    "Cache-Control"?: string;
+                    "Content-Disposition"?: string;
+                    "X-Content-Type-Options"?: string;
+                    "Referrer-Policy"?: string;
+                    "X-Robots-Tag"?: string;
+                    /** @description Present as true when the feed hit its bounded size limit. */
+                    "X-STORYFORGE-TRUNCATED"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/calendar": string;
+                };
+            };
+            /** @description Not modified for If-None-Match or If-Modified-Since. */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Feed not found. Used for unknown, revoked, malformed and permission-lost tokens. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Feed rate limit exceeded. */
+            429: {
+                headers: {
+                    "Retry-After"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Persistence is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+        };
+    };
+    startGoogleCalendarConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["PlatformCalendarGoogleStartRequest"];
+            };
+        };
+        responses: {
+            /** @description Google authorization URL, OAuth state and PKCE challenge. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarGoogleStart"];
+                };
+            };
+            /** @description Invalid request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                };
+            };
+            /** @description Permission denied or resource is outside the active organization. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Resource not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Connection flow prerequisites or ownership conflict. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Rate limit exceeded. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Google Calendar is not configured or audit is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+        };
+    };
+    googleCalendarConnectionCallback: {
+        parameters: {
+            query?: {
+                /** @description Authorization code from Google; omitted on provider errors. */
+                code?: string;
+                /** @description Opaque OAuth state issued by the start route. */
+                state?: string;
+                /** @description Provider error code when consent did not complete. */
+                error?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Connection stored; return to ReturnRoute in the app. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarGoogleCallback"];
+                };
+            };
+            /** @description Invalid request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                };
+            };
+            /** @description Permission denied or resource is outside the active organization. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Resource not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description OAuth state or connection conflict. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Rate limit exceeded. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Google OAuth provider exchange failed or was unavailable. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Google Calendar is not configured, provider exchange failed, or audit is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+        };
+    };
+    listCalendarConnections: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Connection list. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarConnectionList"];
+                };
+            };
+            /** @description Invalid request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                };
+            };
+            /** @description Permission denied or resource is outside the active organization. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Resource not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Persistence is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+        };
+    };
+    disconnectCalendarConnection: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Caller-generated key that makes this mutation safe to retry. */
+                "Idempotency-Key": string;
+                /** @description Required when optimistic concurrency is enforced; use the ETag from the last read. */
+                "If-Match"?: string;
+            };
+            path: {
+                connectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Connection disconnected. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarConnection"];
+                };
+            };
+            /** @description Invalid request or field selection. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                };
+            };
+            /** @description Permission denied or resource is outside the active organization. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Resource not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Conflict with the current resource state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Precondition failed for If-Match. */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Rate limit exceeded. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Audit or persistence is unavailable; the mutation failed closed. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+        };
+    };
+    disableCalendarConnection: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Caller-generated key that makes this mutation safe to retry. */
+                "Idempotency-Key": string;
+                /** @description Required when optimistic concurrency is enforced; use the ETag from the last read. */
+                "If-Match"?: string;
+            };
+            path: {
+                connectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlatformCalendarConnectionStatusRequest"];
+            };
+        };
+        responses: {
+            /** @description Connection disabled. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarConnection"];
+                };
+            };
+            /** @description Invalid request or field selection. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                };
+            };
+            /** @description Permission denied or resource is outside the active organization. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Resource not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Conflict with the current resource state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Precondition failed for If-Match. */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Rate limit exceeded. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Audit or persistence is unavailable; the mutation failed closed. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+        };
+    };
+    listCalendarBindings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Binding list. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarBindingList"];
+                };
+            };
+            /** @description Invalid request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                };
+            };
+            /** @description Permission denied or resource is outside the active organization. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Resource not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Persistence is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+        };
+    };
+    createCalendarBinding: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Caller-generated key that makes this mutation safe to retry. */
+                "Idempotency-Key": string;
+                /** @description Required when optimistic concurrency is enforced; use the ETag from the last read. */
+                "If-Match"?: string;
+            };
+            path: {
+                connectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlatformCalendarBindingCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Binding created. */
+            201: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarBinding"];
+                };
+            };
+            /** @description Invalid request or field selection. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                };
+            };
+            /** @description Permission denied or resource is outside the active organization. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Resource not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Conflict with the current resource state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Precondition failed for If-Match. */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Rate limit exceeded. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Google Calendar provider failed or returned an invalid response. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Audit or persistence is unavailable; the mutation failed closed. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+        };
+    };
+    updateCalendarBinding: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Caller-generated key that makes this mutation safe to retry. */
+                "Idempotency-Key": string;
+                /** @description Required when optimistic concurrency is enforced; use the ETag from the last read. */
+                "If-Match"?: string;
+            };
+            path: {
+                bindingId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlatformCalendarBindingStatusRequest"];
+            };
+        };
+        responses: {
+            /** @description Binding updated. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarBinding"];
+                };
+            };
+            /** @description Invalid request or field selection. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                };
+            };
+            /** @description Permission denied or resource is outside the active organization. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Resource not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Conflict with the current resource state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Precondition failed for If-Match. */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Rate limit exceeded. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Audit or persistence is unavailable; the mutation failed closed. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+        };
+    };
+    manualSyncCalendarConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Manual sync result and skipped items. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarManualSync"];
+                };
+            };
+            /** @description Invalid request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                };
+            };
+            /** @description Permission denied or resource is outside the active organization. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Resource not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description The connection is not connected. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Rate limit exceeded. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Google Calendar is not configured, sync is disabled, or persistence is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+        };
+    };
+    getCalendarSyncStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Sync status. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarSyncStatus"];
+                };
+            };
+            /** @description Invalid request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                };
+            };
+            /** @description Permission denied or resource is outside the active organization. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Resource not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Persistence is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+        };
+    };
+    listCalendarSyncConflicts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Conflict list. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarSyncConflictList"];
+                };
+            };
+            /** @description Invalid request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                };
+            };
+            /** @description Permission denied or resource is outside the active organization. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Resource not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Persistence is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+        };
+    };
+    resolveCalendarSyncConflict: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Caller-generated key that makes this mutation safe to retry. */
+                "Idempotency-Key": string;
+                /** @description Required when optimistic concurrency is enforced; use the ETag from the last read. */
+                "If-Match"?: string;
+            };
+            path: {
+                conflictId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlatformCalendarSyncConflictResolveRequest"];
+            };
+        };
+        responses: {
+            /** @description Conflict resolved. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarSyncConflictResolved"];
+                };
+            };
+            /** @description Invalid request or field selection. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                };
+            };
+            /** @description Permission denied or resource is outside the active organization. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Resource not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Conflict with the current resource state. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Precondition failed for If-Match. */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Rate limit exceeded. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Google Calendar provider could not read the external event. */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Audit or persistence is unavailable; the mutation failed closed. */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

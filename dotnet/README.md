@@ -70,8 +70,17 @@ StoryForge.App update check [--artifact <file>] [--json]
 StoryForge.App web [--workflows <dir>] [--data <dir>] [--ui <dir>]
     [--mode local|network] [--host <addr>] [--port <n>]
     [--cert <pfx>] [--cert-password-file <path>] [--create-cert]
-    [--reset-owner]
+    [--reset-owner] [--google-calendar] [--google-calendar-two-way]
+    [--google-calendar-client-id <id>]
+    [--google-calendar-redirect-uri <uri>]
 ```
+
+`web` reads non-secret Google Calendar settings from the
+`StoryForge:GoogleCalendar` configuration section and accepts the calendar flags
+above as overrides. The feature is off by default; `--google-calendar-two-way`
+requires enablement, and an enabled feature validates its client id, redirect
+URI and HTTPS endpoints before serving. The OAuth client secret is read only
+from `STORYFORGE_GOOGLE_CALENDAR_CLIENT_SECRET`, never from configuration files.
 
 `workflow types` prints the supported step types and capabilities with their
 versions. `workflow list` prints each valid package identity, version and

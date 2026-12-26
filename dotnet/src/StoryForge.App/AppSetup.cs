@@ -1,6 +1,7 @@
 using InferencePlatform.Contracts;
 using Microsoft.Extensions.Configuration;
 using StoryForge.App.Web;
+using StoryForge.App.Web.Calendar;
 
 namespace StoryForge.App;
 
@@ -43,6 +44,39 @@ public static class AppSetup
         }
 
         return options;
+    }
+
+    /// <summary>
+    /// Binds and validates Google Calendar settings. Non-secret settings come
+    /// from the configuration section; the client secret comes only from the
+    /// process environment. Command-line flags override non-secret values.
+    /// </summary>
+    public static CalendarGoogleOptions BindGoogleCalendarOptions(
+        IConfiguration configuration,
+        CalendarGoogleOptions? commandLine = null,
+        string? clientSecret = null)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        var options = CalendarGoogleOptions.FromConfiguration(
+            configuration,
+            clientSecret ?? Environment.GetEnvironmentVariable(
+                CalendarGoogleOptions.ClientSecretEnvironmentVariable));
+        if (commandLine is not null)
+        {
+            options = options with
+            {
+                Enabled = options.Enabled || commandLine.Enabled,
+                TwoWayEnabled = options.TwoWayEnabled || commandLine.TwoWayEnabled,
+                ClientId = string.IsNullOrWhiteSpace(commandLine.ClientId)
+                    ? options.ClientId
+                    : commandLine.ClientId,
+                RedirectUri = string.IsNullOrWhiteSpace(commandLine.RedirectUri)
+                    ? options.RedirectUri
+                    : commandLine.RedirectUri,
+            };
+        }
+
+        return options.Validate();
     }
 
     /// <summary>Reads the optional public HTTPS URL for the remote audit listener.</summary>

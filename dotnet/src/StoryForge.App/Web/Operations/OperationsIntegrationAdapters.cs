@@ -9,28 +9,29 @@ namespace StoryForge.App.Web.Operations;
 
 public interface IIntegrationSecretResolver
 {
-    string? ResolveSecret(string organizationId, string secretReference);
+    Task<string?> ResolveSecretAsync(
+        string organizationId,
+        string connectionId,
+        string secretReference,
+        CancellationToken cancellationToken = default);
 }
 
 /// <summary>
-/// Host secret-injection boundary. Real deployments map the vault reference to
-/// a host-provided secret; tests and future vault integrations replace this
-/// resolver. Secret values never enter operations.db, API responses or logs.
+/// Host secret-injection boundary. The host resolves a canonical
+/// <c>vault://integrations/{organizationId}/{connectionId}</c> reference from
+/// the runtime managed vault; tests replace this resolver with a fake. Secret
+/// values never enter operations.db, API responses or logs.
 /// </summary>
-internal sealed class HostIntegrationSecretResolver : IIntegrationSecretResolver
+internal sealed class UnavailableIntegrationSecretResolver : IIntegrationSecretResolver
 {
-    public string? ResolveSecret(string organizationId, string secretReference)
+    public Task<string?> ResolveSecretAsync(
+        string organizationId,
+        string connectionId,
+        string secretReference,
+        CancellationToken cancellationToken = default)
     {
-        if (!secretReference.StartsWith("vault://", StringComparison.Ordinal))
-        {
-            return null;
-        }
-
-        var name = secretReference["vault://".Length..]
-            .Replace('/', '_').Replace('-', '_').Replace('.', '_')
-            .ToUpperInvariant();
-        var value = Environment.GetEnvironmentVariable($"STORYFORGE_INTEGRATION_SECRET_{name}");
-        return string.IsNullOrWhiteSpace(value) ? null : value;
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult<string?>(null);
     }
 }
 

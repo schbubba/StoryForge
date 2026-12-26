@@ -1459,10 +1459,14 @@ and reset.
 provider authenticity/replay headers and `DispatchAsync` performs one closed
 operation. Runtime adapter resolution is by connection `adapter_kind`; unknown
 adapters fail visibly. `IIntegrationSecretResolver` resolves a vault reference
-only at the host boundary. The default host resolver and webhook adapter are
-replaceable; the Phase 6 exit proof uses a fake adapter and fake secret resolver.
-A production vault-backed resolver can replace the host injection resolver
-without schema or API change.
+only at the host boundary. The production host resolver,
+`RuntimeIntegrationSecretResolver`, reads the canonical
+`vault://integrations/{organizationId}/{connectionId}` reference from the
+runtime managed vault through admin-only runtime routes; the retired
+`STORYFORGE_INTEGRATION_SECRET_*` environment fallback is not read. Missing,
+unavailable, corrupt or mismatched-organization entries fail closed. The
+resolver and webhook adapter stay replaceable; the Phase 6 exit proof uses a
+fake adapter and fake secret resolver.
 
 ### 4. Inbound contract
 
