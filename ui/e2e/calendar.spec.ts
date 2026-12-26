@@ -42,8 +42,10 @@ test('calendar views, event flows, filters, keyboard navigation and responsive r
   await expect(page.getByRole('region', { name: 'Day view' })).toBeVisible();
   await viewTabs.getByRole('button', { name: 'Week', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Week view' })).toBeVisible();
+  await expectAxePass(page, 'calendar week view (light)');
   await viewTabs.getByRole('button', { name: 'Month', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Month view' })).toBeVisible();
+  await expectAxePass(page, 'calendar month view (light)');
 
   // Month grid keyboard navigation and Escape to the agenda.
   const dayButtons = page
@@ -91,6 +93,11 @@ test('calendar views, event flows, filters, keyboard navigation and responsive r
   await expect(createdEntry).toBeVisible();
 
   // Accessibility scans for the populated calendar in light and dark themes.
+  await viewTabs.getByRole('button', { name: 'Month', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Month view' })).toBeVisible();
+  await expectAxePass(page, 'calendar month view with event (light)');
+  await viewTabs.getByRole('button', { name: 'Agenda', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Agenda view' })).toBeVisible();
   await expectAxePass(page, 'calendar agenda with event (light)');
   await page.emulateMedia({ colorScheme: 'dark' });
   await expectAxePass(page, 'calendar agenda with event (dark)');

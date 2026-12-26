@@ -29,9 +29,12 @@ export function EntryButton({
   const operational = entry.entryType !== 'native_event';
   const title = busy ? 'Busy' : entry.title;
   const when = formatEntryWhen(entry, displayTimeZone);
+  const whenText = compact ? when.split(' · ').slice(-1)[0] : when;
   const source = sourceLabel(entry.entryType);
   const status = statusLabel(entry.status);
-  const label = `${title}, ${source}, ${status}, ${when}${busy ? ', private busy block' : ''}${operational ? ', operations record' : ''}`;
+  const label = compact
+    ? `${title}, ${source}, ${status}${busy ? ', Private' : ''}, ${whenText}${operational ? ', Operations record' : ''}`
+    : `${title}, ${source}, ${status}${busy ? ', Private · Busy' : ''}${operational ? ', Operations record' : ''}, ${when}`;
   return (
     <button
       type="button"
@@ -40,31 +43,29 @@ export function EntryButton({
       aria-pressed={selected}
       onClick={() => onSelect(entry.entryId)}
     >
-      <span className="calendar-entry-title">{title}</span>
+      <span className="calendar-entry-title">{title}</span>{' '}
       {!compact && (
         <span className="calendar-entry-meta">
-          <span className="badge calendar-source-badge">{source}</span>
+          <span className="badge calendar-source-badge">{source}</span>{' '}
           <span className={`badge calendar-status-badge status-${entry.status}`}>
             {status}
-          </span>
-          {busy && <span className="badge">Private · Busy</span>}
+          </span>{' '}
+          {busy && <span className="badge">Private · Busy</span>}{' '}
           {operational && (
             <span className="calendar-owner-cue">Operations record</span>
-          )}
+          )}{' '}
         </span>
       )}
       {compact && (
         <span className="calendar-entry-meta">
-          <span className="badge calendar-source-badge">{source}</span>
+          <span className="badge calendar-source-badge">{source}</span>{' '}
           <span className={`badge calendar-status-badge status-${entry.status}`}>
             {status}
-          </span>
-          {busy && <span className="badge">Private</span>}
+          </span>{' '}
+          {busy && <span className="badge">Private</span>}{' '}
         </span>
       )}
-      <span className="calendar-entry-when small muted">
-        {compact ? when.split(' · ').slice(-1)[0] : when}
-      </span>
+      <span className="calendar-entry-when small muted">{whenText}</span>
     </button>
   );
 }
@@ -97,21 +98,6 @@ function EntryList({
       ))}
     </ul>
   );
-}
-
-function dayButtonLabel(
-  dateKey: string,
-  count: number,
-  selected: boolean,
-): string {
-  const date = formatDateKey(dateKey, {
-    weekday: 'long',
-    month: 'long',
-    day: 'numeric',
-    year: 'numeric',
-  });
-  const countText = `${count} ${count === 1 ? 'entry' : 'entries'}`;
-  return `${date}, ${countText}${selected ? ', selected date' : ''}`;
 }
 
 function handleGridKeyDown(
@@ -192,31 +178,34 @@ export function CalendarViews({
       maxEntries === undefined ? dayEntries : dayEntries.slice(0, maxEntries);
     const remaining = dayEntries.length - visible.length;
     const inMonth = dayKey.slice(0, 7) === selectedDateKey.slice(0, 7);
+    const monthLayout = maxEntries !== undefined;
     const weekday = formatDateKey(dayKey, { weekday: 'short' });
     const dayNumber = formatDateKey(dayKey, {
-      month: maxEntries === undefined ? 'short' : undefined,
+      month: monthLayout ? undefined : 'short',
       day: 'numeric',
     });
+    const monthName = formatDateKey(dayKey, { month: 'long' });
+    const year = formatDateKey(dayKey, { year: 'numeric' });
+    const countText = `${dayEntries.length} ${dayEntries.length === 1 ? 'entry' : 'entries'}`;
+    const dayLabel = monthLayout
+      ? `${weekday}, ${dayNumber} ${monthName} ${year}, ${countText}${dayKey === selectedDateKey ? ', selected date' : ''}`
+      : `${weekday}, ${dayNumber}, ${year}, ${countText}${dayKey === selectedDateKey ? ', selected date' : ''}`;
     return (
       <div
         role="gridcell"
         key={dayKey}
-        className={`calendar-day-cell${dayKey === selectedDateKey ? ' selected' : ''}${maxEntries !== undefined && !inMonth ? ' outside-month' : ''}`}
+        className={`calendar-day-cell${dayKey === selectedDateKey ? ' selected' : ''}${monthLayout && !inMonth ? ' outside-month' : ''}`}
       >
         <button
           type="button"
           className="calendar-day-button"
           data-calendar-day="true"
           data-index={index}
-          aria-label={dayButtonLabel(
-            dayKey,
-            dayEntries.length,
-            dayKey === selectedDateKey,
-          )}
+          aria-label={dayLabel}
           aria-current={dayKey === selectedDateKey ? 'date' : undefined}
           onClick={() => onSelectDate(dayKey)}
         >
-          <span className="calendar-weekday">{weekday}</span>
+          <span className="calendar-weekday">{weekday}</span>{' '}
           <span className="calendar-day-number">{dayNumber}</span>
         </button>
         <div className="calendar-cell-entries">

@@ -412,7 +412,7 @@ describe('CalendarPage views, URL state and filters', () => {
     ).toBeInTheDocument();
     expect(
       screen.getByRole('button', {
-        name: /Busy, Native event, Confirmed.*private busy block/,
+        name: /Busy, Native event, Confirmed, Private/,
       }),
     ).toBeInTheDocument();
 
@@ -525,7 +525,7 @@ describe('CalendarPage views, URL state and filters', () => {
     );
 
     const commitmentButton = screen.getByRole('button', {
-      name: /Deliver report, Commitment, Open.*operations record/,
+      name: /Deliver report, Commitment, Open.*Operations record/,
     });
     expect(within(commitmentButton).getByText('Commitment')).toBeInTheDocument();
     expect(within(commitmentButton).getByText('Open')).toBeInTheDocument();
@@ -668,13 +668,13 @@ describe('CalendarPage views, URL state and filters', () => {
 
     await screen.findByRole('heading', { name: 'March 2027' });
     const march8 = screen.getByRole('button', {
-      name: /Monday, March 8, 2027, 0 entries/,
+      name: /Mon, 8 March 2027, 0 entries/,
     });
     const march9 = screen.getByRole('button', {
-      name: /Tuesday, March 9, 2027, 1 entry, selected date/,
+      name: /Tue, 9 March 2027, 1 entry, selected date/,
     });
     const march16 = screen.getByRole('button', {
-      name: /Tuesday, March 16, 2027, 0 entries/,
+      name: /Tue, 16 March 2027, 0 entries/,
     });
     march8.focus();
     await user.keyboard('{ArrowRight}');
@@ -1207,7 +1207,7 @@ describe('CalendarPage permissions and operational actions', () => {
 
     await user.click(
       screen.getByRole('button', {
-        name: /Deliver report, Commitment, Open.*operations record/,
+        name: /Deliver report, Commitment, Open.*Operations record/,
       }),
     );
     panel = await screen.findByRole('complementary', { name: 'Entry details' });
@@ -1252,7 +1252,7 @@ describe('CalendarPage permissions and operational actions', () => {
     );
     await user.click(
       screen.getByRole('button', {
-        name: /Update budget, Work item, Open.*operations record/,
+        name: /Update budget, Work item, Open.*Operations record/,
       }),
     );
     panel = await screen.findByRole('complementary', { name: 'Entry details' });
