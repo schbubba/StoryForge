@@ -26,6 +26,15 @@
 > user-visible legacy naming; compatibility identifiers remain. Formal brand
 > clearance is a legal follow-up. See [brand decision](../design/brand-decision.md).
 > The backlog table below is the dated baseline.
+>
+> **Update (2026-12-26, platform calendar design):** Follow-up issues for the
+> [unified platform calendar design](../design/platform-calendar.md) were created
+> as C1–C10: [#1104](https://github.com/schbubba/StoryForge/issues/1104) through
+> [#1113](https://github.com/schbubba/StoryForge/issues/1113). They are proposed,
+> unscheduled work (`priority:later`); no implementation has started and no
+> milestone or valuation changed. See
+> [Platform calendar follow-up roadmap](#14-platform-calendar-follow-up-roadmap-proposed)
+> below.
 
 ## 1. Executive summary
 
@@ -341,3 +350,29 @@ Reassess against the current baseline (Revision 4) using the same definitions an
 | **Event-driven reassessment** | Declared 1.0/major release, pentest/signing release, security incident, critical advisory, major architecture change, funding/acquisition/partnership, or market multiple movement >25% (Revision 2 §12.2) | Produce a delta report against the stored baseline; restate the changed method or assumption explicitly. |
 
 After #989 selected Option 3 (2026-12-23), story production is outside core 1.0 and the story packages are archived under `archive/workflows/`, not shipped by default. If story production is funded later, create a separate scoped milestone and estimate (Revision 2 conditional 12–20 PM) rather than attaching it to this backlog. If enterprise/SaaS features are requested by validated buyers, create a separate program with its own business case; do not restore them to core 1.0 by default.
+
+## 14. Platform calendar follow-up roadmap (proposed)
+
+Date: 2026-12-26. Source design: [Unified platform calendar](../design/platform-calendar.md) (issue #1102, merged in PR #1103 at `2735d66`). The ten follow-up issues below were created from the design for tracking. No implementation has started, no milestone was assigned, and all carry `priority:later` (do not start yet). These issues are not part of the original 27-issue valuation backlog or its PM totals. C11–C13 remain unopened proposals in the design (C11–C12 feasibility; C13 deferred extras).
+
+### Local-first release (C1–C7)
+
+| Phase | Issue | Scope outcome | Depends on |
+| --- | --- | --- | --- |
+| C1 | [#1104](https://github.com/schbubba/StoryForge/issues/1104) | Pure calendar domain, validation, recurrence subset, all-day/DST semantics and iCalendar rendering primitives; no host or routes. | Design #1102/#1103 |
+| C2 | [#1105](https://github.com/schbubba/StoryForge/issues/1105) | Separate `calendar.db` store, migrations, backup/restore, purge, retention and lease/lifecycle hooks. | C1 |
+| C3 | [#1106](https://github.com/schbubba/StoryForge/issues/1106) | Calendar permissions, human-only default-deny route policy and `calendar` audit category with safe metadata. | C2 |
+| C4 | [#1107](https://github.com/schbubba/StoryForge/issues/1107) | Native calendar/event API, single-occurrence edits, privacy projection and one-event `.ics` export; no overlays or feeds. | C2, C3 |
+| C5 | [#1108](https://github.com/schbubba/StoryForge/issues/1108) | Unified bounded query and read-only operational overlay providers with permission filtering, action vocabulary and deep links. | C4, Operations read APIs |
+| C6 | [#1109](https://github.com/schbubba/StoryForge/issues/1109) | Calendar UI core: day/week/month/agenda views, overlays, native event editor, read-only detail actions, responsive and accessibility tests. | C5 |
+| C7 | [#1110](https://github.com/schbubba/StoryForge/issues/1110) | Local-first `.ics` export and capability-URL feeds, rotation/revocation, privacy/security tests and feed UI; completes local-first release without external providers. | C3, C4, C6 |
+
+### Google provider path (C8–C10)
+
+| Phase | Issue | Scope outcome | Depends on |
+| --- | --- | --- | --- |
+| C8 | [#1111](https://github.com/schbubba/StoryForge/issues/1111) | Google OAuth PKCE/state, vault reference storage, connection lifecycle/audit and app-created secondary calendar binding; no event sync. | C3, C7, approved Google scope/verification plan |
+| C9 | [#1112](https://github.com/schbubba/StoryForge/issues/1112) | Google one-way outbound sync for single/all-day events with durable outbox, mappings, retries/unknown reconciliation, status UI and fault tests. | C8, C4 |
+| C10 | [#1113](https://github.com/schbubba/StoryForge/issues/1113) | Google two-way single/all-day sync with incremental tokens, field-aware conflict UI, loop suppression, permission loss and live verification plan. | C9 |
+
+Dependency summary: C1 → C2 → C3 → C4 → C5 → C6 → C7; local-first release = C1–C7. Google = C8 → C9 → C10. C11 (native device calendar feasibility), C12 (Apple iCloud CalDAV feasibility) and C13 (deferred extras) remain unopened proposals in the design and require separate approval.
