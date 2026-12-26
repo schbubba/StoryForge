@@ -1062,14 +1062,14 @@ public sealed class CalendarInteropTests
         });
     }
 
-    private static async Task<string> ReadEventStatusAsync(string dataPath, string eventId)
+    private static Task<string> ReadEventStatusAsync(string dataPath, string eventId)
     {
         using var db = new SqliteConnection($"Data Source={Path.Combine(dataPath, "calendar.db")}");
         db.Open();
         using var command = db.CreateCommand();
         command.CommandText = "SELECT status FROM platform_events WHERE event_id = $id";
         command.Parameters.AddWithValue("$id", eventId);
-        return (string)(command.ExecuteScalar() ?? string.Empty);
+        return Task.FromResult((string)(command.ExecuteScalar() ?? string.Empty));
     }
 
     private static async Task<string> StartGoogleAsync(HttpClient client)
