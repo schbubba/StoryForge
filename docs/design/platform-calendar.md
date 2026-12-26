@@ -1705,9 +1705,16 @@ simulated or claimed from this spike.
 ## 10. Proposed phased implementation backlog
 
 The issues below are proposals for after this spike is reviewed and approved;
-#1102 creates none of them. Each phase should be independently reviewable,
+#1102 created none of them. Each phase should be independently reviewable,
 have its own acceptance tests and land behind disabled/off-by-default routes or
 UI until its prerequisites are ready. No phase is implemented by this spike.
+
+> **Tracking (2026-12-26):** Proposed C1–C10 are tracked as
+> [#1104](https://github.com/schbubba/StoryForge/issues/1104) through
+> [#1113](https://github.com/schbubba/StoryForge/issues/1113) and linked from the
+> [valuation improvement roadmap](../reports/storyforge-valuation-improvement-roadmap-2026-12.md#14-platform-calendar-follow-up-roadmap-proposed).
+> They are labeled `priority:later`; implementation has not started. C11–C13
+> remain unopened proposals below.
 
 | Proposed issue | Scope | Depends on | Exit criteria |
 | --- | --- | --- | --- |
