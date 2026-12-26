@@ -13,6 +13,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\StoryForge.Calendar\StoryForge.Calendar.csproj" />
     <ProjectReference Include="..\StoryForge.Conductor\StoryForge.Conductor.csproj" />
     <ProjectReference Include="..\StoryForge.Core\StoryForge.Core.csproj" />
     <ProjectReference Include="..\StoryForge.Operations\StoryForge.Operations.csproj" />

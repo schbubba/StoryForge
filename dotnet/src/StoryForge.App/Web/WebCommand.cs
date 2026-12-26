@@ -27,6 +27,7 @@ using StoryForge.App.Web.SystemApi;
 using StoryForge.App.Web.Uploads;
 using StoryForge.App.Web.Workflows;
 using StoryForge.App.Workflows;
+using StoryForge.Calendar;
 using StoryForge.Conductor.Projects;
 using StoryForge.Conductor.Workflows;
 using StoryForge.Conductor.Workflows.Runs;
@@ -368,6 +369,9 @@ public sealed class WebCommand
     /// <summary>File name of the separate business operations store.</summary>
     internal const string OperationsDatabaseFileName = "operations.db";
 
+    /// <summary>File name of the separate platform calendar store.</summary>
+    internal const string CalendarDatabaseFileName = "calendar.db";
+
     /// <summary>Starts the server and blocks until cancellation or shutdown.</summary>
     public async Task<int> RunAsync(
         WebCommandOptions options,
@@ -435,7 +439,7 @@ public sealed class WebCommand
     /// Local recovery without a server: remove the owner, additional users,
     /// organizations, roles, service identities, connections and all owner,
     /// user, service-identity, API-token, session and pairing credentials, then
-    /// print a setup token. Operations business data is removed with the
+    /// print a setup token. Operations and calendar data is removed with the
     /// organizations. Project records, runs, artifacts and local owner
     /// preferences stay.
     /// </summary>
@@ -472,6 +476,14 @@ public sealed class WebCommand
             HostPermissions.RestrictFile(operations.DatabasePath);
         }
 
+        var calendarPath = Path.Combine(options.DataDirectory, CalendarDatabaseFileName);
+        if (File.Exists(calendarPath))
+        {
+            var calendar = new CalendarStore(calendarPath);
+            calendar.PurgeAllData();
+            HostPermissions.RestrictFile(calendar.DatabasePath);
+        }
+
         var setupTokenFile = security.PrepareSetupToken(
             options.DataDirectory,
             outputRedirected);
@@ -479,8 +491,8 @@ public sealed class WebCommand
         await output
             .WriteLineAsync(
                 "owner reset: owner, additional users, organizations, roles, "
-                + "service identities, connections, credentials and operations data "
-                + "removed; project records, runs, artifacts and local owner "
+                + "service identities, connections, credentials, operations data, "
+                + "calendar data removed; project records, runs, artifacts and local owner "
                 + "preferences kept. Start the host again to set up.")
             .ConfigureAwait(false);
         await output
@@ -717,6 +729,10 @@ public sealed class WebCommand
                 operationsStore,
                 app.Lifetime.ApplicationStopping));
         var projects = new ProjectStore(store.DatabasePath);
+        var calendarStore = new CalendarStore(
+            Path.Combine(options.DataDirectory, CalendarDatabaseFileName),
+            new HostCalendarDirectory(securityStore, projects));
+        HostPermissions.RestrictFile(calendarStore.DatabasePath);
         var batchStore = new BatchStore(store.DatabasePath);
         ExportService? exportService = null;
         var rbac = new RbacService(
@@ -991,7 +1007,7 @@ public sealed class WebCommand
         app.Lifetime.ApplicationStopped.Register(system.Dispose);
         SystemEndpoints.Map(app, system);
         AuthEndpoints.Map(app, security, rbac);
-        RbacEndpoints.Map(app, security, rbac, auditTrail, operationsStore);
+        RbacEndpoints.Map(app, security, rbac, auditTrail, operationsStore, calendarStore);
         UserPreferenceEndpoints.Map(app, security);
         _ = Task.Run(
             async () =>

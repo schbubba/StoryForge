@@ -32,4 +32,13 @@ public static class CalendarLimits
     public const int MaxExpansionWindowDays = 3660;
     public const int MaxOccurrenceExceptions = 500;
     public const int MaxFoldOctets = 75;
+    public const int MaxTokenSelectorLength = 128;
+    public const int MaxTokenHashLength = 256;
+    public const int MaxSecretReferenceLength = 256;
+    public const int MaxExternalIdLength = 512;
+    public const int MaxOpaqueValueLength = 2048;
+    public const int MaxJsonLength = 16384;
+    public const int MaxSafeLabelLength = 200;
+    public const int MaxErrorCodeLength = 80;
+    public const int MaxIdempotencyKeyLength = 128;
 }

@@ -16,7 +16,8 @@ internal static partial class RbacEndpoints
         SecurityService security,
         RbacService rbac,
         AuditTrail? audit,
-        OperationsStore? operations = null)
+        OperationsStore? operations = null,
+        StoryForge.Calendar.CalendarStore? calendar = null)
     {
         app.MapGet(
             "/api/organizations",
@@ -217,7 +218,7 @@ internal static partial class RbacEndpoints
                     updated));
             });
 
-        MapOrganizationLifecycle(app, rbac, audit, operations);
+        MapOrganizationLifecycle(app, rbac, audit, operations, calendar);
         MapOrganizationInvitations(app, rbac, audit);
 
         app.MapGet(
