@@ -41,6 +41,11 @@ public static class RbacPermissions
     public const string ReportingManage = "reporting.manage";
     public const string ReportingGenerate = "reporting.generate";
 
+    public const string CalendarRead = "calendar.read";
+    public const string CalendarWrite = "calendar.write";
+    public const string CalendarManage = "calendar.manage";
+    public const string CalendarConnectionsManage = "calendar.connections.manage";
+
     public const string OperationsRead = "operations.read";
     public const string OperationsWrite = "operations.write";
     public const string OperationsWorkWrite = "operations.work.write";
@@ -97,6 +102,10 @@ public static class RbacPermissions
         ReportingRead,
         ReportingManage,
         ReportingGenerate,
+        CalendarRead,
+        CalendarWrite,
+        CalendarManage,
+        CalendarConnectionsManage,
         OperationsRead,
         OperationsWrite,
         OperationsWorkWrite,
@@ -139,6 +148,9 @@ public static class RbacPermissions
             ApprovalReview,
             ReportingRead,
             ReportingGenerate,
+            CalendarRead,
+            CalendarWrite,
+            CalendarManage,
             OperationsWorkWrite,
         ],
         StringComparer.Ordinal);
@@ -174,6 +186,10 @@ public static class RbacPermissions
             ReportingRead,
             ReportingManage,
             ReportingGenerate,
+            CalendarRead,
+            CalendarWrite,
+            CalendarManage,
+            CalendarConnectionsManage,
             OperationsRead,
             OperationsWrite,
             OperationsWorkAssign,
@@ -275,6 +291,9 @@ public static class RbacCatalog
                 RbacPermissions.OperationsRulesRead,
                 RbacPermissions.OperationsResourcesManage,
                 RbacPermissions.OperationsReservationsWrite,
+                RbacPermissions.CalendarRead,
+                RbacPermissions.CalendarWrite,
+                RbacPermissions.CalendarManage,
             ],
             StringComparer.Ordinal);
         var contributor = new HashSet<string>(
@@ -294,6 +313,8 @@ public static class RbacCatalog
                 RbacPermissions.ConnectionManage,
                 RbacPermissions.OperationsRead,
                 RbacPermissions.OperationsWorkWrite,
+                RbacPermissions.CalendarRead,
+                RbacPermissions.CalendarWrite,
             ],
             StringComparer.Ordinal);
         var viewer = new HashSet<string>(
@@ -309,6 +330,7 @@ public static class RbacCatalog
                 RbacPermissions.ReportingRead,
                 RbacPermissions.ConnectionRead,
                 RbacPermissions.OperationsRead,
+                RbacPermissions.CalendarRead,
             ],
             StringComparer.Ordinal);
         return new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal)

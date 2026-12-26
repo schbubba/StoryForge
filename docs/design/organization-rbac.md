@@ -93,13 +93,13 @@ separate and belongs only to the installation owner `user_local_owner`:
 - **Manager**: organization read and member read; project create, read, update,
   archive, restore, member management, export and connection management;
   workflow read/write/execute; artifact read/write; approval review; reporting
-  read/generate; connection read/manage.
+  read/generate; connection read/manage; calendar read/write/manage.
 - **Contributor**: organization read; project read/export; project connection
   read; workflow read/execute; artifact read/write; reporting read/generate;
-  connection read/manage.
+  connection read/manage; calendar read/write.
 - **Viewer**: organization read and member read; project read and member read;
   project connection read; workflow read; artifact read; reporting read;
-  connection read.
+  connection read; calendar read.
 
 Organization-scoped permissions are checked against organization assignments
 only. Project-scoped permissions are checked against the project's organization
@@ -149,6 +149,10 @@ the installation owner. No organization or project role grants them.
 | `reporting.read` | yes | yes | yes | yes | yes |
 | `reporting.manage` | yes | yes | no | no | no |
 | `reporting.generate` | yes | yes | yes | yes | no |
+| `calendar.read` | yes | yes | yes | yes | yes |
+| `calendar.write` | yes | yes | yes | yes | no |
+| `calendar.manage` | yes | yes | yes | no | no |
+| `calendar.connections.manage` | yes | yes | no | no | no |
 | `installation.read` | no | no | no | no | no |
 | `installation.manage` | no | no | no | no | no |
 | `auth.manage` | no | no | no | no | no |
@@ -174,6 +178,19 @@ Reporting permissions follow the reporting design and the Phase 0 decision:
   cancellation. It is available to Owner, Administrator, Manager and
   Contributor at organization and project scope, and requires a human
   credential. Viewer cannot generate.
+
+Calendar permissions follow the platform calendar design and are human-only:
+
+- `calendar.read` is available to every built-in role at organization and
+  project scope. `calendar.write` is available to Owner, Administrator, Manager
+  and Contributor at organization and project scope. `calendar.manage` is
+  available to Owner, Administrator and Manager at organization and project
+  scope. `calendar.connections.manage` is organization-scoped and granted only
+  to Owner and Administrator.
+- All calendar routes are human-only and deny by default. Service and agent
+  credential scopes never grant calendar permissions. Personal calendars are
+  owner-only with no manager or administrator backdoor; project calendars also
+  require project access; cross-organization or inaccessible ids return 404.
 
 ## 4. Membership, invitations and ownership
 

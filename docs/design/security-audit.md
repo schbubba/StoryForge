@@ -156,7 +156,7 @@ CamelCase JSON. Unknown fields are rejected by the C# service. Required fields:
 | `schemaVersion` | integer, must be `1` | Contract version. A different version is refused (`unsupported_schema_version`). |
 | `eventId` | optional string, max 64, `[A-Za-z0-9_.:-]+` | Producer idempotency key. When omitted the service generates `aud_<32 hex>`. |
 | `eventType` | dotted lowercase code, max 100 | Stable event name, e.g. `project.created`, `auth.login`. |
-| `category` | closed list | `authentication`, `authorization`, `data_access`, `projects`, `workflows`, `agents`, `credentials`, `deployment`, `administration`, `system`, `operations`, `reporting`. |
+| `category` | closed list | `authentication`, `authorization`, `data_access`, `projects`, `workflows`, `agents`, `credentials`, `deployment`, `administration`, `system`, `operations`, `reporting`, `calendar`. |
 | `occurredAt` | ISO 8601 timestamp | Producer time. Required; more than five minutes in the future is refused. |
 | `outcome` | closed list | `success`, `failure`, `denied`, `error`. |
 | `severity` | closed list | `info`, `warning`, `critical`. |
@@ -339,6 +339,35 @@ prompts, filesystem paths, secrets and signed URLs.
 | `report.definition.archived`, `report.template.archived` | host Reporting | mandatory | Organization id, optional project id, key, version and outcome. |
 | `report.generation.requested`, `report.generated`, `report.generation.failed`, `report.generation.cancelled` | host Reporting | mandatory | Generation id, organization/project scope, report and template versions, format, renderer id/version, source reference tokens, snapshot/output SHA-256, row count, byte count, truncation flag, warning/error/reason codes and outcome. Never snapshot content, row values or document bytes. |
 | `report.document.read`, `report.document.downloaded` | host Reporting document routes | mandatory | Organization id, project or organization scope, report key/version, artifact id/version and byte count. Never document bytes or a filesystem path. Until the Reporting generation routes carry report metadata, the R3 organization document read boundary records the existing `artifact.content.read` event with the organization id instead. |
+
+### Calendar
+
+The `calendar` category is an additive closed-category extension of
+`storyforge.audit/v1`; existing categories, the Operations `calendar.changed`
+event and schema version 1 are unchanged. The calendar audit contract validates
+events before storage and rejects unknown keys, titles, descriptions, locations,
+meeting URLs, attendee identities or emails, prompts, external account labels,
+feed URLs or tokens, OAuth values, ICS bodies, filesystem paths, secrets and
+free text. Change types, reason codes, changed field names and resolved field names
+are closed allowlists rather than free tokens. Mandatory calendar mutations fail
+closed when audit is unavailable; worker-authored sync events use a mandatory
+background recorder.
+
+| Area / event type | Source | Status | Notes |
+|---|---|---|---|
+| `calendar.event.created` | host calendar | mandatory | Organization id, event/calendar ids, scope and version; optional recurrence, visibility, participant and reminder flags. |
+| `calendar.event.updated` | host calendar | mandatory | Event/calendar ids, change type, changed field names, version; optional occurrence id. |
+| `calendar.event.cancelled` | host calendar | mandatory | Event/calendar ids, version; optional occurrence id and reason code. |
+| `calendar.feed.created` | host calendar | mandatory | Organization id, feed/calendar ids, scope, publisher id and field count; never the URL or token. |
+| `calendar.feed.changed` | host calendar | mandatory | Feed id, changed field names and version; optional rotated flag. |
+| `calendar.feed.rotated` | host calendar | mandatory | Feed/calendar ids and token version; never old or new tokens. |
+| `calendar.feed.revoked` | host calendar | mandatory | Feed id; optional reason code. |
+| `calendar.connection.connected` | host calendar | mandatory | Connection id, provider, owner type and scope count; no email, token, code or vault value. |
+| `calendar.connection.changed` | host calendar | mandatory | Connection id, changed field names, approved status and version; optional binding/calendar ids. |
+| `calendar.connection.disconnected` | host calendar | mandatory | Connection id, provider and remote-revoke-attempted flag; optional reason code. |
+| `calendar.sync.conflict_detected` | host calendar worker | mandatory | Conflict, connection, binding and event ids, field count and local version; no values. |
+| `calendar.sync.conflict_resolved` | host calendar | mandatory | Conflict/event ids, resolution (`local` or `external`) and resolved field names; human actor only, no values. |
+| `calendar.sync.disabled` | host calendar worker | mandatory | Connection/binding ids and reason code; optional event id. |
 
 ### Projects, workflows and agents
 
