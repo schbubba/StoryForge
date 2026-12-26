@@ -323,6 +323,92 @@ public sealed partial class CalendarStore
         }
     }
 
+    public void DeleteEventForRollback(string organizationId, string eventId)
+    {
+        organizationId = RequireOrganization(organizationId);
+        eventId = CalendarValidation.RequireId(eventId, "eventId");
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var transaction = connection.BeginTransaction(deferred: false);
+            foreach (var table in new[]
+                     {
+                         "platform_event_occurrences",
+                         "platform_event_participants",
+                         "platform_event_reminders",
+                     })
+            {
+                using var deleteChildren = connection.CreateCommand();
+                deleteChildren.Transaction = transaction;
+                deleteChildren.CommandText =
+                    $"DELETE FROM {table} WHERE organization_id = $organization AND event_id = $event;";
+                Add(deleteChildren, "$organization", organizationId);
+                Add(deleteChildren, "$event", eventId);
+                deleteChildren.ExecuteNonQuery();
+            }
+
+            using var delete = connection.CreateCommand();
+            delete.Transaction = transaction;
+            delete.CommandText = """
+                DELETE FROM platform_events
+                WHERE organization_id = $organization AND event_id = $event;
+                """;
+            Add(delete, "$organization", organizationId);
+            Add(delete, "$event", eventId);
+            delete.ExecuteNonQuery();
+            transaction.Commit();
+        }
+    }
+
+    public void RestoreEventForRollback(CalendarEventRecord calendarEvent)
+    {
+        ArgumentNullException.ThrowIfNull(calendarEvent);
+        var organizationId = RequireOrganization(calendarEvent.OrganizationId);
+        var eventId = CalendarValidation.RequireId(calendarEvent.EventId, "eventId");
+        lock (_gate)
+        {
+            using var connection = Open();
+            using var transaction = connection.BeginTransaction(deferred: false);
+            using (var update = connection.CreateCommand())
+            {
+                update.Transaction = transaction;
+                update.CommandText = """
+                    UPDATE platform_events
+                    SET organizer_user_id = $organizer,
+                        title = $title,
+                        description = $description,
+                        location = $location,
+                        meeting_url = $meeting_url,
+                        visibility = $visibility,
+                        status = $status,
+                        all_day = $all_day,
+                        start_at = $start_at,
+                        end_at = $end_at,
+                        start_date = $start_date,
+                        end_date_exclusive = $end_date,
+                        time_zone = $time_zone,
+                        recurrence_frequency = $frequency,
+                        recurrence_interval = $interval,
+                        recurrence_by_day_json = $by_day,
+                        recurrence_count = $count,
+                        recurrence_until_kind = $until_kind,
+                        recurrence_until_value = $until_value,
+                        sequence = $sequence,
+                        version = $version,
+                        updated_at = $updated,
+                        cancelled_at = $cancelled_at
+                    WHERE event_id = $event
+                      AND organization_id = $organization;
+                    """;
+                AddEventColumnParameters(update, calendarEvent, includeCalendar: false);
+                update.ExecuteNonQuery();
+            }
+
+            ReplaceEventChildren(connection, transaction, calendarEvent);
+            transaction.Commit();
+        }
+    }
+
     private static void InsertEventRow(
         SqliteConnection connection,
         SqliteTransaction transaction,

@@ -5019,6 +5019,163 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/calendar/calendars": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List accessible native calendars
+         * @description Returns personal, organization and project calendars the caller may access in the active organization, including archived calendars. Personal calendars visible only to their owner are omitted for other callers.
+         */
+        get: operations["listPlatformCalendars"];
+        put?: never;
+        /**
+         * Create a personal or shared calendar
+         * @description Personal calendars require calendar.write and become owner-only. Organization calendars require calendar.manage. Project calendars require calendar.manage and project access.
+         */
+        post: operations["createPlatformCalendar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/calendar/calendars/{calendarId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read a native calendar */
+        get: operations["getPlatformCalendar"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a native calendar
+         * @description Permanently deletes the calendar and its events. Active feeds are revoked and audited. Personal calendars require the owner; shared calendars require calendar.manage.
+         */
+        delete: operations["deletePlatformCalendar"];
+        options?: never;
+        head?: never;
+        /**
+         * Update calendar metadata or archive status
+         * @description Metadata updates require calendar.manage on shared calendars or owner calendar.write on personal calendars. A status-only body archives or unarchives the calendar. If-Match is optional; a stale value returns 412.
+         */
+        patch: operations["updatePlatformCalendar"];
+        trace?: never;
+    };
+    "/api/calendar/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a native event or recurrence series
+         * @description Creates a timed or all-day event or a DAILY/WEEKLY series. Requires calendar.write on the target calendar. Unknown or external guest fields are rejected.
+         */
+        post: operations["createPlatformCalendarEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/calendar/events/{eventId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a native event or series
+         * @description Returns full details when the caller may see them. Other shared-calendar readers of a private event receive only a busy projection.
+         */
+        get: operations["getPlatformCalendarEvent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Edit series fields of a native event
+         * @description Updates series fields and increments version and sequence. Occurrence exceptions are edited through the occurrence route. If-Match is optional; a stale value returns 412.
+         */
+        patch: operations["updatePlatformCalendarEvent"];
+        trace?: never;
+    };
+    "/api/calendar/events/{eventId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel a native event or recurrence series
+         * @description Cancels the series as a soft tombstone and increments version and sequence. Cancelled events are hidden from default reads and export.
+         */
+        post: operations["cancelPlatformCalendarEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/calendar/events/{eventId}/occurrences/{occurrenceKey}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Cancel one occurrence of a recurrence series
+         * @description Creates or replaces a cancelled occurrence exception keyed by the original occurrence start.
+         */
+        delete: operations["cancelPlatformCalendarEventOccurrence"];
+        options?: never;
+        head?: never;
+        /**
+         * Modify one occurrence of a recurrence series
+         * @description Creates or replaces a modified occurrence exception keyed by the original occurrence start in the event zone.
+         */
+        patch: operations["updatePlatformCalendarEventOccurrence"];
+        trace?: never;
+    };
+    "/api/calendar/events/{eventId}/export.ics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export a native event or series as iCalendar
+         * @description Returns an authenticated single-event VCALENDAR with stable UID, recurrence rules, EXDATEs, modified overrides and display reminders. Private shared-event details require organizer or participant access.
+         */
+        get: operations["exportPlatformCalendarEvent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -8429,6 +8586,258 @@ export interface components {
             previousGenerationId: string | null;
             outputContentUrl?: string | null;
             sources?: components["schemas"]["ReportSourceReferenceDto"][] | null;
+        };
+        PlatformCalendar: {
+            calendarId: string;
+            organizationId: string;
+            /** @enum {string} */
+            scope: "personal" | "organization" | "project";
+            ownerUserId?: string | null;
+            projectId?: string | null;
+            name: string;
+            description?: string | null;
+            timeZone: string;
+            /** @enum {string} */
+            status: "active" | "archived";
+            version: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        PlatformCalendarList: {
+            calendars: components["schemas"]["PlatformCalendar"][];
+        };
+        PlatformCalendarCreateRequest: {
+            name: string;
+            description?: string | null;
+            timeZone: string;
+            /** @enum {string} */
+            scope: "personal" | "organization" | "project";
+            projectId?: string | null;
+        };
+        /** @description Send metadata fields (name, description, timeZone) or a status-only body (active or archived). */
+        PlatformCalendarUpdateRequest: {
+            name?: string;
+            description?: string | null;
+            timeZone?: string;
+            /** @enum {string} */
+            status?: "active" | "archived";
+        };
+        PlatformCalendarRecurrence: {
+            /** @enum {string} */
+            frequency: "DAILY" | "WEEKLY";
+            /** @default 1 */
+            interval: number;
+            byDay?: ("MO" | "TU" | "WE" | "TH" | "FR" | "SA" | "SU")[];
+            count?: number | null;
+            /** @description Inclusive local YYYY-MM-DD date for all-day events or UTC ISO 8601 instant for timed events. */
+            until?: string | null;
+        };
+        PlatformCalendarReminder: {
+            minutesBefore: number;
+            /** @enum {string} */
+            method: "display";
+        };
+        PlatformCalendarReminderInput: {
+            minutesBefore: number;
+            /**
+             * @default display
+             * @enum {string}
+             */
+            method: "display";
+        };
+        PlatformCalendarParticipant: {
+            userId: string;
+            /** @enum {string} */
+            role: "organizer" | "attendee";
+            /** @enum {string} */
+            response: "pending" | "accepted" | "tentative" | "declined";
+        };
+        PlatformCalendarParticipantInput: {
+            userId: string;
+            /**
+             * @default attendee
+             * @enum {string}
+             */
+            role: "organizer" | "attendee";
+            /**
+             * @default pending
+             * @enum {string}
+             */
+            response: "pending" | "accepted" | "tentative" | "declined";
+        };
+        PlatformCalendarOccurrenceException: {
+            occurrenceKey: string;
+            /** @enum {string} */
+            action: "modified" | "cancelled";
+            allDay?: boolean | null;
+            /** Format: date-time */
+            startAt?: string | null;
+            /** Format: date-time */
+            endAt?: string | null;
+            /** Format: date */
+            startDate?: string | null;
+            /** Format: date */
+            endDateExclusive?: string | null;
+            title?: string | null;
+            description?: string | null;
+            location?: string | null;
+            meetingUrl?: string | null;
+            reminders?: components["schemas"]["PlatformCalendarReminder"][] | null;
+        };
+        PlatformCalendarEvent: {
+            eventId: string;
+            calendarId: string;
+            organizationId: string;
+            organizerUserId: string;
+            title: string;
+            description?: string | null;
+            location?: string | null;
+            meetingUrl?: string | null;
+            /** @enum {string} */
+            visibility: "default" | "private";
+            /** @enum {string} */
+            status: "tentative" | "confirmed" | "cancelled";
+            allDay: boolean;
+            /** Format: date-time */
+            startAt?: string | null;
+            /** Format: date-time */
+            endAt?: string | null;
+            /** Format: date */
+            startDate?: string | null;
+            /** Format: date */
+            endDateExclusive?: string | null;
+            timeZone: string;
+            recurrence?: components["schemas"]["PlatformCalendarRecurrence"] | null;
+            exceptions: components["schemas"]["PlatformCalendarOccurrenceException"][];
+            participants: components["schemas"]["PlatformCalendarParticipant"][];
+            reminders: components["schemas"]["PlatformCalendarReminder"][];
+            sequence: number;
+            version: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /** Format: date-time */
+            cancelledAt?: string | null;
+        };
+        /** @description Minimal busy projection for a private shared event shown to readers who are not the organizer or an invited participant. */
+        PlatformCalendarEventBusy: {
+            eventId: string;
+            calendarId: string;
+            /** @enum {string} */
+            visibility: "busy";
+            /** @enum {string} */
+            status: "tentative" | "confirmed" | "cancelled";
+            allDay: boolean;
+            /** Format: date-time */
+            startAt?: string | null;
+            /** Format: date-time */
+            endAt?: string | null;
+            /** Format: date */
+            startDate?: string | null;
+            /** Format: date */
+            endDateExclusive?: string | null;
+            timeZone: string;
+            sequence: number;
+            version: number;
+            /** Format: date-time */
+            updatedAt: string;
+            /** Format: date-time */
+            cancelledAt?: string | null;
+        };
+        PlatformCalendarCreateEventRequest: {
+            calendarId: string;
+            title: string;
+            description?: string | null;
+            location?: string | null;
+            meetingUrl?: string | null;
+            /**
+             * @default default
+             * @enum {string}
+             */
+            visibility: "default" | "private";
+            /**
+             * @default confirmed
+             * @enum {string}
+             */
+            status: "tentative" | "confirmed";
+            /** @default false */
+            allDay: boolean;
+            /** Format: date-time */
+            startAt?: string | null;
+            /** Format: date-time */
+            endAt?: string | null;
+            /** Format: date */
+            startDate?: string | null;
+            /** Format: date */
+            endDateExclusive?: string | null;
+            timeZone: string;
+            recurrence?: components["schemas"]["PlatformCalendarRecurrence"] | null;
+            participants?: components["schemas"]["PlatformCalendarParticipantInput"][];
+            reminders?: components["schemas"]["PlatformCalendarReminderInput"][];
+        };
+        /** @description Send at least one field to change. Null clears nullable text fields or recurrence; omitted fields keep their current values. */
+        PlatformCalendarUpdateEventRequest: {
+            title?: string;
+            description?: string | null;
+            location?: string | null;
+            meetingUrl?: string | null;
+            /** @enum {string} */
+            visibility?: "default" | "private";
+            /** @enum {string} */
+            status?: "tentative" | "confirmed";
+            allDay?: boolean;
+            /** Format: date-time */
+            startAt?: string;
+            /** Format: date-time */
+            endAt?: string;
+            /** Format: date */
+            startDate?: string;
+            /** Format: date */
+            endDateExclusive?: string;
+            timeZone?: string;
+            recurrence?: components["schemas"]["PlatformCalendarRecurrence"] | null;
+            participants?: components["schemas"]["PlatformCalendarParticipantInput"][] | null;
+            reminders?: components["schemas"]["PlatformCalendarReminderInput"][] | null;
+        };
+        /** @description Replacement time fields matching the series timed or all-day kind are required; optional fields override the series for this occurrence only. */
+        PlatformCalendarUpdateOccurrenceRequest: {
+            allDay?: boolean;
+            /** Format: date-time */
+            startAt?: string;
+            /** Format: date-time */
+            endAt?: string;
+            /** Format: date */
+            startDate?: string;
+            /** Format: date */
+            endDateExclusive?: string;
+            title?: string | null;
+            description?: string | null;
+            location?: string | null;
+            meetingUrl?: string | null;
+            reminders?: components["schemas"]["PlatformCalendarReminderInput"][] | null;
+        };
+        PlatformCalendarDeleted: {
+            deleted: boolean;
+            calendarId: string;
+        };
+        PlatformCalendarProblem: {
+            type: string;
+            title: string;
+            status: number;
+            code: string;
+            detail: string;
+            traceId: string;
+            errors?: components["schemas"]["PlatformCalendarFieldError"][] | null;
+        };
+        PlatformCalendarFieldError: {
+            field: string;
+            message: string;
+        };
+        PlatformCalendarRouteError: {
+            error: string;
         };
     };
     responses: never;
@@ -27117,6 +27526,989 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReportingProblem"];
+                };
+            };
+        };
+    };
+    listPlatformCalendars: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accessible calendars. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarList"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                };
+            };
+            /** @description Not permitted; requires calendar.read and an active organization. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+        };
+    };
+    createPlatformCalendar: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlatformCalendarCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Calendar created. */
+            201: {
+                headers: {
+                    Location?: string;
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendar"];
+                };
+            };
+            /** @description Invalid calendar request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                };
+            };
+            /** @description Not permitted for this calendar scope. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Project calendar project not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Idempotency key conflict or calendar conflict. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description The calendar request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Audit or policy dependency unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+        };
+    };
+    getPlatformCalendar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                calendarId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Calendar. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendar"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                };
+            };
+            /** @description Not permitted for this calendar. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Calendar not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+        };
+    };
+    deletePlatformCalendar: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "If-Match"?: string;
+            };
+            path: {
+                calendarId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Calendar deleted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarDeleted"];
+                };
+            };
+            /** @description Invalid calendar request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                };
+            };
+            /** @description Not permitted for this calendar. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Calendar not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Idempotency key conflict. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description The If-Match value is stale. */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description The calendar request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Audit store unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+        };
+    };
+    updatePlatformCalendar: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "If-Match"?: string;
+            };
+            path: {
+                calendarId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlatformCalendarUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Calendar updated. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendar"];
+                };
+            };
+            /** @description Invalid calendar request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                };
+            };
+            /** @description Not permitted for this calendar. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Calendar not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Idempotency key conflict. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description The If-Match value is stale. */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description The calendar request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Audit store unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+        };
+    };
+    createPlatformCalendarEvent: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlatformCalendarCreateEventRequest"];
+            };
+        };
+        responses: {
+            /** @description Event created. */
+            201: {
+                headers: {
+                    Location?: string;
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarEvent"];
+                };
+            };
+            /** @description Invalid event request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                };
+            };
+            /** @description Not permitted for this calendar. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Calendar not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Idempotency key conflict or event conflict. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description The calendar request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Audit store unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+        };
+    };
+    getPlatformCalendarEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                eventId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Event details or a busy projection for a private shared event. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarEvent"] | components["schemas"]["PlatformCalendarEventBusy"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                };
+            };
+            /** @description Not permitted for this event. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Event not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+        };
+    };
+    updatePlatformCalendarEvent: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "If-Match"?: string;
+            };
+            path: {
+                eventId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlatformCalendarUpdateEventRequest"];
+            };
+        };
+        responses: {
+            /** @description Event updated. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarEvent"];
+                };
+            };
+            /** @description Invalid event request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                };
+            };
+            /** @description Not permitted for this event. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Event not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description The event is cancelled or the idempotency key conflicts. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description The If-Match value is stale. */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description The calendar request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Audit store unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+        };
+    };
+    cancelPlatformCalendarEvent: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "If-Match"?: string;
+            };
+            path: {
+                eventId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Event cancelled. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarEvent"];
+                };
+            };
+            /** @description Invalid cancel request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                };
+            };
+            /** @description Not permitted for this event. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Event not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Idempotency key conflict. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description The If-Match value is stale. */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description The calendar request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Audit store unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+        };
+    };
+    cancelPlatformCalendarEventOccurrence: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "If-Match"?: string;
+            };
+            path: {
+                eventId: string;
+                occurrenceKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Occurrence cancelled. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarEvent"];
+                };
+            };
+            /** @description Invalid occurrence request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                };
+            };
+            /** @description Not permitted for this event. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Event or occurrence not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description The event is cancelled or the idempotency key conflicts. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description The If-Match value is stale. */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description The calendar request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Audit store unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+        };
+    };
+    updatePlatformCalendarEventOccurrence: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "If-Match"?: string;
+            };
+            path: {
+                eventId: string;
+                occurrenceKey: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlatformCalendarUpdateOccurrenceRequest"];
+            };
+        };
+        responses: {
+            /** @description Occurrence modified. */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarEvent"];
+                };
+            };
+            /** @description Invalid occurrence request. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                };
+            };
+            /** @description Not permitted for this event. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Event or occurrence not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description The event is cancelled or the idempotency key conflicts. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description The If-Match value is stale. */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description The calendar request body is too large. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Audit store unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+        };
+    };
+    exportPlatformCalendarEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                eventId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Single-event iCalendar download. */
+            200: {
+                headers: {
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/calendar": string;
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                };
+            };
+            /** @description Not permitted or event details are private. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Event not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
                 };
             };
         };

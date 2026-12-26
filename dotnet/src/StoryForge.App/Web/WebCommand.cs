@@ -14,6 +14,7 @@ using StoryForge.App.Audit;
 using StoryForge.App.Security;
 using StoryForge.App.Web.Artifacts;
 using StoryForge.App.Web.Batches;
+using StoryForge.App.Web.Calendar;
 using StoryForge.App.Web.Connections;
 using StoryForge.App.Web.Diagnostics;
 using StoryForge.App.Web.Exports;
@@ -742,6 +743,8 @@ public sealed class WebCommand
             exportId => exportService?.ResolveProjectId(exportId),
             batchId => batchStore.Get(batchId)?.ProjectId);
         RbacAccess.UseAuthorization(app, rbac, auditTrail);
+        CalendarEndpoints.Map(app, calendarStore, rbac, auditTrail);
+        CalendarEventEndpoints.Map(app, calendarStore, rbac, auditTrail);
         var oauth = new OAuthService(security, rbac, options.DataDirectory);
         var mcpBridge = new McpBridgeRuntime();
         if (security.Mode == SecurityMode.Network)

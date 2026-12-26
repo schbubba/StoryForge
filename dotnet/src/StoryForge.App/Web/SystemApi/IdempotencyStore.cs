@@ -10,7 +10,8 @@ internal sealed record IdempotentResponse(
     string? ContentType,
     string? Location,
     byte[] Body,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    string? ETag = null);
 
 /// <summary>
 /// Keeps the result of a state-changing request for 24 hours, so a retry with
@@ -77,7 +78,8 @@ internal sealed class IdempotencyStore
         int statusCode,
         string? contentType,
         string? location,
-        byte[] body)
+        byte[] body,
+        string? etag = null)
     {
         Purge();
         _entries[key] = new IdempotentResponse(
@@ -86,7 +88,8 @@ internal sealed class IdempotencyStore
             contentType,
             location,
             body,
-            _time.GetUtcNow());
+            _time.GetUtcNow(),
+            etag);
     }
 
     private void Purge()
