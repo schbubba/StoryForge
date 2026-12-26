@@ -1406,7 +1406,7 @@ first Google slice is one-way outbound; two-way is a later issue.
 | Resource exhaustion on unified query | Huge range or many concurrent recurrence expansions blocks the host. | Required bounded range (93 days), per-page limit 500, per-provider caps/timeouts and parallel isolate; recurrence expansion cap; no unbounded history scan; sync workers separate from request path. Residual: legitimate large organizations may see truncation and need Agenda paging/filtering; document partial result. |
 | Data loss on calendar store | New `calendar.db` omitted from backup/restore/migration; sync outbox lost causing divergence. | Add store/migrations to backup/restore/schema verification, organization purge and diagnostics; durable outbox/binding/mapping; reconcile after restore; test restore/retention paths. Residual: restoring a backup may require provider reconciliation/reauth; external changes during outage need sync token/full resync handling. |
 
-Privacy baseline: collect only event fields needed for calendar behavior; no phone/email/guest addresses or free-form external payload storage in the first release; no analytics or content logging; personal calendars are owner-private by default; operational overlays respect owning permissions and omit sensitive free text; audit excludes content and secrets. Product decisions in §11 must be resolved before field expansion or overlay feeds.
+Privacy baseline: collect only event fields needed for calendar behavior; no phone/email/guest addresses or free-form external payload storage in the first release; no analytics or content logging; personal calendars are owner-private by default; operational overlays respect owning permissions and omit sensitive free text; audit excludes content and secrets. Recorded decisions in §11 govern C1–C10; future field expansion or overlay feeds need a new decision.
 
 ## 9. End-to-end proof-of-concept and testable contract proposal
 
@@ -1714,11 +1714,12 @@ UI until its prerequisites are ready. No phase is implemented by this spike.
 > [#1113](https://github.com/schbubba/StoryForge/issues/1113) and linked from the
 > [valuation improvement roadmap](../reports/storyforge-valuation-improvement-roadmap-2026-12.md#14-platform-calendar-follow-up-roadmap-proposed).
 > They are labeled `priority:later`; implementation has not started. C11–C13
-> remain unopened proposals below.
+> remain unopened proposals below. Product decisions were recorded in §11 on
+> 2026-12-26; implementation has not started.
 
 | Proposed issue | Scope | Depends on | Exit criteria |
 | --- | --- | --- | --- |
-| **C0 — spike/design decision** (this #1102) | Review ADR, contract, threat model and staging decisions; resolve §11 items needed before build. | None | Design accepted with decisions recorded; no production code. |
+| **C0 — spike/design decision** (this #1102) | Review ADR, contract, threat model and staging decisions; record §11 decisions needed before build. | None | Design accepted with decisions recorded; no production code. |
 | **C1 — Calendar domain/time/recurrence core** | Pure models, field validation, canonical recurrence subset, occurrence keys, all-day/date semantics, shared/extracted DST resolution, ICS escaping/rendering primitives; no host/routes. | C0 | Unit/property tests for validation, recurrence caps, single-occurrence overrides, DST vectors matching Operations, CRLF folding/escaping; no arbitrary RRULE input. |
 | **C2 — `calendar.db` store, migrations and lifecycle** | `CalendarStore` single-writer schema for calendars/events/occurrences/participants/reminders/feeds/connections/bindings/mappings/conflicts/outbox; migration runner; backup restore list and organization purge hooks; retention job; schema/integrity checks. | C1 | Migration create/upgrade tests; store boundary tests (no cross-db access); backup/restore contains calendar.db; purge and 30-day tombstone tests; concurrency/lease tests. |
 | **C3 — Calendar RBAC and audit** | Add `calendar.*` permissions to the catalog/role defaults, human-only default-deny route map, org/project/calendar scope checks, audit `calendar` category and safe metadata, fail-closed preflight tests. | C2 | Permission matrix tests per role/scope; default-deny and human-only tests; audit event/forbidden-field tests; no existing role/route weakened. |
@@ -1738,58 +1739,78 @@ release = C0-C7. Google = C8 -> C9 -> C10. Apple device/CalDAV = C11/C12 only
 after their own decisions. C13 items are deliberately outside the first
 release.
 
-## 11. Deferred capabilities and unresolved product decisions
+## 11. Recorded product decisions and deferred capabilities
 
-These items are not silently decided by the proposed defaults; resolve or
-explicitly accept the proposal before the relevant build phase.
+These recommended answers were recorded on 26 December 2026 as decision inputs
+for C1–C10. They do not start implementation or add scope. Each item states the
+decision and the issue gate where it applies. Any future expansion beyond these
+answers needs a new decision.
 
-1. **Private events on shared calendars:** proposal is organizer and internal
-   participants see details, other readers see only Busy, and admins get no
-   backdoor. Confirm that a team lead/manager should not see private details.
-2. **Shared-calendar write policy:** proposal lets any member with
-   `calendar.write` (Contributor+) write events on organization/project
-   calendars; confirm whether some shared calendars need read-only or
-   manager-only write behavior. Per-calendar ACLs are deferred if needed.
-3. **Tombstone/conflict retention:** proposed 30 days for cancelled events,
-   revoked feeds and resolved conflicts. Confirm data-retention/legal needs and
-   whether longer sync outages need longer tombstones.
-4. **Feed publication scope and lifetime:** proposal is native events only,
-   private events and meeting URL excluded, rolling past 30/future 366 days, one
-   active token, rotation breaks subscribers; confirm default field selection
-   and whether a future policy should ever allow private events or meeting URL
-   (both proposed to remain excluded in the first release).
-5. **Operational feeds:** deferred pending privacy review; decide whether
-   overlays are ever published and which allowlisted fields could be exposed.
-   Until then, feeds do not include commitments, work items, decisions,
-   reservations or automation triggers.
-6. **Google one-way vs two-way approval:** proposal is one-way outbound first;
-   approve or reject the two-way phase and field ownership/conflict UX before
-   C10. Also confirm OAuth verification/legal/public-reachability ownership;
-   local-only hosts cannot use inbound webhooks or Google "From URL".
-7. **Native Apple app/EventKit:** requires a distribution/privacy decision and
-   physical-device verification; no permission prompt or native plugin is
-   added by the web/local-first release. Confirm if one-way-only device write
-   is sufficient if pursued.
-8. **Apple iCloud CalDAV:** separate feasibility spike only; confirm appetite for
-   CalDAV client/server complexity and handling app-specific passwords/MFA
-   before scheduling.
-9. **Reminder delivery:** choose whether/when server-side email/push/in-app
-   reminders are needed; currently reminders are stored and exported only. A
-   delivery channel needs separate design and consent.
-10. **Events as availability input:** explicit non-goal for first release; decide
-    separately whether native events should ever block resources or business
-    hours. Existing Operations availability stays authoritative.
-11. **External invitations/RSVP:** deferred; requires messaging, abuse,
-    identity and deliverability design. Do not enable provider guest email or
-    default `sendUpdates` to approximate it.
-12. **Agent/MCP calendar access:** deferred; all routes human-only first
-    release. Any future tool needs least-privilege scopes, audit and privacy
-    review for personal events.
-13. **Mobile native projects:** existing Capacitor device verification remains
-    open; no claim of Calendar UI on physical devices until tested.
-14. **Project milestone/approval deadline/report schedule overlays:** current
-    models lack dates; if owning modules add them, add provider-specific
-    designs and indexes rather than inventing dates now.
+1. **Private events on shared calendars — recorded 2026-12-26:** organizer and
+   invited internal participants see details; other readers see only a busy
+   block in the app; managers and admins get no backdoor; feeds omit private
+   events completely. Gate: C3/C4 and C6 projection.
+2. **Shared-calendar write policy — recorded 2026-12-26:** any member with
+   `calendar.write` (Contributor or higher) can write events on organization and
+   project calendars; Viewer stays read-only; personal calendars stay owner-only;
+   no per-calendar access lists in the first release. Gate: C3/C4.
+3. **Tombstone/conflict retention — recorded 2026-12-26:** use 30 days for
+   cancelled events, revoked feed records and resolved conflicts. Keep sync
+   mapping tombstones until both sides agree or the connection is removed, and
+   for at least 30 days. Use named constants; legal can confirm later without
+   changing this baseline. Gate: C2; review again before C9/C10.
+4. **Feed publication scope and lifetime — recorded 2026-12-26:** publish native
+   events only. Never include stored-private events or meeting URLs in the first
+   release. Default fields are title, calendar name, UID, time, all-day flag,
+   status and sequence; description, location and reminders require opt-in.
+   Keep the rolling 30 days past and 366 days future window. Use one active token;
+   rotation invalidates the old token at once, and adding fields rotates it
+   automatically. A future policy that allows private events or meeting URLs
+   needs a new decision. Gate: C7.
+5. **Operational feeds — recorded 2026-12-26:** do not publish operational
+   overlays in C1–C10. Keep them in the web app and API only. Any future overlay
+   feed needs a separate privacy review and a fixed field allowlist. Gate:
+   C5/C7.
+6. **Google one-way vs two-way — recorded 2026-12-26:** approve C8 and C9 as
+   one-way outbound sync only. Defer C10 two-way sync until C9 has passed
+   fake-provider tests and live verification and two-way scope gets explicit
+   approval. If C10 is approved, resolve conflicts at field level with "Keep
+   StoryForge" or "Keep Google"; no silent overwrite. Use `calendar.app.created`
+   only. Support outbound polling/manual sync first; no Google push webhook or
+   "From URL" for local hosts. Name one owner for OAuth verification, legal
+   review and public hosting decisions before C8. Gate: C8/C9; C10 separately.
+7. **Native Apple app/EventKit — recorded 2026-12-26:** keep it out of C1–C10.
+   Apple Calendar reads the subscription feed. If pursued later, start with
+   one-way device write and physical-device tests. Gate: C11; not blocking
+   C1–C10.
+8. **Apple iCloud CalDAV — recorded 2026-12-26:** do not start it as part of
+   C1–C10. Keep it as a separate funded C12 feasibility spike with real test
+   accounts. Gate: C12; not blocking C1–C10.
+9. **Reminder delivery — recorded 2026-12-26:** no server-side delivery in
+   C1–C10. Store reminder offsets and export `VALARM` only; calendar clients
+   show alarms. Email, push or in-app reminders need their own design and
+   consent. Gate: C4/C7.
+10. **Events as availability input — recorded 2026-12-26:** keep the non-goal.
+    Native events never block resources or business hours. Operations
+    availability remains the only availability source. Gate: C5.
+11. **External invitations/RSVP — recorded 2026-12-26:** no external guests,
+    email, iTIP/iMIP or RSVP in C1–C10. Shared events may store internal
+    participant metadata only. Google calls must use `sendUpdates=none`. Gate:
+    C4/C8–C10.
+12. **Agent/MCP calendar access — recorded 2026-12-26:** no agent or MCP access
+    in C1–C10. All calendar routes stay human-only. A future tool needs a
+    separate least-privilege and privacy review for personal events. Gate:
+    C3/C4.
+13. **Mobile native projects — recorded 2026-12-26:** do not block C1–C10. C6
+    delivers responsive web UI inside the existing shell only. Make no native
+    device calendar claim until physical-device verification exists. Gate: C6.
+14. **Project milestone/approval deadline/report schedule overlays — recorded
+    2026-12-26:** do not invent dates. Do not add these overlays in C1–C10. Add
+    a provider only after the owning module stores a real date. Gate: C5/C6.
+
+These answers clear the product-decision gate for C1–C10 when the work is
+scheduled; none of the issues has started. The local-first issues C1–C7 remain
+the first planned set, and C8–C10 remain behind the Google gates above.
 
 ## 12. Issue acceptance-criteria traceability
 
@@ -1803,7 +1824,7 @@ explicitly accept the proposal before the relevant build phase.
 | `.ics` export and read-only subscription design address consent, feed security, revocation, refresh, privacy, mobile compatibility. | §7.1-§7.2, §7.4-§7.5, §8, §6.4; mobile limitations in §6.5/§7.4 and §11. |
 | Google and Apple options/limitations evaluated; two-way sync correctness/security specified before provider code. | §7.3-§7.7 (Google OAuth scope/sync/push/import/From URL constraints; Apple EventKit/subscription/CalDAV split; 12 sync rules; staged path). |
 | Useful local-first release possible without external provider connections. | §1, §7.2, §7.7 stage 1, §10 C0-C7 and local-first release definition; no OAuth/native credentials needed. |
-| Phased plan and independently reviewable follow-up issues included. | §10 C0-C13 with dependencies and exit criteria; §11 open decisions. |
+| Phased plan and independently reviewable follow-up issues included. | §10 C0-C13 with dependencies and exit criteria; §11 recorded decisions and gates. |
 | No broad implementation or duplicate calendar subsystem introduced by spike. | This document plus `docs/README.md` link only; no code/schema/permissions/routes/tests/UI changed; no duplicate operational engine or copied data proposed. |
 
 ## 13. Sources reviewed
