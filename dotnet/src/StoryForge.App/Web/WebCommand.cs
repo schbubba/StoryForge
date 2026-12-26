@@ -159,7 +159,9 @@ public sealed record WebCommandOptions
     /// Parses <c>web [--workflows &lt;dir&gt;] [--data &lt;dir&gt;] [--ui &lt;dir&gt;]
     /// [--mode local|network] [--host &lt;addr&gt;] [--port &lt;n&gt;]
     /// [--cert &lt;pfx&gt;] [--cert-password-file &lt;path&gt;] [--create-cert]
-    /// [--reset-owner]</c>.
+    /// [--reset-owner] [--google-calendar] [--google-calendar-two-way]
+    /// [--google-calendar-client-id &lt;id&gt;]
+    /// [--google-calendar-redirect-uri &lt;uri&gt;]</c>.
     /// </summary>
     public static WebCommandOptions Parse(IReadOnlyList<string> args)
     {
@@ -239,6 +241,41 @@ public sealed record WebCommandOptions
                     break;
                 case "--reset-owner":
                     options = options with { ResetOwner = true };
+                    break;
+                case "--google-calendar":
+                    options = options with
+                    {
+                        GoogleCalendar = options.GoogleCalendar with { Enabled = true },
+                    };
+                    break;
+                case "--google-calendar-two-way":
+                    options = options with
+                    {
+                        GoogleCalendar = options.GoogleCalendar with
+                        {
+                            TwoWayEnabled = true,
+                        },
+                    };
+                    break;
+                case "--google-calendar-client-id":
+                    options = options with
+                    {
+                        GoogleCalendar = options.GoogleCalendar with
+                        {
+                            ClientId = RequireValue(argument, value),
+                        },
+                    };
+                    index++;
+                    break;
+                case "--google-calendar-redirect-uri":
+                    options = options with
+                    {
+                        GoogleCalendar = options.GoogleCalendar with
+                        {
+                            RedirectUri = RequireValue(argument, value),
+                        },
+                    };
+                    index++;
                     break;
                 default:
                     throw new ArgumentException($"Unknown web option '{argument}'.");
@@ -517,6 +554,7 @@ public sealed class WebCommand
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
+        options.GoogleCalendar.Validate();
         if (options.Mode == SecurityMode.LocalOwner && !IsLoopback(options.Host))
         {
             throw new ArgumentException(
@@ -982,7 +1020,8 @@ public sealed class WebCommand
             [
                 new WebhookIntegrationAdapter(kind: IntegrationAdapterKinds.Webhook),
                 new WebhookIntegrationAdapter(kind: IntegrationAdapterKinds.SignedWebhook),
-            ]);
+            ],
+            new RuntimeIntegrationSecretResolver(runtimeSettingsTransport));
         _ = OperationsEndpoints.Map(
             app,
             operationsStore,

@@ -580,6 +580,34 @@ A new runtime with no enabled provider reports `/v1/health` as HTTP 503
 readiness as healthy; the acceptance walk used a loopback OpenAI-compatible
 stub provider, not a live provider.
 
+## Google Calendar configuration
+
+Google Calendar connection and sync features are disabled by default. Configure
+the non-secret settings under the host `StoryForge:GoogleCalendar` section:
+`Enabled`, `TwoWayEnabled`, `ClientId`, `RedirectUri` and the optional
+`AuthorizationEndpoint`, `TokenEndpoint`, `RevokeEndpoint` and named owner keys.
+Environment names use double underscores between segments, for example
+`STORYFORGE__GOOGLECALENDAR__ENABLED`,
+`STORYFORGE__GOOGLECALENDAR__TWOWAYENABLED`,
+`STORYFORGE__GOOGLECALENDAR__CLIENTID` and
+`STORYFORGE__GOOGLECALENDAR__REDIRECTURI`. The same settings can be set with
+`StoryForge.App web` flags `--google-calendar`, `--google-calendar-two-way`,
+`--google-calendar-client-id <id>` and
+`--google-calendar-redirect-uri <uri>`; command-line values override the
+section and enabling either side combines with the section.
+
+The OAuth client secret is never read from a configuration file or the
+`StoryForge:GoogleCalendar` section. Set only
+`STORYFORGE_GOOGLE_CALENDAR_CLIENT_SECRET` in the host process environment; a
+`ClientSecret` key in configuration fails startup. When enabled, the host
+requires a client id, client secret, a registered redirect URI (HTTPS, or HTTP
+only for localhost, 127.0.0.1 or ::1) and HTTPS authorization, token and revoke
+endpoints. `--google-calendar-two-way` requires Google Calendar to be enabled.
+Invalid combinations fail host startup before serving requests. Leave the
+feature disabled when configuration is absent. See
+[Platform calendar](design/platform-calendar.md) and
+[Platform calendar interoperability verification](reports/platform-calendar-interoperability-verification.md).
+
 ## Optional MCP gateway
 
 The MCP gateway is optional and is not installed by default. It runs as a

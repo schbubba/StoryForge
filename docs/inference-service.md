@@ -893,6 +893,8 @@ off.
 | GET | `/v1/admin/diagnostics/occurrence-ids` | Matching runtime occurrence ids for exact merged paging and de-duplication; accepts the same filters as the occurrence list and requires the `admin` scope |
 | POST | `/v1/admin/diagnostics/fingerprints/query` | Aggregated runtime fingerprint groups with optional id exclusions, accepting the occurrence filters plus `limit` (max 500); requires the `admin` scope |
 | PUT | `/v1/admin/integrations/{integration_id}/credential` | Set `{"api_key": "..."}` in the managed vault or remove it with `{"api_key": null}`; write-only, returns non-secret status, applies live without a restart, and clears the provider's verification pass |
+| PUT | `/v1/admin/integrations/connections/{organization_id}/{connection_id}/secret` | Set or remove one Operations integration connection secret with `{"secret": "..." | null}` in the managed vault; requires the `admin` scope, audits `integration.secret.updated`, and returns only non-secret set/removed status |
+| POST | `/v1/admin/integrations/connections/{organization_id}/{connection_id}/secret/resolve` | Resolve one Operations integration connection secret for host inbound verification or action dispatch only; requires the `admin` scope, never logs the value, and fails closed when the entry is missing or unavailable |
 | GET | `/v1/admin/keys` | Key metadata without hashes or plaintext |
 | POST | `/v1/admin/keys` | Create a key; the plaintext token appears once in the response |
 | DELETE | `/v1/admin/keys/{key_id}` | Revoke a key; 204 on success |

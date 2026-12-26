@@ -22,9 +22,12 @@ from inference.storage.connections import (
     ConnectionSecretMissingError,
     ConnectionSecretService,
     ConnectionSecretUnavailableError,
+    IntegrationSecretService,
     calendar_secret_entry,
     calendar_secret_ref,
     connection_secret_ref,
+    integration_secret_entry,
+    integration_secret_ref,
     validate_connection_id,
 )
 from inference.storage.database import Database
@@ -230,6 +233,134 @@ def test_calendar_secret_api_fails_closed_when_vault_is_corrupt(
             assert response.status_code == 500
             assert "before-corrupt-calendar" not in response.text
             assert "new-calendar" not in response.text
+            assert response.json()["error"]["code"] == "secret_vault_error"
+
+
+def test_integration_secret_uses_managed_vault_across_restart_and_is_scoped(
+    tmp_path: Path,
+) -> None:
+    vault = SecretVault(tmp_path / "inference.db")
+    service = IntegrationSecretService(vault)
+    secret = "integration-webhook-secret"
+    entry = integration_secret_entry("org_a", "conn-one")
+    assert entry.startswith("integration-")
+    assert len(entry) <= 128
+    assert integration_secret_entry("org_b", "conn-one") != entry
+    assert integration_secret_entry("org_a", "conn-two") != entry
+    for org, conn in [
+        ("", "conn-one"),
+        ("org/bad", "conn-one"),
+        ("org_a", "conn/one"),
+        ("org_a", "c" * 129),
+    ]:
+        with pytest.raises(ValueError):
+            integration_secret_entry(org, conn)
+
+    status = service.set("org_a", "conn-one", secret)
+    assert status.secret_set is True
+    assert service.resolve("org_a", "conn-one") == secret
+    assert vault.read(integration_secret_ref("org_a", "conn-one")) == secret
+    assert secret.encode() not in (tmp_path / "secrets" / "vault.json").read_bytes()
+
+    restarted = IntegrationSecretService(
+        SecretVault(tmp_path / "inference.db")
+    )
+    assert restarted.resolve("org_a", "conn-one") == secret
+    with pytest.raises(ConnectionSecretMissingError):
+        restarted.resolve("org_b", "conn-one")
+    removed = restarted.set("org_a", "conn-one", None)
+    assert removed.secret_set is False
+    with pytest.raises(ConnectionSecretMissingError):
+        restarted.resolve("org_a", "conn-one")
+
+    unavailable = IntegrationSecretService(None)
+    with pytest.raises(ConnectionSecretUnavailableError):
+        unavailable.set("org_a", "conn-one", secret)
+    with pytest.raises(ConnectionSecretUnavailableError):
+        unavailable.resolve("org_a", "conn-one")
+
+
+def test_integration_secret_api_is_admin_only_scoped_and_never_logs_value(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    app, admin, reader, vault, _ = _app(tmp_path)
+    assert vault is not None
+    secret = "integration-never-returned-or-logged"
+    rotated = "integration-rotated-secret-never-logged"
+    base = "/v1/admin/integrations/connections/org_a/conn-one/secret"
+    with caplog.at_level(logging.INFO, logger="inference.api.routes"):
+        with TestClient(app) as client:
+            assert client.put(base, json={"secret": secret}).status_code == 401
+            read_only = client.put(
+                base, headers=_auth(reader), json={"secret": secret}
+            )
+            assert read_only.status_code == 403
+            assert vault.read(integration_secret_ref("org_a", "conn-one")) is None
+            invalid = client.put(
+                "/v1/admin/integrations/connections/org$bad/conn-one/secret",
+                headers=_auth(admin),
+                json={"secret": secret},
+            )
+            assert invalid.status_code == 400
+            assert secret not in invalid.text
+            for body in [{"secret": "   "}, {}, {"secret": 42}]:
+                response = client.put(base, headers=_auth(admin), json=body)
+                assert response.status_code == 422
+                assert secret not in response.text
+
+            updated = client.put(base, headers=_auth(admin), json={"secret": secret})
+            assert updated.status_code == 200
+            assert secret not in updated.text
+            assert updated.json() == {
+                "secret_set": True,
+                "removed": False,
+                "restart_required": False,
+                "warning": None,
+            }
+            assert client.post(base + "/resolve", headers=_auth(admin)).json() == {
+                "secret": secret
+            }
+            other_org = client.post(
+                "/v1/admin/integrations/connections/org_b/conn-one/secret/resolve",
+                headers=_auth(admin),
+            )
+            assert other_org.status_code == 404
+            assert secret not in other_org.text
+
+            rotated_response = client.put(
+                base, headers=_auth(admin), json={"secret": rotated}
+            )
+            assert rotated_response.status_code == 200
+            assert secret not in rotated_response.text
+            assert client.post(base + "/resolve", headers=_auth(admin)).json() == {
+                "secret": rotated
+            }
+            removed = client.put(base, headers=_auth(admin), json={"secret": None})
+            assert removed.status_code == 200
+            assert removed.json()["secret_set"] is False
+            assert removed.json()["removed"] is True
+            assert client.post(base + "/resolve", headers=_auth(admin)).status_code == 404
+    assert secret not in caplog.text
+    assert rotated not in caplog.text
+
+
+def test_integration_secret_api_fails_closed_when_vault_is_corrupt(
+    tmp_path: Path,
+) -> None:
+    app, admin, _, vault, _ = _app(tmp_path)
+    assert vault is not None
+    base = "/v1/admin/integrations/connections/org_a/conn-one/secret"
+    vault.set(integration_secret_ref("org_a", "conn-one"), "before-corrupt")
+    (tmp_path / "secrets" / "vault.json").write_text("{corrupt", encoding="utf-8")
+
+    with TestClient(app) as client:
+        for response in (
+            client.put(base, headers=_auth(admin), json={"secret": "new-value"}),
+            client.post(f"{base}/resolve", headers=_auth(admin)),
+        ):
+            assert response.status_code == 500
+            assert "before-corrupt" not in response.text
+            assert "new-value" not in response.text
             assert response.json()["error"]["code"] == "secret_vault_error"
 
 

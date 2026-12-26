@@ -206,10 +206,9 @@ function OperationsIntegrationsContent() {
           </select>
           <input
             aria-label="Vault secret reference"
-            placeholder="vault://integrations/name"
+            placeholder="Leave blank for managed vault"
             value={secretReference}
             onChange={(event) => setSecretReference(event.target.value)}
-            required
           />
           <input
             aria-label="Endpoint URL"

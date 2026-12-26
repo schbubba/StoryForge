@@ -112,6 +112,15 @@ public sealed class OpenApiContractTests
                     .ToPutRequestInformation(
                         new Generated.Models.IntegrationCredentialUpdateRequest()))
                 .Replace("__integration__", "{integration_id}", StringComparison.Ordinal),
+            ResolvePath(api.V1.Admin.Integrations.Connections["__organization__"]
+                    ["__connection__"].Secret.ToPutRequestInformation(
+                        new Generated.Models.IntegrationSecretUpdateRequest()))
+                .Replace("__organization__", "{organization_id}", StringComparison.Ordinal)
+                .Replace("__connection__", "{connection_id}", StringComparison.Ordinal),
+            ResolvePath(api.V1.Admin.Integrations.Connections["__organization__"]
+                    ["__connection__"].Secret.Resolve.ToPostRequestInformation())
+                .Replace("__organization__", "{organization_id}", StringComparison.Ordinal)
+                .Replace("__connection__", "{connection_id}", StringComparison.Ordinal),
             ResolvePath(api.V1.Admin.Connections["__connection__"].Credential
                     .ToGetRequestInformation())
                 .Replace("__connection__", "{connection_id}", StringComparison.Ordinal),

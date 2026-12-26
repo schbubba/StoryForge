@@ -266,9 +266,12 @@ store with its own loopback API and tokens. Project files, artifact blobs and
 package snapshots live under `<data>/projects/<projectId>/`. Organization
 workflow packages and builder drafts live under `<data>/workflows/<orgId>/` and
 `<data>/workflow-builder/organizations/<orgId>/`. The Python runtime keeps
-runtime configuration in `inference.db` and credentials in a managed vault. The
-supported topology uses one host per data directory; this document treats that
-as an operational assumption, not an enforced data-directory file lock.
+runtime configuration in `inference.db` and credentials in a managed vault.
+Operations integration connection secrets are vault-only under
+`vault://integrations/{organizationId}/{connectionId}`; the host resolves them
+through admin-only runtime routes at inbound verification and action dispatch.
+The supported topology uses one host per data directory; this document treats
+that as an operational assumption, not an enforced data-directory file lock.
 
 **Audit, permissions and operational visibility (existing).** The route policy is
 one central map; unknown protected routes are denied by default; handlers check
@@ -2391,12 +2394,15 @@ is recorded in §11.10.
   `integration_exception` work item and an open exception, and are never retried
   automatically or by manual retry. `integration.action` is not added to the
   Phase 3 rule catalogue in Phase 6. Admin queue/retry/resolve routes use
-  `operations.integrations.manage`, idempotency and mandatory audit.
+  `operations.integrations.manage`, idempotency and mandatory audit. Connection
+  secrets resolve from the runtime managed vault through
+  `RuntimeIntegrationSecretResolver`; the retired environment resolver is gone.
 - **P6.4 implemented:** the minimal `/operations/integrations` page lists
   connections, vault references, grants, endpoints, actions, exceptions and
   receipts, with create/toggle/retry/resolve controls hidden by permission.
-  OpenAPI and generated UI types include Phase 6 routes. The Phase 6 exit proof
-  uses a fake adapter and fake secret resolver to cover organization isolation,
+  OpenAPI and generated UI types include Phase 6 routes. Connection create now
+  defaults a blank secret reference to the canonical managed-vault reference.
+  The Phase 6 exit proof uses a fake adapter and fake secret resolver to cover organization isolation,
   vault-only references, signature/size/rate/replay/dedupe/mapping, mandatory
   audit, action dispatch grant checks, unknown-outcome exception and secret
   absence from the database and audit trail. Phase 6 is complete.

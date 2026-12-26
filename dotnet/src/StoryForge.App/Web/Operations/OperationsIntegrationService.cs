@@ -49,7 +49,7 @@ internal sealed class OperationsIntegrationService
         _adapters = adapters
             .GroupBy(adapter => adapter.Kind, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
-        _secrets = secrets ?? new HostIntegrationSecretResolver();
+        _secrets = secrets ?? new UnavailableIntegrationSecretResolver();
         _clock = clock ?? (() => DateTimeOffset.UtcNow);
         _leaseDuration = leaseDuration ?? TimeSpan.FromSeconds(30);
         _retryDelay = retryDelay ?? TimeSpan.FromSeconds(5);
@@ -130,7 +130,13 @@ internal sealed class OperationsIntegrationService
             }
         }
 
-        var secret = _secrets.ResolveSecret(endpoint.OrganizationId, connection.SecretReference);
+        var secret = await _secrets
+            .ResolveSecretAsync(
+                endpoint.OrganizationId,
+                connection.ConnectionId,
+                connection.SecretReference,
+                cancellationToken)
+            .ConfigureAwait(false);
         if (string.IsNullOrEmpty(secret))
         {
             return await RejectAsync(
@@ -359,7 +365,13 @@ internal sealed class OperationsIntegrationService
             return;
         }
 
-        var secret = _secrets.ResolveSecret(action.OrganizationId, connection.SecretReference);
+        var secret = await _secrets
+            .ResolveSecretAsync(
+                action.OrganizationId,
+                connection.ConnectionId,
+                connection.SecretReference,
+                cancellationToken)
+            .ConfigureAwait(false);
         if (string.IsNullOrEmpty(secret))
         {
             await FailAsync(action, "secret.unavailable",

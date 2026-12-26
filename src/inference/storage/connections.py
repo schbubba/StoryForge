@@ -18,9 +18,11 @@ from .vault import SecretStore
 
 CONNECTION_SECRET_PREFIX = "connection-"
 CALENDAR_SECRET_PREFIX = "calendar-"
+INTEGRATION_SECRET_PREFIX = "integration-"
 _MAX_CONNECTION_ID_LENGTH = 100
 _CONNECTION_ID = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 _CALENDAR_SEGMENT = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+_INTEGRATION_SEGMENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 
 
 class ConnectionSecretError(ConfigurationError):
@@ -103,6 +105,28 @@ def calendar_secret_ref(organization_id: str, connection_id: str) -> str:
     return (
         f"{CONNECTION_SECRET_PREFIX}"
         f"{calendar_secret_entry(organization_id, connection_id)}"
+    )
+
+
+def integration_secret_entry(organization_id: str, connection_id: str) -> str:
+    """Return the managed vault entry name for one Operations connection."""
+    for value in (organization_id, connection_id):
+        if not isinstance(value, str) or _INTEGRATION_SEGMENT.fullmatch(value) is None:
+            raise ValueError(
+                "integration secret segments must be letters, digits, "
+                "underscores and hyphens"
+            )
+    digest = hashlib.sha256(
+        f"{organization_id}/{connection_id}".encode()
+    ).hexdigest()
+    return f"{INTEGRATION_SECRET_PREFIX}{digest}"
+
+
+def integration_secret_ref(organization_id: str, connection_id: str) -> str:
+    """Return the actual managed vault key for one Operations connection."""
+    return (
+        f"{CONNECTION_SECRET_PREFIX}"
+        f"{integration_secret_entry(organization_id, connection_id)}"
     )
 
 
@@ -241,9 +265,63 @@ class CalendarSecretService:
         )
 
 
+@dataclass(frozen=True, slots=True)
+class IntegrationSecretStatus:
+    """Non-secret status of one Operations connection's managed credential."""
+
+    secret_set: bool = False
+    restart_required: bool = False
+    warning: str | None = None
+
+
+class IntegrationSecretService:
+    """Operations webhook secret access on top of the managed vault.
+
+    Operations connections have no environment fallback. An unavailable,
+    corrupt or missing vault entry fails closed. Secrets are returned only to
+    the host runtime over the admin-only resolve route.
+    """
+
+    def __init__(self, secret_store: SecretStore | None = None) -> None:
+        self._connections = ConnectionSecretService(secret_store)
+
+    def status(
+        self, organization_id: str, connection_id: str
+    ) -> IntegrationSecretStatus:
+        status = self._connections.status(
+            integration_secret_entry(organization_id, connection_id)
+        )
+        return IntegrationSecretStatus(
+            secret_set=status.secret_set,
+            restart_required=status.restart_required,
+            warning=status.warning,
+        )
+
+    def set(
+        self,
+        organization_id: str,
+        connection_id: str,
+        secret: str | None,
+    ) -> IntegrationSecretStatus:
+        status = self._connections.set(
+            integration_secret_entry(organization_id, connection_id), secret
+        )
+        return IntegrationSecretStatus(
+            secret_set=status.secret_set,
+            restart_required=status.restart_required,
+            warning=status.warning,
+        )
+
+    def resolve(self, organization_id: str, connection_id: str) -> str:
+        return self._connections.resolve(
+            integration_secret_entry(organization_id, connection_id)
+        )
+
+
 __all__ = [
     "CALENDAR_SECRET_PREFIX",
     "CONNECTION_SECRET_PREFIX",
+    "INTEGRATION_SECRET_PREFIX",
     "CalendarSecretService",
     "CalendarSecretStatus",
     "ConnectionSecretError",
@@ -252,8 +330,12 @@ __all__ = [
     "ConnectionSecretStatus",
     "ConnectionSecretUnavailableError",
     "ConnectionVerificationUnsupportedError",
+    "IntegrationSecretService",
+    "IntegrationSecretStatus",
     "calendar_secret_entry",
     "calendar_secret_ref",
     "connection_secret_ref",
+    "integration_secret_entry",
+    "integration_secret_ref",
     "validate_connection_id",
 ]

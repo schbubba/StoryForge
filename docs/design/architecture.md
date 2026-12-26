@@ -106,11 +106,10 @@ The facts below come from the repository at this design.
 ### 2.1 Current host API and UI
 
 The current API snapshot is the checked-in `openapi.app.json`. The host serves
-these route families today. The checked-in contract lists the native
-calendar/event and reporting routes, but the host-mapped calendar feed,
-connection and sync routes (and the public feed URL) are not yet included in
-`openapi.app.json`; they are still enforced by host RBAC and audit. Issue #1135
-tracks adding them to the contract.
+these route families today. The checked-in contract lists native calendar/event
+and reporting routes plus the host-mapped calendar feed, connection and sync
+routes (including the public feed URL). Contract tests guard that path set and
+its sensitive-field redaction; host RBAC and audit remain authoritative.
 
 | Area | Routes |
 |---|---|
@@ -588,17 +587,25 @@ import one; in Network mode a change needs a host restart.
   [provider-credentials.md](provider-credentials.md).
 - User connection secrets use the same vault, vault only, under
   `connection-<connectionId>` secret references; they have no environment
-  fallback. Installation defaults map additively to existing provider vault
-  entries and keep the deprecated provider environment fallback until migrated.
-- Credentials resolve from the managed vault first, then from the process
-  environment. The environment fallback is deprecated after managed migration:
-  an operator re-enters each key in the vault, verifies it, then unsets the old
-  variable. Startup never copies environment keys into the vault, and an
-  unreadable vault fails closed.
+  fallback. Operations integration connection secrets are vault only under the
+  canonical reference `vault://integrations/{organizationId}/{connectionId}`;
+  the runtime stores the value under a fixed-length digest entry and the host
+  resolves it through admin-only runtime routes only at inbound verification or
+  action dispatch. The retired `STORYFORGE_INTEGRATION_SECRET_*` environment
+  variables are not read. Installation defaults map additively to existing
+  provider vault entries and keep the deprecated provider environment fallback
+  until migrated.
+- Provider credentials resolve from the managed vault first, then from the
+  process environment. The environment fallback is deprecated after managed
+  migration: an operator re-enters each key in the vault, verifies it, then
+  unsets the old variable. Startup never copies environment keys into the vault,
+  and an unreadable vault fails closed. Operations integration and calendar
+  connection secrets have no environment fallback.
 - The host holds one `admin` runtime token for the provider settings proxy and
   one `inference` token for step execution. Both are per install.
-- The runtime has no route that lists or returns a provider secret or a user
-  connection secret.
+- The runtime has no route that lists secrets or returns a provider or user
+  connection secret. Secret-valued responses exist only on admin-only resolve
+  routes for the trusted host: calendar and Operations integration connections.
 
 ### 5.9 Secrets and files
 

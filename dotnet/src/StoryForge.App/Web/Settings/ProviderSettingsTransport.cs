@@ -207,6 +207,46 @@ internal sealed class ProviderSettingsTransport : IDisposable
             cancellationToken);
     }
 
+    /// <summary>Stores or removes one Operations integration secret in the managed vault.</summary>
+    public Task<IntegrationSecretStatusResponse> UpdateIntegrationSecretAsync(
+        string organizationId,
+        string connectionId,
+        string? secret,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(organizationId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionId);
+        var payload = JsonSerializer.SerializeToUtf8Bytes(
+            new Dictionary<string, string?>(StringComparer.Ordinal)
+            {
+                ["secret"] = secret,
+            });
+        return SendWithContentAsync(
+            HttpMethod.Put,
+            $"/v1/admin/integrations/connections/{Uri.EscapeDataString(organizationId)}/"
+            + $"{Uri.EscapeDataString(connectionId)}/secret",
+            payload,
+            IntegrationSecretStatusResponse.CreateFromDiscriminatorValue,
+            cancellationToken);
+    }
+
+    /// <summary>Resolves one Operations integration secret for host dispatch only.</summary>
+    public Task<IntegrationSecretValueResponse> ResolveIntegrationSecretAsync(
+        string organizationId,
+        string connectionId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(organizationId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionId);
+        return SendWithContentAsync(
+            HttpMethod.Post,
+            $"/v1/admin/integrations/connections/{Uri.EscapeDataString(organizationId)}/"
+            + $"{Uri.EscapeDataString(connectionId)}/secret/resolve",
+            null,
+            IntegrationSecretValueResponse.CreateFromDiscriminatorValue,
+            cancellationToken);
+    }
+
     /// <summary>Sets or removes one credential. Only that field is sent.</summary>
     public Task<IntegrationCredentialStatusResponse> UpdateCredentialAsync(
         string providerId,

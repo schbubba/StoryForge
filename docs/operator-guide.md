@@ -295,6 +295,20 @@ encrypted vault, not in the runtime SQLite document.
   Environment fallback (`INFERENCE_OPENAI_API_KEY`,
   `INFERENCE_INTEGRATIONS_<ID>__API_KEY`) is deprecated; move keys into the
   vault.
+- Operations integration connection secrets are vault-only under
+  `vault://integrations/{organizationId}/{connectionId}` and have no
+  environment fallback. The retired `STORYFORGE_INTEGRATION_SECRET_*`
+  variables are no longer read. To migrate, update the connection's secret
+  reference to the canonical form, write the secret with the runtime admin
+  `PUT /v1/admin/integrations/connections/{organizationId}/{connectionId}/secret`
+  route, and remove the old variable.
+- Google Calendar sync is off by default. Enable it with
+  `StoryForge:GoogleCalendar` configuration or `StoryForge.App web` flags
+  (`--google-calendar`, `--google-calendar-two-way`,
+  `--google-calendar-client-id`, `--google-calendar-redirect-uri`). Set the
+  OAuth client secret only through `STORYFORGE_GOOGLE_CALENDAR_CLIENT_SECRET`;
+  configuration files cannot hold it. Enabled settings with missing or invalid
+  prerequisites fail host startup.
 - Keep keys out of workflow packages, repositories, logs, screenshots and
   command lines. Partial host and project backups exclude the vault and its
   key; encrypted full-instance backups include them only inside the

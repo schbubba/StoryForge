@@ -49,7 +49,7 @@ from ..contracts.version import CONTRACT_VERSION
 from ..integrations import IntegrationCatalog
 from ..media.credentials import media_credential_status
 from ..monitoring.logging import get_logger
-from ..providers.openai_compatible.verification import check_endpoint
+from ..providers.openai_compatible.verification import EndpointCheck, check_endpoint
 from ..providers.registration import (
     effective_enabled,
 )
@@ -71,8 +71,12 @@ from ..storage.connections import (
     CalendarSecretStatus,
     ConnectionSecretService,
     ConnectionVerificationUnsupportedError,
+    IntegrationSecretService,
+    IntegrationSecretStatus,
     calendar_secret_entry,
     calendar_secret_ref,
+    integration_secret_entry,
+    integration_secret_ref,
 )
 from ..storage.credentials import (
     CredentialResolver,
@@ -146,6 +150,9 @@ from .schemas import (
     IntegrationConfigView,
     IntegrationCredentialStatusResponse,
     IntegrationCredentialUpdateRequest,
+    IntegrationSecretStatusResponse,
+    IntegrationSecretUpdateRequest,
+    IntegrationSecretValueResponse,
     IntegrationVerificationRequest,
     IntegrationVerificationResponse,
     MediaIntegrationConfigView,
@@ -1765,6 +1772,176 @@ async def resolve_calendar_connection_secret(
     return CalendarSecretValueResponse(secret=secret)
 
 
+@router.put(
+    "/admin/integrations/connections/{organization_id}/{connection_id}/secret",
+    response_model=IntegrationSecretStatusResponse,
+    summary="Set or remove one Operations integration connection secret",
+    responses=_error_responses(400, 401, 403, 422, 500, 503),
+)
+async def put_integration_connection_secret(
+    organization_id: str,
+    connection_id: str,
+    request: IntegrationSecretUpdateRequest,
+    http_request: Request,
+    container: ServiceContainer = Depends(get_container),
+    principal: Principal = Depends(require_scope(ApiScope.ADMIN)),
+) -> IntegrationSecretStatusResponse:
+    """Write or remove one integration secret; the response never carries it."""
+    try:
+        entry = integration_secret_ref(organization_id, connection_id)
+    except ValueError as error:
+        raise InvalidRequestError(
+            "The integration connection id is invalid",
+            details={
+                "organization_id": organization_id,
+                "connection_id": connection_id,
+            },
+        ) from error
+    action = "remove" if request.secret is None else "set"
+    credential_action = "removed" if request.secret is None else "set"
+    await _audit_preflight(
+        container,
+        _audit_draft(
+            principal,
+            http_request,
+            "integration.secret.updated",
+            "credentials",
+            action,
+            target_type="integration_connection",
+            target_id=f"{organization_id}/{connection_id}",
+        ),
+    )
+
+    def snapshot() -> str | None:
+        return require_secret_store(container).read(entry)
+
+    def write(previous: str | None) -> tuple[IntegrationSecretStatus, bool]:
+        status = IntegrationSecretService(container.secret_store).set(
+            organization_id, connection_id, request.secret
+        )
+        removed = request.secret is None and previous is not None
+        return status, removed
+
+    def restore(previous: str | None) -> None:
+        store = require_secret_store(container)
+        if previous is None:
+            store.delete(entry)
+        else:
+            store.set(entry, previous)
+
+    status, removed = await write_credential_with_rollback(
+        container,
+        snapshot=snapshot,
+        write=write,
+        audit_event=lambda result: credential_audit_event(
+            principal,
+            http_request,
+            event_type="integration.secret.updated",
+            action=action,
+            target_type="integration_connection",
+            target_id=f"{organization_id}/{connection_id}",
+            metadata={
+                "credentialAction": credential_action,
+                "secretSet": result[0].secret_set,
+                "removed": result[1],
+                "restartRequired": result[0].restart_required,
+            },
+        ),
+        restore=restore,
+    )
+    logger.info(
+        "Integration connection secret updated through the admin API",
+        extra={
+            **_actor(principal),
+            "organization_id": organization_id,
+            "connection_id": connection_id,
+            "credential_action": credential_action,
+            "secret_set": status.secret_set,
+            "removed": removed,
+            "restart_required": status.restart_required,
+        },
+    )
+    return IntegrationSecretStatusResponse(
+        secret_set=status.secret_set,
+        removed=removed,
+        restart_required=status.restart_required,
+        warning=status.warning,
+    )
+
+
+@router.post(
+    "/admin/integrations/connections/{organization_id}/{connection_id}/secret/resolve",
+    response_model=IntegrationSecretValueResponse,
+    summary="Resolve one Operations integration connection secret for the host runtime",
+    responses=_error_responses(400, 401, 403, 404, 422, 500, 503),
+)
+async def resolve_integration_connection_secret(
+    organization_id: str,
+    connection_id: str,
+    container: ServiceContainer = Depends(get_container),
+    _principal: Principal = Depends(require_scope(ApiScope.ADMIN)),
+) -> IntegrationSecretValueResponse:
+    """Return one integration secret only to an admin caller; never log it."""
+    try:
+        integration_secret_entry(organization_id, connection_id)
+    except ValueError as error:
+        raise InvalidRequestError(
+            "The integration connection id is invalid",
+            details={
+                "organization_id": organization_id,
+                "connection_id": connection_id,
+            },
+        ) from error
+    secret = IntegrationSecretService(container.secret_store).resolve(
+        organization_id, connection_id
+    )
+    return IntegrationSecretValueResponse(secret=secret)
+
+
+async def _audit_connection_verification_request(
+    container: ServiceContainer,
+    principal: Principal,
+    http_request: Request,
+    connection_id: str,
+    service_kind: str,
+) -> None:
+    await _audit_preflight(
+        container,
+        _audit_draft(
+            principal,
+            http_request,
+            "connection.verified",
+            "administration",
+            "verify",
+            target_type="connection",
+            target_id=connection_id,
+            metadata={"serviceKind": service_kind},
+        ),
+    )
+
+
+def _connection_verification_response(
+    service_kind: str,
+    check: EndpointCheck,
+    body_problem: str | None,
+    checked_at: datetime,
+) -> ConnectionVerificationResponse:
+    detail = f"Health route answered HTTP {check.status_code}."
+    if body_problem is not None:
+        detail = (
+            f"Health route answered HTTP {check.status_code} but the response "
+            f"body was not compatible: {body_problem}"
+        )
+    return ConnectionVerificationResponse(
+        service_kind=service_kind,
+        passed=check.status_code == 200 and body_problem is None,
+        status_code=check.status_code,
+        latency_ms=check.latency_ms,
+        checked_at=checked_at,
+        detail=detail,
+    )
+
+
 @router.post(
     "/admin/connections/{connection_id}/verify",
     response_model=ConnectionVerificationResponse,
@@ -1780,18 +1957,8 @@ async def verify_connection(
     principal: Principal = Depends(require_scope(ApiScope.ADMIN)),
 ) -> ConnectionVerificationResponse:
     """Send the declared health route with the vault credential; never return it."""
-    await _audit_preflight(
-        container,
-        _audit_draft(
-            principal,
-            http_request,
-            "connection.verified",
-            "administration",
-            "verify",
-            target_type="connection",
-            target_id=connection_id,
-            metadata={"serviceKind": request.service_kind},
-        ),
+    await _audit_connection_verification_request(
+        container, principal, http_request, connection_id, request.service_kind
     )
     target = connection_verification_target(
         connection_id, request.service_kind, catalog
@@ -1862,19 +2029,8 @@ async def verify_connection(
         latency_ms=check.latency_ms,
         response_problem=body_problem,
     )
-    detail = f"Health route answered HTTP {check.status_code}."
-    if body_problem is not None:
-        detail = (
-            f"Health route answered HTTP {check.status_code} but the response "
-            f"body was not compatible: {body_problem}"
-        )
-    return ConnectionVerificationResponse(
-        service_kind=request.service_kind,
-        passed=passed,
-        status_code=check.status_code,
-        latency_ms=check.latency_ms,
-        checked_at=checked_at,
-        detail=detail,
+    return _connection_verification_response(
+        request.service_kind, check, body_problem, checked_at
     )
 
 

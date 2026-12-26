@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Configuration;
+
 namespace StoryForge.App.Web.Calendar;
 
 /// <summary>
@@ -6,6 +8,13 @@ namespace StoryForge.App.Web.Calendar;
 /// </summary>
 public sealed record CalendarGoogleOptions
 {
+    /// <summary>Configuration section that carries the non-secret settings.</summary>
+    public const string Section = "StoryForge:GoogleCalendar";
+
+    /// <summary>Process environment variable that carries the OAuth client secret.</summary>
+    public const string ClientSecretEnvironmentVariable =
+        "STORYFORGE_GOOGLE_CALENDAR_CLIENT_SECRET";
+
     public const string NarrowScope =
         "https://www.googleapis.com/auth/calendar.app.created";
 
@@ -70,6 +79,94 @@ public sealed record CalendarGoogleOptions
 
     public IReadOnlyList<string> RequestedScopes => [NarrowScope];
 
+    /// <summary>
+    /// Reads the non-secret settings from <c>StoryForge:GoogleCalendar</c>. The
+    /// client secret is never read from configuration files; only the explicit
+    /// argument (the named environment variable in production) supplies it.
+    /// </summary>
+    public static CalendarGoogleOptions FromConfiguration(
+        IConfiguration configuration,
+        string? clientSecret = null)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        var section = configuration.GetSection(Section);
+        if (!string.IsNullOrWhiteSpace(section["ClientSecret"]))
+        {
+            throw new ArgumentException(
+                "Google Calendar ClientSecret must be supplied only through "
+                + $"{ClientSecretEnvironmentVariable}.");
+        }
+
+        return new CalendarGoogleOptions
+        {
+            Enabled = ParseBool(section["Enabled"], "StoryForge:GoogleCalendar:Enabled"),
+            TwoWayEnabled = ParseBool(
+                section["TwoWayEnabled"],
+                "StoryForge:GoogleCalendar:TwoWayEnabled"),
+            ClientId = section["ClientId"]?.Trim() ?? string.Empty,
+            ClientSecret = clientSecret?.Trim() ?? string.Empty,
+            RedirectUri = section["RedirectUri"]?.Trim() ?? string.Empty,
+            AuthorizationEndpoint = OptionalSetting(
+                section["AuthorizationEndpoint"],
+                DefaultAuthorizationEndpoint),
+            TokenEndpoint = OptionalSetting(
+                section["TokenEndpoint"],
+                DefaultTokenEndpoint),
+            RevokeEndpoint = OptionalSetting(
+                section["RevokeEndpoint"],
+                DefaultRevokeEndpoint),
+            OAuthVerificationOwner = OptionalOwner(section["OAuthVerificationOwner"]),
+            LegalOwner = OptionalOwner(section["LegalOwner"]),
+            PublicHostingOwner = OptionalOwner(section["PublicHostingOwner"]),
+        };
+    }
+
+    /// <summary>
+    /// Validates the option combination. Disabled features stay valid even when
+    /// unused fields are blank; an enabled feature fails closed when a required
+    /// prerequisite is missing. Error messages never include secret values.
+    /// </summary>
+    public CalendarGoogleOptions Validate()
+    {
+        if (TwoWayEnabled && !Enabled)
+        {
+            throw new ArgumentException(
+                "Two-way Google Calendar sync requires Google Calendar to be enabled.");
+        }
+
+        if (!Enabled)
+        {
+            return this;
+        }
+
+        if (string.IsNullOrWhiteSpace(ClientId))
+        {
+            throw new ArgumentException(
+                "Google Calendar is enabled but no ClientId is configured.");
+        }
+
+        if (string.IsNullOrWhiteSpace(ClientSecret))
+        {
+            throw new ArgumentException(
+                "Google Calendar is enabled but no OAuth client secret is set. "
+                + $"Set {ClientSecretEnvironmentVariable}.");
+        }
+
+        if (string.IsNullOrWhiteSpace(RedirectUri)
+            || !Uri.TryCreate(RedirectUri, UriKind.Absolute, out _)
+            || !IsLoopbackRedirect())
+        {
+            throw new ArgumentException(
+                "Google Calendar RedirectUri must be an absolute URI. HTTP is "
+                + "allowed only for localhost or 127.0.0.1.");
+        }
+
+        ValidateEndpoint(AuthorizationEndpoint, nameof(AuthorizationEndpoint));
+        ValidateEndpoint(TokenEndpoint, nameof(TokenEndpoint));
+        ValidateEndpoint(RevokeEndpoint, nameof(RevokeEndpoint));
+        return this;
+    }
+
     public bool IsLoopbackRedirect()
     {
         if (!Uri.TryCreate(RedirectUri, UriKind.Absolute, out var uri))
@@ -96,4 +193,36 @@ public sealed record CalendarGoogleOptions
         && !string.IsNullOrWhiteSpace(RedirectUri)
         && IsLoopbackRedirect()
         && Vault is not null;
+
+    private static bool ParseBool(string? value, string key)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return false;
+        }
+
+        if (bool.TryParse(value.Trim(), out var parsed))
+        {
+            return parsed;
+        }
+
+        throw new ArgumentException($"{key} must be true or false.");
+    }
+
+    private static string OptionalSetting(string? value, string fallback) =>
+        string.IsNullOrWhiteSpace(value) ? fallback : value.Trim();
+
+    private static string? OptionalOwner(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    private static void ValidateEndpoint(string value, string name)
+    {
+        if (string.IsNullOrWhiteSpace(value)
+            || !Uri.TryCreate(value, UriKind.Absolute, out var uri)
+            || uri.Scheme != Uri.UriSchemeHttps)
+        {
+            throw new ArgumentException(
+                $"Google Calendar {name} must be an absolute HTTPS URL.");
+        }
+    }
 }

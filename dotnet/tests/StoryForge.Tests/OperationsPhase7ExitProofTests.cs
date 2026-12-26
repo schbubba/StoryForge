@@ -626,8 +626,15 @@ public sealed class OperationsPhase7ExitProofTests
 
     private sealed class FakeSecretResolver(string? secret) : IIntegrationSecretResolver
     {
-        public string? ResolveSecret(string organizationId, string secretReference) =>
-            secretReference.StartsWith("vault://", StringComparison.Ordinal) ? secret : null;
+        public Task<string?> ResolveSecretAsync(
+            string organizationId,
+            string connectionId,
+            string secretReference,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(
+                secretReference.StartsWith("vault://", StringComparison.Ordinal)
+                    ? secret
+                    : null);
     }
 
     private sealed class FakeIntegrationAdapter(string kind) : IIntegrationAdapter
