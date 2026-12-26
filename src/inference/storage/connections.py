@@ -11,7 +11,9 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Generic, TypeVar
 
 from ..contracts.exceptions import ConfigurationError
 from .vault import SecretStore
@@ -223,48 +225,6 @@ class CalendarSecretStatus:
     warning: str | None = None
 
 
-class CalendarSecretService:
-    """Calendar OAuth secret access on top of the managed vault.
-
-    Calendar connections have no environment fallback. An unavailable, corrupt
-    or missing vault entry fails closed. Secrets are returned only to the host
-    runtime over the admin-only resolve route.
-    """
-
-    def __init__(self, secret_store: SecretStore | None = None) -> None:
-        self._connections = ConnectionSecretService(secret_store)
-
-    def status(self, organization_id: str, connection_id: str) -> CalendarSecretStatus:
-        status = self._connections.status(
-            calendar_secret_entry(organization_id, connection_id)
-        )
-        return CalendarSecretStatus(
-            secret_set=status.secret_set,
-            restart_required=status.restart_required,
-            warning=status.warning,
-        )
-
-    def set(
-        self,
-        organization_id: str,
-        connection_id: str,
-        secret: str | None,
-    ) -> CalendarSecretStatus:
-        status = self._connections.set(
-            calendar_secret_entry(organization_id, connection_id), secret
-        )
-        return CalendarSecretStatus(
-            secret_set=status.secret_set,
-            restart_required=status.restart_required,
-            warning=status.warning,
-        )
-
-    def resolve(self, organization_id: str, connection_id: str) -> str:
-        return self._connections.resolve(
-            calendar_secret_entry(organization_id, connection_id)
-        )
-
-
 @dataclass(frozen=True, slots=True)
 class IntegrationSecretStatus:
     """Non-secret status of one Operations connection's managed credential."""
@@ -274,7 +234,67 @@ class IntegrationSecretStatus:
     warning: str | None = None
 
 
-class IntegrationSecretService:
+_StatusT = TypeVar("_StatusT")
+
+
+class _ScopedSecretService(Generic[_StatusT]):
+    """Shared vault access for organization/connection scoped secrets."""
+
+    def __init__(
+        self,
+        secret_store: SecretStore | None,
+        entry_name: Callable[[str, str], str],
+        status_type: type[_StatusT],
+    ) -> None:
+        self._connections = ConnectionSecretService(secret_store)
+        self._entry_name = entry_name
+        self._status_type = status_type
+
+    def _to_status(self, status: ConnectionSecretStatus) -> _StatusT:
+        return self._status_type(
+            secret_set=status.secret_set,
+            restart_required=status.restart_required,
+            warning=status.warning,
+        )
+
+    def status(self, organization_id: str, connection_id: str) -> _StatusT:
+        status = self._connections.status(
+            self._entry_name(organization_id, connection_id)
+        )
+        return self._to_status(status)
+
+    def set(
+        self,
+        organization_id: str,
+        connection_id: str,
+        secret: str | None,
+    ) -> _StatusT:
+        status = self._connections.set(
+            self._entry_name(organization_id, connection_id), secret
+        )
+        return self._to_status(status)
+
+    def resolve(self, organization_id: str, connection_id: str) -> str:
+        return self._connections.resolve(
+            self._entry_name(organization_id, connection_id)
+        )
+
+
+class CalendarSecretService(_ScopedSecretService[CalendarSecretStatus]):
+    """Calendar OAuth secret access on top of the managed vault.
+
+    Calendar connections have no environment fallback. An unavailable, corrupt
+    or missing vault entry fails closed. Secrets are returned only to the host
+    runtime over the admin-only resolve route.
+    """
+
+    def __init__(self, secret_store: SecretStore | None = None) -> None:
+        super().__init__(
+            secret_store, calendar_secret_entry, CalendarSecretStatus
+        )
+
+
+class IntegrationSecretService(_ScopedSecretService[IntegrationSecretStatus]):
     """Operations webhook secret access on top of the managed vault.
 
     Operations connections have no environment fallback. An unavailable,
@@ -283,38 +303,8 @@ class IntegrationSecretService:
     """
 
     def __init__(self, secret_store: SecretStore | None = None) -> None:
-        self._connections = ConnectionSecretService(secret_store)
-
-    def status(
-        self, organization_id: str, connection_id: str
-    ) -> IntegrationSecretStatus:
-        status = self._connections.status(
-            integration_secret_entry(organization_id, connection_id)
-        )
-        return IntegrationSecretStatus(
-            secret_set=status.secret_set,
-            restart_required=status.restart_required,
-            warning=status.warning,
-        )
-
-    def set(
-        self,
-        organization_id: str,
-        connection_id: str,
-        secret: str | None,
-    ) -> IntegrationSecretStatus:
-        status = self._connections.set(
-            integration_secret_entry(organization_id, connection_id), secret
-        )
-        return IntegrationSecretStatus(
-            secret_set=status.secret_set,
-            restart_required=status.restart_required,
-            warning=status.warning,
-        )
-
-    def resolve(self, organization_id: str, connection_id: str) -> str:
-        return self._connections.resolve(
-            integration_secret_entry(organization_id, connection_id)
+        super().__init__(
+            secret_store, integration_secret_entry, IntegrationSecretStatus
         )
 
 
