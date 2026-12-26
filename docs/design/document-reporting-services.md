@@ -1,10 +1,15 @@
 # Platform document and reporting services
 
-Status: design proposal for issue #1005, written on 2026-12-24. This document
-adds no code, schema, route, migration, renderer or runtime behavior. It
-invents no approved contract version. Implementation requires owner review and
-separately scoped follow-up issues. The proposal must be checked against the
-repository before any implementation starts.
+Status: design record for issue #1005, written on 2026-12-24. The first slice
+(R1–R14) is implemented on `main`; see
+[Reporting POC and acceptance evidence](../reports/reporting-poc-evidence.md),
+[Reporting foundation R7/R8](../reports/reporting-foundation-r7-r8.md),
+[Reporting foundation R11](../reports/reporting-foundation-r11.md),
+[Reporting audit durability](../reports/reporting-audit-durability.md) and
+[PDF renderer verification](../reports/pdf-renderer-verification.md). The
+original proposal below is kept as a design record; scheduling, workflow
+triggers and external delivery remain unbuilt. Check current guides and the
+evaluation remediation report for later status.
 
 Labels used below:
 
@@ -757,10 +762,12 @@ Measurable acceptance criteria:
 | Crash recovery | A worker stopped during rendering leaves no visible artifact version; restart recovers or marks the job failed with a safe error and bounded retry behavior; the idempotency key prevents duplicate outputs. |
 | Existing behavior | Existing artifact, QA, project export, Operations summary/export and saved-view tests keep passing; existing OpenAPI v1 responses remain backward compatible. |
 
-## 10. Proposed follow-up decomposition
+## 10. Historical follow-up decomposition
 
-These are proposed issues only. Open them after this design is reviewed and
-approved; do not bundle implementation into the #1005 design item.
+The first-slice follow-ups R1–R14 below were subsequently implemented and
+evidenced; the table is kept as the original decomposition. Scheduling,
+workflow-triggered generation and external delivery were not part of this
+first slice and remain future work.
 
 | Follow-up | Scope and independent outcome |
 | --- | --- |

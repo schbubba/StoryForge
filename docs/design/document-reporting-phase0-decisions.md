@@ -11,6 +11,13 @@ code, database schema, migration, API route, UI, permission, audit code,
 renderer adapter or dependency. The design document remains the reference for
 existing behavior and proposed contracts.
 
+**Outcome update (2026-12-26):** R10 and the first reporting slice are now
+implemented with owner approval and recorded evidence. The PDF packaging and
+768 MB worker cap gate below is resolved; see
+[PDF renderer decision report](../reports/pdf-renderer-decision-2026-12-24.md),
+[PDF renderer verification](../reports/pdf-renderer-verification.md) and
+[Reporting POC acceptance evidence](../reports/reporting-poc-evidence.md).
+
 ## How to read this record
 
 - **Existing:** already implemented by StoryForge today.
@@ -31,9 +38,10 @@ existing behavior and proposed contracts.
 | D2.3 | Encryption, backup and restore | Use the existing data-directory filesystem permissions (no field-level encryption). Backups include `reporting.db`, snapshots and generated document bytes; restore verifies checksums and job state. | R2, R11, R13 |
 | D2.4 | Determinism contract | Require a stable canonical model digest for every format. XLSX and DOCX use a documented canonical equivalence rule; PDF must be byte-identical after normalizing `/CreationDate` and `/ModDate` for the same host, renderer and pinned font set. | R2, R11, R13 |
 
-The PDF packaging and memory gate from R9 remains an **open gate** for R10. This
-record does not approve adding the Playwright/Chromium package or changing the
-PDF worker limit.
+The PDF packaging and memory gate from R9 was an **open gate** at the time of
+this decision record. It is now resolved by owner approval of the
+Playwright/Chromium package and the 768 MB PDF worker cap, recorded in the R9
+and R10 evidence reports linked above.
 
 ## D1 — Artifact ownership and QA/export gate
 
@@ -265,10 +273,12 @@ font set are controlled, following the measured R9 result.
 
 ## Remaining open gates
 
-- R10 PDF packaging and the 768 MB worker process-tree cap still need owner
-  approval recorded in the [R9 decision report](../reports/pdf-renderer-decision-2026-12-24.md).
-- R10 must verify Linux rendering and font packages; R9 measured only Windows.
+- R10 PDF packaging and the 768 MB worker process-tree cap were approved and
+  implemented; see the [R9 decision report](../reports/pdf-renderer-decision-2026-12-24.md)
+  and [R10 verification](../reports/pdf-renderer-verification.md).
 - Sensitive-field grants for `confidential` fields and any future organization
   classification policy remain outside the first slice; `restricted` fields
   never enter Reporting.
-- Scheduled or rule-triggered generation remains outside the first slice.
+- Scheduled or rule-triggered generation remains outside the first slice and
+  is a candidate in the
+  [zero-paid-dependency feature opportunities report](../reports/no-paid-dependency-feature-opportunities-2026-12.md).

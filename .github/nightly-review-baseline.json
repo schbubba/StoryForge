@@ -168,13 +168,6 @@
       "path": "src/inference/providers/openai_compatible/adapter.py",
       "reason": "Accepted existing debt during nightly rollout; triage at the weekly maintainability review.",
       "expires": "2027-03-31"
-    },
-    {
-      "fingerprint": "typescript-module-size:ui/src/pages/ProjectPage.tsx",
-      "check": "typescript-module-size",
-      "path": "ui/src/pages/ProjectPage.tsx",
-      "reason": "Accepted existing debt during nightly rollout; triage at the weekly maintainability review.",
-      "expires": "2027-03-31"
     }
   ]
 }

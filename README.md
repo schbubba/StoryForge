@@ -146,10 +146,25 @@ exports, summary reports and generic operations MCP tools.
   participants, reminders, publication feeds and sync state. The host exposes
   human-only native calendar and event routes with `calendar.read`,
   `calendar.write` and `calendar.manage`, including recurrence exceptions,
-  idempotent writes, version checks, private-event busy projection and
-  authenticated `.ics` export. The host depends on calendar and calendar depends
-  on core; operations, conductor and reporting do not reference calendar. See
-  the [unified platform calendar design](docs/design/platform-calendar.md).
+  idempotent writes, version checks, private-event busy projection,
+  authenticated `.ics` export, read-only capability-URL subscription feeds and
+  the day/week/month/agenda Calendar page with read-only operational overlays.
+  Optional Google Calendar OAuth and sync use only an app-created secondary
+  calendar and store credentials in the managed runtime vault; the connection
+  is disabled by default, and live Google acceptance is not recorded. The host
+  depends on calendar and calendar depends on core; operations, conductor and
+  reporting do not reference calendar. See the
+  [unified platform calendar design](docs/design/platform-calendar.md) and
+  [interoperability verification](docs/reports/platform-calendar-interoperability-verification.md).
+- **Document and reporting services:** `StoryForge.Reporting` provides
+  organization- and project-scoped report definitions and immutable published
+  templates, allowlisted data providers, durable generation jobs with bounded
+  snapshots and lineage, XLSX/DOCX/PDF renderers, a reporting audit outbox,
+  organization document storage, the Reporting workspace and the project
+  Reports section. Generation is on demand; scheduling, workflow triggers and
+  external delivery are not built. See the
+  [reporting design](docs/design/document-reporting-services.md) and
+  [reporting POC evidence](docs/reports/reporting-poc-evidence.md).
 - **User connections and preferences:** a user can add inference or media
   connections with non-secret metadata and a write-only credential in the
   runtime vault, verify them, grant allowed operations to projects and select a
@@ -178,14 +193,16 @@ exports, summary reports and generic operations MCP tools.
   operations (home/today attention counts, operations with fields, links and
   timeline, work items, queues, rules and failures, calendars, resources and
   reservations, integrations, reports and saved views, and read-only
-  definitions with explicit sample import) and settings. A
+  definitions with explicit sample import), the Calendar page with sharing and
+  sync controls, the Reporting workspace and project Reports section, and
+  settings. A
   Capacitor connect shell pairs a mobile device with a host, verifies its
   identity and pins the certificate fingerprint before loading the same UI.
   Human users can switch the active organization from the header.
 - **Application API and MCP gateway:** the `web` host serves organizations,
   projects, workflows, the workflow builder, runs, batches, artifacts, QA,
-  revisions, exports, connections, preferences, settings, diagnostics, audit and
-  approval decisions. Local mode is loopback-only and acts as the local owner;
+  revisions, exports, connections, preferences, settings, diagnostics, audit,
+  approval decisions, platform calendar routes and reporting routes. Local mode is loopback-only and acts as the local owner;
   Network mode adds TLS, user login, sessions, CSRF checks, persistent login and
   pairing limits, a general `/api` rate limiter, paired devices and OAuth
   2.1/PKCE. The MCP gateway is available over stdio
@@ -227,6 +244,8 @@ StoryForge.App (.NET 8 host)
     ├── StoryForge.Conductor      package discovery, validation, run order
     ├── StoryForge.Core           workflow contracts, projects, artifacts
     ├── StoryForge.Operations     operations, rules, resources and integrations
+    ├── StoryForge.Reporting      report definitions, jobs, snapshots and renderers
+    ├── StoryForge.Calendar       calendars, events, feeds, sync and idempotency
     ├── InferencePlatform.Client  transport, SSE, typed contracts, DI
     │       └── HTTP ──> Python inference service (FastAPI)
     │                       ├── workflow step runtime
@@ -236,6 +255,7 @@ StoryForge.App (.NET 8 host)
     ├── runs.db / app.db          runs, projects, accounts, organizations, roles and grants
     ├── operations.db             operations, rules, resources, reservations and integrations
     ├── calendar.db               platform calendars, events, feeds and sync state
+    ├── reporting.db              report definitions, jobs, snapshots and lineage
     ├── audit.db                  append-only hash-chained security audit trail
     └── workflows/ (input)        portable packages loaded by the host
 ```
@@ -303,7 +323,10 @@ StoryForge.App (.NET 8 host)
   inbound endpoints and receipts, action outbox and exceptions, and saved views;
   `calendar.db` holds platform calendars, events, occurrence exceptions,
   participants, reminders, feeds, connections, sync bindings, mappings,
-  conflicts and outbox. Project artifact files and package snapshots live under
+  conflicts and outbox; `reporting.db` holds report definitions, templates,
+  generation jobs, snapshots, source references and audit outbox; `rate-limits.db`
+  holds persistent login and pairing counters. Project artifact files,
+  organization report documents and package snapshots live under
   `<data>/projects/<projectId>/`. The Python service keeps runtime
   configuration and verification state in `inference.db` and credentials in a
   managed vault.
@@ -356,12 +379,13 @@ is described in the [UI README](ui/README.md).
 | Artifacts, review and QA | Content-addressed immutable artifact families and versions with lineage and byte-range content; text, JSON, image, audio and video preview; deterministic diff; approve/reject decisions, 1–5 ratings, revision request and accept/reject/rollback; QA reports, model judgments, status and gate, calibration and reviews; export gate |
 | Organizations and access | Default `org_local`; create, switch, disable, enable and remove organizations; onboarding checklist, lifecycle confirmations, recovery and leave actions; members, invitations and ownership transfer; local users; built-in organization and project roles; service identities with `read`, `run` and `approve` scopes, roles, rotation and revocation, managed in the Organizations page and API; human-only gates; active-organization isolation; authenticated resource calls check RBAC permissions and credential scopes |
 | Business operations: kernel and workflow linkage | M12 Phases 1-2: organization-scoped operations; versioned operation and record definitions; typed records; commitments; teams; queues; work items with assignment, transitions, dependencies and completion criteria; standalone human-only decisions; timelines and related links; today and overdue views;   workflow run request outbox, observation and evidence links; twelve operations permissions through Phase 7; separate `operations.db` in host backups and `--reset-owner`; organization removal purges its operations data |
-| Platform calendar | Separate `calendar.db` with additive migrations through version 3 for calendars, events, occurrence exceptions, participants, reminders, feeds, connections, sync bindings/mappings/conflicts/outbox; bounded indexes, organization-scoped single-writer transactions, named 30-day retention windows, organization purge and `--reset-owner` cleanup, full-instance backup/restore validation and lease-guarded outbox claims; human-only native calendar and event API (`/api/calendar/calendars`, `/api/calendar/events`) with personal, organization and project calendars, DAILY/WEEKLY recurrence and occurrence exceptions, bounded validation, `Idempotency-Key`, ETag/`If-Match`, Problem Details, private-event busy projection, authenticated `.ics` export and calendar audit events; no calendar UI, feeds or external provider connections yet |
+| Document and reporting services | Organization- and project-scoped report definitions and immutable published templates; allowlisted project and Operations data providers; preview; durable generation jobs with bounded snapshots, idempotency, leases, cancellation, refresh, regenerate, lineage and audit outbox; XLSX, DOCX and PDF renderers with isolated PDF worker; organization documents, reporting UI and project Reports section; full-instance backup/restore; on-demand generation only (no scheduler or external delivery) |
+| Platform calendar | Separate `calendar.db` with additive migrations through version 3 for calendars, events, occurrence exceptions, participants, reminders, feeds, connections, sync bindings/mappings/conflicts/outbox; organization-scoped single-writer transactions, retention windows, purge and full-instance backup/restore; human-only calendar and event API and Calendar page with day/week/month/agenda views and read-only operational overlays; DAILY/WEEKLY recurrence, occurrence exceptions, idempotency, ETag/`If-Match`, private-event busy projection, authenticated `.ics` export and capability-URL subscription feeds; optional Google Calendar OAuth and outbound/two-way sync through the managed runtime vault, disabled by default; live Google OAuth and sync not yet verified |
 | Business operations: rules, time and resources | M12 Phases 3-5: business events; closed rules and triggers with automation identity, retries, failure visibility and exception work items; organization time zone, calendars, commitment risk and breach views; resource types, resources, availability, reservation holds/confirm/move/cancel/fulfill/no-show and conflict detection |
 | Business operations: integrations, UI and reports | M12 Phases 6-7: connection grants and vault references; host-owned inbound endpoints with adapter verification, rate limits, replay and dedupe; action outbox and human exceptions for unknown outcomes; full operations UI with home attention counts, expanded approvals, related links, saved views, accessible summary reports and bounded JSON/CSV exports with audit; generic operations MCP tools; backup, restore, migration and hardening proof |
 | Agents | Organization profiles linked one to one to a service identity; immutable instruction revisions and hashes; management API and Organizations Agents UI; create, update, rotate, disable, enable and revoke (no hard delete); tokens with only `read` and `agent`; project-only roles allowed; can start runs, batches and draft tests under `workflow.execute`; cannot approve, export, manage the installation, or directly write project data or artifacts, but workflow runs can produce artifacts; `GET /api/agents/me`; run attribution with id, name snapshot, revision and SHA-256 recorded when the caller is an agent token; historical revision route with unavailable state after reset; approvals human-only |
-| Web UI and mobile shell | Catalog, workflow builder, projects, artifacts, runs, approvals, batches, organizations (onboarding, members, invitations, ownership, service identities, agents and lifecycle), business operations pages and settings; generated OpenAPI types; Capacitor connect shell with QR pairing, one-time code, host check and certificate pinning |
-| Application API and CLI | `openapi.app.json` API including operations, reports, saved views, exports, integrations, rules and reservations; local loopback owner mode or Network TLS, login, sessions, CSRF, general and persistent login rate limits, devices and OAuth; CLI commands for workflows, project backup/restore, diagnostics, audit, encrypted full-instance backup/restore, verified update check and web (`--reset-owner`) |
+| Web UI and mobile shell | Catalog, workflow builder, projects, artifacts, runs, approvals, batches, organizations (onboarding, members, invitations, ownership, service identities, agents and lifecycle), business operations pages, Calendar page with sharing/sync, Reporting workspace and project Reports section, and settings; generated OpenAPI types; Capacitor connect shell with QR pairing, one-time code, host check and certificate pinning |
+| Application API and CLI | `openapi.app.json` API including operations, calendar, reporting, saved views, exports, integrations, rules and reservations; local loopback owner mode or Network TLS, login, sessions, CSRF, general and persistent login rate limits, devices and OAuth; CLI commands for workflows, project backup/restore, diagnostics, audit, encrypted full-instance backup/restore, verified update check and web (`--reset-owner`) |
 | Settings and operations | Host settings with restart status; inference provider enable/disable, endpoints, credentials, verification and model load/unload; user connections and preferences; TLS generate/import/CA download; partial host backups, encrypted full-instance backups with schedule/retention/status, diagnostics bundles; queryable error and warning occurrences and fingerprints; password change; API tokens; devices and pairing. Media integration credentials use the runtime admin integration endpoints |
 | Security audit | Separate hash-chained `audit.db` and `/v1` API (loopback default, optional authenticated HTTPS listener for remote runtimes); host and Python producers; scoped query, export, integrity and purge; verified audit backup and restore; audit excluded from partial host and project backups and included inside encrypted full-instance backups |
 | MCP gateway | Optional stdio gateway (`python -m inference.mcp`) and Network-mode Streamable HTTP `/mcp` with OAuth 2.1/PKCE and per-request API delegation; host `/api`, RBAC and audit stay authoritative; no database, catalog, execution engine or approval tools |
@@ -512,6 +536,12 @@ guides, design records and historical material.
 - [Declarative integration catalog](docs/design/declarative-integrations.md)
 - [Business operations layer design](docs/design/business-operations-layer.md)
 - [Business operations decision record](docs/design/business-operations-phase0-decisions.md)
+- [Platform document and reporting services](docs/design/document-reporting-services.md)
+- [Unified platform calendar](docs/design/platform-calendar.md)
+- [Reporting POC and acceptance evidence](docs/reports/reporting-poc-evidence.md)
+- [Platform calendar interoperability verification](docs/reports/platform-calendar-interoperability-verification.md)
+- [Evaluation remediation report](docs/reports/evaluation-remediation-2026-12.md)
+- [Zero-paid-dependency feature opportunities](docs/reports/no-paid-dependency-feature-opportunities-2026-12.md)
 - [UI](ui/README.md)
 - [.NET application and CLI](dotnet/README.md)
 - [Install, upgrade and roll back](docs/install-and-upgrade.md)
@@ -645,9 +675,11 @@ branch workflow is in the
   operations data; partial host backups include `operations.db`, and organization
   removal or `--reset-owner` purges operations data as described in the
   [business operations design](docs/design/business-operations-layer.md).
-  Encrypted full-instance backups include `calendar.db`, and organization
-  removal or `--reset-owner` purges calendar data as described in the
-  [unified platform calendar design](docs/design/platform-calendar.md).
+  Encrypted full-instance backups include `reporting.db` and `calendar.db`;
+  partial host backups exclude both. Organization removal or `--reset-owner`
+  purges calendar data as described in the
+  [unified platform calendar design](docs/design/platform-calendar.md); report
+  data follows the reporting backup policy.
 - User connections, grants and preferences are scoped to one user. The Python runtime
   vault holds provider and connection secrets; partial host backups exclude
   `inference.db`, the vault and its key and remove connection, grant and

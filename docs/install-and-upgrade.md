@@ -207,7 +207,7 @@ Python runtime with the host; never mix a newer host with an older runtime.
 ## Data and ports
 
 - `--data <root>/data` holds `runs.db`, `app.db`, `operations.db`, `calendar.db`,
-  `audit.db`, `inference.db`, `rate-limits.db`, `host-settings.json`, `projects/`, `workflows/`,
+  `reporting.db`, `audit.db`, `inference.db`, `rate-limits.db`, `host-settings.json`, `projects/`, `workflows/`,
   `workflow-builder/`, `logs/`, `backups/`, `diagnostics/`, `certs/`, `secrets/`
   (runtime vault when present), `capabilities/`, `backup-status.json`, and, when
   present, `auth.log` and `setup-token`.
@@ -217,9 +217,9 @@ Python runtime with the host; never mix a newer host with an older runtime.
   `<data>/workflows/` and `<data>/workflow-builder/` (excluding `tmp`
   directories), plus a manifest. It scrubs `diagnostic_occurrences` from the
   copied `runs.db` (and vacuum it when the table exists) and excludes
-  `inference.db`, `audit.db`, `rate-limits.db`, the vault and its key,
-  `certs/`, `auth.log`, `data/logs/`, `data/diagnostics/` and connection/grant
-  rows. It is a partial backup, not a full-instance backup. To restore a partial
+  `reporting.db`, `calendar.db`, `inference.db`, `audit.db`, `rate-limits.db`,
+  the vault and its key, `certs/`, `auth.log`, `data/logs/`,
+  `data/diagnostics/` and connection/grant rows. It is a partial backup, not a full-instance backup. To restore a partial
   host backup, stop the host, move the old data directory aside, create a new
   empty data directory, extract the zip into it, delete the extracted
   `manifest.json`, and start the host with `--data` pointing at the new

@@ -1,6 +1,7 @@
 # Maintainer handover and support-readiness package
 
-Status: draft handover package prepared on 2026-12-23 for issue #986; issue
+Status: draft handover package prepared on 2026-12-23 for issue #986 and updated
+on 2026-12-26 for the implemented reporting and platform calendar modules; issue
 #986 moved to the [external-dependency backlog](backlog/README.md) on
 2026-12-25 because the remaining ownership and external confirmations are not
 in the repository. This package is not complete. It records what is in the
@@ -33,6 +34,8 @@ package it started from.
 | `dotnet/src/StoryForge.Conductor` | Package discovery, validation, runs, approvals, leases, artifacts | [architecture](design/architecture.md) |
 | `dotnet/src/StoryForge.Core` | Contracts, projects, artifacts, diagnostics, workflow primitives | [architecture](design/architecture.md) |
 | `dotnet/src/StoryForge.Operations` | Separate `operations.db`: rules, resources, integrations, saved views | [business operations](design/business-operations-layer.md) |
+| `dotnet/src/StoryForge.Reporting` | Separate `reporting.db`: definitions, templates, jobs, snapshots, renderers and lineage | [reporting design](design/document-reporting-services.md), [reporting POC evidence](reports/reporting-poc-evidence.md) |
+| `dotnet/src/StoryForge.Calendar` | Separate `calendar.db`: calendars, events, recurrence, feeds, sync state and retention | [platform calendar](design/platform-calendar.md), [interoperability verification](reports/platform-calendar-interoperability-verification.md) |
 | `dotnet/src/InferencePlatform.Contracts` and `.Client` | Provider-neutral contracts and generated HTTP/SSE client | [`dotnet/README.md`](../dotnet/README.md) |
 | `src/inference/` | FastAPI runtime, providers, media engines, vault, MCP gateway, workflow steps | [`docs/inference-service.md`](inference-service.md) |
 | `ui/` | React web client and Capacitor connect shell | [`ui/README.md`](../ui/README.md) |
@@ -79,6 +82,8 @@ the other roles and record a backup for each before a handover completes.
 | Python runtime maintainer | Not named in repository; repository owner acts | `src/inference/`, providers, vault, media adapters, MCP gateway, runtime upgrades. |
 | UI maintainer | Not named in repository; repository owner acts | `ui/`, routes, accessibility, generated types and screenshot reports. |
 | Operations maintainer | Not named in repository; repository owner acts | `StoryForge.Operations`, rules/resources/integrations and operations UI. |
+| Reporting maintainer | Not named in repository; repository owner acts | `StoryForge.Reporting`, reporting store/jobs/renderers, reporting host API and reporting UI. |
+| Calendar maintainer | Not named in repository; repository owner acts | `StoryForge.Calendar`, calendar host API/feeds/sync worker, calendar UI and calendar runtime secrets. |
 | Security contact / escalation | Repository owner via [SECURITY.md](../SECURITY.md) and [CONTRIBUTING.md](../CONTRIBUTING.md) | Security reports and coordinated disclosure. GitHub private vulnerability reporting is enabled (verified 2026-12-23); reports use the private advisory form in [SECURITY.md](../SECURITY.md). |
 | Support triage | Repository owner; named maintainers when recorded | Issue labels, severity, response targets and escalation per [support model](support.md). |
 
@@ -111,6 +116,11 @@ Module ownership notes after the 2026-12-23 maintainability splits (#990):
   `Web/Settings/FullInstanceBackupEndpoints.cs` and
   `ui/src/components/FullInstanceBackupsPanel.tsx`; the CLI remains the owner of
   create/restore operations.
+- Reporting host routes live under `Web/Reporting/`, calendar host routes and
+  services under `Web/Calendar/`, and their UI under `ui/src/pages/ReportingPage.tsx`
+  and `ui/src/pages/CalendarPage.tsx` with `ui/src/pages/calendar/` components.
+  The calendar modules have active module-size findings in #641 and new
+  follow-up splits; use those issues when changing those files.
 
 ## Release ownership checklist
 
@@ -253,17 +263,18 @@ items:
 ## Known risks and limitations
 
 - **Key-person concentration:** one recorded repository owner and no named
-  subsystem backup owners. See the ownership table and issue #990 for active
-  maintainability work.
+  subsystem backup owners. See the ownership table and rolling issue #641 for
+  active maintainability work.
 - **Single-host architecture:** runs execute one at a time and business
   operations stay on one host with SQLite; there is no parallel scheduler or
   distributed queue. See [architecture](design/architecture.md) and
   [README known limitations](../README.md#known-limitations).
 - **Partial host backups are incomplete by design:** the Settings host backup
-  excludes `inference.db`, `audit.db`, the runtime vault and key, `data/certs/`,
-  logs and diagnostics. Use encrypted full-instance backups (schedule and
-  retention supported via `StoryForge:Backup`) or separate copies. Project
-  backups exclude review, batch and operations data. Test restores.
+  excludes `reporting.db`, `calendar.db`, `inference.db`, `audit.db`, the
+  runtime vault and key, `data/certs/`, logs and diagnostics. Use encrypted
+  full-instance backups (schedule and retention supported via
+  `StoryForge:Backup`) or separate copies. Project backups exclude review, batch,
+  operations, reporting and calendar data. Test restores.
 - **Upgrade and rollback evidence:** real two-version install/upgrade/rollback
   acceptance runs on Linux and Windows in CI with a loopback runtime stub;
   it does not exercise a real provider or physical clean machine. Forward-only

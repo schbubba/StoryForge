@@ -1,10 +1,16 @@
 # Unified platform calendar and external calendar interoperability
 
-**Status:** Discovery and design spike for issue #1102 (25 December 2026).
-This is a proposed design for review. It adds documentation only; it does not
-implement a calendar module, schema, API, permission, migration, UI screen or
-provider connection. Existing behavior described below is implemented; every
-proposed item is marked as proposed.
+**Status:** Design record for issue #1102 (25 December 2026). The first
+release C1–C10 is now implemented on `main` (issues #1104–#1113 closed); see
+[Platform calendar interoperability verification](../reports/platform-calendar-interoperability-verification.md)
+and the [evaluation remediation report](../reports/evaluation-remediation-2026-12.md).
+Local-first calendars, events, operational overlays, UI, `.ics` export and
+capability-URL feeds are implemented. Google OAuth and sync are implemented but
+disabled by default; live Google OAuth, secondary-calendar sync and manual
+feed-subscriber checks remain unverified. The original design text below is
+kept as the 25 December proposal record; where it says "proposed", read the
+implementation state above unless a later update says otherwise. C11–C13
+remain unopened proposals.
 
 **Scope:** Define a platform-level calendar experience that combines native
 personal and shared events with read-only operational overlays, and define
@@ -87,12 +93,13 @@ their own decisions.
 
 ## 2. Current-state inventory
 
-This section is an evidence inventory, not a proposal. Paths are relative to the
-repository root at `origin/main` `80909ab` (25 December 2026). No calendar
-interoperability code was found: a repository search for `webcal`,
-`text/calendar`, `VCALENDAR`, `iCalendar`, `.ics`, `CalDAV`, `Google Calendar`
-and `Apple Calendar` outside generated files and documentation returned no
-matches.
+This section is a historical evidence inventory from the design spike, not a
+current-state claim. Paths are relative to the repository root at `origin/main`
+`80909ab` (25 December 2026). At that baseline, no calendar interoperability
+code was found: a repository search for `webcal`, `text/calendar`, `VCALENDAR`,
+`iCalendar`, `.ics`, `CalDAV`, `Google Calendar` and `Apple Calendar` outside
+generated files and documentation returned no matches. C1–C10 were implemented
+in the following merge sequence.
 
 ### 2.1 Operations business calendars and time zones
 
@@ -1709,13 +1716,16 @@ The issues below are proposals for after this spike is reviewed and approved;
 have its own acceptance tests and land behind disabled/off-by-default routes or
 UI until its prerequisites are ready. No phase is implemented by this spike.
 
-> **Tracking (2026-12-26):** Proposed C1–C10 are tracked as
+> **Tracking update (2026-12-26):** C1–C10 were implemented and their issues
 > [#1104](https://github.com/schbubba/StoryForge/issues/1104) through
-> [#1113](https://github.com/schbubba/StoryForge/issues/1113) and linked from the
-> [valuation improvement roadmap](../reports/storyforge-valuation-improvement-roadmap-2026-12.md#14-platform-calendar-follow-up-roadmap-proposed).
-> They are labeled `priority:later`; implementation has not started. C11–C13
-> remain unopened proposals below. Product decisions were recorded in §11 on
-> 2026-12-26; implementation has not started.
+> [#1113](https://github.com/schbubba/StoryForge/issues/1113) are closed. The
+> batch is linked from the
+> [valuation improvement roadmap](../reports/storyforge-valuation-improvement-roadmap-2026-12.md#14-platform-calendar-follow-up-roadmap-proposed)
+> and recorded in the
+> [interoperability verification report](../reports/platform-calendar-interoperability-verification.md).
+> C11–C13 remain unopened proposals below. Live Google OAuth, secondary-calendar
+> sync and manual feed-subscriber checks are still unverified; see the report's
+> live and manual evidence table.
 
 | Proposed issue | Scope | Depends on | Exit criteria |
 | --- | --- | --- | --- |
