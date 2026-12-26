@@ -711,9 +711,17 @@ public sealed partial class CalendarStore
         string leaseOwner,
         DateTimeOffset now,
         TimeSpan leaseDuration,
-        int limit = 20)
+        int limit = 20,
+        string? organizationId = null,
+        string? connectionId = null)
     {
         leaseOwner = CalendarText.RequireId(leaseOwner, "leaseOwner");
+        organizationId = string.IsNullOrWhiteSpace(organizationId)
+            ? null
+            : RequireOrganization(organizationId);
+        connectionId = string.IsNullOrWhiteSpace(connectionId)
+            ? null
+            : CalendarValidation.RequireId(connectionId, "connectionId");
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(leaseDuration, TimeSpan.Zero);
         if (leaseDuration > TimeSpan.FromHours(1))
         {
@@ -737,15 +745,19 @@ public sealed partial class CalendarStore
                 select.CommandText = $"""
                     SELECT {OutboxColumns}
                     FROM platform_sync_outbox
-                    WHERE (status = 'pending' AND next_attempt_at <= $now)
+                    WHERE ((status = 'pending' AND next_attempt_at <= $now)
                        OR (status = 'dispatching'
                            AND lease_expires_at IS NOT NULL
-                           AND lease_expires_at <= $now)
+                           AND lease_expires_at <= $now))
+                      AND ($organization IS NULL OR organization_id = $organization)
+                      AND ($connection IS NULL OR connection_id = $connection)
                     ORDER BY next_attempt_at, created_at, outbox_id
                     LIMIT $limit;
                     """;
                 Add(select, "$now", Timestamp(nowUtc));
                 Add(select, "$limit", bounded);
+                Add(select, "$organization", organizationId);
+                Add(select, "$connection", connectionId);
                 using var reader = select.ExecuteReader();
                 while (reader.Read())
                 {

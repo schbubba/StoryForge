@@ -117,6 +117,9 @@ operating guides; use the current guides for today's behavior.
   records the #990 snapshot resolution and remaining rolling findings.
 - [Workflow builder usability report](reports/workflow-builder-usability-2026-12-23.md)
   records the authoring walkthrough, fixes and remaining limits.
+- [Platform calendar interoperability verification](reports/platform-calendar-interoperability-verification.md)
+  records C7–C10 feed, Google connection and sync test evidence, named owners
+  and the limits of live verification.
 - [Reporting foundation R7/R8](reports/reporting-foundation-r7-r8.md)
 - [Reporting foundation R11](reports/reporting-foundation-r11.md)
   records the XLSX and DOCX renderer adapters, determinism normalization,

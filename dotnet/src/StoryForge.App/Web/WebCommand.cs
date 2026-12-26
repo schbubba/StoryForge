@@ -142,6 +142,12 @@ public sealed record WebCommandOptions
     /// <summary>General host API rate limit settings for this server.</summary>
     public HostRateLimitOptions RateLimit { get; init; } = new();
 
+    /// <summary>
+    /// Google Calendar connection and sync settings. Disabled by default;
+    /// two-way sync is separately gated and off by default.
+    /// </summary>
+    public CalendarGoogleOptions GoogleCalendar { get; init; } = new();
+
     /// <summary>Optional full-instance backup policy for this server.</summary>
     internal BackupPolicy BackupPolicy { get; init; } = new();
 
@@ -744,8 +750,21 @@ public sealed class WebCommand
             batchId => batchStore.Get(batchId)?.ProjectId);
         RbacAccess.UseAuthorization(app, rbac, auditTrail);
         CalendarEndpoints.Map(app, calendarStore, rbac, auditTrail);
-        CalendarEventEndpoints.Map(app, calendarStore, rbac, auditTrail);
+        var calendarConnections = new CalendarConnectionRuntime(
+            calendarStore,
+            rbac,
+            auditTrail,
+            options.GoogleCalendar,
+            options.RuntimeHttpClient);
+        CalendarEventEndpoints.Map(
+            app,
+            calendarStore,
+            rbac,
+            auditTrail,
+            calendarConnections);
         CalendarEntriesEndpoints.Map(app, calendarStore, operationsStore, rbac);
+        CalendarFeedsEndpoints.Map(app, calendarStore, rbac, auditTrail);
+        CalendarConnectionsEndpoints.Map(app, calendarConnections);
         var oauth = new OAuthService(security, rbac, options.DataDirectory);
         var mcpBridge = new McpBridgeRuntime();
         if (security.Mode == SecurityMode.Network)
