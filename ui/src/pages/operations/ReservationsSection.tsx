@@ -9,11 +9,13 @@ export function ReservationsSection({
   reservations,
   canReserve,
   workspace,
+  selectedReservationSetId = '',
 }: {
   resources: Resource[];
   reservations: ReservationSet[];
   canReserve: boolean;
   workspace: ReservationWorkspace;
+  selectedReservationSetId?: string;
 }) {
   return (
     <section className="card" aria-labelledby="reservations-heading">
@@ -34,7 +36,20 @@ export function ReservationsSection({
             const workItemId = set.workItemId ?? set.items[0]?.workItemId;
             const busyAction = workspace.actionBusyId === set.reservationSetId;
             return (
-              <li key={set.reservationSetId}>
+              <li
+                key={set.reservationSetId}
+                id={`reservation-set-${set.reservationSetId}`}
+                tabIndex={
+                  selectedReservationSetId === set.reservationSetId
+                    ? -1
+                    : undefined
+                }
+                aria-current={
+                  selectedReservationSetId === set.reservationSetId
+                    ? 'true'
+                    : undefined
+                }
+              >
                 <strong>{set.reservationSetId}</strong> · {set.status} · v
                 {set.version}
                 {set.holdExpiresAt && (

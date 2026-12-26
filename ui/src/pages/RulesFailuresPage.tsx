@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   operationsApi,
   type BusinessEvent,
@@ -12,6 +13,7 @@ import {
   PermissionDenied,
 } from '../components/Feedback';
 import { PageHeader } from '../components/PageHeader';
+import { useDeepLinkFocus } from '../lib/deepLinkFocus';
 import { permissionRequiredText } from '../lib/permissions';
 import {
   SessionPermissionsBoundary,
@@ -59,6 +61,12 @@ function RulesFailuresContent() {
     }));
   };
   const { data, error, busy, reload } = useAsyncLoad(load, canRead);
+  const [searchParams] = useSearchParams();
+  const selectedTriggerId = searchParams.get('trigger') ?? '';
+  useDeepLinkFocus(
+    selectedTriggerId ? `trigger-${selectedTriggerId}` : null,
+    Boolean(data),
+  );
 
   const [selectedRuleId, setSelectedRuleId] = useState('');
   const [versions, setVersions] = useState<Rule[]>([]);
@@ -286,6 +294,7 @@ function RulesFailuresContent() {
             busyAction={busyAction}
             ruleNames={ruleNames}
             onRetryTrigger={(triggerId) => void retryTrigger(triggerId)}
+            selectedTriggerId={selectedTriggerId}
           />
           <RuleRunsSection
             runs={data.runs}

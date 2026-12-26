@@ -274,9 +274,9 @@ function setupFetch(identity: typeof adminIdentity, calls: FetchCall[]) {
   return fetchMock;
 }
 
-function renderPage() {
+function renderPage(initialPath = '/operations/rules') {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[initialPath]}>
       <RulesFailuresPage />
     </MemoryRouter>,
   );
@@ -435,5 +435,18 @@ describe('RulesFailuresPage', () => {
     expect(
       await screen.findByText('Retry requested for trigger trig_1.'),
     ).toBeInTheDocument();
+  });
+
+  it('focuses a deep-linked trigger after trigger data loads', async () => {
+    const calls: FetchCall[] = [];
+    setupFetch(adminIdentity, calls);
+    renderPage('/operations/rules?trigger=trig_1');
+
+    expect(await screen.findByText('Rules and versions')).toBeInTheDocument();
+    const row = document.getElementById('trigger-trig_1');
+    expect(row).toHaveAttribute('aria-current', 'true');
+    await waitFor(() =>
+      expect(document.activeElement?.id).toBe('trigger-trig_1'),
+    );
   });
 });

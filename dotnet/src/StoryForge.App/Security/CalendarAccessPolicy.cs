@@ -384,6 +384,12 @@ internal sealed class CalendarAccessPolicy
             _ => RbacPermissions.CalendarRead,
         };
 
+    public bool CanViewEventDetails(
+        RbacPrincipal principal,
+        CalendarRecord calendar,
+        CalendarEventRecord calendarEvent) =>
+        CanViewDetails(calendar, calendarEvent, principal);
+
     private static bool CanViewDetails(
         CalendarRecord calendar,
         CalendarEventRecord calendarEvent,

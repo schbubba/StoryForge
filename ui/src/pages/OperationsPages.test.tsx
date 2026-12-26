@@ -873,6 +873,110 @@ describe('Operations pages', () => {
     expect(calendarPosts[0].closures).toEqual([]);
   });
 
+  it('focuses a deep-linked commitment after the operation data loads', async () => {
+    let releaseOperation: () => void = () => {};
+    const operationFixture = {
+      operationId: 'op_commitment',
+      organizationId: 'org_1',
+      operationTypeKey: 'engagement',
+      operationTypeVersion: 1,
+      title: 'Commitment engagement',
+      description: null,
+      state: 'open',
+      priority: 'normal',
+      coordinatorUserId: null,
+      partyId: null,
+      fields: {},
+      outcomeCode: null,
+      cancellationReasonCode: null,
+      createdAt: '2026-12-22T09:00:00Z',
+      updatedAt: '2026-12-22T09:00:00Z',
+    };
+    const commitmentFixture = {
+      commitmentId: 'cmt_1',
+      organizationId: 'org_1',
+      operationId: 'op_commitment',
+      kind: 'delivery',
+      title: 'Deliver report',
+      dueAt: '2026-12-30T09:00:00Z',
+      serviceWindowStart: null,
+      serviceWindowEnd: null,
+      timeZone: 'UTC',
+      responsiblePartyId: null,
+      state: 'open',
+      createdAt: '2026-12-22T09:00:00Z',
+      updatedAt: '2026-12-22T09:00:00Z',
+    };
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/auth/me') {
+        return Promise.resolve(reply(adminIdentity));
+      }
+      if (url === '/api/operations/op_commitment') {
+        return new Promise<Response>((resolve) => {
+          releaseOperation = () => resolve(reply(operationFixture));
+        });
+      }
+      if (url === '/api/operations/op_commitment/commitments/cmt_1') {
+        return Promise.resolve(reply(commitmentFixture));
+      }
+      if (url === '/api/operations/op_commitment/records?limit=100') {
+        return Promise.resolve(reply({ items: [] }));
+      }
+      if (url === '/api/operations/op_commitment/links') {
+        return Promise.resolve(reply({ items: [] }));
+      }
+      if (url === '/api/operations/op_commitment/timeline?limit=50') {
+        return Promise.resolve(reply({ items: [], nextCursor: null }));
+      }
+      if (url === '/api/operations/record-types?state=published') {
+        return Promise.resolve(reply({ items: [] }));
+      }
+      if (url === '/api/operations/op_commitment/runs') {
+        return Promise.resolve(
+          reply({ items: [], requests: [], asOf: '2026-12-22T09:00:00Z' }),
+        );
+      }
+      if (url === '/api/operations/op_commitment/evidence') {
+        return Promise.resolve(
+          reply({ items: [], asOf: '2026-12-22T09:00:00Z' }),
+        );
+      }
+      return Promise.resolve(reply({ error: 'not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <MemoryRouter
+        initialEntries={[
+          '/operations/op_commitment?commitment=cmt_1',
+        ]}
+      >
+        <Routes>
+          <Route
+            path="/operations/:operationId"
+            element={<OperationDetailPage />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([input]) =>
+          String(input).endsWith('/commitments/cmt_1'),
+        ),
+      ).toBe(true),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    releaseOperation();
+
+    expect(await screen.findByText('Deliver report')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(document.activeElement?.id).toBe('commitment-cmt_1'),
+    );
+  });
+
   describe('Operations resources page', () => {
     const resourceManagerIdentity = {
       ...adminIdentity,
@@ -1236,6 +1340,66 @@ describe('Operations pages', () => {
       );
       expect(await screen.findByText('Reservation held.')).toBeInTheDocument();
       expect(await screen.findByText(/rsv_set_created/)).toBeInTheDocument();
+    });
+
+    it('loads and focuses a deep-linked reservation outside the current range', async () => {
+      const futureReservation = {
+        ...reservationFixture,
+        reservationSetId: 'rsv_set_future',
+        items: [
+          {
+            ...reservationFixture.items[0],
+            reservationId: 'rsv_future',
+            reservationSetId: 'rsv_set_future',
+          },
+        ],
+      };
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((input: RequestInfo | URL) => {
+          const url = String(input);
+          if (url === '/api/auth/me') {
+            return Promise.resolve(reply(resourceManagerIdentity));
+          }
+          if (url === '/api/operations/resource-types') {
+            return Promise.resolve(reply({ items: [resourceTypeFixture] }));
+          }
+          if (
+            url === '/api/operations/resources' ||
+            url.startsWith('/api/operations/resources?')
+          ) {
+            return Promise.resolve(reply({ items: [resourceFixture] }));
+          }
+          if (url.startsWith('/api/operations/resources/res_room/availability')) {
+            return Promise.resolve(reply(availabilityFixture));
+          }
+          if (url === '/api/operations/calendars') {
+            return Promise.resolve(reply({ items: [calendarFixture] }));
+          }
+          if (url.startsWith('/api/operations/reservations?')) {
+            return Promise.resolve(reply({ items: [] }));
+          }
+          if (url === '/api/operations/reservations/rsv_set_future') {
+            return Promise.resolve(reply(futureReservation));
+          }
+          return Promise.resolve(reply({ error: 'not found' }, 404));
+        }),
+      );
+
+      render(
+        <MemoryRouter
+          initialEntries={['/operations/resources?reservationSetId=rsv_set_future']}
+        >
+          <OperationsResourcesPage />
+        </MemoryRouter>,
+      );
+
+      expect(await screen.findByText(/rsv_set_future/)).toBeInTheDocument();
+      const anchor = document.getElementById('reservation-set-rsv_set_future');
+      expect(anchor).toHaveAttribute('aria-current', 'true');
+      await waitFor(() =>
+        expect(document.activeElement?.id).toBe('reservation-set-rsv_set_future'),
+      );
     });
   });
 });
