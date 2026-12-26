@@ -723,7 +723,7 @@ internal static class CalendarConnectionsEndpoints
                 }
             }
 
-            return await CalendarEndpointSupport.ExecuteAsync(context, async () =>
+            return CalendarEndpointSupport.Execute(context, () =>
             {
                 var now = DateTimeOffset.UtcNow;
                 var updated = store.RevokeConnection(
@@ -767,7 +767,7 @@ internal static class CalendarConnectionsEndpoints
                     StatusCodes.Status200OK,
                     ConnectionDto(updated),
                     etag: ConnectionEtag(updated.ConnectionId, updated.Version));
-            }).ConfigureAwait(false);
+            });
         });
 
         app.MapPost("/api/calendar/connections/{connectionId}/bindings",

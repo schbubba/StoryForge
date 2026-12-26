@@ -849,7 +849,7 @@ internal sealed class CalendarSyncWorker
         return TimeSpan.FromSeconds(Math.Clamp(seconds, 1, 300));
     }
 
-    private async Task HandleAuthFailureAsync(
+    private Task HandleAuthFailureAsync(
         CalendarConnectionRecord connection,
         CalendarSyncBindingRecord binding,
         string reasonCode,
@@ -908,6 +908,8 @@ internal sealed class CalendarSyncWorker
             {
             }
         }
+
+        return Task.CompletedTask;
     }
 
     private async Task DisableBindingAsync(
@@ -1574,7 +1576,7 @@ internal sealed class CalendarSyncWorker
         return new InboundApplyResult(1, 0, 0, 0);
     }
 
-    private async Task<InboundApplyResult> CreateLocalFromExternalAsync(
+    private Task<InboundApplyResult> CreateLocalFromExternalAsync(
         CalendarConnectionRecord connection,
         CalendarSyncBindingRecord binding,
         CalendarRecord calendar,
@@ -1624,7 +1626,7 @@ internal sealed class CalendarSyncWorker
             localTombstone: null,
             externalTombstone: null,
             now);
-        return new InboundApplyResult(1, 0, 0, 0);
+        return Task.FromResult(new InboundApplyResult(1, 0, 0, 0));
     }
 
     private CalendarEventRecord ApplyExternalToLocal(

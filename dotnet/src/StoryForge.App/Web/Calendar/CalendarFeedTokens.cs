@@ -15,7 +15,10 @@ internal static class CalendarFeedTokens
 
     public static (string Selector, string Secret, string Token, string Hash) Generate()
     {
-        var selector = Base64Url(RandomNumberGenerator.GetBytes(SelectorBytes));
+        // The selector is also stored in a safe-identifier column, so use hex
+        // characters only. The secret stays full-base64url (256 bits).
+        var selector = Convert.ToHexString(RandomNumberGenerator.GetBytes(SelectorBytes))
+            .ToLowerInvariant();
         var secret = Base64Url(RandomNumberGenerator.GetBytes(SecretBytes));
         return (selector, secret, $"{selector}.{secret}", HashSecret(secret));
     }
@@ -40,7 +43,7 @@ internal static class CalendarFeedTokens
         if (parts.Length != 2
             || parts[0].Length is < 8 or > 64
             || parts[1].Length is < 32 or > 128
-            || !IsBase64Url(parts[0])
+            || !parts[0].All(char.IsAsciiHexDigitLower)
             || !IsBase64Url(parts[1]))
         {
             return false;

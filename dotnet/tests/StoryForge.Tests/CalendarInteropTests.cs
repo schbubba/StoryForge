@@ -185,7 +185,8 @@ public sealed class CalendarInteropTests
                    new { fields = new[] { "title", "description", "location", "reminders" } },
                    idempotencyKey: "feed-expand-1"))
         {
-            Assert.Equal(HttpStatusCode.OK, expand.StatusCode);
+            var expandText = await expand.Content.ReadAsStringAsync();
+            Assert.True(expand.StatusCode == HttpStatusCode.OK, expandText);
             var expandedUrl = await ReadStringAsync(expand, "feedUrl");
             Assert.NotEqual(feedUrl, expandedUrl);
             Assert.NotEqual(firstSecret, SecretFromFeedUrl(expandedUrl));
@@ -888,8 +889,10 @@ public sealed class CalendarInteropTests
                    new { calendarId },
                    idempotencyKey: "tombstone-feed"))
         {
-            Assert.Equal(HttpStatusCode.Created, create.StatusCode);
-            feedUrl = await ReadStringAsync(create, "feedUrl");
+            var createText = await create.Content.ReadAsStringAsync();
+            Assert.True(create.StatusCode == HttpStatusCode.Created, createText);
+            using var createBody = JsonDocument.Parse(createText);
+            feedUrl = createBody.RootElement.GetProperty("feedUrl").GetString()!;
         }
 
         using (var fetch = await client.GetAsync(feedUrl))
