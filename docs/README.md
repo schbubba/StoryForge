@@ -5,7 +5,7 @@ historical material. For a task, start with the current guides; use design
 records for engineering detail and treat historical summaries and valuation
 snapshots as records, not current instructions.
 
-Status: index checked against the documentation tree on 2026-12-25. See
+Status: index checked against the documentation tree on 2026-12-26. See
 `scripts/check_docs_links.py` for the relative-link and anchor check.
 
 ## Current guides and policies
@@ -115,6 +115,9 @@ operating guides; use the current guides for today's behavior.
   signing limits.
 - [Maintainability burn-down report](reports/maintainability-burndown-2026-12.md)
   records the #990 snapshot resolution and remaining rolling findings.
+- [Evaluation remediation report](reports/evaluation-remediation-2026-12.md)
+  records the 2026-12-26 baseline, documentation audit, maintainability review,
+  resolved baseline cleanup and remaining gaps.
 - [Workflow builder usability report](reports/workflow-builder-usability-2026-12-23.md)
   records the authoring walkthrough, fixes and remaining limits.
 - [Platform calendar interoperability verification](reports/platform-calendar-interoperability-verification.md)
@@ -136,10 +139,16 @@ operating guides; use the current guides for today's behavior.
 - [Reporting POC and acceptance evidence](reports/reporting-poc-evidence.md)
   records the R13 project and Operations POC results, Section 9 acceptance
   matrix, performance measurements and backup/restore acceptance.
-- [Full-platform valuation, revision 4 (current)](reports/storyforge-full-platform-valuation-2026-12-25.md)
+- [Full-platform valuation, revision 4 (25 December 2026 snapshot)](reports/storyforge-full-platform-valuation-2026-12-25.md)
   updates the December 2026 valuation for the reporting subsystem, current
   metrics, verification evidence and the external-dependency backlog; it is a
-  research estimate, not an appraisal or sale-price promise.
+  research estimate, not an appraisal or sale-price promise. Revision 4 predates
+  the 26 December platform calendar C1–C10 merges; use the
+  [evaluation remediation report](reports/evaluation-remediation-2026-12.md) for
+  the reconciled baseline and note.
+- [No-paid-dependency feature opportunities](reports/no-paid-dependency-feature-opportunities-2026-12.md)
+  evaluates candidate features, reuse, cost classification and the ranked
+  zero-paid backlog with new issues #1124–#1135.
 - [Baseline valuation, revision 1](reports/storyforge-baseline-valuation-2026-12-revision-1.md),
   [revision 2](reports/storyforge-baseline-valuation-2026-12-revision-2.md),
   [revision 3](reports/storyforge-baseline-valuation-2026-12.md) and

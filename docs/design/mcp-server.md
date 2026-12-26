@@ -447,7 +447,9 @@ Artifact decisions and revisions are also absent from the first slice.
   `/mcp` HTTP listener belongs to the host Network listener and its loopback
   adapter bridge. `/mcp` limits each token to 120 requests per minute by default,
   caps request bodies at 1 MiB, applies a 60 second timeout, and audits requests
-  and denials. The host has no general rate limit outside `/mcp`.
+  and denials. The host also applies a general `/api` rate limiter with separate
+  expensive-route and streaming budgets, plus persistent login/pairing limits;
+  see [Network security mode](../security-network-mode.md#rate-limits-and-abuse-controls).
 
 ## 8. Dependencies, constraints and gaps
 
@@ -459,7 +461,7 @@ Artifact decisions and revisions are also absent from the first slice.
 | Binary inputs need a project upload. | MCP cannot upload a new binary input in the first slice. | Existing upload ids only; upload tool is a later follow-up. |
 | No catalog change event stream exists. | No `listChanged` notification. | Live calls in #817. |
 | A local CA is not trusted by Python by default. | Network mode with the local CA needs explicit trust. | `STORYFORGE_MCP_CA_BUNDLE`; no verification bypass. |
-| The host has no general rate limit outside `/mcp`. | Other API clients could flood the host. | `/mcp` limits each token to 120 requests per minute; broader quotas remain future work. |
+| General `/api` rate-limit buckets are in memory per host process. | Multiple host processes would not share those buckets. | `/api` has a general limiter with separate expensive-route and streaming budgets (#968); login/pairing counters persist in `rate-limits.db`; `/mcp` limits each token to 120 requests per minute by default. |
 
 ## 9. Implementation sequence
 

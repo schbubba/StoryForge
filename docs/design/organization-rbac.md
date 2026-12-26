@@ -271,13 +271,14 @@ owner.
 
 The central route policy maps organization document reads
 (`GET /api/organizations/{organizationId}/documents`, its artifact version and
-content routes) to `reporting.read` with organization scope. Planned reporting
-routes follow the same default-deny map: organization and project reporting read
-routes require `reporting.read`; organization definition, template and branding
-mutation routes require `reporting.manage` and are human-only; organization and
-project generation, refresh, regeneration and cancellation routes require
-`reporting.generate` and are human-only. Reporting handlers arrive with their
-implementation slices; an unregistered route stays denied by default.
+content routes) to `reporting.read` with organization scope. The implemented
+reporting routes follow the same default-deny map: organization and project
+reporting read routes require `reporting.read`; organization definition,
+template and branding mutation routes require `reporting.manage` and are
+human-only; organization and project generation, refresh, regeneration and
+cancellation routes require `reporting.generate` and are human-only. The policy
+lives in `RbacAuthorization.Reporting.cs`; an unregistered route stays denied by
+default.
 
 ## 6. Credential organization binding
 

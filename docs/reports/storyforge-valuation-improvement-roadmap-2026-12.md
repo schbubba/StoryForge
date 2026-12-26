@@ -35,6 +35,15 @@
 > milestone or valuation changed. See
 > [Platform calendar follow-up roadmap](#14-platform-calendar-follow-up-roadmap-proposed)
 > below.
+>
+> **Correction (2026-12-26, later merge):** C1–C10 are now implemented on
+> `main` and issues #1104–#1113 are closed. The local-first slice, UI, feeds,
+> Google OAuth and one-way/two-way sync code are present; live Google OAuth,
+> live sync and manual subscriber checks are still unverified. See the
+> [interoperability verification](../reports/platform-calendar-interoperability-verification.md)
+> and [evaluation remediation report](evaluation-remediation-2026-12.md). The
+> text immediately above and the dated roadmap table below record the earlier
+> proposal state and are kept for history.
 
 ## 1. Executive summary
 
@@ -353,7 +362,7 @@ After #989 selected Option 3 (2026-12-23), story production is outside core 1.0 
 
 ## 14. Platform calendar follow-up roadmap (proposed)
 
-Date: 2026-12-26. Source design: [Unified platform calendar](../design/platform-calendar.md) (issue #1102, merged in PR #1103 at `2735d66`). The ten follow-up issues below were created from the design for tracking. No implementation has started, no milestone was assigned, and all carry `priority:later` (do not start yet). These issues are not part of the original 27-issue valuation backlog or its PM totals. C11–C13 remain unopened proposals in the design (C11–C12 feasibility; C13 deferred extras).
+Date: 2026-12-26. Source design: [Unified platform calendar](../design/platform-calendar.md) (issue #1102, merged in PR #1103 at `2735d66`). The ten follow-up issues below were created from the design for tracking. At the time of this dated roadmap section no implementation had started and all carried `priority:later`; **later on 2026-12-26 C1–C10 were implemented and closed**, so the table is a historical plan. These issues are not part of the original 27-issue valuation backlog or its PM totals. C11–C13 remain unopened proposals in the design (C11–C12 feasibility; C13 deferred extras).
 
 ### Local-first release (C1–C7)
 

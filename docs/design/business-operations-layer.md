@@ -1,9 +1,10 @@
 # Business operations layer
 
-Status: architecture design with approved Phase 0, Phase 3 and Phase 4 gate
-decisions and implemented Phase 1, Phase 2, Phase 3 and Phase 4 slices. This
-document adds no code, schema, route, migration or runtime behavior. Decisions
-are recorded in [business-operations-phase0-decisions.md](business-operations-phase0-decisions.md).
+Status: architecture design with approved Phase 0, Phase 3, Phase 4, Phase 5,
+Phase 6 and Phase 7 gate decisions. Milestone 12 Phases 1–7 are implemented in
+`StoryForge.Operations`; see §10. This document adds no code, schema, route,
+migration or runtime behavior. Decisions are recorded in
+[business-operations-phase0-decisions.md](business-operations-phase0-decisions.md).
 Phase 0 is complete. Phase 1 and the Phase 2 workflow linkage slices are
 implemented: P2.1 durable run request keys and links; P2.2 outbox run starts and
 run lifecycle observation; P2.3 work-item completion and artifact evidence;
@@ -223,8 +224,12 @@ stream (`run_events`) exposed as SSE at `GET /api/runs/{runId}/events`. Events
 are per-run step and lifecycle records (`run.queued`, `run.started`,
 `step.started`, `step.succeeded`, `step.skipped`, `step.superseded`,
 `run.waiting_for_approval`, `run.failed`, `run.cancelled`,
-`run.changes_requested`, `approval.recorded`, and others). There is no cross-run
-event bus, subscription, webhook or event-triggered start. The application API
+`run.changes_requested`, `approval.recorded`, and others). At the pre-M12
+baseline there was no cross-run event bus, subscription, webhook or
+event-triggered start; Milestone 12 now adds the organization business event
+log, closed rules and triggers, and host-owned inbound integration endpoints
+(§10 and the Phase 3/6 decision records). Public outbound webhook subscriptions
+remain deferred. The application API
 follows JSON, camelCase, UTC ISO 8601 times, RFC 9457 Problem Details,
 `Idempotency-Key` on selected writes (in memory, 24 hours; a restart forgets the
 keys), `ETag`/`If-Match` on projects and `X-Request-Id`; `openapi.app.json` is
@@ -242,9 +247,13 @@ definitions, schema version 2, adapters `openai-compatible`, `anthropic`, `rest`
 and `built-in-media`, and kinds `inference` and `media`. A user can add
 non-secret connection metadata, store a write-only credential in the runtime
 vault, verify the connection, grant allowed operations to projects and set a
-project default. The runtime holds provider and connection secrets. There is no
-inbound integration kind, webhook receiver, action connector, commerce, payment or
-ERP connector ([declarative-integrations.md](declarative-integrations.md),
+project default. The runtime holds provider and connection secrets. At the pre-M12 baseline there was no
+inbound integration kind, webhook receiver, action connector, commerce, payment
+or ERP connector. Milestone 12 Phase 6 now provides
+host-owned inbound endpoint adapters, action outbox and `webhook`/
+`signed_webhook` connection kinds; public outbound webhook subscriptions, live
+vendor connectors and commerce/payment/ERP connectors remain deferred
+([declarative-integrations.md](declarative-integrations.md),
 [user-ownership-layer.md](user-ownership-layer.md)).
 
 **Persistence and configuration boundaries (existing).** Under `<data>`:
@@ -306,7 +315,7 @@ resource or commitment view.
 | Business calendar | Only free-text user time zone preference; no business hours, holidays or service windows | Cannot evaluate local time, DST, holidays or service availability |
 | Appointment or reservation | None | Cannot offer, move or cancel a time slot or detect double-booking |
 | Automation trigger | Runs start only from explicit requests, batches, draft tests or MCP | Cannot start recurring work or react to a time or external event |
-| Inbound business event | Per-run `run_events` only; no webhook, event inbox or business event log | External activity (payment, cancellation, form, email) cannot drive the business |
+| Inbound business event | Historical pre-M12 baseline: per-run `run_events` only; no webhook, event inbox or business event log. Milestone 12 now has an organization business event log and host-owned inbound endpoints with verification, dedupe and audit; public outbound webhooks remain deferred. | External activity not sent through a configured inbound endpoint still cannot drive the business |
 | Rule and escalation engine | Only per-step `when` on earlier step outputs and `evaluate` conditions | Missed deadlines, failures and state changes need custom code in each caller |
 | Cross-project operational views | Per-project, per-run and per-approval pages | No single queue of overdue work, at-risk commitments, unavailable resources or failed automations |
 | Organization operations settings | Organization row has name, description and status only | No org time zone, business hours, numbering or default policies |

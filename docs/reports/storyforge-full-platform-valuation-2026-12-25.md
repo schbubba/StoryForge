@@ -10,6 +10,16 @@
 
 **Revision note:** Revision 4 updates the December 2026 baseline for the reporting subsystem, provider verification hardening and live acceptance harness, current repository metrics, and the 25 December closure of the external-dependency issues into the [external-dependency backlog](../backlog/README.md). Replacement-cost and asset-value ranges rise modestly because the reporting subsystem and its renderers, jobs, UI and packaging add real engineering scope. Commercial scenario C is unchanged: no customers, revenue, retention or independent validation were added. Earlier snapshots remain [revision 1](storyforge-baseline-valuation-2026-12-revision-1.md), [revision 2](storyforge-baseline-valuation-2026-12-revision-2.md), [revision 3](storyforge-baseline-valuation-2026-12.md) and the [valuation improvement roadmap](storyforge-valuation-improvement-roadmap-2026-12.md).
 
+> **Post-snapshot update (2026-12-26):** This revision 4 report was prepared on
+> 25 December 2026. Platform calendar C1–C10 (#1104–#1113) merged on 26 December:
+> local calendars, operational overlays, UI, `.ics` export and subscription
+> feeds, optional Google Calendar OAuth/sync and managed-vault secret wiring are
+> now in `main` (commit `f8c78d8`). Live Google OAuth, live sync and manual
+> feed-subscriber checks remain unverified. The repeated connector-gap statements
+> were consolidated in §2.3; see the
+> [evaluation remediation report](evaluation-remediation-2026-12.md) for the
+> current baseline and reconciled maintainability counts.
+
 **Scope and status:** This is a research and documentation report. It does not
 change application code, database schemas, configuration or behavior, and it
 does not create issues or milestones. It is not a formal appraisal, fairness
@@ -262,7 +272,7 @@ tested paths work; it does not prove every production path.
 | Document and Reporting Services | Organization- and project-scoped report definitions and templates with drafts, immutable published versions, archive and version selection; allowlisted project and Operations data providers; preview; durable generation worker with idempotent requests, leases, cancellation, refresh, regenerate, hidden pending artifacts and bounded snapshots in `reporting.db`; XLSX (`ClosedXML`), DOCX (`DocumentFormat.OpenXml`) and PDF (`Playwright`/Chromium) renderers with deterministic canonical/byte normalization; lineage and source references; reporting audit events with transactional outbox; branding; organization document storage; reporting UI workspace and project Reports section; backup/restore and manual snapshot cleanup. | Reporting POC acceptance matrix passes on Windows with real XLSX, DOCX and PDF outputs; measured project DOCX 800 ms, project PDF 1,313 ms, 1,000-row Operations XLSX 1,447 ms and PDF 1,927 ms. 18 reporting test files and reporting UI tests pass in CI; 960 host tests include reporting coverage; 520 UI tests and 21 browser E2E tests pass. Limits: no scheduler/trigger/external delivery, no field-level encryption, PDF worker cap 768 MB (owner-approved), manual snapshot cleanup, XLSX/DOCX canonical equivalence rather than byte identity, cross-platform PDF pixel parity not claimed. |
 | Business operations: kernel and workflow linkage | Organization-scoped operations, versioned definitions, typed records, parties, commitments, teams, queues, work items, dependencies, standalone human decisions, timelines, related links, today/overdue views, workflow run outbox/observation/evidence and completion criteria. | Host tests, migration 14, backup/restore, real host API routes and browser E2E operations journey pass. Runs still execute one at a time; industry examples use the fake adapter. |
 | Business operations: rules, time and resources | Business events, closed rules and triggers, automation identity, retries, failure visibility and exception work items; organization time zone, calendars, commitment risk/breach views; resource types, resources, availability, reservation holds/confirms/moves/cancels/fulfills/no-shows and conflict detection. | Phase 3–5 host and UI tests pass. Rule actions are closed; production connectors and a general rule editor remain out of scope. |
-| Business operations: integrations, UI and reports | Connection grants and vault references; host-owned inbound endpoints with adapter verification, rate limits, replay and dedupe; action outbox and human exceptions for unknown outcomes; full operations UI, saved views, accessible reports, bounded JSON/CSV exports with mandatory audit; 12 operations permissions. | Phase 6–7 tests pass with fake adapter/secret resolver and real host route tests. Live vendor connectors, public webhooks and cloud multi-tenancy are out of scope. |
+| Business operations: integrations, UI and reports | Connection grants and vault references; host-owned inbound endpoints with adapter verification, rate limits, replay and dedupe; action outbox and human exceptions for unknown outcomes; full operations UI, saved views, accessible reports, bounded JSON/CSV exports with mandatory audit; 12 operations permissions. | Phase 6–7 tests pass with fake adapter/secret resolver and real host route tests. Operations live vendor connectors, public outbound webhooks and cloud multi-tenancy are out of scope; platform Google Calendar sync is a separate module added after this snapshot. |
 | Security audit and diagnostics | Separate append-only hash-chained `audit.db`, loopback `/v1` API, scoped tokens, query/export/verify/purge, backup/restore; host and Python producers; expanded event coverage including reporting events; optional authenticated HTTPS remote audit listener with split inference/admin runtime keys and delegated operator metadata. Structured logs, health/readiness, diagnostics bundles and fingerprinted error occurrences without secrets or home paths. | Audit, diagnostics and security tests pass; trust-boundary, security overview and disclosure policy are documented. Without the optional remote audit URL, runtime audit stays loopback-only; the listener runs in the host process; cross-store consistency and advisory delegation limits are documented. |
 | MCP gateway | Optional stdio gateway and Network-mode Streamable HTTP `/mcp` with OAuth 2.1/PKCE, consent, audience-bound MCP tokens, per-request `/api` delegation and loopback bridge. 23 tools, resources and `run_workflow` prompt. | MCP tests and offline MCP package acceptance pass. Host RBAC and token scopes stay authoritative. No upload, export, approval-decision or reporting tools; content size cap applies. |
 | Web UI and mobile shell | React 19/Vite SPA with catalog, builder, projects, artifacts, runs, approvals, batches, organizations, business operations pages, reporting workspace, project Reports section, settings, auth pages and login/setup; generated API types; Capacitor connect shell with QR pairing, one-time code, host check and certificate pinning. | 520 UI tests in 78 files, both builds, 21 Playwright browser E2E tests including 12 accessibility tests and the reporting journey; manual accessibility follow-up recorded on 2026-12-24 with remaining local-mode limits. Physical Android and iOS device acceptance is not verified. |
@@ -293,7 +303,7 @@ tested paths work; it does not prove every production path.
 | Autonomous agent operation | Agents are organization identities with profiles and instructions; an external runtime calls the API or MCP. | The host does not run an autonomous loop, does not execute instructions and does not add them to prompts. Approval decisions are human-only. This is deliberate scope, not an unfinished runtime. |
 | Desktop and mobile native applications | Capacitor wraps the host-served web client. | No native desktop app; native shells store one host and do not run the host or runtime. Multiple saved hosts and switching are future work. |
 | Reporting automation and delivery | Reporting generates and downloads documents on demand; snapshots expire after 30 days and cleanup is manual. | No report scheduler, workflow-triggered generation, external delivery, field-level encryption or custom role editor; existing project Markdown and Operations exports are separate. |
-| General business connectors | Reference operations inbound/outbound adapters and inference/media providers only. | No CRM, ERP, payment, email, calendar or database connectors; no live vendor connectors or public webhooks. |
+| General business connectors | Reference operations inbound/outbound adapters, platform calendar feeds and optional Google Calendar sync, and inference/media providers only. | **Consolidated connector gap:** no CRM, ERP, payment, email or generic database connectors; no live vendor connectors or public outbound webhooks. Google Calendar is the only external business connector and live provider acceptance is not recorded. This is the canonical connector-gap statement for this report; §2.4 and §7.3 refer here. |
 
 #### Documented but unimplemented designs
 
@@ -361,7 +371,8 @@ platform capability.
   designs, role guides, compatibility policy, changelog, security overview,
   provenance register, support/handover drafts, reporting reports and a brand
   decision. The frozen maintainability snapshot is fully burned down; the
-  rolling report records 5 active findings outside that snapshot.
+  rolling report records active findings outside that snapshot (see the
+  evaluation remediation report for the reconciled current counts).
 
 **Weaknesses and limits observed in the repository:**
 
@@ -369,9 +380,9 @@ platform capability.
   multi-runtime execution. Runs execute sequentially per host.
 - No enterprise identity integration for the application (SSO/SAML/OIDC,
   SCIM), no compliance certifications, no support SLA and no billing/metering.
-- Integration breadth is still narrow: reference inbound/outbound adapters and
-  inference/media providers only. There are no CRM, ERP, payment, email,
-  calendar or database connectors.
+- Integration breadth is still narrow. The consolidated connector gap is in
+  §2.3: no CRM, ERP, payment, email or generic database connectors, and only
+  reference operations adapters plus optional Google Calendar sync.
 - Live engine validation is incomplete. Effect and video engines are fake; no
   live provider/media acceptance run is recorded; physical mobile devices are
   not verified; some manual accessibility local-mode controls remain
@@ -391,8 +402,8 @@ platform capability.
   verification signal to clear before treating `main` as fully green.
 - The design and documentation volume is large. Some documents describe
   historical or unbuilt behavior, and keeping status accurate is maintenance
-  work. The rolling maintainability report still records 5 active findings and
-  24 baselined findings.
+  work. The rolling maintainability report count changed after this snapshot;
+  see the evaluation remediation report for the reconciled counts.
 
 ## 3. Human engineering replacement-cost estimate
 
@@ -683,9 +694,12 @@ completed successfully.
 Additional process assets exist outside the eighteen pull-request checks:
 
 - **Nightly maintainability review** updates one rolling report issue (#641).
-  The latest report observed on 25 December 2026 records **5 active findings**
-  and **24 baselined findings**; findings do not fail the build, but script or
-  report errors do.
+  The 25 December snapshot cited in revision 4 records **5 active findings**
+  and **24 baselined findings**; that count came from a rolling snapshot and is
+  not reproducible on `e8bf555` (dry run: 2 active, 24 baselined). On `f8c78d8`
+  the dry run yields 14 active and 24 baselined findings after the calendar
+  merges. Findings do not fail the build, but script or report errors do; see
+  the evaluation remediation report for the full reconciliation.
 - **Weekly review cycle** opens and checks review tracking issues.
 - **Pinned dependency sets:** hashed requirements for runtime, MCP, CI and audit;
   deterministic NuGet lock files; npm lock file and an override for a patched
@@ -706,8 +720,9 @@ Additional process assets exist outside the eighteen pull-request checks:
   deterministic normalization, PDF comparison/verification, audit durability
   and the POC acceptance matrix with measurements.
 - **Maintainability:** the 2026-12-22 nightly snapshot had 27 active findings;
-  all 27 are resolved (#990) with no new baseline entries. The latest rolling
-  report records 5 active findings outside that snapshot for weekly triage.
+  all 27 are resolved (#990) with no new baseline entries. Rolling active
+  findings remain for weekly triage; current counts are 14 active and 24
+  baselined on `f8c78d8` (see evaluation remediation report).
 
 ### 6.2 Limits of current verification
 
@@ -870,7 +885,7 @@ negotiation outcome, not a market-supported base value.
 | Document and Reporting Services | Versioned definitions/templates, durable jobs, XLSX/DOCX/PDF renderers, deterministic normalization, lineage, redacted data providers, reporting permissions/audit, organization/project documents, UI and POC evidence. | Adds a concrete output layer and buyer-facing deliverable capability; value limited by no scheduler/delivery, first-slice formats, single-host scope and no customer proof. |
 | Business operations layer | Separate `operations.db`, 14 migrations, operations/work items/commitments, rules/triggers, calendars/risk, resources/reservations, integrations/outbox, saved views/reports/exports, full UI and generic MCP tools. | Meaningful expansion for workflow/operations buyers; value limited by reference-only adapters, single-host scope and no customer proof. |
 | Organizations, identity, agents and audit | RBAC, scopes, service identities, organization agents, human approvals, hash-chained audit, vault, reporting permissions, MCP OAuth. | Strong differentiator for regulated or privacy-sensitive buyers; partly beyond minimum local product needs. |
-| Integration capabilities | 21 inference/media definitions, deterministic fakes, provider catalog/vault and verification gating; operations connections/inbound adapters/outbox. | Useful for reference integrations and private workflows; still narrow compared with business platforms (no CRM/ERP/payment/calendar connectors). |
+| Integration capabilities | 21 inference/media definitions, deterministic fakes, provider catalog/vault and verification gating; operations connections/inbound adapters/outbox; platform calendar feeds and optional Google Calendar sync after the post-snapshot update. | Useful for reference integrations and private workflows; still narrow compared with business platforms. The consolidated connector gap is in §2.3 (no CRM/ERP/payment/email/database connectors). |
 | Security and release hardening | Rate limits, expanded audit coverage, optional remote audit with split runtime keys, trust-boundary/security overview, disclosure policy, encrypted full-instance backup/restore, real-package upgrade/rollback, signing hooks/update-check CLI, SBOM/licence and coverage evidence, PDF browser evidence. | Raises buyer confidence and reduces operational gaps; production signing, independent pentest and live acceptances are still missing. |
 | Automated testing and CI | 3,101 primary tests plus 21 browser E2E, 18 CI checks, coverage baselines, lock files, drift checks, package smoke with PDF self-test, backup/upgrade/signing acceptance, reporting POC. | Lowers integration risk and cost to maintain; adds transferable value. |
 | Documentation and design assets | 87 docs, 28 designs, architecture decisions, role guides, reporting evidence, compatibility policy, support/handover drafts, provenance register. | Valuable transfer material and evidence of process; also a maintenance burden and not a substitute for external acceptance. |

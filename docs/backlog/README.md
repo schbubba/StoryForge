@@ -1,6 +1,6 @@
 # External-dependency backlog
 
-Status: register updated 2026-12-25.
+Status: register updated 2026-12-26.
 
 This folder records backlog items deferred out of the GitHub issue tracker
 because their remaining acceptance needs external input: a paid or independent
@@ -27,6 +27,7 @@ done from repository code and tests stay in the issue tracker.
 | #985 | Role-based guide final acceptance | Fresh physical machine or VM, explicit LAN address/firewall, browser trusting the test certificate, live provider | Guides in [getting started](../getting-started.md), [administrator guide](../admin-guide.md) and [operator guide](../operator-guide.md); partial clean-environment record in [deployment guide](../deployment-guide.md) | Full clean-environment walkthrough and final guide sign-off |
 | #986 | Handover and support-readiness package | Owner confirmations, named subsystem owners, backup maintainers, an alternate administrator and a second reviewer | Draft [maintainer handover](../handover.md), [support model](../support.md), partial acceptance addendum and walkthrough record | Named roles, owner confirmations, external account/key inventory, second-reviewer walkthrough and closure of related external items |
 | #997 | Owner/legal licence confirmations and licence metadata | Owner and legal counsel review; source-origin, IP assignment and trademark confirmations | Provisional proprietary `LICENSE`, `NOTICE`, `CONTRIBUTING.md`, [provenance register](../provenance.md), supply-chain evidence and package metadata review | Final legal wording and holder name, source-origin/IP/trademark confirmations, then remaining package metadata updates |
+| C7–C10 live calendar acceptance (former #1110–#1113) | Live Google OAuth/consent, secondary-calendar sync and manual feed-subscriber import | A Google Cloud project/account and approved redirect URI, live test account, and an external calendar subscriber client | C1–C10 code, fake-provider tests, [platform calendar interoperability verification](../reports/platform-calendar-interoperability-verification.md), [evaluation remediation](../reports/evaluation-remediation-2026-12.md) | Real OAuth consent/callback, live outbound and gated two-way sync, manual subscriber import/rotation, sanitized evidence; live two-way remains gated off |
 | #961 | Program: Security and trust hardening for 1.0 | Remaining child #971 (independent penetration test) | Child issues #968, #969, #970 and #972 are closed | All program acceptance is deferred with #971 |
 | #962 | Program: Production reliability and independent verification | Remaining children #975, #979 and #980 | Child issues #973, #974, #976, #977 and #978 are closed | All program acceptance is deferred with the items above |
 | #963 | Program: Commercial and transferability readiness | Remaining children #985, #986 and #997 | Child issues #981, #982, #983, #984, #987, #988, #989 and #990 are closed | All program acceptance is deferred with the items above |
@@ -84,6 +85,22 @@ done from repository code and tests stay in the issue tracker.
   gating external acceptance.
 - **Current claim:** no production signing certificate or trusted update
   metadata is configured; local builds remain marked `unsigned-local-build`.
+
+### Platform calendar live Google and subscriber acceptance (C7–C10)
+
+- **External dependency:** a Google Cloud project/account with an approved
+  redirect URI and live test calendar, plus an external calendar subscriber
+  client. No live Google credentials were used in the repository tests.
+- **Already delivered:** C1–C10 code, deterministic fake-provider coverage,
+  managed runtime vault wiring in `f8c78d8`, and the
+  [interoperability verification report](../reports/platform-calendar-interoperability-verification.md).
+- **Remaining:** run real OAuth consent/callback, create/bind the app-created
+  secondary calendar, test one-way and gated two-way sync, import a live feed
+  into an external calendar client, and record sanitized evidence. Live two-way
+  sync stays disabled until C9 live verification and explicit approval.
+- **Current claim:** live Google OAuth, secondary-calendar sync, live vault
+  restart and manual subscriber import are not verified. Automated tests use the
+  deterministic fake provider and local HTTP checks.
 
 ### Physical Android and iOS verification (former #980)
 
@@ -164,6 +181,26 @@ here with the child items.
 - **#963 Program: Commercial and transferability readiness** — completed
   children: #981, #982, #983, #984, #987, #988, #989, #990. Deferred children:
   #985, #986, #997.
+
+## Internal remediation and zero-paid backlog (2026-12-26)
+
+The evaluation remediation backlog stays in the GitHub issue tracker because it
+needs repository code, tests and documentation only, not external input. See
+[evaluation remediation](../reports/evaluation-remediation-2026-12.md) and
+[zero-paid-dependency feature opportunities](../reports/no-paid-dependency-feature-opportunities-2026-12.md).
+
+- Maintainability: #1124 (calendar store splits), #1125 (calendar host/sync
+  worker splits), #1126 (calendar UI splits), #1127 (small Python helper
+  extractions).
+- Zero-paid implementation: #1128 (Operations integration secrets to the
+  managed vault), #1132 (Google Calendar host configuration), #1135 (calendar
+  feed/connection/sync routes in the application OpenAPI contract).
+- Design spikes: #1129 (generic webhooks), #1130 (scheduled/triggered report
+  generation), #1131 (dated source records for calendar overlays), #1133 (email
+  integration foundation), #1134 (read-only database connectivity).
+
+These issues are proposed work awaiting review/approval; they are not part of
+this external-dependency register and do not close any listed external item.
 
 ## Rules for updating this register
 
