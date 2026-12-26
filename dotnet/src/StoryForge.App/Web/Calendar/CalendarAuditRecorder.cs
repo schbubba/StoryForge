@@ -18,6 +18,33 @@ internal sealed class CalendarAuditRecorder
 
     public IResult? Preflight() => AuditEndpointSupport.EnsureAvailable(_audit);
 
+    public IResult? Preflight(HttpContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        if (_audit is null)
+        {
+            return Unavailable(context);
+        }
+
+        try
+        {
+            _audit.RequireAvailable();
+            return null;
+        }
+        catch (AuditUnavailableException)
+        {
+            return Unavailable(context);
+        }
+    }
+
+    private static IResult Unavailable(HttpContext context) =>
+        CalendarProblems.Create(
+            context,
+            StatusCodes.Status503ServiceUnavailable,
+            "calendar.audit-unavailable",
+            "Audit store unavailable",
+            "The audit store is not available; the security-sensitive operation was refused.");
+
     public void RecordMandatoryBackground(
         CalendarAuditEvent auditEvent,
         string? actorServiceIdentityId,

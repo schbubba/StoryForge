@@ -40,11 +40,23 @@ internal sealed record CalendarAccessDecision(
         new(CalendarAccessOutcome.NotFound, "calendar.not_found");
 }
 
+internal sealed record CalendarEventBusyProjection(
+    string EventId,
+    string CalendarId,
+    CalendarEventStatus Status,
+    CalendarEventTime Time,
+    string TimeZone,
+    int Sequence,
+    int Version,
+    DateTimeOffset UpdatedAt,
+    DateTimeOffset? CancelledAt);
+
 internal sealed record CalendarEventAccess(
     CalendarAccessDecision Decision,
     CalendarEventRecord? Event = null,
     CalendarRecord? Calendar = null,
-    bool DetailsVisible = false)
+    bool DetailsVisible = false,
+    CalendarEventBusyProjection? Busy = null)
 {
     public bool IsAllowed => Decision.IsAllowed;
 
@@ -75,8 +87,93 @@ internal sealed class CalendarAccessPolicy
     public CalendarAccessDecision AuthorizeCalendar(
         RbacPrincipal principal,
         string calendarId,
-        CalendarAccessLevel level) =>
-        AuthorizeCalendarCore(principal, calendarId, level, out _);
+        CalendarAccessLevel level,
+        bool allowArchived = false) =>
+        AuthorizeCalendarCore(principal, calendarId, level, out _, allowArchived);
+
+    public CalendarAccessDecision AuthorizeCreateCalendar(
+        RbacPrincipal principal,
+        CalendarScope scope,
+        string? projectId)
+    {
+        ArgumentNullException.ThrowIfNull(principal);
+        if (!principal.IsUser)
+        {
+            return CalendarAccessDecision.Forbidden("calendar.human_only");
+        }
+
+        if (!_rbac.IsActive(principal))
+        {
+            return CalendarAccessDecision.Forbidden("calendar.inactive");
+        }
+
+        var activeOrganization = _rbac.EffectiveActiveOrganizationId(principal);
+        if (activeOrganization is null)
+        {
+            return CalendarAccessDecision.Forbidden("calendar.forbidden");
+        }
+
+        switch (scope)
+        {
+            case CalendarScope.Personal:
+                if (!string.IsNullOrWhiteSpace(projectId)
+                    || !_rbac.HasOrganizationPermission(
+                        principal,
+                        activeOrganization,
+                        RbacPermissions.CalendarWrite))
+                {
+                    return CalendarAccessDecision.Forbidden("calendar.forbidden");
+                }
+
+                break;
+            case CalendarScope.Organization:
+                if (!string.IsNullOrWhiteSpace(projectId)
+                    || !_rbac.HasOrganizationPermission(
+                        principal,
+                        activeOrganization,
+                        RbacPermissions.CalendarManage))
+                {
+                    return CalendarAccessDecision.Forbidden("calendar.forbidden");
+                }
+
+                break;
+            case CalendarScope.Project:
+                var project = string.IsNullOrWhiteSpace(projectId)
+                    ? null
+                    : _rbac.GetProject(projectId);
+                if (project is null
+                    || !string.Equals(
+                        RbacService.EffectiveOrganizationId(project),
+                        activeOrganization,
+                        StringComparison.Ordinal)
+                    || !_rbac.IsProjectVisible(principal, project))
+                {
+                    return CalendarAccessDecision.NotFound();
+                }
+
+                if (!_rbac.HasProjectPermission(
+                        principal,
+                        project,
+                        RbacPermissions.CalendarManage))
+                {
+                    return CalendarAccessDecision.Forbidden("calendar.forbidden");
+                }
+
+                if (string.Equals(
+                        project.Status,
+                        ProjectStatuses.Archived,
+                        StringComparison.Ordinal))
+                {
+                    return CalendarAccessDecision.Forbidden("calendar.project_archived");
+                }
+
+                break;
+            default:
+                return CalendarAccessDecision.Forbidden("calendar.forbidden");
+        }
+
+        return CalendarAccessDecision.Allow();
+    }
 
     public CalendarEventAccess AuthorizeEvent(
         RbacPrincipal principal,
@@ -135,20 +232,33 @@ internal sealed class CalendarAccessPolicy
         }
 
         // Never expose the full event record to a busy-only reader. The
-        // handler must use a minimal Busy projection when DetailsVisible is
+        // handler must use the minimal Busy projection when DetailsVisible is
         // false; hidden private details stay out of the access result.
         return new CalendarEventAccess(
             CalendarAccessDecision.Allow(),
             detailsVisible ? calendarEvent : null,
             calendar,
-            detailsVisible);
+            detailsVisible,
+            detailsVisible
+                ? null
+                : new CalendarEventBusyProjection(
+                    calendarEvent.EventId,
+                    calendarEvent.CalendarId,
+                    calendarEvent.Status,
+                    calendarEvent.Time,
+                    calendarEvent.TimeZone,
+                    calendarEvent.Sequence,
+                    calendarEvent.Version,
+                    calendarEvent.UpdatedAt,
+                    calendarEvent.CancelledAt));
     }
 
     private CalendarAccessDecision AuthorizeCalendarCore(
         RbacPrincipal principal,
         string calendarId,
         CalendarAccessLevel level,
-        out CalendarRecord? calendar)
+        out CalendarRecord? calendar,
+        bool allowArchived = false)
     {
         calendar = null;
         ArgumentNullException.ThrowIfNull(principal);
@@ -249,7 +359,8 @@ internal sealed class CalendarAccessPolicy
                 return CalendarAccessDecision.NotFound();
         }
 
-        if (level != CalendarAccessLevel.Read
+        if (!allowArchived
+            && level != CalendarAccessLevel.Read
             && found.Status == CalendarStatus.Archived)
         {
             return CalendarAccessDecision.Forbidden("calendar.archived");

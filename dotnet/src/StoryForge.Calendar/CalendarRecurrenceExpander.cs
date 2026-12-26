@@ -10,6 +10,29 @@ namespace StoryForge.Calendar;
 /// </summary>
 public static class CalendarRecurrenceExpander
 {
+    public static bool IsOccurrenceKeyInSeries(
+        CalendarRecord calendar,
+        CalendarEventRecord series,
+        string? occurrenceKey)
+    {
+        ArgumentNullException.ThrowIfNull(calendar);
+        ArgumentNullException.ThrowIfNull(series);
+        var validatedCalendar = CalendarValidation.ValidateCalendar(calendar);
+        var validated = CalendarValidation.ValidateEvent(series, validatedCalendar);
+        var key = occurrenceKey?.Trim();
+        if (validated.Recurrence is null || string.IsNullOrEmpty(key))
+        {
+            return false;
+        }
+
+        var zone = PlatformTimeZones.Find(validated.TimeZone);
+        return CalendarSchedule.IsOccurrenceKeyInSeries(
+            validated.Recurrence,
+            validated.Time,
+            zone,
+            key);
+    }
+
     public static CalendarExpansionResult Expand(
         CalendarRecord calendar,
         CalendarEventRecord series,

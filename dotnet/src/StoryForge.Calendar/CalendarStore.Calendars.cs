@@ -197,7 +197,8 @@ public sealed partial class CalendarStore
         string organizationId,
         string calendarId,
         int expectedVersion,
-        DateTimeOffset at)
+        DateTimeOffset at,
+        Action? beforeCommit = null)
     {
         organizationId = RequireOrganization(organizationId);
         calendarId = CalendarValidation.RequireId(calendarId, "calendarId");
@@ -251,6 +252,7 @@ public sealed partial class CalendarStore
             }
 
             RevokeActiveFeeds(connection, transaction, organizationId, calendarId, updatedAt);
+            beforeCommit?.Invoke();
             transaction.Commit();
             return updated;
         }
@@ -326,7 +328,8 @@ public sealed partial class CalendarStore
     public bool DeleteCalendar(
         string organizationId,
         string calendarId,
-        DateTimeOffset at)
+        DateTimeOffset at,
+        Action? beforeCommit = null)
     {
         organizationId = RequireOrganization(organizationId);
         calendarId = CalendarValidation.RequireId(calendarId, "calendarId");
@@ -396,6 +399,7 @@ public sealed partial class CalendarStore
                 organizationId,
                 calendarId,
                 "DELETE FROM platform_calendars WHERE organization_id = $organization AND calendar_id = $calendar;");
+            beforeCommit?.Invoke();
             transaction.Commit();
             return true;
         }
