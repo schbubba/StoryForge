@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { operationsApi } from '../api/operationsApi';
 import {
   EmptyState,
@@ -8,6 +8,7 @@ import {
   PermissionDenied,
 } from '../components/Feedback';
 import { PageHeader } from '../components/PageHeader';
+import { useDeepLinkFocus } from '../lib/deepLinkFocus';
 import { permissionRequiredText } from '../lib/permissions';
 import {
   SessionPermissionsBoundary,
@@ -30,12 +31,18 @@ function DecisionsContent() {
   const canRead = can('operations.read');
   const canDecide = can('operations.decision.review');
   const [status, setStatus] = useState('open');
+  const [searchParams] = useSearchParams();
+  const selectedDecisionId = searchParams.get('decision') ?? '';
   const { data, error, busy, reload } = useAsyncLoad(
     () =>
       operationsApi
         .operationDecisions({ status: status || undefined })
         .then((response) => response.items),
     canRead,
+  );
+  useDeepLinkFocus(
+    selectedDecisionId ? `decision-${selectedDecisionId}` : null,
+    Boolean(data),
   );
 
   if (!canRead) {
@@ -88,7 +95,18 @@ function DecisionsContent() {
           ) : (
             <ul className="operations-list">
               {data.map((item) => (
-                <li key={item.decision.decisionId}>
+                <li
+                  key={item.decision.decisionId}
+                  id={`decision-${item.decision.decisionId}`}
+                  tabIndex={
+                    selectedDecisionId === item.decision.decisionId ? -1 : undefined
+                  }
+                  aria-current={
+                    selectedDecisionId === item.decision.decisionId
+                      ? 'true'
+                      : undefined
+                  }
+                >
                   <p>
                     <strong>{item.decision.prompt}</strong> ·{' '}
                     <span className="badge">{item.decision.status}</span>

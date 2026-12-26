@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { operationsApi, type Resource } from '../api/operationsApi';
 import {
   EmptyState,
@@ -7,6 +8,7 @@ import {
   PermissionDenied,
 } from '../components/Feedback';
 import { PageHeader } from '../components/PageHeader';
+import { useDeepLinkFocus } from '../lib/deepLinkFocus';
 import { permissionRequiredText } from '../lib/permissions';
 import {
   SessionPermissionsBoundary,
@@ -45,6 +47,8 @@ function OperationsResourcesContent() {
   const canManage = can('operations.resources.manage');
   const canReserve = can('operations.reservations.write');
 
+  const [searchParams] = useSearchParams();
+  const selectedReservationSetId = searchParams.get('reservationSetId') ?? '';
   const [fromInput, setFromInput] = useState(rangeDefaults.from);
   const [toInput, setToInput] = useState(rangeDefaults.to);
   const [asOfInput, setAsOfInput] = useState('');
@@ -53,19 +57,40 @@ function OperationsResourcesContent() {
     const from = utc(fromInput);
     const to = utc(toInput);
     const asOf = optionalUtc(asOfInput);
+    const linkedReservation = selectedReservationSetId
+      ? operationsApi
+          .reservationSet(selectedReservationSetId)
+          .catch(() => null)
+      : Promise.resolve(null);
     return Promise.all([
       operationsApi.resourceTypes(),
       operationsApi.resources(),
       operationsApi.calendars(),
       operationsApi.reservations({ from, to, asOf }),
-    ]).then(([resourceTypes, resources, calendars, reservations]) => ({
-      resourceTypes: resourceTypes.items,
-      resources: resources.items,
-      calendars: calendars.items,
-      reservations: reservations.items,
-    }));
+      linkedReservation,
+    ]).then(([resourceTypes, resources, calendars, reservations, linked]) => {
+      const items =
+        linked &&
+        !reservations.items.some(
+          (set) => set.reservationSetId === linked.reservationSetId,
+        )
+          ? [linked, ...reservations.items]
+          : reservations.items;
+      return {
+        resourceTypes: resourceTypes.items,
+        resources: resources.items,
+        calendars: calendars.items,
+        reservations: items,
+      };
+    });
   };
   const { data, error, busy, reload } = useAsyncLoad(load, canRead);
+  useDeepLinkFocus(
+    selectedReservationSetId
+      ? `reservation-set-${selectedReservationSetId}`
+      : null,
+    Boolean(data),
+  );
   const workspace = useReservationWorkspace({
     data,
     reload,
@@ -215,6 +240,7 @@ function OperationsResourcesContent() {
             reservations={data.reservations}
             canReserve={canReserve}
             workspace={workspace}
+            selectedReservationSetId={selectedReservationSetId}
           />
 
           {workspace.conflict && (

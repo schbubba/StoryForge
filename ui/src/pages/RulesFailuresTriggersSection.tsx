@@ -10,6 +10,7 @@ type RuleTriggersSectionProps = {
   busyAction: string | null;
   ruleNames: ReadonlyMap<string, string>;
   onRetryTrigger: (triggerId: string) => void;
+  selectedTriggerId?: string;
 };
 
 export function RuleTriggersSection({
@@ -18,6 +19,7 @@ export function RuleTriggersSection({
   busyAction,
   ruleNames,
   onRetryTrigger,
+  selectedTriggerId = '',
 }: RuleTriggersSectionProps) {
   return (
     <section className="card" aria-labelledby="triggers-heading">
@@ -45,7 +47,18 @@ export function RuleTriggersSection({
               {triggers.map((trigger) => {
                 const failed = trigger.status === 'failed';
                 return (
-                  <tr key={trigger.triggerId}>
+                  <tr
+                    key={trigger.triggerId}
+                    id={`trigger-${trigger.triggerId}`}
+                    tabIndex={
+                      selectedTriggerId === trigger.triggerId ? -1 : undefined
+                    }
+                    aria-current={
+                      selectedTriggerId === trigger.triggerId
+                        ? 'true'
+                        : undefined
+                    }
+                  >
                     <td>{trigger.triggerId}</td>
                     <td>{ruleLabel(ruleNames, trigger.ruleId, trigger.ruleVersion)}</td>
                     <td>{trigger.kind}</td>

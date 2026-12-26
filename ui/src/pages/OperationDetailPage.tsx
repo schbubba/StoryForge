@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   operationsApi,
+  type Commitment,
   type DefinitionSummary,
   type OperationsTimelineEntry,
   type RecordTypeDefinition,
@@ -13,6 +14,7 @@ import {
   PermissionDenied,
 } from '../components/Feedback';
 import { PageHeader } from '../components/PageHeader';
+import { useDeepLinkFocus } from '../lib/deepLinkFocus';
 import { permissionRequiredText } from '../lib/permissions';
 import {
   SessionPermissionsBoundary,
@@ -42,6 +44,35 @@ function OperationDetailContent({ operationId }: { operationId: string }) {
   const { can, permissions } = useSessionPermissions();
   const canRead = can('operations.read');
   const canWrite = can('operations.write');
+  const [searchParams] = useSearchParams();
+  const selectedCommitmentId = searchParams.get('commitment') ?? '';
+  const [commitment, setCommitment] = useState<Commitment | null>(null);
+  const [commitmentError, setCommitmentError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!selectedCommitmentId || !canRead) {
+      setCommitment(null);
+      setCommitmentError(null);
+      return;
+    }
+    let active = true;
+    setCommitment(null);
+    setCommitmentError(null);
+    operationsApi
+      .operationCommitment(operationId, selectedCommitmentId)
+      .then((result) => {
+        if (active) {
+          setCommitment(result);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setCommitmentError('This commitment was not found on the operation.');
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [canRead, operationId, selectedCommitmentId]);
   const load = () =>
     Promise.all([
       operationsApi.operation(operationId),
@@ -63,6 +94,10 @@ function OperationDetailContent({ operationId }: { operationId: string }) {
       evidence: evidence.items,
     }));
   const { data, error, busy, reload } = useAsyncLoad(load, canRead);
+  useDeepLinkFocus(
+    selectedCommitmentId ? `commitment-${selectedCommitmentId}` : null,
+    data !== null && (commitment !== null || commitmentError !== null),
+  );
   const [extraTimeline, setExtraTimeline] = useState<OperationsTimelineEntry[]>([]);
   const [cursor, setCursor] = useState<string | null | undefined>(undefined);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -226,6 +261,30 @@ function OperationDetailContent({ operationId }: { operationId: string }) {
       )}
       {data && (
         <div className="operations-stack">
+          {selectedCommitmentId && (
+            <section
+              className="card"
+              id={`commitment-${selectedCommitmentId}`}
+              tabIndex={commitment || commitmentError ? -1 : undefined}
+              aria-current={commitment || commitmentError ? 'true' : undefined}
+              aria-label="Commitment"
+            >
+              <h2>Commitment</h2>
+              {commitmentError && <ErrorNotice message={commitmentError} />}
+              {!commitmentError && !commitment && (
+                <LoadingState label="Loading commitment…" />
+              )}
+              {commitment && (
+                <p>
+                  <strong>{commitment.title || commitment.kind}</strong> ·{' '}
+                  <span className="badge">{commitment.state}</span> · due{' '}
+                  {formatDateTime(
+                    commitment.effectiveDueAt ?? commitment.dueAt,
+                  )}
+                </p>
+              )}
+            </section>
+          )}
           <section className="card" aria-labelledby="operation-fields-heading">
             <h2 id="operation-fields-heading">Details</h2>
             <p>

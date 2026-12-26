@@ -5019,6 +5019,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/calendar/entries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Query unified calendar entries
+         * @description Read-only unified query over permitted native events and live operational overlays. Requires calendar.read and an active organization; operational sources additionally require their owning read permissions. A source the caller cannot read is reported as forbidden with count zero. No route here mutates calendar or operational records.
+         */
+        get: operations["listPlatformCalendarEntries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/calendar/calendars": {
         parameters: {
             query?: never;
@@ -8586,6 +8606,70 @@ export interface components {
             previousGenerationId: string | null;
             outputContentUrl?: string | null;
             sources?: components["schemas"]["ReportSourceReferenceDto"][] | null;
+        };
+        PlatformCalendarEntrySource: {
+            /** @enum {string} */
+            sourceType: "native_event" | "commitment" | "work_item" | "decision" | "reservation" | "automation_trigger";
+            sourceId: string;
+            calendarId?: string;
+            reservationSetId?: string;
+            operationId?: string;
+            projectId?: string;
+            resourceId?: string;
+        };
+        /** @enum {string} */
+        PlatformCalendarEntryAction: "open" | "edit_in_calendar" | "edit_in_owner" | "fulfill_commitment" | "cancel_commitment" | "complete_work_item" | "cancel_work_item" | "assign_work_item" | "decide" | "confirm_reservation" | "move_reservation" | "cancel_reservation" | "fulfill_reservation" | "mark_no_show" | "retry_trigger" | "toggle_trigger";
+        PlatformCalendarEntry: {
+            entryId: string;
+            /** @enum {string} */
+            entryType: "native_event" | "commitment" | "work_item" | "decision" | "reservation" | "automation_trigger";
+            source: components["schemas"]["PlatformCalendarEntrySource"];
+            title: string;
+            /** Format: date-time */
+            startAt?: string;
+            /** Format: date-time */
+            endAt?: string;
+            pointInTime: boolean;
+            allDay: boolean;
+            /** Format: date */
+            startDate?: string;
+            /** Format: date */
+            endDateExclusive?: string;
+            timeZone: string;
+            status: string;
+            category: string;
+            /** @enum {string} */
+            visibility: "details" | "busy";
+            deepLink?: string;
+            editableInCalendar: boolean;
+            allowedActions: components["schemas"]["PlatformCalendarEntryAction"][];
+            sourceVersion?: number | null;
+        };
+        PlatformCalendarEntriesRange: {
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            to: string;
+        };
+        PlatformCalendarSourceStatus: {
+            /** @enum {string} */
+            source: "native_event" | "commitment" | "work_item" | "decision" | "reservation" | "automation_trigger";
+            /** @enum {string} */
+            status: "ok" | "forbidden" | "unavailable" | "truncated";
+            count: number;
+            reasonCode?: string | null;
+        };
+        PlatformCalendarEntriesResponse: {
+            /** Format: date-time */
+            asOf: string;
+            /** Format: date-time */
+            generatedAt: string;
+            displayTimeZone: string;
+            range: components["schemas"]["PlatformCalendarEntriesRange"];
+            entries: components["schemas"]["PlatformCalendarEntry"][];
+            nextCursor?: string | null;
+            truncated: boolean;
+            sourceStatus: components["schemas"]["PlatformCalendarSourceStatus"][];
         };
         PlatformCalendar: {
             calendarId: string;
@@ -27526,6 +27610,83 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReportingProblem"];
+                };
+            };
+        };
+    };
+    listPlatformCalendarEntries: {
+        parameters: {
+            query: {
+                /** @description Inclusive UTC start instant. */
+                from: string;
+                /** @description Exclusive UTC end instant; at most 93 days after from. */
+                to: string;
+                /** @description Optional IANA display zone. Defaults to user preference, then organization default, then UTC. */
+                timeZone?: string;
+                /** @description Optional comma list of native_event, commitment, work_item, decision, reservation, automation_trigger. */
+                sources?: string;
+                /** @description Optional comma list of accessible native calendar ids. */
+                calendarIds?: string;
+                projectId?: string;
+                operationId?: string;
+                resourceId?: string;
+                includeCancelled?: boolean;
+                /** @description Optional UTC instant for operational derived state; defaults to current UTC. */
+                asOf?: string;
+                limit?: number;
+                /** @description Opaque server cursor for the next page. */
+                cursor?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Unified calendar entries with per-source status. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarEntriesResponse"];
+                };
+            };
+            /** @description Invalid query parameters. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Authentication required. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Not permitted; requires calendar.read and an active organization. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformCalendarRouteError"];
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
+                };
+            };
+            /** @description Unknown, cross-organization or inaccessible filter id. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["PlatformCalendarProblem"];
                 };
             };
         };

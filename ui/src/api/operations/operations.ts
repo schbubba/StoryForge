@@ -191,6 +191,11 @@ export const operationsCoreApi = {
     contactReference?: string;
   }) => post<Party>('/api/operations/parties', body, 'party'),
 
+  operationCommitment: (operationId: string, commitmentId: string) =>
+    request<Commitment>(
+      `${operationPath(operationId)}/commitments/${encodeURIComponent(commitmentId)}`,
+    ),
+
   operationRecords: (operationId: string) =>
     request<{ items: OperationRecord[] }>(
       `${operationPath(operationId)}/records?limit=100`,

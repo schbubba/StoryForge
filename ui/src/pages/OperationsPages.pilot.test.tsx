@@ -111,6 +111,22 @@ describe('Operations pilot flow', () => {
     ).toHaveAttribute('href', `/operations/${operationId}`);
   });
 
+  it('focuses a deep-linked decision in the decision inbox', async () => {
+    const state = createPilotState({
+      workItems: [buildPilotWorkItem()],
+      decisions: [buildPilotDecision()],
+    });
+    vi.stubGlobal('fetch', createPilotFetchMock(state));
+    renderPilotApp('/operations/decisions?decision=dec_1');
+
+    expect(await screen.findByText('Approve intake?')).toBeInTheDocument();
+    const row = document.getElementById('decision-dec_1');
+    expect(row).toHaveAttribute('aria-current', 'true');
+    await waitFor(() =>
+      expect(document.activeElement?.id).toBe('decision-dec_1'),
+    );
+  });
+
   it('adds a typed engagement intake record with definition fields', async () => {
     const state = createPilotState({
       ...importedPilotDefinitions(),

@@ -745,6 +745,7 @@ public sealed class WebCommand
         RbacAccess.UseAuthorization(app, rbac, auditTrail);
         CalendarEndpoints.Map(app, calendarStore, rbac, auditTrail);
         CalendarEventEndpoints.Map(app, calendarStore, rbac, auditTrail);
+        CalendarEntriesEndpoints.Map(app, calendarStore, operationsStore, rbac);
         var oauth = new OAuthService(security, rbac, options.DataDirectory);
         var mcpBridge = new McpBridgeRuntime();
         if (security.Mode == SecurityMode.Network)
