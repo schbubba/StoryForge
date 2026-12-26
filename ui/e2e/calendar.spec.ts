@@ -83,9 +83,11 @@ test('calendar views, event flows, filters, keyboard navigation and responsive r
   await expect(dialog).toBeHidden();
   await expect(page.getByText('Event created.').first()).toBeVisible();
 
-  const createdEntry = page.getByRole('button', {
-    name: new RegExp(`^${recurrenceTitle}, Native event, Confirmed`),
-  });
+  const createdEntry = page
+    .getByRole('button', {
+      name: new RegExp(`^${recurrenceTitle}, Native event, Confirmed`),
+    })
+    .first();
   await expect(createdEntry).toBeVisible();
 
   // Accessibility scans for the populated calendar in light and dark themes.
@@ -110,18 +112,15 @@ test('calendar views, event flows, filters, keyboard navigation and responsive r
   await dialog.getByRole('button', { name: 'Save occurrence' }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText('Occurrence updated.').first()).toBeVisible();
-  await expect(
-    page.getByRole('button', {
-      name: new RegExp(`^${occurrenceTitle}, Native event, Confirmed`),
-    }),
-  ).toBeVisible();
-
-  // Edit the whole series.
-  await page
+  const occurrenceEntry = page
     .getByRole('button', {
       name: new RegExp(`^${occurrenceTitle}, Native event, Confirmed`),
     })
-    .click();
+    .first();
+  await expect(occurrenceEntry).toBeVisible();
+
+  // Edit the whole series.
+  await occurrenceEntry.click();
   await expect(panel.getByRole('heading', { name: occurrenceTitle })).toBeVisible();
   await panel.getByRole('button', { name: 'Edit event' }).click();
   dialog = page.getByRole('dialog', { name: 'Edit occurrence' });
@@ -134,18 +133,10 @@ test('calendar views, event flows, filters, keyboard navigation and responsive r
   await dialog.getByRole('button', { name: 'Save event' }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText('Event updated.').first()).toBeVisible();
-  await expect(
-    page.getByRole('button', {
-      name: new RegExp(`^${occurrenceTitle}, Native event, Confirmed`),
-    }),
-  ).toBeVisible();
+  await expect(occurrenceEntry).toBeVisible();
 
   // Cancel the whole series with confirmation.
-  await page
-    .getByRole('button', {
-      name: new RegExp(`^${occurrenceTitle}, Native event, Confirmed`),
-    })
-    .click();
+  await occurrenceEntry.click();
   await expect(panel.getByRole('heading', { name: occurrenceTitle })).toBeVisible();
   await panel.getByRole('button', { name: 'Edit event' }).click();
   dialog = page.getByRole('dialog', { name: 'Edit occurrence' });
