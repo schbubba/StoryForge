@@ -11,6 +11,7 @@ import { ApprovalsPage } from './pages/ApprovalsPage';
 import { ArtifactsPage } from './pages/ArtifactsPage';
 import { BatchPage } from './pages/BatchPage';
 import { BatchesPage } from './pages/BatchesPage';
+import { CalendarPage } from './pages/CalendarPage';
 import { CatalogPage } from './pages/CatalogPage';
 import { DecisionsPage } from './pages/DecisionsPage';
 import { DefinitionsPage } from './pages/DefinitionsPage';
@@ -123,6 +124,7 @@ function AppContent() {
             <Route path="approvals" element={<ApprovalsPage />} />
             <Route path="batches" element={<BatchesPage />} />
             <Route path="batches/:batchId" element={<BatchPage />} />
+            <Route path="calendar" element={<CalendarPage />} />
             <Route path="operations" element={<OperationsTodayPage />} />
             <Route path="operations/work-items" element={<WorkItemsPage />} />
             <Route

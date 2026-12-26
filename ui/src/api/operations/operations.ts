@@ -196,6 +196,20 @@ export const operationsCoreApi = {
       `${operationPath(operationId)}/commitments/${encodeURIComponent(commitmentId)}`,
     ),
 
+  fulfillCommitment: (operationId: string, commitmentId: string) =>
+    post<Commitment>(
+      `${operationPath(operationId)}/commitments/${encodeURIComponent(commitmentId)}/fulfill`,
+      {},
+      'commitment-fulfill',
+    ),
+
+  cancelCommitment: (operationId: string, commitmentId: string) =>
+    post<Commitment>(
+      `${operationPath(operationId)}/commitments/${encodeURIComponent(commitmentId)}/cancel`,
+      {},
+      'commitment-cancel',
+    ),
+
   operationRecords: (operationId: string) =>
     request<{ items: OperationRecord[] }>(
       `${operationPath(operationId)}/records?limit=100`,

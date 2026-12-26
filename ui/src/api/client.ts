@@ -2,6 +2,7 @@ import { agentsApi } from './agentsApi';
 import { artifactsApi } from './artifactsApi';
 import { authApi } from './authApi';
 import { batchesApi } from './batchesApi';
+import { calendarApi } from './calendarApi';
 import { connectionsApi } from './connectionsApi';
 import { diagnosticsApi } from './diagnosticsApi';
 import { operationsApi } from './operationsApi';
@@ -15,6 +16,22 @@ import { workflowBuilderApi } from './workflowBuilderApi';
 import { workflowsApi } from './workflowsApi';
 
 export { ApiError } from './http';
+export type {
+  CalendarEntryAction,
+  CalendarSourceType,
+  PlatformCalendar,
+  PlatformCalendarEntriesResponse,
+  PlatformCalendarEntry,
+  PlatformCalendarEvent,
+  PlatformCalendarEventBusy,
+  PlatformCalendarEventInput,
+  PlatformCalendarEventResponse,
+  PlatformCalendarOccurrenceInput,
+  PlatformCalendarParticipant,
+  PlatformCalendarRecurrenceInput,
+  PlatformCalendarReminder,
+  PlatformCalendarSourceStatus,
+} from './calendarApi';
 export type {
   Agent,
   AgentCreateRequest,
@@ -151,6 +168,7 @@ export type {
 
 export const api = {
   ...agentsApi,
+  ...calendarApi,
   ...authApi,
   ...settingsApi,
   ...diagnosticsApi,

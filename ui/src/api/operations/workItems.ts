@@ -220,6 +220,16 @@ export const workItemsApi = {
       'work-item-complete',
     ),
 
+  cancelWorkItem: (
+    workItemId: string,
+    body: { reasonCode?: string; expectedVersion?: number } = {},
+  ) =>
+    post<WorkItem>(
+      `${workItemPath(workItemId)}/cancel`,
+      body,
+      'work-item-cancel',
+    ),
+
   queues: () => request<{ items: Queue[] }>('/api/operations/queues?limit=100'),
 
   queue: (queueId: string) => request<Queue>(queuePath(queueId)),
