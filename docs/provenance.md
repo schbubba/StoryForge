@@ -50,7 +50,7 @@ without a register entry, or this table and manifest disagree.
 | `samples` | `samples/` | 6 | Professional-services operations sample manifest, operation type and record-type schemas (JSON); repository-authored schema definitions, no populated client records or personal data. |
 | `integrations` | `integrations/` | 34 | Provider and media integration definitions and READMEs (YAML, Markdown); repository-authored declarations of third-party service/model terms, no provider keys or model weights bundled. |
 | `supply-chain-evidence` | `docs/supply-chain/` | 4 | Licence policy, metadata snapshot, exceptions and supply-chain documentation; engineering licence evidence and policy, not a legal opinion or file-level copyright audit. |
-| `generated-dotnet-client` | `dotnet/src/InferencePlatform.Client.Generated/` | 165 | Kiota-generated C# API client from `openapi.json`; generator and runtime dependencies keep their own licences, ownership/terms require legal confirmation. |
+| `generated-dotnet-client` | `dotnet/src/InferencePlatform.Client.Generated/` | 174 | Kiota-generated C# API client from `openapi.json`; generator and runtime dependencies keep their own licences, ownership/terms require legal confirmation. |
 | `generated-ui-schema` | `ui/src/api/generated/schema.d.ts` | 1 | `openapi-typescript` generated TypeScript API schema from `openapi.app.json`; generator and runtime dependencies keep their own licences, ownership/terms require legal confirmation. |
 
 Fonts and media files: no bundled font files (`ui/src/styles.css` uses

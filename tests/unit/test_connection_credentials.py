@@ -18,9 +18,12 @@ from inference.main import create_app
 from inference.providers.openai_compatible.verification import EndpointCheck
 from inference.storage.config import RuntimeConfigStore, remove_runtime_secrets
 from inference.storage.connections import (
+    CalendarSecretService,
     ConnectionSecretMissingError,
     ConnectionSecretService,
     ConnectionSecretUnavailableError,
+    calendar_secret_entry,
+    calendar_secret_ref,
     connection_secret_ref,
     validate_connection_id,
 )
@@ -104,6 +107,130 @@ def test_connection_secret_resolves_from_vault_only(
         check_environment(
             environ={"INFERENCE_CONNECTIONS_CONN-ONE__API_KEY": "environment-secret"}
         )
+
+
+def test_calendar_secret_uses_managed_vault_across_restart(tmp_path: Path) -> None:
+    vault = SecretVault(tmp_path / "inference.db")
+    service = CalendarSecretService(vault)
+    secret = '{"accessToken":"calendar-secret-token","refreshToken":"calendar-refresh"}'
+    entry = calendar_secret_entry("org-one", "conn-one")
+    assert entry.startswith("calendar-")
+    assert len(entry) <= 128
+    assert calendar_secret_entry("org-one", "conn-two") != entry
+    for org, conn in [("Bad", "conn-one"), ("org-one", "conn_one"), ("", "conn-one")]:
+        with pytest.raises(ValueError):
+            calendar_secret_entry(org, conn)
+
+    status = service.set("org-one", "conn-one", secret)
+    assert status.secret_set is True
+    assert service.resolve("org-one", "conn-one") == secret
+    assert vault.read(calendar_secret_ref("org-one", "conn-one")) == secret
+    assert secret.encode() not in (tmp_path / "secrets" / "vault.json").read_bytes()
+
+    restarted = SecretVault(tmp_path / "inference.db")
+    restarted_service = CalendarSecretService(restarted)
+    assert restarted_service.resolve("org-one", "conn-one") == secret
+    removed = restarted_service.set("org-one", "conn-one", None)
+    assert removed.secret_set is False
+    with pytest.raises(ConnectionSecretMissingError):
+        restarted_service.resolve("org-one", "conn-one")
+
+    unavailable = CalendarSecretService(None)
+    with pytest.raises(ConnectionSecretUnavailableError):
+        unavailable.set("org-one", "conn-one", secret)
+    with pytest.raises(ConnectionSecretUnavailableError):
+        unavailable.resolve("org-one", "conn-one")
+
+
+def test_calendar_secret_api_is_admin_only_and_never_logs_value(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    app, admin, reader, vault, _ = _app(tmp_path)
+    assert vault is not None
+    secret = '{"accessToken":"api-calendar-token","refreshToken":"api-refresh"}'
+    base = "/v1/admin/calendar/connections/org-one/conn-one/secret"
+    with caplog.at_level(logging.INFO, logger="inference.api.routes"):
+        with TestClient(app) as client:
+            anonymous = client.put(base, json={"secret": secret})
+            assert anonymous.status_code == 401
+            read_only = client.put(
+                base, headers=_auth(reader), json={"secret": secret}
+            )
+            assert read_only.status_code == 403
+            invalid = client.put(
+                "/v1/admin/calendar/connections/Bad/conn-one/secret",
+                headers=_auth(admin),
+                json={"secret": secret},
+            )
+            assert invalid.status_code == 400
+            assert secret not in invalid.text
+            for body in [{"secret": "   "}, {}, {"secret": 42}]:
+                response = client.put(base, headers=_auth(admin), json=body)
+                assert response.status_code == 422
+                assert secret not in response.text
+
+            updated = client.put(
+                base, headers=_auth(admin), json={"secret": secret}
+            )
+            assert updated.status_code == 200
+            assert secret not in updated.text
+            assert updated.json() == {
+                "secret_set": True,
+                "removed": False,
+                "restart_required": False,
+                "warning": None,
+            }
+            resolved = client.post(f"{base}/resolve", headers=_auth(admin))
+            assert resolved.status_code == 200
+            assert resolved.json() == {"secret": secret}
+            assert (
+                client.post(f"{base}/resolve", headers=_auth(reader)).status_code
+                == 403
+            )
+            assert (
+                client.post(
+                    "/v1/admin/calendar/connections/org-one/missing/secret/resolve",
+                    headers=_auth(admin),
+                ).status_code
+                == 404
+            )
+            removed = client.put(
+                base, headers=_auth(admin), json={"secret": None}
+            )
+            assert removed.status_code == 200
+            assert removed.json()["secret_set"] is False
+            assert removed.json()["removed"] is True
+            assert (
+                client.post(f"{base}/resolve", headers=_auth(admin)).status_code
+                == 404
+            )
+            missing_remove = client.put(
+                base, headers=_auth(admin), json={"secret": None}
+            )
+            assert missing_remove.status_code == 200
+            assert missing_remove.json()["removed"] is False
+    assert secret not in caplog.text
+    assert "api-calendar-token" not in caplog.text
+
+
+def test_calendar_secret_api_fails_closed_when_vault_is_corrupt(
+    tmp_path: Path,
+) -> None:
+    app, admin, _, vault, _ = _app(tmp_path)
+    assert vault is not None
+    base = "/v1/admin/calendar/connections/org-one/conn-one/secret"
+    vault.set(calendar_secret_ref("org-one", "conn-one"), "before-corrupt-calendar")
+    (tmp_path / "secrets" / "vault.json").write_text("{corrupt", encoding="utf-8")
+
+    with TestClient(app) as client:
+        for response in (
+            client.put(base, headers=_auth(admin), json={"secret": "new-calendar"}),
+            client.post(f"{base}/resolve", headers=_auth(admin)),
+        ):
+            assert response.status_code == 500
+            assert "before-corrupt-calendar" not in response.text
+            assert "new-calendar" not in response.text
+            assert response.json()["error"]["code"] == "secret_vault_error"
 
 
 def test_multiple_connections_for_one_service_use_distinct_vault_entries(

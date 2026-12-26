@@ -167,6 +167,46 @@ internal sealed class ProviderSettingsTransport : IDisposable
             cancellationToken);
     }
 
+    /// <summary>Stores or removes one calendar secret in the runtime managed vault.</summary>
+    public Task<CalendarSecretStatusResponse> UpdateCalendarSecretAsync(
+        string organizationId,
+        string connectionId,
+        string? secret,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(organizationId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionId);
+        var payload = JsonSerializer.SerializeToUtf8Bytes(
+            new Dictionary<string, string?>(StringComparer.Ordinal)
+            {
+                ["secret"] = secret,
+            });
+        return SendWithContentAsync(
+            HttpMethod.Put,
+            $"/v1/admin/calendar/connections/{Uri.EscapeDataString(organizationId)}/"
+            + $"{Uri.EscapeDataString(connectionId)}/secret",
+            payload,
+            CalendarSecretStatusResponse.CreateFromDiscriminatorValue,
+            cancellationToken);
+    }
+
+    /// <summary>Resolves one calendar secret for host provider dispatch only.</summary>
+    public Task<CalendarSecretValueResponse> ResolveCalendarSecretAsync(
+        string organizationId,
+        string connectionId,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(organizationId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionId);
+        return SendWithContentAsync(
+            HttpMethod.Post,
+            $"/v1/admin/calendar/connections/{Uri.EscapeDataString(organizationId)}/"
+            + $"{Uri.EscapeDataString(connectionId)}/secret/resolve",
+            null,
+            CalendarSecretValueResponse.CreateFromDiscriminatorValue,
+            cancellationToken);
+    }
+
     /// <summary>Sets or removes one credential. Only that field is sent.</summary>
     public Task<IntegrationCredentialStatusResponse> UpdateCredentialAsync(
         string providerId,

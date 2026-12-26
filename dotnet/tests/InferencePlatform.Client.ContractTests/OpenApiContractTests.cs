@@ -119,6 +119,15 @@ public sealed class OpenApiContractTests
                     .ToPostRequestInformation(
                         new Generated.Models.ConnectionVerificationRequest()))
                 .Replace("__connection__", "{connection_id}", StringComparison.Ordinal),
+            ResolvePath(api.V1.Admin.Calendar.Connections["__organization__"]["__connection__"]
+                    .Secret.ToPutRequestInformation(
+                        new Generated.Models.CalendarSecretUpdateRequest()))
+                .Replace("__organization__", "{organization_id}", StringComparison.Ordinal)
+                .Replace("__connection__", "{connection_id}", StringComparison.Ordinal),
+            ResolvePath(api.V1.Admin.Calendar.Connections["__organization__"]["__connection__"]
+                    .Secret.Resolve.ToPostRequestInformation())
+                .Replace("__organization__", "{organization_id}", StringComparison.Ordinal)
+                .Replace("__connection__", "{connection_id}", StringComparison.Ordinal),
             ResolvePath(api.V1.Workflow.Steps.Execute.ToPostRequestInformation(
                 new Generated.Models.WorkflowStepRequest())),
             ResolvePath(api.V1.Workflow.Artifacts.ToPostRequestInformation(

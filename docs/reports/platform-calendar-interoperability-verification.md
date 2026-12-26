@@ -15,8 +15,9 @@ Design reference: `docs/design/platform-calendar.md`
 ## Configuration and known limits
 
 - `WebCommandOptions.GoogleCalendar.Enabled` is `false` by default; `TwoWayEnabled` is independently `false` by default. The options are set by host composition/tests; there is no CLI flag or appsettings binder yet.
-- The default secret vault adapter is `InMemoryCalendarSecretVault` (process memory). A production encrypted vault adapter is not wired into this host composition yet; `CalendarGoogleOptions.IsConfigured` fails closed unless an `ICalendarSecretVault` is supplied through the internal `CalendarGoogleOptions.Vault` setting. Tests use `FakeCalendarSecretVault`.
-- The real Google REST provider is implemented but was exercised only through the deterministic fake provider. Update and delete send `If-Match` ETags; read/list 5xx responses are transient, not unknown write outcomes; external events with recurrence or attendees are skipped on inbound sync. No Python runtime route was added, so runtime OpenAPI/Kiota clients are unchanged.
+- Host composition wires `RuntimeCalendarSecretVault` to the existing managed encrypted vault (`data/secrets/`, anchored to `data/inference.db`) through admin-only runtime routes `PUT /v1/admin/calendar/connections/{organization_id}/{connection_id}/secret` and `POST .../secret/resolve`. The host stores only the opaque `vault://calendar/{org}/{conn}` reference; secret values are written or resolved only for provider dispatch and are never persisted in `calendar.db`, API responses, logs or audit metadata. The process-memory `InMemoryCalendarSecretVault` default was removed; without a managed adapter the runtime uses a fail-closed unavailable vault and `CalendarGoogleOptions.IsConfigured` stays false. Tests supply `FakeCalendarSecretVault` or an in-process fake runtime vault handler. The runtime vault uses a fixed-length opaque digest entry id because calendar segments can exceed the vault id length limit.
+- The real Google REST provider is implemented but was exercised only through the deterministic fake provider. Update and delete send `If-Match` ETags; read/list 5xx responses are transient, not unknown write outcomes; external events with recurrence or attendees are skipped on inbound sync. The runtime OpenAPI document and generated C# client include the new calendar secret routes.
+- The managed vault adapter requires the runtime admin credential and the runtime managed vault. A missing runtime, unavailable vault or corrupt vault fails closed; no environment fallback exists for calendar secrets. Live Google OAuth, secondary-calendar sync and live vault restart on a real runtime remain unverified.
 - Account labels remain empty; tokens are not displayed or returned.
 
 ## Named owners
@@ -35,9 +36,11 @@ The same roles are configuration fields (`OAuthVerificationOwner`, `LegalOwner`,
 
 Run from the worktree with local .NET 10 SDK and Node 25:
 
-- `dotnet test dotnet/tests/StoryForge.Tests/StoryForge.Tests.csproj --no-restore --filter "FullyQualifiedName~CalendarInteropTests"`: 7 passed. Covers feed privacy/token hash/rotation/revocation/404 parity/304/tombstone/rate limit; OAuth PKCE/state replay/scope rejection/vault failure cleanup; one-way cancel/unknown/retry/recurring skip/disconnect; two-way loop suppression/conflicts/external delete/410 resync; auth-loss disable and disconnect vault-remove failure.
-- Existing calendar suites: passed before this batch and re-run with the full calendar filter (see PR checks).
-- UI: `npm run build` and `npm run typecheck:e2e` passed; `CalendarSharingPanel` Vitest test passed; existing `CalendarPage` tests passed.
+- `dotnet test dotnet/tests/StoryForge.Tests/StoryForge.Tests.csproj --no-restore --filter "FullyQualifiedName~CalendarInteropTests|FullyQualifiedName~Runtime_calendar_secret"`: 9 passed. Covers the existing feed/OAuth/one-way/two-way paths plus host composition with `RuntimeCalendarSecretVault` (no `Vault` override), runtime store/resolve/remove across a host restart, and fail-closed adapter validation/error mapping.
+- `dotnet test dotnet/tests/StoryForge.Tests/StoryForge.Tests.csproj --no-restore --filter "FullyQualifiedName~Calendar"`: 136 passed.
+- `dotnet test dotnet/tests/InferencePlatform.Client.ContractTests/InferencePlatform.Client.ContractTests.csproj --no-restore`: passed after updating the generated-client path coverage test for the calendar secret routes.
+- Python focused checks: new tests in `tests/unit/test_connection_credentials.py` cover managed-vault round-trip/restart, no plaintext in `vault.json`, unavailable/missing/corrupt fail-closed behavior, admin-only calendar secret routes, removal status and no secret in logs. Local pytest was not available; the same service and route checks were run with a temporary Python script and passed. CI runs the Python suite.
+- UI: unchanged from the C7-C10 batch; `npm run build`, `npm run typecheck:e2e`, `CalendarSharingPanel` Vitest and existing `CalendarPage` tests passed there.
 
 ## Live and manual evidence status
 
