@@ -87,6 +87,22 @@ installation default. Project connection defaults select the connection for a
 service kind when a run does not name one. A future explicit encrypted vault
 export/restore remains a documented follow-up only.
 
+## Calendar connection secrets
+
+Google Calendar OAuth secret bundles use the same managed vault. The runtime
+keeps them under a fixed-length `calendar-<sha256>` vault entry derived from
+sanitized organization and connection segments, so the host still stores only
+the opaque `vault://calendar/{org}/{conn}` reference. Admin-only routes
+`PUT /v1/admin/calendar/connections/{organization_id}/{connection_id}/secret`
+(set or remove with `{"secret": ... | null}`) and
+`POST .../secret/resolve` (return one bundle for host provider dispatch only)
+back the host `RuntimeCalendarSecretVault` adapter. The update route audits
+only set/removed status and never returns or logs the secret. Calendar
+connections have no environment fallback; an unavailable, corrupt or missing
+vault entry fails closed. The resolve route returns the bundle only to the
+trusted host over the runtime admin boundary and must never be exposed through
+the host API.
+
 ## Why
 
 `data/inference.db` once held `openai.api_key` in clear text on this host. The

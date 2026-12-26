@@ -67,8 +67,12 @@ from ..storage.config import (
     redact_runtime_view,
 )
 from ..storage.connections import (
+    CalendarSecretService,
+    CalendarSecretStatus,
     ConnectionSecretService,
     ConnectionVerificationUnsupportedError,
+    calendar_secret_entry,
+    calendar_secret_ref,
 )
 from ..storage.credentials import (
     CredentialResolver,
@@ -109,6 +113,7 @@ from .credentials import (
     IntegrationCredentialSnapshot,
     apply_integration_credential,
     connection_credential_status,
+    require_secret_store,
     credential_audit_event,
     credential_definition,
     integration_credential_view,
@@ -128,6 +133,9 @@ from .schemas import (
     ApiKeyCreateResponse,
     ApiKeyListResponse,
     ApiKeyView,
+    CalendarSecretStatusResponse,
+    CalendarSecretUpdateRequest,
+    CalendarSecretValueResponse,
     ConnectionVerificationRequest,
     ConnectionVerificationResponse,
     DiagnosticFingerprintListResponse,
@@ -1629,6 +1637,132 @@ async def put_connection_credential(
         },
     )
     return connection_credential_status(status)
+
+
+@router.put(
+    "/admin/calendar/connections/{organization_id}/{connection_id}/secret",
+    response_model=CalendarSecretStatusResponse,
+    summary="Set or remove one calendar connection secret",
+    responses=_error_responses(400, 401, 403, 422, 500, 503),
+)
+async def put_calendar_connection_secret(
+    organization_id: str,
+    connection_id: str,
+    request: CalendarSecretUpdateRequest,
+    http_request: Request,
+    container: ServiceContainer = Depends(get_container),
+    principal: Principal = Depends(require_scope(ApiScope.ADMIN)),
+) -> CalendarSecretStatusResponse:
+    """Write or remove one calendar secret; the response never carries it."""
+    try:
+        entry = calendar_secret_ref(organization_id, connection_id)
+    except ValueError as error:
+        raise InvalidRequestError(
+            "The calendar connection id is invalid",
+            details={
+                "organization_id": organization_id,
+                "connection_id": connection_id,
+            },
+        ) from error
+    action = "remove" if request.secret is None else "set"
+    credential_action = "removed" if request.secret is None else "set"
+    await _audit_preflight(
+        container,
+        _audit_draft(
+            principal,
+            http_request,
+            "calendar.secret.updated",
+            "credentials",
+            action,
+            target_type="calendar_connection",
+            target_id=f"{organization_id}/{connection_id}",
+        ),
+    )
+
+    def snapshot() -> str | None:
+        return require_secret_store(container).read(entry)
+
+    def write(previous: str | None) -> tuple[CalendarSecretStatus, bool]:
+        status = CalendarSecretService(container.secret_store).set(
+            organization_id, connection_id, request.secret
+        )
+        removed = request.secret is None and previous is not None
+        return status, removed
+
+    def restore(previous: str | None) -> None:
+        store = require_secret_store(container)
+        if previous is None:
+            store.delete(entry)
+        else:
+            store.set(entry, previous)
+
+    status, removed = await write_credential_with_rollback(
+        container,
+        snapshot=snapshot,
+        write=write,
+        audit_event=lambda result: credential_audit_event(
+            principal,
+            http_request,
+            event_type="calendar.secret.updated",
+            action=action,
+            target_type="calendar_connection",
+            target_id=f"{organization_id}/{connection_id}",
+            metadata={
+                "credentialAction": credential_action,
+                "secretSet": result[0].secret_set,
+                "removed": result[1],
+                "restartRequired": result[0].restart_required,
+            },
+        ),
+        restore=restore,
+    )
+    logger.info(
+        "Calendar connection secret updated through the admin API",
+        extra={
+            **_actor(principal),
+            "organization_id": organization_id,
+            "connection_id": connection_id,
+            "credential_action": credential_action,
+            "secret_set": status.secret_set,
+            "removed": removed,
+            "restart_required": status.restart_required,
+        },
+    )
+    return CalendarSecretStatusResponse(
+        secret_set=status.secret_set,
+        removed=removed,
+        restart_required=status.restart_required,
+        warning=status.warning,
+    )
+
+
+@router.post(
+    "/admin/calendar/connections/{organization_id}/{connection_id}/secret/resolve",
+    response_model=CalendarSecretValueResponse,
+    summary="Resolve one calendar connection secret for the host runtime",
+    responses=_error_responses(400, 401, 403, 404, 422, 500, 503),
+)
+async def resolve_calendar_connection_secret(
+    organization_id: str,
+    connection_id: str,
+    container: ServiceContainer = Depends(get_container),
+    _principal: Principal = Depends(require_scope(ApiScope.ADMIN)),
+) -> CalendarSecretValueResponse:
+    """Return one calendar secret only to an admin caller; never log it."""
+    try:
+        calendar_secret_entry(organization_id, connection_id)
+    except ValueError as error:
+        raise InvalidRequestError(
+            "The calendar connection id is invalid",
+            details={
+                "organization_id": organization_id,
+                "connection_id": connection_id,
+            },
+        ) from error
+    secret = CalendarSecretService(container.secret_store).resolve(
+        organization_id, connection_id
+    )
+    return CalendarSecretValueResponse(secret=secret)
 
 
 @router.post(

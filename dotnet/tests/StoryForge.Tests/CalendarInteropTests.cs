@@ -1,11 +1,14 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using StoryForge.App.Web;
 using StoryForge.App.Web.Calendar;
+using StoryForge.App.Web.Settings;
 
 namespace StoryForge.Tests;
 
@@ -1018,9 +1021,123 @@ public sealed class CalendarInteropTests
         Assert.Empty(vault.References);
     }
 
+    [Fact]
+    public async Task Google_connections_use_runtime_managed_vault_without_process_memory_fallback()
+    {
+        using var data = new TempDirectory();
+        var provider = new FakeGoogleCalendarProvider();
+        var runtimeVault = new FakeCalendarVaultStore();
+        string connectionId;
+        string calendarId;
+        using (var runtimeClient = new HttpClient(
+                   new FakeCalendarVaultHandler(runtimeVault, "runtime-admin-token"),
+                   disposeHandler: false))
+        {
+            await using var server = await StartAsync(
+                data.Path,
+                OptionsWithoutVault(provider, runtimeClient));
+            using var client = server.CreateClient();
+            calendarId = await CreateCalendarAsync(client, "Managed vault calendar", "cal-managed");
+            var connected = await ConnectAndBindAsync(client, calendarId, "managed");
+            connectionId = connected.ConnectionId;
+
+            Assert.Single(runtimeVault.Entries);
+            Assert.Contains(runtimeVault.Entries.Values, value => value.Contains("fake-access-token", StringComparison.Ordinal));
+            Assert.Contains(runtimeVault.Requests, request => request.StartsWith("PUT ", StringComparison.Ordinal));
+            using var db = new SqliteConnection($"Data Source={Path.Combine(data.Path, "calendar.db")}");
+            db.Open();
+            using var command = db.CreateCommand();
+            command.CommandText = "SELECT secret_reference FROM platform_connections WHERE connection_id = $id";
+            command.Parameters.AddWithValue("$id", connectionId);
+            var reference = (string)(command.ExecuteScalar() ?? string.Empty);
+            Assert.StartsWith("vault://calendar/", reference, StringComparison.Ordinal);
+            Assert.DoesNotContain("fake-access-token", reference, StringComparison.Ordinal);
+            Assert.DoesNotContain("fake-refresh-token", reference, StringComparison.Ordinal);
+            db.Close();
+            SqliteConnection.ClearAllPools();
+            var databaseText = Encoding.UTF8.GetString(
+                await File.ReadAllBytesAsync(Path.Combine(data.Path, "calendar.db")));
+            Assert.DoesNotContain("fake-access-token", databaseText, StringComparison.Ordinal);
+            Assert.DoesNotContain("fake-refresh-token", databaseText, StringComparison.Ordinal);
+        }
+
+        using (var runtimeClient = new HttpClient(
+                   new FakeCalendarVaultHandler(runtimeVault, "runtime-admin-token"),
+                   disposeHandler: false))
+        {
+            await using var server = await StartAsync(
+                data.Path,
+                OptionsWithoutVault(provider, runtimeClient));
+            using var client = server.CreateClient();
+            await CreateEventAsync(
+                client,
+                new
+                {
+                    calendarId,
+                    title = "After restart",
+                    startAt = FormatUtc(DateTimeOffset.UtcNow.Date.AddDays(3).AddHours(9)),
+                    endAt = FormatUtc(DateTimeOffset.UtcNow.Date.AddDays(3).AddHours(10)),
+                    timeZone = "UTC",
+                },
+                "restart-event");
+            using var sync = await ManualSyncAsync(client, connectionId);
+            Assert.Equal(HttpStatusCode.OK, sync.StatusCode);
+            Assert.Contains(provider.ReadEvents("google-cal-1"), item => item.Draft.Title == "After restart");
+            Assert.Contains(runtimeVault.Requests, request => request.StartsWith("POST ", StringComparison.Ordinal) && request.EndsWith("/secret/resolve", StringComparison.Ordinal));
+
+            using var disconnect = await SendAsync(
+                client,
+                HttpMethod.Delete,
+                $"/api/calendar/connections/{connectionId}",
+                null,
+                idempotencyKey: "managed-disconnect");
+            Assert.Equal(HttpStatusCode.OK, disconnect.StatusCode);
+            Assert.Empty(runtimeVault.Entries);
+        }
+    }
+
+    [Fact]
+    public async Task Runtime_calendar_secret_vault_round_trips_and_fails_closed()
+    {
+        var store = new FakeCalendarVaultStore();
+        using var client = new HttpClient(
+            new FakeCalendarVaultHandler(store, "runtime-admin-token"),
+            disposeHandler: false);
+        using var transport = new ProviderSettingsTransport(
+            new Uri("http://127.0.0.1:1"),
+            "runtime-admin-token",
+            httpClient: client);
+        var vault = new RuntimeCalendarSecretVault(transport);
+        var secret = "{\"accessToken\":\"managed-host-token\",\"refreshToken\":\"managed-refresh\"}";
+
+        var reference = await vault.StoreAsync("org-one", "conn-one", secret, CancellationToken.None);
+        Assert.StartsWith("vault://calendar/org-one/conn-one", reference, StringComparison.Ordinal);
+        Assert.Equal(secret, await vault.ResolveAsync(reference, CancellationToken.None));
+        Assert.True(await vault.RemoveAsync(reference, CancellationToken.None));
+        Assert.False(await vault.RemoveAsync(reference, CancellationToken.None));
+        var missing = await Assert.ThrowsAsync<CalendarVaultException>(
+            () => vault.ResolveAsync(reference, CancellationToken.None));
+        Assert.DoesNotContain("managed-host-token", missing.Message, StringComparison.Ordinal);
+        await Assert.ThrowsAsync<CalendarVaultException>(
+            () => vault.ResolveAsync("not-a-vault-reference", CancellationToken.None));
+        store.Unavailable = true;
+        var unavailable = await Assert.ThrowsAsync<CalendarVaultException>(
+            () => vault.StoreAsync("org-one", "conn-one", secret, CancellationToken.None));
+        Assert.DoesNotContain("managed-host-token", unavailable.Message, StringComparison.Ordinal);
+    }
+
+    private static WebCommandOptions OptionsWithoutVault(
+        FakeGoogleCalendarProvider provider,
+        HttpClient runtimeClient) =>
+        Options(provider, vault: null, twoWay: false) with
+        {
+            AdminBearerToken = "runtime-admin-token",
+            RuntimeHttpClient = runtimeClient,
+        };
+
     private static WebCommandOptions Options(
         FakeGoogleCalendarProvider provider,
-        FakeCalendarSecretVault vault,
+        FakeCalendarSecretVault? vault,
         bool twoWay) =>
         new()
         {
@@ -1058,6 +1175,8 @@ public sealed class CalendarInteropTests
             WorkflowsDirectory = RepositoryPath("workflows"),
             UiDirectory = Path.Combine(data, "no-ui"),
             InferenceBaseAddress = new Uri("http://127.0.0.1:1"),
+            AdminBearerToken = options.AdminBearerToken,
+            RuntimeHttpClient = options.RuntimeHttpClient,
             GoogleCalendar = options.GoogleCalendar,
         });
     }
@@ -1246,6 +1365,138 @@ public sealed class CalendarInteropTests
             directory?.FullName
             ?? throw new InvalidOperationException("Repository root was not found."),
             relative);
+    }
+
+    private sealed class FakeCalendarVaultStore
+    {
+        public ConcurrentDictionary<string, string> Entries { get; } =
+            new(StringComparer.Ordinal);
+
+        public ConcurrentQueue<string> Requests { get; } = new();
+
+        public volatile bool Unavailable;
+    }
+
+    private sealed class FakeCalendarVaultHandler : HttpMessageHandler
+    {
+        private const string Prefix = "/v1/admin/calendar/connections/";
+        private readonly FakeCalendarVaultStore _store;
+        private readonly string _bearerToken;
+
+        public FakeCalendarVaultHandler(FakeCalendarVaultStore store, string bearerToken)
+        {
+            _store = store;
+            _bearerToken = bearerToken;
+        }
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            if (request.Headers.Authorization?.Scheme != "Bearer"
+                || request.Headers.Authorization?.Parameter != _bearerToken)
+            {
+                return Json(HttpStatusCode.Forbidden, new
+                {
+                    error = new { code = "forbidden", message = "Admin scope required" },
+                });
+            }
+
+            if (_store.Unavailable)
+            {
+                return Json(HttpStatusCode.ServiceUnavailable, new
+                {
+                    error = new
+                    {
+                        code = "calendar_secret_unavailable",
+                        message = "The credential vault is not available",
+                    },
+                });
+            }
+
+            var path = request.RequestUri?.AbsolutePath ?? string.Empty;
+            if (!path.StartsWith(Prefix, StringComparison.Ordinal))
+            {
+                return Json(HttpStatusCode.NotFound, new { error = new { message = "not found" } });
+            }
+
+            var parts = path[Prefix.Length..].Split('/', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length is not (3 or 4)
+                || parts[2] != "secret"
+                || (parts.Length == 4 && parts[3] != "resolve"))
+            {
+                return Json(HttpStatusCode.NotFound, new { error = new { message = "not found" } });
+            }
+
+            var key = $"{parts[0]}/{parts[1]}";
+            var resolve = parts.Length == 4;
+            _store.Requests.Enqueue(
+                $"{request.Method.Method} {key}/secret{(resolve ? "/resolve" : string.Empty)}");
+            if (resolve)
+            {
+                if (request.Method != HttpMethod.Post)
+                {
+                    return Json(HttpStatusCode.MethodNotAllowed, new { error = new { message = "method" } });
+                }
+
+                if (!_store.Entries.TryGetValue(key, out var value))
+                {
+                    return Json(HttpStatusCode.NotFound, new
+                    {
+                        error = new
+                        {
+                            code = "connection_secret_missing",
+                            message = "missing",
+                        },
+                    });
+                }
+
+                return Json(HttpStatusCode.OK, new { secret = value });
+            }
+
+            if (request.Method != HttpMethod.Put || request.Content is null)
+            {
+                return Json(HttpStatusCode.MethodNotAllowed, new { error = new { message = "method" } });
+            }
+
+            using var document = JsonDocument.Parse(
+                await request.Content.ReadAsStringAsync(cancellationToken));
+            if (!document.RootElement.TryGetProperty("secret", out var secretElement))
+            {
+                return Json(HttpStatusCode.UnprocessableEntity, new { error = new { message = "body" } });
+            }
+
+            var removed = false;
+            if (secretElement.ValueKind == JsonValueKind.Null)
+            {
+                removed = _store.Entries.TryRemove(key, out _);
+            }
+            else if (secretElement.ValueKind == JsonValueKind.String)
+            {
+                _store.Entries[key] = secretElement.GetString()!;
+            }
+            else
+            {
+                return Json(HttpStatusCode.UnprocessableEntity, new { error = new { message = "body" } });
+            }
+
+            return Json(HttpStatusCode.OK, new
+            {
+                secret_set = _store.Entries.ContainsKey(key),
+                removed,
+                restart_required = false,
+                warning = (string?)null,
+            });
+        }
+
+        private static HttpResponseMessage Json(HttpStatusCode status, object body) =>
+            new(status)
+            {
+                Content = new StringContent(
+                    JsonSerializer.Serialize(body),
+                    Encoding.UTF8,
+                    "application/json"),
+            };
     }
 
     private sealed class TempDirectory : IDisposable

@@ -9,6 +9,7 @@ migration behavior.
 
 from __future__ import annotations
 
+import hashlib
 import re
 from dataclasses import dataclass
 
@@ -16,8 +17,10 @@ from ..contracts.exceptions import ConfigurationError
 from .vault import SecretStore
 
 CONNECTION_SECRET_PREFIX = "connection-"
+CALENDAR_SECRET_PREFIX = "calendar-"
 _MAX_CONNECTION_ID_LENGTH = 100
 _CONNECTION_ID = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+_CALENDAR_SEGMENT = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 
 
 class ConnectionSecretError(ConfigurationError):
@@ -74,6 +77,33 @@ def connection_secret_ref(connection_id: str) -> str:
     reference uses ``connection-<connectionId>`` rather than a colon separator.
     """
     return f"{CONNECTION_SECRET_PREFIX}{validate_connection_id(connection_id)}"
+
+
+def calendar_secret_entry(organization_id: str, connection_id: str) -> str:
+    """Return the managed vault entry name for one calendar connection.
+
+    Calendar references use two sanitized segments and can exceed the vault id
+    length limit together, so the vault key is a fixed-length digest. It never
+    contains token material.
+    """
+    for value in (organization_id, connection_id):
+        if not isinstance(value, str) or _CALENDAR_SEGMENT.fullmatch(value) is None:
+            raise ValueError(
+                "calendar secret segments must be lower-case letters, digits "
+                "and hyphens"
+            )
+    digest = hashlib.sha256(
+        f"{organization_id}/{connection_id}".encode("utf-8")
+    ).hexdigest()
+    return f"{CALENDAR_SECRET_PREFIX}{digest}"
+
+
+def calendar_secret_ref(organization_id: str, connection_id: str) -> str:
+    """Return the actual managed vault key for one calendar connection."""
+    return (
+        f"{CONNECTION_SECRET_PREFIX}"
+        f"{calendar_secret_entry(organization_id, connection_id)}"
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,14 +190,70 @@ class ConnectionSecretService:
         return secret
 
 
+@dataclass(frozen=True, slots=True)
+class CalendarSecretStatus:
+    """Non-secret status of one calendar connection's managed credential."""
+
+    secret_set: bool = False
+    restart_required: bool = False
+    warning: str | None = None
+
+
+class CalendarSecretService:
+    """Calendar OAuth secret access on top of the managed vault.
+
+    Calendar connections have no environment fallback. An unavailable, corrupt
+    or missing vault entry fails closed. Secrets are returned only to the host
+    runtime over the admin-only resolve route.
+    """
+
+    def __init__(self, secret_store: SecretStore | None = None) -> None:
+        self._connections = ConnectionSecretService(secret_store)
+
+    def status(self, organization_id: str, connection_id: str) -> CalendarSecretStatus:
+        status = self._connections.status(
+            calendar_secret_entry(organization_id, connection_id)
+        )
+        return CalendarSecretStatus(
+            secret_set=status.secret_set,
+            restart_required=status.restart_required,
+            warning=status.warning,
+        )
+
+    def set(
+        self,
+        organization_id: str,
+        connection_id: str,
+        secret: str | None,
+    ) -> CalendarSecretStatus:
+        status = self._connections.set(
+            calendar_secret_entry(organization_id, connection_id), secret
+        )
+        return CalendarSecretStatus(
+            secret_set=status.secret_set,
+            restart_required=status.restart_required,
+            warning=status.warning,
+        )
+
+    def resolve(self, organization_id: str, connection_id: str) -> str:
+        return self._connections.resolve(
+            calendar_secret_entry(organization_id, connection_id)
+        )
+
+
 __all__ = [
+    "CALENDAR_SECRET_PREFIX",
     "CONNECTION_SECRET_PREFIX",
+    "CalendarSecretService",
+    "CalendarSecretStatus",
     "ConnectionSecretError",
     "ConnectionSecretMissingError",
     "ConnectionSecretService",
     "ConnectionSecretStatus",
     "ConnectionSecretUnavailableError",
     "ConnectionVerificationUnsupportedError",
+    "calendar_secret_entry",
+    "calendar_secret_ref",
     "connection_secret_ref",
     "validate_connection_id",
 ]

@@ -55,7 +55,7 @@ public sealed record CalendarGoogleOptions
     /// <summary>Provider abstraction supplied by tests; production builds the real provider.</summary>
     internal ICalendarProvider? Provider { get; init; }
 
-    /// <summary>Vault adapter supplied by tests; production uses the runtime vault adapter.</summary>
+    /// <summary>Vault adapter supplied by tests; production builds the runtime vault adapter.</summary>
     internal ICalendarSecretVault? Vault { get; init; }
 
     internal TimeSpan StateLifetime { get; init; } = TimeSpan.FromMinutes(10);

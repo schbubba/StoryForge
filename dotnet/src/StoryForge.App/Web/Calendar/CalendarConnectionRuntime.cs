@@ -37,7 +37,7 @@ internal sealed class CalendarConnectionRuntime
                 : new GoogleCalendarProvider(
                     httpClient ?? new HttpClient { Timeout = TimeSpan.FromSeconds(30) },
                     options));
-        Vault = options.Vault ?? new InMemoryCalendarSecretVault();
+        Vault = options.Vault ?? new UnavailableCalendarSecretVault();
         OAuthStates = new CalendarOAuthStateStore();
     }
 

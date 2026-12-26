@@ -750,11 +750,22 @@ public sealed class WebCommand
             batchId => batchStore.Get(batchId)?.ProjectId);
         RbacAccess.UseAuthorization(app, rbac, auditTrail);
         CalendarEndpoints.Map(app, calendarStore, rbac, auditTrail);
+        var runtimeSettingsTransport = new ProviderSettingsTransport(
+            options.InferenceBaseAddress,
+            options.RuntimeAdminToken,
+            options.ProviderTimeout,
+            options.RuntimeHttpClient);
+        var googleCalendar = options.GoogleCalendar.Vault is null
+            ? options.GoogleCalendar with
+            {
+                Vault = new RuntimeCalendarSecretVault(runtimeSettingsTransport),
+            }
+            : options.GoogleCalendar;
         var calendarConnections = new CalendarConnectionRuntime(
             calendarStore,
             rbac,
             auditTrail,
-            options.GoogleCalendar,
+            googleCalendar,
             options.RuntimeHttpClient);
         CalendarEventEndpoints.Map(
             app,
@@ -783,11 +794,6 @@ public sealed class WebCommand
             options.InferenceBaseAddress,
             options.BearerToken,
             options.InferenceTimeout,
-            options.RuntimeHttpClient);
-        var runtimeSettingsTransport = new ProviderSettingsTransport(
-            options.InferenceBaseAddress,
-            options.RuntimeAdminToken,
-            options.ProviderTimeout,
             options.RuntimeHttpClient);
         var connectionService = new ConnectionService(
             new ConnectionStore(Path.Combine(options.DataDirectory, "app.db")),

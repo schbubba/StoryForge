@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 
 namespace StoryForge.App.Web.Calendar;
@@ -21,45 +20,9 @@ internal interface ICalendarSecretVault
     Task<bool> RemoveAsync(string reference, CancellationToken cancellationToken);
 }
 
-/// <summary>
-/// Process-memory vault adapter used as the default and by tests/local
-/// fake-provider runs. It never persists token values, so connections do not
-/// survive a process restart with this adapter. A host that enables Google
-/// connections must supply a persistent encrypted adapter through
-/// <see cref="CalendarGoogleOptions.Vault"/>.
-/// </summary>
-internal sealed partial class InMemoryCalendarSecretVault : ICalendarSecretVault
+/// <summary>Opaque reference format shared by calendar vault adapters.</summary>
+internal static partial class CalendarSecretReferences
 {
-    private readonly ConcurrentDictionary<string, string> _values =
-        new(StringComparer.Ordinal);
-
-    public IReadOnlyCollection<string> References => _values.Keys.ToArray();
-
-    public Task<string> StoreAsync(
-        string organizationId,
-        string connectionId,
-        string secret,
-        CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        ArgumentException.ThrowIfNullOrWhiteSpace(secret);
-        var reference = BuildReference(organizationId, connectionId);
-        _values[reference] = secret;
-        return Task.FromResult(reference);
-    }
-
-    public Task<string?> ResolveAsync(string reference, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(_values.GetValueOrDefault(reference));
-    }
-
-    public Task<bool> RemoveAsync(string reference, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(_values.TryRemove(reference, out _));
-    }
-
     public static string BuildReference(string organizationId, string connectionId)
     {
         var org = SanitizeSegment(organizationId);
@@ -76,18 +39,71 @@ internal sealed partial class InMemoryCalendarSecretVault : ICalendarSecretVault
         }
     }
 
+    internal static bool TryParse(
+        string? reference,
+        out string organizationId,
+        out string connectionId)
+    {
+        organizationId = string.Empty;
+        connectionId = string.Empty;
+        if (string.IsNullOrWhiteSpace(reference))
+        {
+            return false;
+        }
+
+        var match = ReferencePattern().Match(reference);
+        if (!match.Success)
+        {
+            return false;
+        }
+
+        organizationId = match.Groups[1].Value;
+        connectionId = match.Groups[2].Value;
+        return true;
+    }
+
     private static string SanitizeSegment(string value)
     {
         var cleaned = SegmentPattern().Replace(value.Trim().ToLowerInvariant(), "-");
         return cleaned.Length == 0 ? "entry" : cleaned[..Math.Min(64, cleaned.Length)];
     }
 
-    [GeneratedRegex("^vault://calendar/[a-z0-9][a-z0-9-]{0,63}/[a-z0-9][a-z0-9-]{0,63}$",
+    [GeneratedRegex(
+        "^vault://calendar/([a-z0-9][a-z0-9-]{0,63})/([a-z0-9][a-z0-9-]{0,63})$",
         RegexOptions.CultureInvariant)]
     private static partial Regex ReferencePattern();
 
     [GeneratedRegex("[^a-z0-9-]+", RegexOptions.CultureInvariant)]
     private static partial Regex SegmentPattern();
+}
+
+/// <summary>
+/// Fail-closed vault used when no managed adapter is composed. It never stores
+/// token values in process memory.
+/// </summary>
+internal sealed class UnavailableCalendarSecretVault : ICalendarSecretVault
+{
+    public Task<string> StoreAsync(
+        string organizationId,
+        string connectionId,
+        string secret,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        throw new CalendarVaultException("The credential vault is not available.");
+    }
+
+    public Task<string?> ResolveAsync(string reference, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        throw new CalendarVaultException("The credential vault is not available.");
+    }
+
+    public Task<bool> RemoveAsync(string reference, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        throw new CalendarVaultException("The credential vault is not available.");
+    }
 }
 
 internal sealed class CalendarVaultException(string message) : Exception(message);
@@ -134,7 +150,7 @@ internal sealed class FakeCalendarSecretVault : ICalendarSecretVault
                 throw new CalendarVaultException("The credential vault is not available.");
             }
 
-            var reference = InMemoryCalendarSecretVault.BuildReference(
+            var reference = CalendarSecretReferences.BuildReference(
                 organizationId,
                 connectionId);
             _values[reference] = secret;

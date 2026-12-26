@@ -2,12 +2,15 @@
 
 from .config import REDACTED_SECRET, RuntimeConfigStore, redact_runtime_document
 from .connections import (
+    CalendarSecretService,
+    CalendarSecretStatus,
     ConnectionSecretError,
     ConnectionSecretMissingError,
     ConnectionSecretService,
     ConnectionSecretStatus,
     ConnectionSecretUnavailableError,
     ConnectionVerificationUnsupportedError,
+    calendar_secret_entry,
     connection_secret_ref,
 )
 from .credentials import CredentialResolver, CredentialStatus, ResolvedCredential
@@ -25,6 +28,8 @@ __all__ = [
     "REDACTED_SECRET",
     "ApiKeyRecord",
     "ApiKeyStore",
+    "CalendarSecretService",
+    "CalendarSecretStatus",
     "ConnectionSecretError",
     "ConnectionSecretMissingError",
     "ConnectionSecretService",
@@ -40,6 +45,7 @@ __all__ = [
     "SecretStore",
     "SecretVault",
     "SecretVaultError",
+    "calendar_secret_entry",
     "connection_secret_ref",
     "open_secret_vault",
     "redact_runtime_document",

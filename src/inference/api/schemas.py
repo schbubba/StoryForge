@@ -247,6 +247,37 @@ class IntegrationCredentialStatusResponse(InferenceBaseModel):
     warning: str | None = None
 
 
+class CalendarSecretUpdateRequest(InferenceBaseModel):
+    """Set or remove one Google Calendar connection secret bundle."""
+
+    secret: str | None
+
+    @field_validator("secret")
+    @classmethod
+    def _trim_secret(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        trimmed = value.strip()
+        if not trimmed:
+            raise ValueError("secret must not be blank")
+        return trimmed
+
+
+class CalendarSecretStatusResponse(InferenceBaseModel):
+    """Non-secret calendar secret state after an update."""
+
+    secret_set: bool
+    removed: bool = False
+    restart_required: bool = False
+    warning: str | None = None
+
+
+class CalendarSecretValueResponse(InferenceBaseModel):
+    """OAuth secret bundle resolved for the host runtime only."""
+
+    secret: str = Field(repr=False)
+
+
 class RuntimeConfigResponse(InferenceBaseModel):
     config: RuntimeConfig
     redacted_fields: list[str] = Field(default_factory=list)
@@ -408,6 +439,9 @@ __all__ = [
     "ApiKeyCreateResponse",
     "ApiKeyListResponse",
     "ApiKeyView",
+    "CalendarSecretStatusResponse",
+    "CalendarSecretUpdateRequest",
+    "CalendarSecretValueResponse",
     "CapabilityReport",
     "ConnectionVerificationRequest",
     "ConnectionVerificationResponse",
