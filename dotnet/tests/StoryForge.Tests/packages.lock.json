@@ -662,6 +662,12 @@
           "StoryForge.Reporting": "[1.0.0, )"
         }
       },
+      "storyforge.calendar": {
+        "type": "Project",
+        "dependencies": {
+          "StoryForge.Core": "[1.0.0, )"
+        }
+      },
       "storyforge.conductor": {
         "type": "Project",
         "dependencies": {

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using StoryForge.Core.Time;
 
 namespace StoryForge.Operations;
 
@@ -108,32 +109,8 @@ public static class RuleTimeSchedules
             "The weekly schedule could not resolve a next occurrence.");
     }
 
-    public static DateTimeOffset ConvertLocalToUtc(TimeZoneInfo zone, DateTime local)
-    {
-        var adjusted = DateTime.SpecifyKind(local, DateTimeKind.Unspecified);
-        var guard = 0;
-        while (zone.IsInvalidTime(adjusted) && guard < 180)
-        {
-            adjusted = adjusted.AddMinutes(1);
-            guard++;
-        }
-
-        var unspecified = DateTime.SpecifyKind(adjusted, DateTimeKind.Unspecified);
-        if (zone.IsAmbiguousTime(unspecified))
-        {
-            var offsets = zone.GetAmbiguousTimeOffsets(unspecified);
-            var first = offsets.Max();
-            return new DateTimeOffset(
-                DateTime.SpecifyKind(unspecified - first, DateTimeKind.Utc),
-                TimeSpan.Zero);
-        }
-
-        var utc = zone.IsInvalidTime(unspecified)
-            ? adjusted
-            : TimeZoneInfo.ConvertTimeToUtc(unspecified, zone);
-        return new DateTimeOffset(
-            DateTime.SpecifyKind(utc, DateTimeKind.Utc), TimeSpan.Zero);
-    }
+    public static DateTimeOffset ConvertLocalToUtc(TimeZoneInfo zone, DateTime local) =>
+        PlatformTimeZones.ResolveLocal(zone, local);
 
     private static string WeekdayToken(DayOfWeek day) => day switch
     {

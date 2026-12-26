@@ -1,48 +1,23 @@
-using System.Text.RegularExpressions;
+using StoryForge.Core.Time;
 
 namespace StoryForge.Operations;
 
-public static partial class OperationsTimeZones
+public static class OperationsTimeZones
 {
-    public const string Default = "UTC";
-
-    [GeneratedRegex("^[A-Za-z0-9_+.-]+(/[A-Za-z0-9_+.-]+)*$", RegexOptions.CultureInvariant)]
-    private static partial Regex IanaShape();
+    public const string Default = PlatformTimeZones.Default;
 
     public static string RequireIana(string? value)
     {
-        var zone = value?.Trim();
-        if (string.IsNullOrEmpty(zone))
-        {
-            throw new OperationsValidationException(
-                "timeZone is required and must be an IANA time zone name.");
-        }
-
-        if (zone.Length > 64
-            || zone.Contains(' ', StringComparison.Ordinal)
-            || !IanaShape().IsMatch(zone))
-        {
-            throw new OperationsValidationException(
-                "timeZone must be a bounded IANA time zone name, not a Windows time zone id.");
-        }
-
         try
         {
-            TimeZoneInfo.FindSystemTimeZoneById(zone);
+            return PlatformTimeZones.RequireIana(value);
         }
-        catch (Exception exception) when (
-            exception is TimeZoneNotFoundException or InvalidTimeZoneException)
+        catch (ArgumentException exception)
         {
-            throw new OperationsValidationException(
-                $"timeZone '{zone}' is not a known IANA time zone.");
+            throw new OperationsValidationException(exception.Message);
         }
-
-        return zone;
     }
 
-    public static TimeZoneInfo Find(string zoneId)
-    {
-        var clean = RequireIana(zoneId);
-        return TimeZoneInfo.FindSystemTimeZoneById(clean);
-    }
+    public static TimeZoneInfo Find(string zoneId) =>
+        TimeZoneInfo.FindSystemTimeZoneById(RequireIana(zoneId));
 }

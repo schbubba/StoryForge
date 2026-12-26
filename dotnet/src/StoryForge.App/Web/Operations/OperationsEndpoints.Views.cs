@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using StoryForge.App.Security;
+using StoryForge.Core.Time;
 using StoryForge.Core.Users;
 using StoryForge.Operations;
 
@@ -220,23 +221,6 @@ internal static partial class OperationsEndpoints
         return ("UTC", TimeZoneInfo.Utc);
     }
 
-    private static DateTimeOffset LocalMidnightUtc(DateTime localDate, TimeZoneInfo zone)
-    {
-        var unspecified = DateTime.SpecifyKind(localDate, DateTimeKind.Unspecified);
-        if (zone.IsInvalidTime(unspecified))
-        {
-            // The skipped local midnight uses the offset just after the gap.
-            return new DateTimeOffset(
-                TimeZoneInfo.ConvertTimeToUtc(unspecified.AddHours(1), zone));
-        }
-
-        if (zone.IsAmbiguousTime(unspecified))
-        {
-            var offset = zone.GetAmbiguousTimeOffsets(unspecified).Max();
-            return new DateTimeOffset(unspecified, offset).ToUniversalTime();
-        }
-
-        return new DateTimeOffset(
-            TimeZoneInfo.ConvertTimeToUtc(unspecified, zone));
-    }
+    private static DateTimeOffset LocalMidnightUtc(DateTime localDate, TimeZoneInfo zone) =>
+        PlatformTimeZones.ResolveLocal(zone, localDate);
 }
