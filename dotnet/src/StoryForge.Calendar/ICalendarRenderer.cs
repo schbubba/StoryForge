@@ -144,18 +144,33 @@ public static class ICalendarRenderer
         return ICalendarText.FoldLines(lines);
     }
 
-    public static string RenderVCalendar(IEnumerable<string> components)
+    public static string RenderVCalendar(
+        IEnumerable<string> components,
+        string? calendarName = null,
+        bool includeFeedHints = false)
     {
         ArgumentNullException.ThrowIfNull(components);
         var builder = new System.Text.StringBuilder();
-        builder.Append(ICalendarText.FoldLines(
-        [
+        var header = new List<string>
+        {
             "BEGIN:VCALENDAR",
             "VERSION:2.0",
             $"PRODID:{ProductId}",
             "CALSCALE:GREGORIAN",
             "METHOD:PUBLISH",
-        ]));
+        };
+        if (!string.IsNullOrWhiteSpace(calendarName))
+        {
+            header.Add($"X-WR-CALNAME:{ICalendarText.Escape(calendarName)}");
+        }
+
+        if (includeFeedHints)
+        {
+            header.Add("REFRESH-INTERVAL;VALUE=DURATION:PT1H");
+            header.Add("X-PUBLISHED-TTL:PT1H");
+        }
+
+        builder.Append(ICalendarText.FoldLines(header));
         foreach (var component in components)
         {
             if (string.IsNullOrEmpty(component))

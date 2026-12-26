@@ -271,6 +271,127 @@ function writeHeaders(prefix: string, etag?: string | null) {
   };
 }
 
+export type PlatformCalendarFeed = {
+  feedId: string;
+  calendarId: string;
+  organizationId: string;
+  scope: string;
+  publisherUserId: string;
+  fields: string[];
+  status: 'active' | 'revoked' | string;
+  tokenVersion: number;
+  createdAt: string;
+  rotatedAt?: string | null;
+  revokedAt?: string | null;
+  updatedAt: string;
+  version: number;
+  feedUrl?: string | null;
+};
+
+export type PlatformCalendarFeedPreviewEntry = {
+  eventId: string;
+  title: string;
+  allDay: boolean;
+  startAt?: string | null;
+  endAt?: string | null;
+  startDate?: string | null;
+  endDateExclusive?: string | null;
+  timeZone: string;
+  status: string;
+  sequence: number;
+  description?: string | null;
+  location?: string | null;
+  reminders?: number[] | null;
+};
+
+export type PlatformCalendarFeedPreview = {
+  calendarId: string;
+  from: string;
+  to: string;
+  fields: string[];
+  entries: PlatformCalendarFeedPreviewEntry[];
+  excludedPrivateCount: number;
+  entryCount: number;
+  truncated: boolean;
+  warnings: string[];
+};
+
+export type PlatformCalendarConnection = {
+  connectionId: string;
+  provider: string;
+  ownerType: string;
+  ownerUserId: string;
+  status: string;
+  grantedScopes: string[];
+  accountLabel?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  revokedAt?: string | null;
+  version: number;
+};
+
+export type PlatformCalendarBinding = {
+  bindingId: string;
+  connectionId: string;
+  calendarId: string;
+  direction: string;
+  status: string;
+  externalCalendarId: string;
+  lastSuccessAt?: string | null;
+  lastErrorCode?: string | null;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type PlatformCalendarGoogleStart = {
+  authorizationUrl: string;
+  state: string;
+  codeChallenge: string;
+  codeChallengeMethod: string;
+  scopes: string[];
+  consentText: string;
+  returnRoute: string;
+};
+
+export type PlatformCalendarSyncBindingStatus = {
+  bindingId: string;
+  calendarId: string;
+  direction: string;
+  status: string;
+  externalCalendarId: string;
+  lastSuccessAt?: string | null;
+  lastErrorCode?: string | null;
+  pendingCount: number;
+  unknownCount: number;
+  failedCount: number;
+  conflictCount: number;
+  skippedUnsupportedCount: number;
+  version: number;
+};
+
+export type PlatformCalendarSyncStatus = {
+  connections: Array<
+    PlatformCalendarConnection & {
+      bindings: PlatformCalendarSyncBindingStatus[];
+    }
+  >;
+};
+
+export type PlatformCalendarConflict = {
+  conflictId: string;
+  connectionId: string;
+  bindingId: string;
+  eventId: string;
+  fields: string[];
+  localVersion: number;
+  externalEtag?: string | null;
+  state: string;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
 export const calendarApi = {
   entries: (params: PlatformCalendarEntriesQuery) =>
     request<PlatformCalendarEntriesResponse>(
@@ -326,4 +447,118 @@ export const calendarApi = {
       headers: writeHeaders('calendar-occurrence-cancel', etag),
       body: '{}',
     }),
+
+  feeds: () =>
+    request<{ feeds: PlatformCalendarFeed[] }>('/api/calendar/feeds'),
+
+  previewFeed: (calendarId: string, fields: string[]) =>
+    request<PlatformCalendarFeedPreview>('/api/calendar/feeds/preview', {
+      method: 'POST',
+      body: JSON.stringify({ calendarId, fields }),
+    }),
+
+  createFeed: (calendarId: string, fields: string[]) =>
+    request<PlatformCalendarFeed>('/api/calendar/feeds', {
+      method: 'POST',
+      headers: writeHeaders('calendar-feed'),
+      body: JSON.stringify({ calendarId, fields }),
+    }),
+
+  updateFeed: (feedId: string, fields: string[], etag?: string | null) =>
+    request<PlatformCalendarFeed>(`/api/calendar/feeds/${encodeURIComponent(feedId)}`, {
+      method: 'PATCH',
+      headers: writeHeaders('calendar-feed-update', etag),
+      body: JSON.stringify({ fields }),
+    }),
+
+  rotateFeed: (feedId: string, etag?: string | null) =>
+    request<PlatformCalendarFeed>(
+      `/api/calendar/feeds/${encodeURIComponent(feedId)}/rotate`,
+      {
+        method: 'POST',
+        headers: writeHeaders('calendar-feed-rotate', etag),
+        body: '{}',
+      },
+    ),
+
+  revokeFeed: (feedId: string, etag?: string | null) =>
+    request<{ feedId: string; status: string; revokedAt?: string | null; fields: string[]; version: number }>(`/api/calendar/feeds/${encodeURIComponent(feedId)}`, {
+      method: 'DELETE',
+      headers: writeHeaders('calendar-feed-revoke', etag),
+      body: '{}',
+    }),
+
+  connections: () =>
+    request<{ connections: PlatformCalendarConnection[] }>('/api/calendar/connections'),
+
+  startGoogleConnection: (returnRoute = '/calendar') =>
+    request<PlatformCalendarGoogleStart>('/api/calendar/connections/google/start', {
+      method: 'POST',
+      body: JSON.stringify({ ownerType: 'user', returnRoute }),
+    }),
+
+  disconnectConnection: (connectionId: string, etag?: string | null) =>
+    request<PlatformCalendarConnection>(
+      `/api/calendar/connections/${encodeURIComponent(connectionId)}`,
+      {
+        method: 'DELETE',
+        headers: writeHeaders('calendar-connection-disconnect', etag),
+        body: '{}',
+      },
+    ),
+
+  bindings: (connectionId: string) =>
+    request<{ bindings: PlatformCalendarBinding[] }>(
+      `/api/calendar/connections/${encodeURIComponent(connectionId)}/bindings`,
+    ),
+
+  createBinding: (connectionId: string, calendarId: string) =>
+    request<PlatformCalendarBinding>(
+      `/api/calendar/connections/${encodeURIComponent(connectionId)}/bindings`,
+      {
+        method: 'POST',
+        headers: writeHeaders('calendar-binding'),
+        body: JSON.stringify({ calendarId }),
+      },
+    ),
+
+  updateBinding: (
+    bindingId: string,
+    status: 'active' | 'paused' | 'disabled',
+    etag?: string | null,
+  ) =>
+    request<PlatformCalendarBinding>(
+      `/api/calendar/sync/bindings/${encodeURIComponent(bindingId)}`,
+      {
+        method: 'PATCH',
+        headers: writeHeaders('calendar-binding-update', etag),
+        body: JSON.stringify({ status }),
+      },
+    ),
+
+  syncConnection: (connectionId: string) =>
+    request<{ queued: boolean; enqueued: number; processed: number; skipped: Array<{ eventId: string; bindingId: string; reasonCode: string }> }>(
+      `/api/calendar/connections/${encodeURIComponent(connectionId)}/sync`,
+      { method: 'POST' },
+    ),
+
+  syncStatus: () =>
+    request<PlatformCalendarSyncStatus>('/api/calendar/sync/status'),
+
+  conflicts: () =>
+    request<{ conflicts: PlatformCalendarConflict[] }>('/api/calendar/sync/conflicts'),
+
+  resolveConflict: (
+    conflictId: string,
+    resolution: 'local' | 'external',
+    etag?: string | null,
+  ) =>
+    request<{ conflictId: string; state: string; resolution: string; eventId: string }>(
+      `/api/calendar/sync/conflicts/${encodeURIComponent(conflictId)}/resolve`,
+      {
+        method: 'POST',
+        headers: writeHeaders('calendar-conflict-resolve', etag),
+        body: JSON.stringify({ resolution }),
+      },
+    ),
 };

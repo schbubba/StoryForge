@@ -36,6 +36,7 @@ import {
 import { useAlive, useAsyncLoad } from '../lib/useAsyncLoad';
 import { CalendarDetailPanel } from './calendar/CalendarDetailPanel';
 import { CalendarEventForm } from './calendar/CalendarEventForm';
+import { CalendarSharingPanel } from './calendar/CalendarSharingPanel';
 import { CalendarViews } from './calendar/CalendarViews';
 import {
   OPERATIONAL_SOURCE_OPTIONS,
@@ -128,6 +129,9 @@ function CalendarContent() {
   const [editingEntry, setEditingEntry] =
     useState<PlatformCalendarEntry | null>(null);
   const [liveNotice, setLiveNotice] = useState('');
+  const [sharingOpen, setSharingOpen] = useState(
+    () => searchParams.get('tab') === 'connections',
+  );
 
   const updateParams = (
     changes: Record<string, string | null>,
@@ -636,14 +640,19 @@ function CalendarContent() {
   ].filter(({ key }) => Boolean(searchParams.get(key)));
 
   const headerActions = canWrite ? (
-    <button
-      type="button"
-      className="primary"
-      disabled={activeCalendars.length === 0}
-      onClick={() => setCreating(true)}
-    >
-      New event
-    </button>
+    <>
+      <button type="button" onClick={() => setSharingOpen(true)}>
+        Sharing &amp; sync
+      </button>
+      <button
+        type="button"
+        className="primary"
+        disabled={activeCalendars.length === 0}
+        onClick={() => setCreating(true)}
+      >
+        New event
+      </button>
+    </>
   ) : undefined;
 
   return (
@@ -659,6 +668,17 @@ function CalendarContent() {
         </PermissionDenied>
       ) : (
         <>
+          {sharingOpen && canWrite && (
+            <CalendarSharingPanel
+              calendars={calendars}
+              onClose={() => {
+                setSharingOpen(false);
+                if (searchParams.get('tab') === 'connections') {
+                  updateParams({ tab: null }, { replace: true });
+                }
+              }}
+            />
+          )}
           <div
             className={liveNotice ? 'notice' : 'sr-only'}
             role="status"

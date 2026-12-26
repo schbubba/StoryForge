@@ -43,6 +43,7 @@ internal static partial class RbacRoutePolicy
         // calendar publication requires calendar.manage in the handler.
         Route("GET", "/api/calendar/feeds", RbacPermissions.CalendarWrite);
         Route("POST", "/api/calendar/feeds", RbacPermissions.CalendarWrite);
+        Route("POST", "/api/calendar/feeds/preview", RbacPermissions.CalendarWrite);
         Route("PATCH", "/api/calendar/feeds/{feedId}", RbacPermissions.CalendarWrite);
         Route("DELETE", "/api/calendar/feeds/{feedId}", RbacPermissions.CalendarWrite);
         Route("POST", "/api/calendar/feeds/{feedId}/rotate", RbacPermissions.CalendarWrite);
@@ -58,9 +59,19 @@ internal static partial class RbacRoutePolicy
         Route("POST", "/api/calendar/connections/google/start", RbacPermissions.CalendarWrite);
         Route("GET", "/api/calendar/connections/google/callback", RbacPermissions.CalendarWrite);
         Route("GET", "/api/calendar/connections", RbacPermissions.CalendarWrite);
+        Route("PATCH", "/api/calendar/connections/{connectionId}", RbacPermissions.CalendarWrite);
         Route("DELETE", "/api/calendar/connections/{connectionId}", RbacPermissions.CalendarWrite);
+        Route("GET", "/api/calendar/connections/{connectionId}/bindings",
+            RbacPermissions.CalendarWrite);
+        Route("POST", "/api/calendar/connections/{connectionId}/bindings",
+            RbacPermissions.CalendarWrite);
+        Route("PATCH", "/api/calendar/sync/bindings/{bindingId}",
+            RbacPermissions.CalendarWrite);
         Route("POST", "/api/calendar/connections/{connectionId}/sync",
             RbacPermissions.CalendarWrite);
         Route("GET", "/api/calendar/sync/status", RbacPermissions.CalendarWrite);
+        Route("GET", "/api/calendar/sync/conflicts", RbacPermissions.CalendarWrite);
+        Route("POST", "/api/calendar/sync/conflicts/{conflictId}/resolve",
+            RbacPermissions.CalendarWrite);
     }
 }

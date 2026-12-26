@@ -15,7 +15,8 @@ internal static partial class CalendarEventEndpoints
         WebApplication app,
         CalendarStore store,
         RbacService rbac,
-        AuditTrail? auditTrail)
+        AuditTrail? auditTrail,
+        CalendarConnectionRuntime? connections = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(store);
@@ -141,6 +142,7 @@ internal static partial class CalendarEventEndpoints
                     rollback: () => store.DeleteEventForRollback(
                         scope.OrganizationId,
                         created.EventId));
+                connections?.EnqueueEvent(created);
                 return CalendarEndpointSupport.Complete(
                     context,
                     idempotency,
@@ -340,6 +342,7 @@ internal static partial class CalendarEventEndpoints
                             ["version"] = result.Version,
                         }),
                     rollback: () => store.RestoreEventForRollback(current));
+                connections?.EnqueueEvent(result);
                 return CalendarEndpointSupport.Complete(
                     context,
                     idempotency,
@@ -451,6 +454,7 @@ internal static partial class CalendarEventEndpoints
                             ["reasonCode"] = "user_requested",
                         }),
                     rollback: () => store.RestoreEventForRollback(current));
+                connections?.EnqueueEvent(cancelled);
                 return CalendarEndpointSupport.Complete(
                     context,
                     idempotency,

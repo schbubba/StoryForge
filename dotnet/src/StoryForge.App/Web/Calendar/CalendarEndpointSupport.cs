@@ -309,6 +309,22 @@ internal static class CalendarEndpointSupport
         }
     }
 
+    public static async Task<IResult> ExecuteAsync(
+        HttpContext context,
+        Func<Task<IResult>> action)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(action);
+        try
+        {
+            return await action().ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            return CalendarProblems.FromException(context, exception);
+        }
+    }
+
     public static IResult CalendarResult(HttpContext context, CalendarRecord calendar, int status = 200)
     {
         var etag = CalendarEtag(calendar.CalendarId, calendar.Version);
