@@ -206,8 +206,8 @@ Python runtime with the host; never mix a newer host with an older runtime.
 
 ## Data and ports
 
-- `--data <root>/data` holds `runs.db`, `app.db`, `operations.db`, `audit.db`,
-  `inference.db`, `rate-limits.db`, `host-settings.json`, `projects/`, `workflows/`,
+- `--data <root>/data` holds `runs.db`, `app.db`, `operations.db`, `calendar.db`,
+  `audit.db`, `inference.db`, `rate-limits.db`, `host-settings.json`, `projects/`, `workflows/`,
   `workflow-builder/`, `logs/`, `backups/`, `diagnostics/`, `certs/`, `secrets/`
   (runtime vault when present), `capabilities/`, `backup-status.json`, and, when
   present, `auth.log` and `setup-token`.
@@ -242,9 +242,13 @@ Python runtime with the host; never mix a newer host with an older runtime.
   deletion happens through organization removal or owner reset. Personal and
   financial fields carry sensitivity tags and non-searchable personal fields are
   not indexed; timeline and audit metadata contain ids and safe codes only,
-  records reject secret-like field names. Partial host and project backups
-  exclude the runtime vault; encrypted full-instance backups include the vault
-  inside the passphrase-protected archive.
+  records reject secret-like field names. Calendar data lives in `calendar.db`;
+  organization removal purges its calendar rows and secret references, and
+  `--reset-owner` clears all calendar data. Cancelled events, revoked feeds,
+  resolved conflicts, sync mapping tombstones and terminal outbox history purge
+  after 30-day retention windows. Partial host and project backups exclude the
+  runtime vault; encrypted full-instance backups include the vault inside the
+  passphrase-protected archive.
 - The host listens on `127.0.0.1:5180` by default.
 - The inference service is a separate process. Point the host at it with
   `STORYFORGE__INFERENCE__BASEADDRESS`, or run it on the default address
@@ -256,7 +260,7 @@ Python runtime with the host; never mix a newer host with an older runtime.
 full-instance archive (`.sfbackup`, AES-256-GCM with PBKDF2-HMAC-SHA256) in
 `<data>/backups/full` or a chosen destination. The archive contains consistent
 SQLite snapshots of `runs.db`, `app.db`, `operations.db`, `reporting.db`,
-`audit.db`, `inference.db` and `rate-limits.db`, plus `host-settings.json`,
+`calendar.db`, `audit.db`, `inference.db` and `rate-limits.db`, plus `host-settings.json`,
 `projects/`, `organizations/` (including generated document bytes),
 `workflows/`, `workflow-builder/` (excluding `tmp`), `certs/`, `secrets/`,
 `capabilities/`, `auth.log` and `logs/`. It excludes `backups/`, `diagnostics/`,

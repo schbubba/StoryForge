@@ -141,6 +141,12 @@ exports, summary reports and generic operations MCP tools.
   views, bounded JSON/CSV exports with mandatory audit, accessible summary
   reports and generic operations MCP tools. See the
   [business operations design](docs/design/business-operations-layer.md).
+- **Platform calendar module:** `StoryForge.Calendar` owns the separate
+  `calendar.db` store for native calendars, events, occurrence exceptions,
+  participants, reminders, publication feeds and sync state. The host depends
+  on calendar and calendar depends on core; operations, conductor and reporting
+  do not reference calendar. See the
+  [unified platform calendar design](docs/design/platform-calendar.md).
 - **User connections and preferences:** a user can add inference or media
   connections with non-secret metadata and a write-only credential in the
   runtime vault, verify them, grant allowed operations to projects and select a
@@ -226,6 +232,7 @@ StoryForge.App (.NET 8 host)
     ├── audit component           isolated /v1 audit API (loopback; optional TLS listener)
     ├── runs.db / app.db          runs, projects, accounts, organizations, roles and grants
     ├── operations.db             operations, rules, resources, reservations and integrations
+    ├── calendar.db               platform calendars, events, feeds and sync state
     ├── audit.db                  append-only hash-chained security audit trail
     └── workflows/ (input)        portable packages loaded by the host
 ```
@@ -290,8 +297,10 @@ StoryForge.App (.NET 8 host)
   operational timeline, business events, rules and triggers, rule runs,
   calendars, commitment risk policies and breaches, resource types, resources,
   reservation sets and reservations, integration connections and grants,
-  inbound endpoints and receipts, action outbox and exceptions, and saved views.
-  Project artifact files and package snapshots live under
+  inbound endpoints and receipts, action outbox and exceptions, and saved views;
+  `calendar.db` holds platform calendars, events, occurrence exceptions,
+  participants, reminders, feeds, connections, sync bindings, mappings,
+  conflicts and outbox. Project artifact files and package snapshots live under
   `<data>/projects/<projectId>/`. The Python service keeps runtime
   configuration and verification state in `inference.db` and credentials in a
   managed vault.
@@ -344,6 +353,7 @@ is described in the [UI README](ui/README.md).
 | Artifacts, review and QA | Content-addressed immutable artifact families and versions with lineage and byte-range content; text, JSON, image, audio and video preview; deterministic diff; approve/reject decisions, 1–5 ratings, revision request and accept/reject/rollback; QA reports, model judgments, status and gate, calibration and reviews; export gate |
 | Organizations and access | Default `org_local`; create, switch, disable, enable and remove organizations; onboarding checklist, lifecycle confirmations, recovery and leave actions; members, invitations and ownership transfer; local users; built-in organization and project roles; service identities with `read`, `run` and `approve` scopes, roles, rotation and revocation, managed in the Organizations page and API; human-only gates; active-organization isolation; authenticated resource calls check RBAC permissions and credential scopes |
 | Business operations: kernel and workflow linkage | M12 Phases 1-2: organization-scoped operations; versioned operation and record definitions; typed records; commitments; teams; queues; work items with assignment, transitions, dependencies and completion criteria; standalone human-only decisions; timelines and related links; today and overdue views;   workflow run request outbox, observation and evidence links; twelve operations permissions through Phase 7; separate `operations.db` in host backups and `--reset-owner`; organization removal purges its operations data |
+| Platform calendar store | Separate `calendar.db` with additive migrations through version 3 for calendars, events, occurrence exceptions, participants, reminders, feeds, connections, sync bindings/mappings/conflicts/outbox; bounded indexes, organization-scoped single-writer transactions, named 30-day retention windows, organization purge and `--reset-owner` cleanup, full-instance backup/restore validation and lease-guarded outbox claims; no calendar routes, permissions or UI yet |
 | Business operations: rules, time and resources | M12 Phases 3-5: business events; closed rules and triggers with automation identity, retries, failure visibility and exception work items; organization time zone, calendars, commitment risk and breach views; resource types, resources, availability, reservation holds/confirm/move/cancel/fulfill/no-show and conflict detection |
 | Business operations: integrations, UI and reports | M12 Phases 6-7: connection grants and vault references; host-owned inbound endpoints with adapter verification, rate limits, replay and dedupe; action outbox and human exceptions for unknown outcomes; full operations UI with home attention counts, expanded approvals, related links, saved views, accessible summary reports and bounded JSON/CSV exports with audit; generic operations MCP tools; backup, restore, migration and hardening proof |
 | Agents | Organization profiles linked one to one to a service identity; immutable instruction revisions and hashes; management API and Organizations Agents UI; create, update, rotate, disable, enable and revoke (no hard delete); tokens with only `read` and `agent`; project-only roles allowed; can start runs, batches and draft tests under `workflow.execute`; cannot approve, export, manage the installation, or directly write project data or artifacts, but workflow runs can produce artifacts; `GET /api/agents/me`; run attribution with id, name snapshot, revision and SHA-256 recorded when the caller is an agent token; historical revision route with unavailable state after reset; approvals human-only |
@@ -632,6 +642,9 @@ branch workflow is in the
   operations data; partial host backups include `operations.db`, and organization
   removal or `--reset-owner` purges operations data as described in the
   [business operations design](docs/design/business-operations-layer.md).
+  Encrypted full-instance backups include `calendar.db`, and organization
+  removal or `--reset-owner` purges calendar data as described in the
+  [unified platform calendar design](docs/design/platform-calendar.md).
 - User connections, grants and preferences are scoped to one user. The Python runtime
   vault holds provider and connection secrets; partial host backups exclude
   `inference.db`, the vault and its key and remove connection, grant and

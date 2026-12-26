@@ -92,28 +92,32 @@ public sealed class ArchitectureBoundaryTests
     }
 
     [Fact]
-    public void Calendar_references_only_core_and_host_modules_do_not_reference_calendar()
+    public void Calendar_references_core_and_app_references_calendar_but_other_modules_do_not()
     {
         var calendarReferences = typeof(CalendarRecord).Assembly
             .GetReferencedAssemblies()
             .Select(reference => reference.Name)
             .ToArray();
         Assert.Contains("StoryForge.Core", calendarReferences);
+        Assert.Contains("Microsoft.Data.Sqlite", calendarReferences);
         foreach (var forbidden in new[]
                  {
                      "StoryForge.Operations",
                      "StoryForge.Conductor",
                      "StoryForge.Reporting",
                      "StoryForge.App",
-                     "Microsoft.Data.Sqlite",
                  })
         {
             Assert.DoesNotContain(forbidden, calendarReferences);
         }
 
+        var appReferences = typeof(WebCommand).Assembly
+            .GetReferencedAssemblies()
+            .Select(reference => reference.Name)
+            .ToArray();
+        Assert.Contains("StoryForge.Calendar", appReferences);
         foreach (var assembly in new[]
                  {
-                     typeof(WebCommand).Assembly,
                      typeof(OperationsStore).Assembly,
                      typeof(WorkflowPackage).Assembly,
                      typeof(ArtifactGraph).Assembly,
@@ -127,14 +131,35 @@ public sealed class ArchitectureBoundaryTests
     }
 
     [Fact]
-    public void Calendar_core_has_no_host_database_route_or_provider_code()
+    public void Calendar_store_is_the_only_sqlite_writer_in_the_calendar_assembly()
     {
         var root = RepositoryRoot();
         var sourceDirectory = Path.Combine(root, "dotnet", "src", "StoryForge.Calendar");
-        var files = Directory.GetFiles(sourceDirectory, "*.cs", SearchOption.TopDirectoryOnly);
-        Assert.NotEmpty(files);
-        foreach (var file in files)
+        var sqliteFiles = Directory
+            .GetFiles(sourceDirectory, "*.cs", SearchOption.TopDirectoryOnly)
+            .Where(path =>
+            {
+                var text = File.ReadAllText(path);
+                return text.Contains("Microsoft.Data.Sqlite", StringComparison.Ordinal)
+                    || text.Contains("SqliteConnection", StringComparison.Ordinal);
+            })
+            .Select(path => Path.GetRelativePath(sourceDirectory, path).Replace('\\', '/'))
+            .ToArray();
+        Assert.NotEmpty(sqliteFiles);
+        Assert.All(
+            sqliteFiles,
+            file => Assert.StartsWith("CalendarStore", file, StringComparison.Ordinal));
+
+        // The pure domain files stay free of host, route and provider code and
+        // never open another module's database.
+        foreach (var file in Directory.GetFiles(sourceDirectory, "*.cs", SearchOption.TopDirectoryOnly))
         {
+            var name = Path.GetFileName(file);
+            if (name.StartsWith("CalendarStore", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
             var text = File.ReadAllText(file);
             foreach (var forbidden in new[]
                      {
@@ -150,6 +175,28 @@ public sealed class ArchitectureBoundaryTests
                          "GoogleCalendar",
                          "EventKit",
                          "CalDav",
+                         "\"operations.db\"",
+                         "\"reporting.db\"",
+                         "\"calendar.db\"",
+                         "\"runs.db\"",
+                         "\"app.db\"",
+                     })
+            {
+                Assert.DoesNotContain(forbidden, text, StringComparison.Ordinal);
+            }
+        }
+
+        foreach (var file in Directory.GetFiles(sourceDirectory, "*.cs", SearchOption.TopDirectoryOnly))
+        {
+            var text = File.ReadAllText(file);
+            foreach (var forbidden in new[]
+                     {
+                         "\"operations.db\"",
+                         "\"reporting.db\"",
+                         "\"inference.db\"",
+                         "\"rate-limits.db\"",
+                         "\"audit.db\"",
+                         "ATTACH DATABASE",
                      })
             {
                 Assert.DoesNotContain(forbidden, text, StringComparison.Ordinal);
@@ -159,8 +206,26 @@ public sealed class ArchitectureBoundaryTests
         var project = File.ReadAllText(Path.Combine(
             sourceDirectory,
             "StoryForge.Calendar.csproj"));
-        Assert.DoesNotContain("PackageReference", project, StringComparison.Ordinal);
         Assert.Contains("StoryForge.Core.csproj", project, StringComparison.Ordinal);
+        Assert.Contains("Microsoft.Data.Sqlite", project, StringComparison.Ordinal);
+
+        var calendarDatabaseFiles = Directory
+            .GetFiles(
+                Path.Combine(root, "dotnet", "src", "StoryForge.App"),
+                "*.cs",
+                SearchOption.AllDirectories)
+            .Where(path => File.ReadAllText(path).Contains(
+                "\"calendar.db\"",
+                StringComparison.Ordinal))
+            .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
+            .OrderBy(path => path, StringComparer.Ordinal)
+            .ToArray();
+        Assert.Equal(
+            [
+                "dotnet/src/StoryForge.App/Web/Settings/FullInstanceBackupService.cs",
+                "dotnet/src/StoryForge.App/Web/WebCommand.cs",
+            ],
+            calendarDatabaseFiles);
     }
 
     [Fact]

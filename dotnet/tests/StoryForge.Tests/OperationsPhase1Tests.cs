@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using StoryForge.App.Security;
+using StoryForge.Calendar;
 using StoryForge.App.Web;
 using StoryForge.App.Web.Operations;
 using StoryForge.App.Web.Settings;
@@ -421,11 +422,23 @@ public sealed class OperationsPhase1Tests
         using var data = new TempDirectory();
         await SetupOwnerAsync(data.Path);
         var operationsPath = Path.Combine(data.Path, "operations.db");
+        var calendarPath = Path.Combine(data.Path, "calendar.db");
         await using (var local = await StartLocalAsync(data.Path))
         {
-            // The host created runs.db, app.db and operations.db.
+            // The host created runs.db, app.db, operations.db and calendar.db.
             Assert.True(File.Exists(operationsPath));
+            Assert.True(File.Exists(calendarPath));
         }
+
+        var calendarBefore = new CalendarStore(calendarPath);
+        var calendarRecord = calendarBefore.CreateCalendar(
+            CalendarTestSupport.SharedCalendar(
+                organizationId: OrganizationIds.LocalOrganization,
+                calendarId: "cal_reset"));
+        _ = calendarBefore.CreateEvent(
+            CalendarTestSupport.EventRecord(calendarRecord, eventId: "cevt_reset"),
+            BaseTime);
+        Assert.NotEmpty(calendarBefore.ListCalendars(OrganizationIds.LocalOrganization));
 
         var store = new OperationsStore(operationsPath);
         ImportSample(store, OrganizationIds.LocalOrganization);
@@ -455,10 +468,17 @@ public sealed class OperationsPhase1Tests
         Assert.Equal(0, code);
         Assert.Contains("operations data", output.ToString(), StringComparison.Ordinal);
         Assert.True(File.Exists(Path.Combine(data.Path, "runs.db")));
+        Assert.True(File.Exists(calendarPath));
         var after = new OperationsStore(operationsPath);
         Assert.Empty(after.ListOperations(OrganizationIds.LocalOrganization));
         Assert.Empty(after.ListOrganizationTimelinePage(OrganizationIds.LocalOrganization).Items);
         Assert.Empty(after.ListOperationTypes(OrganizationIds.LocalOrganization));
+        var calendarAfter = new CalendarStore(calendarPath);
+        Assert.Empty(calendarAfter.ListCalendars(OrganizationIds.LocalOrganization));
+        Assert.Null(calendarAfter.GetEvent(
+            OrganizationIds.LocalOrganization,
+            "cevt_reset",
+            includeCancelled: true));
     }
 
     [Fact]
@@ -867,6 +887,22 @@ public sealed class OperationsPhase1Tests
             Assert.Equal(HttpStatusCode.OK, switchSecond.StatusCode);
         }
 
+        var calendarPath = Path.Combine(data.Path, "calendar.db");
+        Assert.True(File.Exists(calendarPath));
+        var calendarStore = new CalendarStore(calendarPath);
+        foreach (var organization in new[] { secondOrg, localOrg })
+        {
+            var calendar = calendarStore.CreateCalendar(
+                CalendarTestSupport.SharedCalendar(
+                    organizationId: organization,
+                    calendarId: organization == secondOrg ? "cal_removed" : "cal_kept"));
+            _ = calendarStore.CreateEvent(
+                CalendarTestSupport.EventRecord(
+                    calendar,
+                    eventId: organization == secondOrg ? "cevt_removed" : "cevt_kept"),
+                BaseTime);
+        }
+
         using (var remove = await SendNetworkAsync(
                    owner,
                    HttpMethod.Post,
@@ -888,6 +924,10 @@ public sealed class OperationsPhase1Tests
             secondOrg));
         Assert.NotEmpty(store.ListOperations(localOrg));
         Assert.NotEmpty(store.ListOrganizationTimelinePage(localOrg).Items);
+        Assert.Empty(calendarStore.ListCalendars(secondOrg));
+        Assert.Null(calendarStore.GetEvent(secondOrg, "cevt_removed", includeCancelled: true));
+        Assert.NotEmpty(calendarStore.ListCalendars(localOrg));
+        Assert.NotNull(calendarStore.GetEvent(localOrg, "cevt_kept"));
     }
 
     private static void ImportSample(OperationsStore store, string organizationId)

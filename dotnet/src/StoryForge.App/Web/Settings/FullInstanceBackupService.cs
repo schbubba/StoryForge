@@ -28,6 +28,7 @@ internal sealed partial class FullInstanceBackupService
     private const string StatusFileName = "backup-status.json";
     private const string LockFileName = ".full-backup.lock";
     private const string ManifestFileName = "manifest.json";
+    private const string CalendarDatabaseName = "calendar.db";
 
     private static readonly string[] SnapshotDatabases =
     [
@@ -35,6 +36,7 @@ internal sealed partial class FullInstanceBackupService
         "app.db",
         "operations.db",
         "reporting.db",
+        CalendarDatabaseName,
         "audit.db",
         "inference.db",
         "rate-limits.db",

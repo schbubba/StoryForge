@@ -15,7 +15,8 @@ internal static partial class RbacEndpoints
         WebApplication app,
         RbacService rbac,
         AuditTrail? audit,
-        OperationsStore? operations = null)
+        OperationsStore? operations = null,
+        StoryForge.Calendar.CalendarStore? calendar = null)
     {
         void MapLifecycle(
             string suffix,
@@ -85,6 +86,27 @@ internal static partial class RbacEndpoints
                                 new
                                 {
                                     error = "The organization's operations data could not be removed.",
+                                },
+                                statusCode: StatusCodes.Status500InternalServerError);
+                        }
+                    }
+
+                    if (string.Equals(targetStatus, "removed", StringComparison.Ordinal)
+                        && calendar is not null)
+                    {
+                        try
+                        {
+                            // Calendar-owned rows, including connection vault://
+                            // references, are removed with the organization.
+                            calendar.PurgeOrganization(organizationId);
+                        }
+                        catch (Exception)
+                        {
+                            rbac.Store.RestoreOrganizationLifecycle(snapshot);
+                            return Results.Json(
+                                new
+                                {
+                                    error = "The organization's calendar data could not be removed.",
                                 },
                                 statusCode: StatusCodes.Status500InternalServerError);
                         }

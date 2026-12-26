@@ -12,7 +12,7 @@ implemented, how to operate it, and the verification that was actually run.
   tree, so a custom destination cannot recursively include earlier archives. The
   archive contains consistent SQLite
   snapshots of `runs.db`, `app.db`, `operations.db`, `reporting.db`,
-  `audit.db`, `inference.db` and `rate-limits.db` when present, plus
+  `calendar.db`, `audit.db`, `inference.db` and `rate-limits.db` when present, plus
   `host-settings.json`, `projects/`, `organizations/` (including
   organization-scoped generated document bytes), `workflows/`,
   `workflow-builder/` (excluding `tmp`), `certs/`, `secrets/`,
@@ -36,11 +36,11 @@ implemented, how to operate it, and the verification that was actually run.
 - **Restore.** `backup restore` decrypts and validates in a sibling staging
   directory before committing: archive format and header, safe zip extraction
   with zip-slip rejection and duplicate-path rejection, manifest hash and size
-  checks for every file, audit chain verification and SQLite integrity/foreign
-  key checks. Every non-empty `projects.organization_id` must exist in the
-  restored `organizations` table, including when that table is empty or absent.
-  It refuses a non-empty or live data directory and never auto-restores over
-  live state. A failed validation leaves the destination untouched.
+  checks for every file, audit chain verification and SQLite integrity/  foreign key checks. Every non-empty `projects.organization_id` and every
+  calendar table `organization_id` must exist in the restored `organizations`
+  table, including when that table is empty or absent. It refuses a non-empty
+  or live data directory and never auto-restores over live state. A failed
+  validation leaves the destination untouched.
 - **Audit handling.** `audit.db` is verified before and after it is copied. A
   broken audit chain stops the backup. Restore verifies the restored chain and
   checks that its event count matches the manifest. The encrypted archive is
@@ -104,6 +104,36 @@ Windows DPAPI) is bound to the original account. See the vault recovery report
 from the Python vault workstream for the export, import and key rotation
 commands. Test and operator credentials are never printed in status,
 diagnostics, logs or restore output.
+
+### Calendar data
+
+- `calendar.db` is the separate platform calendar store. It holds native
+  calendars, events, occurrence exceptions, participants, reminders,
+  publication feeds, provider connections (only `vault://` secret references),
+  sync bindings, sync mappings, sync conflicts and the sync outbox. Ordered
+  additive migrations through version `3` are recorded in `schema_migrations`.
+  It never reads or writes another module database; the host supplies a narrow
+  directory port for organization, user and project checks.
+- Full-instance backup includes `calendar.db` and restore validates its
+  organization references against the restored `app.db` organizations table.
+  Organization removal purges all calendar rows and secret references for that
+  organization alongside operations data, and host `--reset-owner` removes all
+  calendar rows while keeping the database file and project/run data.
+- Retention uses named constants in `CalendarRetention`: cancelled events,
+  revoked feeds and resolved conflicts stay for 30 days; sync mapping
+  tombstones stay at least 30 days and are purged only after both sides agree or
+  the binding is removed; terminal outbox history (succeeded/failed) purges
+  after 30 days while pending, dispatching and unknown items are kept.
+- `CalendarStoreTests` and `CalendarStoreSyncTests` cover migrations and
+  additive v1 to v3 upgrade, schema integrity, organization isolation,
+  directory-port scope checks, event children and version conflicts, hidden
+  cancelled events and retention, feed/connection revoke retention, mapping
+  tombstones, conflicts, outbox lease recovery and single-claim concurrency,
+  organization purge and full purge. `CalendarStoreBackupTests` seed
+  `calendar.db` rows, restore a full-instance backup, verify restored rows, and
+  assert restore fails when calendar organization references are missing from
+  `app.db` or the table is absent. Host tests also assert organization removal
+  and `--reset-owner` purge calendar data.
 
 ### Reporting data, organization documents and snapshot cleanup
 
@@ -179,9 +209,11 @@ focused tests cover:
   mismatch, duplicate zip paths and path traversal rejection;
 - restore refusal on a non-empty/live directory and untouched empty destination
   after a failed restore;
-- restored project organization references against realistic `organizations`
-  and `projects` tables: a valid reference passes, a null reference passes, and
-  a missing organization fails with an empty or absent organizations table;
+- restored project and calendar organization references against realistic
+  `organizations` tables: a valid reference passes, a null reference passes,
+  and a missing organization fails with an empty or absent organizations table;
+- calendar rows, including event children, feeds, connections, sync state and
+  outbox entries, round-trip through full-instance backup and restore;
 - destination validation rejecting relative, `.` and nested paths inside the
   data directory while allowing `<data>/backups/` and external paths;
 - retention cleanup keeping the newest `RetentionCount` archives;

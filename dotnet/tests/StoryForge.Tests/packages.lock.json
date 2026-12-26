@@ -656,6 +656,7 @@
           "InferencePlatform.Contracts": "[1.0.0, )",
           "Microsoft.Extensions.Hosting": "[8.0.0, )",
           "Microsoft.Playwright": "[1.66.1, )",
+          "StoryForge.Calendar": "[1.0.0, )",
           "StoryForge.Conductor": "[1.0.0, )",
           "StoryForge.Core": "[1.0.0, )",
           "StoryForge.Operations": "[1.0.0, )",
@@ -665,7 +666,10 @@
       "storyforge.calendar": {
         "type": "Project",
         "dependencies": {
-          "StoryForge.Core": "[1.0.0, )"
+          "Microsoft.Data.Sqlite": "[8.0.34, )",
+          "SQLitePCLRaw.bundle_e_sqlite3": "[2.1.14, )",
+          "StoryForge.Core": "[1.0.0, )",
+          "System.Text.Json": "[8.0.6, )"
         }
       },
       "storyforge.conductor": {

@@ -112,6 +112,9 @@ public sealed class FullInstanceBackupTests
         Assert.Equal("operations-sentinel", ReadScalar(
             Path.Combine(restored, "operations.db"),
             "SELECT value FROM marker WHERE id = 1"));
+        Assert.Equal("calendar-sentinel", ReadScalar(
+            Path.Combine(restored, "calendar.db"),
+            "SELECT value FROM marker WHERE id = 1"));
         Assert.Equal("inference-sentinel", ReadScalar(
             Path.Combine(restored, "inference.db"),
             "SELECT value FROM marker WHERE id = 1"));
@@ -610,6 +613,7 @@ public sealed class FullInstanceBackupTests
                      ("runs.db", "runs-sentinel"),
                      ("app.db", "app-sentinel"),
                      ("operations.db", "operations-sentinel"),
+                     ("calendar.db", "calendar-sentinel"),
                      ("inference.db", "inference-sentinel"),
                      ("rate-limits.db", "rate-limit-sentinel"),
                  })

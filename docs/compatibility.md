@@ -47,6 +47,7 @@ this table against the source constants.
 | Runtime configuration document | `config_version` `7` | Older documents are migrated on read with safe defaults and a `configuration.migration-warning` occurrence where applicable. A breaking stored shape bumps `config_version` and adds a read migration; provider secrets stay out of the SQLite document. | [`src/inference/configuration/runtime.py`](../src/inference/configuration/runtime.py), [`docs/inference-service.md`](inference-service.md#configuration) |
 | Runtime database (`inference.db`) | SQLite `user_version` `3` | Forward-only migrations. Startup refuses a database newer than the service supports (`PRAGMA user_version` check). Back up before an upgrade. | [`src/inference/storage/database.py`](../src/inference/storage/database.py) |
 | Operations database (`operations.db`) | Ordered migrations through version `14` | Forward-only, additive migrations recorded in `schema_migrations`; no automatic deletion of operations records. Back up before an upgrade. | `OperationsStore.cs` in `dotnet/src/StoryForge.Operations/` |
+| Platform calendar database (`calendar.db`) | Ordered migrations through version `3` | Forward-only, additive migrations recorded in `schema_migrations`; cancelled events, revoked feeds, resolved conflicts, sync mapping tombstones and terminal outbox history purge after the named 30-day retention windows in `CalendarRetention`. One-sided mapping tombstones stay while their binding exists. Back up before an upgrade. | `CalendarStore.cs` in `dotnet/src/StoryForge.Calendar/` |
 | Host databases (`runs.db`, `app.db`) | Forward-only migrations applied on host start | Migrations are additive and recorded in the database schema. Back up `<data>` before an upgrade and do not run two host versions on the same data directory. | [`docs/design/architecture.md`](design/architecture.md#94-migrations-and-backup), [`docs/install-and-upgrade.md`](install-and-upgrade.md#data-and-ports) |
 | Host backup format | `storyforge-host-backup` version `1` | `manifest.json` records the format and version. Host restore is manual: check the manifest and use a matching host version; there is no restore validator command. | `HostBackupService.cs` in `dotnet/src/StoryForge.App/Web/Settings/` |
 | Project backup format | `storyforge-project` version `1` | Project restore refuses an unknown format version. A new backup layout increments the format version and keeps restore support for version 1 where practical. | `ProjectBackup.cs` in `dotnet/src/StoryForge.Conductor/Projects/`, [`dotnet/README.md`](../dotnet/README.md#project-storage-backup-and-restore) |
@@ -152,7 +153,11 @@ The loader and validator accept `storyforge.workflow/v1` and
   They exclude `inference.db`, the runtime vault and its key, `audit.db` and
   runtime audit token files. Back up the runtime state, vault and audit trail
   separately as described in [Install, upgrade and roll back](install-and-upgrade.md)
-  and [Platform security audit service](design/security-audit.md).
+  and [Platform security audit service](design/security-audit.md). Encrypted
+  full-instance backups also cover `reporting.db`, `calendar.db`,
+  `rate-limits.db`, certificates, logs and the vault; restore validates
+  calendar organization references against the restored `app.db`. Organization
+  removal and `--reset-owner` purge calendar data.
 - Project restore refuses an unknown `storyforge-project` format version. Host
   backups write `manifest.json` with format `storyforge-host-backup` version
   `1`; host restore is manual: check the manifest and use a matching host
