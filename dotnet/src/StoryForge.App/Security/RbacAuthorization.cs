@@ -250,6 +250,10 @@ internal static partial class RbacRoutePolicy
         // an unregistered reporting route stays denied by default.
         AddReportingRoutes(map);
 
+        // Platform calendar routes are human-only and deny by default. Handlers
+        // arrive with later slices; calendar access checks the resource scope.
+        AddCalendarRoutes(map);
+
         // Workflows and connections.
         ActiveOrg("GET", "/api/workflows", RbacPermissions.WorkflowRead,
             agentProjectRead: true);
