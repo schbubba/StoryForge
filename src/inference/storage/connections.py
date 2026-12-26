@@ -93,7 +93,7 @@ def calendar_secret_entry(organization_id: str, connection_id: str) -> str:
                 "and hyphens"
             )
     digest = hashlib.sha256(
-        f"{organization_id}/{connection_id}".encode("utf-8")
+        f"{organization_id}/{connection_id}".encode()
     ).hexdigest()
     return f"{CALENDAR_SECRET_PREFIX}{digest}"
 

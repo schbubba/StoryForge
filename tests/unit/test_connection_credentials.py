@@ -124,7 +124,7 @@ def test_calendar_secret_uses_managed_vault_across_restart(tmp_path: Path) -> No
     status = service.set("org-one", "conn-one", secret)
     assert status.secret_set is True
     assert service.resolve("org-one", "conn-one") == secret
-    assert vault.read(entry) == secret
+    assert vault.read(calendar_secret_ref("org-one", "conn-one")) == secret
     assert secret.encode() not in (tmp_path / "secrets" / "vault.json").read_bytes()
 
     restarted = SecretVault(tmp_path / "inference.db")
