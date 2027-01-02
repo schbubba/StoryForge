@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
+using CronusFlow.App.Web.HostedDataPlane;
 using CronusFlow.Calendar;
 
 namespace CronusFlow.App.Web.Calendar;
@@ -25,6 +26,12 @@ internal sealed class CalendarOAuthStateStore
     private readonly ConcurrentDictionary<string, CalendarOAuthStateEntry> _entries =
         new(StringComparer.Ordinal);
     private readonly object _gate = new();
+    private readonly HostedCalendarOAuthBridge? _hosted;
+
+    public CalendarOAuthStateStore(HostedCalendarOAuthBridge? hosted = null)
+    {
+        _hosted = hosted;
+    }
 
     public static (string State, string CodeVerifier, string CodeChallenge) CreatePkce()
     {
@@ -46,6 +53,18 @@ internal sealed class CalendarOAuthStateStore
         ArgumentException.ThrowIfNullOrWhiteSpace(userId);
         ArgumentException.ThrowIfNullOrWhiteSpace(organizationId);
         var normalizedRoute = NormalizeReturnRoute(returnRoute);
+        if (_hosted is not null)
+        {
+            return _hosted.Issue(
+                userId,
+                organizationId,
+                ownerType,
+                normalizedRoute,
+                redirectUri,
+                now,
+                lifetime);
+        }
+
         var (state, verifier, _) = CreatePkce();
         var entry = new CalendarOAuthStateEntry(
             state,
@@ -69,6 +88,11 @@ internal sealed class CalendarOAuthStateStore
         out CalendarOAuthStateEntry? entry)
     {
         entry = null;
+        if (_hosted is not null)
+        {
+            return _hosted.TryConsume(state, userId, organizationId, now, out entry);
+        }
+
         if (string.IsNullOrWhiteSpace(state) || _entries.IsEmpty)
         {
             return false;

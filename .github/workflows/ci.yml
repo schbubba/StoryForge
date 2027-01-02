@@ -315,7 +315,7 @@ jobs:
         run: >-
           dotnet test tests/CronusFlow.Tests/CronusFlow.Tests.csproj
           --configuration Release --nologo
-          --filter FullyQualifiedName~Phase3SqlServerFoundationTests
+          --filter "FullyQualifiedName~Phase3SqlServerFoundationTests|FullyQualifiedName~HostedDataScopeTests|FullyQualifiedName~HostedSecretManagerTests|FullyQualifiedName~HostedObjectStorageTests|FullyQualifiedName~HostedTenantExportTests|FullyQualifiedName~HostedExportProviderTests|FullyQualifiedName~HostedSharedStateTests|FullyQualifiedName~HostedJobQueueTests|FullyQualifiedName~HostedUsageSnapshotTests|FullyQualifiedName~HostedDataPlaneHostTests|FullyQualifiedName~HostedSecretHostTests|FullyQualifiedName~HostedLoopHandlerTests|FullyQualifiedName~HostedUploadHostTests|FullyQualifiedName~HostedRouteSqlAcceptanceTests"
           --logger "trx;LogFileName=module-sqlserver.trx"
           --results-directory TestResults/sqlserver
 
@@ -337,7 +337,7 @@ jobs:
         run: |
           dotnet test tests/CronusFlow.Tests/CronusFlow.Tests.csproj \
             --configuration Release --no-build --nologo \
-            --filter "FullyQualifiedName~PlatformModuleTests|FullyQualifiedName~WorkforceServiceTests|FullyQualifiedName~OperationsEfCoreFoundationTests|FullyQualifiedName~CalendarEfCoreTests|FullyQualifiedName~EmailEfCoreTests|FullyQualifiedName~DatabasesEfCoreTests"
+            --filter "FullyQualifiedName~PlatformModuleTests|FullyQualifiedName~WorkforceServiceTests|FullyQualifiedName~OperationsEfCoreFoundationTests|FullyQualifiedName~CalendarEfCoreTests|FullyQualifiedName~EmailEfCoreTests|FullyQualifiedName~DatabasesEfCoreTests|FullyQualifiedName~ReportingEfCoreTests|FullyQualifiedName~WebhooksEfCoreTests"
           dotnet test tests/CronusFlow.Tests/CronusFlow.Tests.csproj \
             --configuration Release --no-build --nologo \
             --filter FullyQualifiedName~ArchitectureBoundaryTests
@@ -396,9 +396,6 @@ jobs:
   client:
     name: C# client
     runs-on: ubuntu-latest
-    # Temporarily disabled in remote CI because it is long-running and has a
-    # timing issue. Run the C# client checks locally until that issue is fixed.
-    if: ${{ false }}
     # A generated client must never be built against a contract the app can no
     # longer produce, so this runs only once the drift gate has passed.
     needs: contract

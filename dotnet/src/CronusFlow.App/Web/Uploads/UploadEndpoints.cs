@@ -77,7 +77,10 @@ internal static class UploadEndpoints
 
                     try
                     {
-                        var stored = uploads.Store(projectId, form.Files[0]);
+                        var stored = await uploads.StoreAsync(
+                            projectId,
+                            form.Files[0],
+                            context.RequestAborted);
                         if (stored is null)
                         {
                             return Results.NotFound(new WorkflowErrorResponseDto(
@@ -115,7 +118,7 @@ internal static class UploadEndpoints
 
         app.MapGet(
                 "/api/projects/{projectId}/uploads/{artifactId}",
-                (string projectId, string artifactId, HttpContext context) =>
+                async (string projectId, string artifactId, HttpContext context) =>
                 {
                     if (audit is not null
                         && AuditEndpointSupport.EnsureAvailable(audit) is { } unavailable)
@@ -123,7 +126,10 @@ internal static class UploadEndpoints
                         return unavailable;
                     }
 
-                    var file = uploads.Get(projectId, artifactId);
+                    var file = await uploads.GetAsync(
+                        projectId,
+                        artifactId,
+                        context.RequestAborted);
                     if (file is null)
                     {
                         return Results.NotFound(new WorkflowErrorResponseDto(

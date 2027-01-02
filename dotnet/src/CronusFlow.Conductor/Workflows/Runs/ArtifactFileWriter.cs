@@ -8,6 +8,17 @@ namespace CronusFlow.Conductor.Workflows.Runs;
 /// </summary>
 internal static class ArtifactFileWriter
 {
+    public static string RelativePathFor(
+        string? projectId,
+        string artifactId,
+        string extension)
+    {
+        var fileName = artifactId + extension;
+        return projectId is null
+            ? Path.Combine("artifacts", fileName).Replace('\\', '/')
+            : ProjectStorage.ArtifactRelativePath(projectId, fileName);
+    }
+
     public static string Write(
         string databasePath,
         string? projectId,
@@ -15,10 +26,7 @@ internal static class ArtifactFileWriter
         string extension,
         byte[] bytes)
     {
-        var fileName = artifactId + extension;
-        var relativePath = projectId is null
-            ? Path.Combine("artifacts", fileName).Replace('\\', '/')
-            : ProjectStorage.ArtifactRelativePath(projectId, fileName);
+        var relativePath = RelativePathFor(projectId, artifactId, extension);
         var dataDirectory = ProjectStorage.DataDirectory(databasePath);
         var path = Path.Combine(
             dataDirectory,

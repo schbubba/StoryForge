@@ -31,6 +31,7 @@
     <ProjectReference Include="..\InferencePlatform.Client.Generated\InferencePlatform.Client.Generated.csproj" />
     <ProjectReference Include="..\InferencePlatform.Contracts\InferencePlatform.Contracts.csproj" />
     <ProjectReference Include="..\CronusFlow.Data\CronusFlow.Data.csproj" />
+    <ProjectReference Include="..\CronusFlow.HostedData\CronusFlow.HostedData.csproj" />
     <ProjectReference Include="..\CronusFlow.Databases.Data\CronusFlow.Databases.Data.csproj" />
     <ProjectReference Include="..\CronusFlow.Webhooks.Data\CronusFlow.Webhooks.Data.csproj" />
     <ProjectReference Include="..\CronusFlow.Operations.Data\CronusFlow.Operations.Data.csproj" />

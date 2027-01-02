@@ -20,18 +20,42 @@ public sealed record ProjectUploadRecord(
 public sealed class ProjectUploadStore
 {
     private readonly string _databasePath;
+    private readonly IHostedUploadContentBackend? _hostedContent;
 
-    public ProjectUploadStore(string databasePath)
+    public ProjectUploadStore(string databasePath, IHostedUploadContentBackend? hostedContent = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
         _databasePath = Path.GetFullPath(databasePath);
+        _hostedContent = hostedContent;
         Initialize();
     }
+
+    /// <summary>True when content is kept in hosted object storage, not local files.</summary>
+    public bool UsesHostedContent => _hostedContent is not null;
+
+    /// <summary>The configured hosted content backend, when hosted mode is active.</summary>
+    public IHostedUploadContentBackend? HostedContent => _hostedContent;
 
     /// <summary>Records one upload. A repeat of the same content updates its name.</summary>
     public void Add(ProjectUploadRecord upload)
     {
         ArgumentNullException.ThrowIfNull(upload);
+        if (_hostedContent is not null
+            && !HostedUploadObjectReference.TryParse(upload.RelativePath, out _))
+        {
+            throw new ArgumentException(
+                "Hosted uploads require an opaque hosted-object reference, not a filesystem path.",
+                nameof(upload));
+        }
+
+        if (_hostedContent is null
+            && upload.RelativePath.StartsWith(HostedUploadObjectReference.Prefix, StringComparison.Ordinal)
+            && !HostedUploadObjectReference.TryParse(upload.RelativePath, out _))
+        {
+            throw new ArgumentException(
+                "The hosted upload object reference is not valid.",
+                nameof(upload));
+        }
 
         using var connection = Open();
         using var command = connection.CreateCommand();
@@ -64,12 +88,17 @@ public sealed class ProjectUploadStore
 
     /// <summary>
     /// The file of one upload on this host, or null when the path leaves the
-    /// data directory. The stored path is relative to the data directory.
+    /// data directory or the upload is hosted in object storage. The stored
+    /// local path is relative to the data directory.
     /// </summary>
     public static string? ResolvePath(string databasePath, ProjectUploadRecord upload)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
         ArgumentNullException.ThrowIfNull(upload);
+        if (upload.RelativePath.StartsWith(HostedUploadObjectReference.Prefix, StringComparison.Ordinal))
+        {
+            return null;
+        }
 
         var data = Path.GetDirectoryName(Path.GetFullPath(databasePath))!;
         var path = Path.GetFullPath(

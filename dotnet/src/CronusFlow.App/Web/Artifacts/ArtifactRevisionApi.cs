@@ -333,18 +333,13 @@ public sealed class ArtifactRevisionApi
                 StringComparison.Ordinal)
             ? ".json"
             : ".txt";
-        var relativePath = ProjectStorage.ArtifactRelativePath(
+        var relativePath = _store.WriteArtifactContent(
+            _projects.Get(artifact.ProjectId)?.OrganizationId,
             artifact.ProjectId,
-            contentHash + extension);
-        var data = ProjectStorage.DataDirectory(_store.DatabasePath);
-        var path = Path.Combine(
-            data,
-            relativePath.Replace('/', Path.DirectorySeparatorChar));
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        if (!File.Exists(path))
-        {
-            File.WriteAllBytes(path, bytes);
-        }
+            contentHash,
+            extension,
+            bytes,
+            artifact.MediaType);
 
         _store.AddArtifactRevision(
             revisionId,

@@ -22,7 +22,8 @@ internal static partial class RbacEndpoints
         CronusFlow.App.Web.Email.IEmailSecretVault? emailVault = null,
         CronusFlow.App.Web.Email.EmailOAuthStateStore? emailStates = null,
         CronusFlow.Conductor.Projects.ProjectStore? projects = null,
-        CronusFlow.App.Web.Databases.DatabaseQueryService? databaseQueries = null)
+        CronusFlow.App.Web.Databases.DatabaseQueryService? databaseQueries = null,
+        Func<string, CancellationToken, Task>? hostedObjectPurge = null)
     {
         void MapLifecycle(
             string suffix,
@@ -90,7 +91,8 @@ internal static partial class RbacEndpoints
                             email,
                             emailVault,
                             emailStates,
-                            databaseQueries);
+                            databaseQueries,
+                            hostedObjectPurge);
                         if (removed is not null)
                         {
                             return removed;
@@ -157,7 +159,8 @@ internal static partial class RbacEndpoints
         CronusFlow.Email.IEmailStore? email,
         CronusFlow.App.Web.Email.IEmailSecretVault? emailVault,
         CronusFlow.App.Web.Email.EmailOAuthStateStore? emailStates,
-        CronusFlow.App.Web.Databases.DatabaseQueryService? databaseQueries)
+        CronusFlow.App.Web.Databases.DatabaseQueryService? databaseQueries,
+        Func<string, CancellationToken, Task>? hostedObjectPurge)
     {
         var subscriptions = webhooks?.ListSubscriptions(organizationId) ?? [];
         var inboundEndpoints = webhooks?.ListInboundEndpoints(organizationId) ?? [];
@@ -438,6 +441,22 @@ internal static partial class RbacEndpoints
             }
 
             emailStates?.ClearOrganization(organizationId);
+        }
+
+        if (hostedObjectPurge is not null)
+        {
+            try
+            {
+                await hostedObjectPurge(organizationId, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                rbac.Store.RestoreOrganizationLifecycle(snapshot);
+                return Results.Json(
+                    new { error = "The organization's hosted objects could not be removed." },
+                    statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
         }
 
         return null;

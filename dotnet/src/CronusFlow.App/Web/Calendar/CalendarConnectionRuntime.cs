@@ -20,7 +20,8 @@ internal sealed class CalendarConnectionRuntime
         RbacService rbac,
         AuditTrail? auditTrail,
         CalendarGoogleOptions options,
-        HttpClient? httpClient = null)
+        HttpClient? httpClient = null,
+        CalendarOAuthStateStore? oauthStates = null)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(rbac);
@@ -38,7 +39,7 @@ internal sealed class CalendarConnectionRuntime
                     httpClient ?? new HttpClient { Timeout = TimeSpan.FromSeconds(30) },
                     options));
         Vault = options.Vault ?? new UnavailableCalendarSecretVault();
-        OAuthStates = new CalendarOAuthStateStore();
+        OAuthStates = oauthStates ?? new CalendarOAuthStateStore();
     }
 
     public ICalendarStore Store { get; }

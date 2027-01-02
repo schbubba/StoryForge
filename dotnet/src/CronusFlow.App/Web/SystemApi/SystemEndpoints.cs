@@ -2,7 +2,10 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using CronusFlow.App.Security;
+using CronusFlow.App.Web.HostedDataPlane;
 using CronusFlow.App.Web.Workflows;
+using CronusFlow.HostedData;
+using CronusFlow.HostedData.State;
 
 namespace CronusFlow.App.Web.SystemApi;
 
@@ -73,7 +76,10 @@ internal static class SystemEndpoints
     /// start or project creation. Call this after the auth gate, so a replay
     /// cannot skip authentication.
     /// </summary>
-    public static void UseIdempotency(WebApplication app, IdempotencyStore store)
+    public static void UseIdempotency(
+        WebApplication app,
+        IdempotencyStore store,
+        IHostedRequestIdempotency? hosted = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(store);
@@ -108,6 +114,13 @@ internal static class SystemEndpoints
                 context.Request.Method,
                 context.Request.Path.Value ?? string.Empty,
                 body);
+
+            if (hosted is not null)
+            {
+                await HandleHostedIdempotencyAsync(context, next, hosted, key, fingerprint)
+                    .ConfigureAwait(false);
+                return;
+            }
 
             // One key at a time: a double click waits here, then replays.
             using var gate = await store
@@ -177,6 +190,164 @@ internal static class SystemEndpoints
                 await original.WriteAsync(bytes, context.RequestAborted).ConfigureAwait(false);
             }
         });
+    }
+
+    private static async Task HandleHostedIdempotencyAsync(
+        HttpContext context,
+        RequestDelegate next,
+        IHostedRequestIdempotency hosted,
+        string key,
+        string fingerprint)
+    {
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(10);
+        HostedRequestIdempotencyStart begin;
+        while (true)
+        {
+            try
+            {
+                begin = await hosted
+                    .BeginAsync(key, fingerprint, context.RequestAborted)
+                    .ConfigureAwait(false);
+            }
+            catch (HostedDataException exception)
+            {
+                await WriteHostedIdempotencyErrorAsync(context, exception).ConfigureAwait(false);
+                return;
+            }
+
+            if (begin.Outcome == HostedRequestIdempotencyOutcome.Replayed)
+            {
+                var replayed = begin.Response;
+                if (replayed is null)
+                {
+                    await WriteHostedIdempotencyErrorAsync(
+                            context,
+                            new HostedDataException(
+                                "The stored idempotent response is missing.",
+                                "idempotency_response_missing"))
+                        .ConfigureAwait(false);
+                    return;
+                }
+
+                context.Response.StatusCode = replayed.StatusCode;
+                if (!string.IsNullOrWhiteSpace(replayed.ContentType))
+                {
+                    context.Response.ContentType = replayed.ContentType;
+                }
+
+                if (!string.IsNullOrWhiteSpace(replayed.Location))
+                {
+                    context.Response.Headers.Location = replayed.Location;
+                }
+
+                if (!string.IsNullOrWhiteSpace(replayed.ETag))
+                {
+                    context.Response.Headers.ETag = replayed.ETag;
+                }
+
+                context.Response.Headers[ReplayHeader] = "true";
+                if (replayed.Body is { Length: > 0 } body)
+                {
+                    await context.Response.Body
+                        .WriteAsync(body, context.RequestAborted)
+                        .ConfigureAwait(false);
+                }
+
+                return;
+            }
+
+            if (begin.Outcome == HostedRequestIdempotencyOutcome.InProgress)
+            {
+                if (DateTimeOffset.UtcNow >= deadline)
+                {
+                    await WriteJsonAsync(
+                            context,
+                            StatusCodes.Status409Conflict,
+                            new WorkflowErrorResponseDto(
+                                "An idempotent request with this key is still in progress.",
+                                []))
+                        .ConfigureAwait(false);
+                    return;
+                }
+
+                await Task.Delay(25, context.RequestAborted).ConfigureAwait(false);
+                continue;
+            }
+
+            var original = context.Response.Body;
+            using var capture = new MemoryStream();
+            context.Response.Body = capture;
+            try
+            {
+                await next(context).ConfigureAwait(false);
+            }
+            finally
+            {
+                context.Response.Body = original;
+            }
+
+            var bytes = capture.ToArray();
+            if (context.Response.StatusCode < 500
+                || context.Items.ContainsKey(RunCreatedItem))
+            {
+                try
+                {
+                    await hosted
+                        .CompleteAsync(
+                            key,
+                            begin.ClaimOwner,
+                            new HostedIdempotentResponse(
+                                context.Response.StatusCode,
+                                context.Response.ContentType,
+                                context.Response.Headers.Location.ToString(),
+                                bytes,
+                                context.Response.Headers.ETag.ToString()),
+                            CancellationToken.None)
+                        .ConfigureAwait(false);
+                }
+                catch (HostedDataException exception)
+                {
+                    await WriteHostedIdempotencyErrorAsync(context, exception).ConfigureAwait(false);
+                    return;
+                }
+            }
+            else
+            {
+                try
+                {
+                    await hosted
+                        .AbortAsync(key, begin.ClaimOwner, CancellationToken.None)
+                        .ConfigureAwait(false);
+                }
+                catch (HostedDataException)
+                {
+                    // The lease expiry releases the claim after a failure.
+                }
+            }
+
+            if (bytes.Length > 0)
+            {
+                await original.WriteAsync(bytes, context.RequestAborted).ConfigureAwait(false);
+            }
+
+            return;
+        }
+    }
+
+    private static Task WriteHostedIdempotencyErrorAsync(HttpContext context, HostedDataException exception)
+    {
+        if (context.Response.HasStarted)
+        {
+            return Task.CompletedTask;
+        }
+
+        context.Response.StatusCode = exception.Code is "tenant_scope_missing" or "hosted_data_plane_disabled"
+            ? StatusCodes.Status403Forbidden
+            : StatusCodes.Status503ServiceUnavailable;
+        return WriteJsonAsync(
+            context,
+            context.Response.StatusCode,
+            new WorkflowErrorResponseDto(exception.Message, []));
     }
 
     private static bool IsIdempotentRequest(HttpRequest request) =>

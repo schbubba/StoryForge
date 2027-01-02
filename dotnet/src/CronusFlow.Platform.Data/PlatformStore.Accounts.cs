@@ -367,4 +367,69 @@ public sealed partial class PlatformStore
                 cancellationToken).ConfigureAwait(false);
         return entity is null ? null : ToRecord(entity);
     }
+
+    /// <summary>Active account-to-organization links for hosted workers and file scopes.</summary>
+    public async Task<IReadOnlyList<AccountOrganizationRecord>> ListActiveOrganizationLinksAsync(
+        CancellationToken cancellationToken)
+    {
+        using var context = CreateContext();
+        var rows = await (
+                from link in context.AccountOrganizations.AsNoTracking()
+                join account in context.CustomerAccounts.AsNoTracking()
+                    on link.AccountId equals account.AccountId
+                where link.Status == AccountOrganizationStatuses.Active
+                      && account.Status == AccountStatuses.Active
+                orderby link.CreatedAt, link.AccountOrganizationId
+                select link)
+            .ToListAsync(cancellationToken).ConfigureAwait(false);
+        return rows.Select(ToRecord).ToArray();
+    }
+
+    /// <summary>
+    /// Every account ever linked to one hosted organization, active links
+    /// first. Used only for tenant object deletion so inactive and earlier
+    /// links still purge objects written under their tenant prefixes.
+    /// </summary>
+    public IReadOnlyList<string> ListAccountIdsForOrganization(string organizationId)
+    {
+        if (string.IsNullOrWhiteSpace(organizationId))
+        {
+            return [];
+        }
+
+        using var context = CreateContext();
+        var rows = (
+                from link in context.AccountOrganizations.AsNoTracking()
+                join account in context.CustomerAccounts.AsNoTracking()
+                    on link.AccountId equals account.AccountId
+                where link.OrganizationId == organizationId
+                orderby link.Status == AccountOrganizationStatuses.Active
+                    && account.Status == AccountStatuses.Active descending,
+                    link.CreatedAt,
+                    link.AccountOrganizationId
+                select link.AccountId)
+            .ToList();
+        return rows.Distinct(StringComparer.Ordinal).ToArray();
+    }
+
+    /// <summary>The active account for one hosted organization, or null when unlinked.</summary>
+    public string? FindActiveAccountIdForOrganization(string organizationId)
+    {
+        if (string.IsNullOrWhiteSpace(organizationId))
+        {
+            return null;
+        }
+
+        using var context = CreateContext();
+        return (
+                from link in context.AccountOrganizations.AsNoTracking()
+                join account in context.CustomerAccounts.AsNoTracking()
+                    on link.AccountId equals account.AccountId
+                where link.OrganizationId == organizationId
+                      && link.Status == AccountOrganizationStatuses.Active
+                      && account.Status == AccountStatuses.Active
+                orderby link.CreatedAt, link.AccountOrganizationId
+                select link.AccountId)
+            .FirstOrDefault();
+    }
 }

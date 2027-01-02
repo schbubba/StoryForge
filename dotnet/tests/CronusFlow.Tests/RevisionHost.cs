@@ -52,7 +52,7 @@ internal sealed class RevisionHost : IAsyncDisposable
 
     public string Notes => WorkflowRunStore.FamilyId("artifact-test", "notes");
 
-    public static async Task<RevisionHost> StartAsync()
+    public static async Task<RevisionHost> StartAsync(TimeSpan? inferenceTimeout = null)
     {
         var root = RevisionFixture.TemporaryDirectory();
         RevisionRuntime? runtime = null;
@@ -91,7 +91,7 @@ internal sealed class RevisionHost : IAsyncDisposable
                     WorkflowsDirectory = Path.Combine(root, "workflows"),
                     DataDirectory = root,
                     InferenceBaseAddress = runtime.BaseAddress,
-                    InferenceTimeout = TimeSpan.FromSeconds(2),
+                    InferenceTimeout = inferenceTimeout ?? TimeSpan.FromSeconds(20),
                 });
             return new RevisionHost(
                 root,

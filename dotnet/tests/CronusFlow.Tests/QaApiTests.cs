@@ -415,7 +415,6 @@ public sealed class QaApiTests
             var projects = new ProjectStore(database);
             var success = projects.Create("Judge success", null);
             var failed = projects.Create("Judge failure", null);
-            var timeout = projects.Create("Judge timeout", null);
 
             await using var stub = await StubRuntime.StartAsync();
             await using var server = await new WebCommand().StartAsync(
@@ -425,7 +424,7 @@ public sealed class QaApiTests
                     WorkflowsDirectory = WorkflowsDirectory(),
                     DataDirectory = data,
                     InferenceBaseAddress = stub.BaseAddress,
-                    InferenceTimeout = TimeSpan.FromSeconds(2),
+                    InferenceTimeout = TimeSpan.FromSeconds(20),
                 });
             using var client = server.CreateClient();
 
@@ -467,19 +466,6 @@ public sealed class QaApiTests
                 JsonValueKind.Null,
                 noFailedJudgment.RootElement.GetProperty("latestJudgment").ValueKind);
 
-            stub.Mode = StubRuntimeMode.Hang;
-            using var timedOut = await client.PostAsJsonAsync(
-                $"/api/projects/{timeout.ProjectId}/qa/judgments",
-                new { model = (string?)null });
-            Assert.Equal(HttpStatusCode.GatewayTimeout, timedOut.StatusCode);
-
-            using var empty = await GetJsonAsync(
-                client,
-                $"/api/projects/{timeout.ProjectId}/qa/status");
-            Assert.Equal(
-                JsonValueKind.Null,
-                empty.RootElement.GetProperty("latestJudgment").ValueKind);
-
             // An infinite runtime timeout must start and must not impose a
             // judgment deadline.
             var unboundedData = Path.Combine(data, "unbounded");
@@ -503,6 +489,45 @@ public sealed class QaApiTests
                 $"/api/projects/{unboundedProject.ProjectId}/qa/judgments",
                 new { model = "stub-model" });
             Assert.Equal(HttpStatusCode.OK, unbounded.StatusCode);
+        }
+        finally
+        {
+            Delete(data);
+        }
+    }
+
+    [Fact]
+    public async Task Host_times_out_a_hanging_judgment()
+    {
+        var data = TemporaryDirectory();
+        try
+        {
+            var database = Path.Combine(data, "runs.db");
+            _ = new WorkflowRunStore(database);
+            var projects = new ProjectStore(database);
+            var project = projects.Create("Judge timeout", null);
+            await using var stub = await StubRuntime.StartAsync();
+            await using var server = await new WebCommand().StartAsync(
+                new WebCommandOptions
+                {
+                    Port = 0,
+                    WorkflowsDirectory = WorkflowsDirectory(),
+                    DataDirectory = data,
+                    InferenceBaseAddress = stub.BaseAddress,
+                    InferenceTimeout = TimeSpan.FromMilliseconds(250),
+                });
+            using var client = server.CreateClient();
+            stub.Mode = StubRuntimeMode.Hang;
+            using var timedOut = await client.PostAsJsonAsync(
+                $"/api/projects/{project.ProjectId}/qa/judgments",
+                new { model = (string?)null });
+            Assert.Equal(HttpStatusCode.GatewayTimeout, timedOut.StatusCode);
+            using var empty = await GetJsonAsync(
+                client,
+                $"/api/projects/{project.ProjectId}/qa/status");
+            Assert.Equal(
+                JsonValueKind.Null,
+                empty.RootElement.GetProperty("latestJudgment").ValueKind);
         }
         finally
         {

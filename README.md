@@ -690,10 +690,7 @@ require a prior written agreement, and the repository is proprietary; see
 [Licence and IP](#licence-and-ip).
 
 `main` is protected. Every change lands through a pull request. The ruleset
-requires `Python tests`, `OpenAPI drift` and `C# client`. The `C# client` job is
-temporarily disabled in remote CI because it is long-running and has a timing
-issue; run `dotnet test dotnet/CronusFlow.sln` locally until it is
-re-enabled. The same run also
+requires `Python tests`, `OpenAPI drift` and `C# client`. The same run also
 executes `Ruff` (over `src`, `tests` and `scripts`), `Dependency audit`,
 `SBOM and licence inventory`, `Python tests (Windows)`, `UI`, `Browser E2E`,
 `Package build` (which builds the sdist and wheel and installs the wheel into a
@@ -707,8 +704,8 @@ jobs run on Linux and Windows.
 The SBOM job uploads the CycloneDX SBOM and licence inventory for the exact
 commit; see [supply-chain evidence](docs/supply-chain/README.md). The
 `Python tests` and `UI` jobs collect line coverage and upload per-stack
-`coverage.json` and `summary.md` artifacts; the disabled `C# client` job normally
-collects .NET coverage too, against the committed baseline in
+`coverage.json` and `summary.md` artifacts; the `C# client` job collects .NET
+coverage too, against the committed baseline in
 `docs/quality/coverage.md`. Relative documentation
 links are checked by `python scripts/check_docs_links.py` in the `Ruff` job, and
 `tests/unit/test_docs_and_compatibility.py` checks the compatibility document

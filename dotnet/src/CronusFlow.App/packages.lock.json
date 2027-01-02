@@ -198,6 +198,16 @@
           "Microsoft.Extensions.DependencyModel": "8.0.2"
         }
       },
+      "Microsoft.EntityFrameworkCore.SqlServer": {
+        "type": "Transitive",
+        "resolved": "8.0.34",
+        "contentHash": "J5olW855uqqFQWsRuUA65TJXF7vHBUfLkl2n3A4/uU5IilDop8CJZM+jlBfGT5UrAWH81Lq/t21NRPZjq/BSmg==",
+        "dependencies": {
+          "Microsoft.Data.SqlClient": "5.1.9",
+          "Microsoft.EntityFrameworkCore.Relational": "8.0.34",
+          "System.Formats.Asn1": "8.0.2"
+        }
+      },
       "Microsoft.Extensions.Caching.Abstractions": {
         "type": "Transitive",
         "resolved": "8.0.0",
@@ -703,6 +713,11 @@
         "resolved": "8.0.1",
         "contentHash": "n1ZP7NM2Gkn/MgD8+eOT5MulMj6wfeQMNS2Pizvq5GHCZfjlFMXV2irQlQmJhwA2VABC57M0auudO89Iu2uRLg=="
       },
+      "System.Formats.Asn1": {
+        "type": "Transitive",
+        "resolved": "8.0.2",
+        "contentHash": "yUsFqNGa7tbwm5QOOnOR3VSoh8a0Yki39mTbhOnErdbg8hVSFtrK0EXerj286PXcegiF1LkE7lL++qqMZW5jIQ=="
+      },
       "System.IdentityModel.Tokens.Jwt": {
         "type": "Transitive",
         "resolved": "8.16.0",
@@ -782,6 +797,15 @@
           "System.Text.Json": "[8.0.6, )"
         }
       },
+      "cronusflow.data.sqlserver": {
+        "type": "Project",
+        "dependencies": {
+          "CronusFlow.Data": "[1.0.0, )",
+          "CronusFlow.Identity": "[1.0.0, )",
+          "Microsoft.Data.SqlClient": "[7.1.2, )",
+          "Microsoft.EntityFrameworkCore.SqlServer": "[8.0.34, )"
+        }
+      },
       "cronusflow.databases": {
         "type": "Project",
         "dependencies": {
@@ -814,6 +838,16 @@
         "dependencies": {
           "CronusFlow.Data": "[1.0.0, )",
           "CronusFlow.Email": "[1.0.0, )"
+        }
+      },
+      "cronusflow.hosteddata": {
+        "type": "Project",
+        "dependencies": {
+          "CronusFlow.Data": "[1.0.0, )",
+          "CronusFlow.Data.SqlServer": "[1.0.0, )",
+          "CronusFlow.Identity": "[1.0.0, )",
+          "CronusFlow.Platform": "[1.0.0, )",
+          "CronusFlow.RawStore.SqlServer": "[1.0.0, )"
         }
       },
       "cronusflow.identity": {
@@ -858,6 +892,13 @@
         "dependencies": {
           "CronusFlow.Data": "[1.0.0, )",
           "CronusFlow.Platform": "[1.0.0, )"
+        }
+      },
+      "cronusflow.rawstore.sqlserver": {
+        "type": "Project",
+        "dependencies": {
+          "CronusFlow.Platform": "[1.0.0, )",
+          "Microsoft.Data.SqlClient": "[7.1.2, )"
         }
       },
       "cronusflow.reporting": {

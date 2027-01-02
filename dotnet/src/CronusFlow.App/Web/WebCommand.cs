@@ -21,6 +21,7 @@ using CronusFlow.App.Web.Connections;
 using CronusFlow.App.Web.Databases;
 using CronusFlow.App.Web.Diagnostics;
 using CronusFlow.App.Web.Exports;
+using CronusFlow.App.Web.HostedDataPlane;
 using CronusFlow.App.Web.Logging;
 using CronusFlow.App.Web.Mcp;
 using CronusFlow.App.Web.Operations;
@@ -177,6 +178,9 @@ public sealed record WebCommandOptions
 
     /// <summary>Optional hosted identity routes, OIDC providers and hosted data path.</summary>
     public HostedIdentityOptions HostedIdentity { get; init; } = new();
+
+    /// <summary>Optional hosted data-plane settings supplied by a host or test.</summary>
+    internal HostedDataPlaneOptions? HostedDataPlane { get; init; }
 
     /// <summary>Host-operator database target and egress policy for this server.</summary>
     internal DatabaseHostPolicy? DatabasePolicy { get; init; }
@@ -980,6 +984,12 @@ public sealed class WebCommand
                     cancellationToken)
                 .ConfigureAwait(false);
         }
+        var hostedDataPlaneOptions = options.HostedDataPlane
+            ?? HostedDataPlaneOptions.FromEnvironment(options.DataDirectory);
+        var hostedDataPlane = await HostedDataPlaneHost.CreateAsync(
+                hostedDataPlaneOptions,
+                cancellationToken)
+            .ConfigureAwait(false);
         var auditRemote = ResolveAuditRemoteListener(
             options.AuditRemoteUrl,
             security.Mode,
@@ -1055,7 +1065,8 @@ public sealed class WebCommand
         var rateLimiter = new HostApiRateLimiter(
             options.RateLimit,
             auditTrail,
-            app.Services.GetService<ILoggerFactory>()?.CreateLogger("CronusFlow.Host.RateLimit"));
+            app.Services.GetService<ILoggerFactory>()?.CreateLogger("CronusFlow.Host.RateLimit"),
+            hosted: hostedDataPlane.RequestRateLimiter);
         SystemEndpoints.UseRequestId(app);
         app.Use(async (context, next) =>
         {
@@ -1155,16 +1166,32 @@ public sealed class WebCommand
         if (hostedIdentity is not null)
         {
             hostedIdentity.UseMiddleware(app);
+            HostedTenantContextMiddleware.Use(
+                app,
+                hostedIdentity,
+                hostedDataPlane,
+                hostedDataPlane.TimeProvider);
         }
 
         AuthEndpoints.UseNetworkGate(app, security, rateLimiter);
-        SystemEndpoints.UseIdempotency(app, new IdempotencyStore());
+        SystemEndpoints.UseIdempotency(
+            app,
+            new IdempotencyStore(),
+            hostedDataPlane.RequestIdempotency);
 
         var uiRoot = UiHosting.Resolve(options.UiDirectory);
         UiHosting.Map(app, uiRoot);
 
         var loader = new WorkflowPackageLoader(WorkflowStepTypeCatalog.Platform);
-        var store = new WorkflowRunStore(Path.Combine(options.DataDirectory, "runs.db"));
+        IArtifactContentBackend? hostedArtifactContent = hostedDataPlane.ObjectStorage is null
+            ? null
+            : new HostedArtifactContentBackend(
+                hostedDataPlane.ObjectStorage,
+                organizationId => hostedIdentity?.FindActiveAccountIdForOrganization(organizationId),
+                organizationId => hostedIdentity?.ListAccountIdsForOrganization(organizationId) ?? []);
+        var store = new WorkflowRunStore(
+            Path.Combine(options.DataDirectory, "runs.db"),
+            hostedArtifactContent);
         HostPermissions.RestrictFile(store.DatabasePath);
         await EnsureReportingInitializedAsync(options.DataDirectory, cancellationToken)
             .ConfigureAwait(false);
@@ -1229,11 +1256,11 @@ public sealed class WebCommand
                     organizationId,
                     record,
                     eventType);
-        _ = Task.Run(
-            () => RunOrganizationSyncLoopAsync(
-                organizationSync,
-                organizationSyncLogger,
-                app.Lifetime.ApplicationStopping));
+        StartLocalLoopUnlessHosted(
+            hostedDataPlane,
+            "organization_sync",
+            token => RunOrganizationSyncLoopAsync(organizationSync, organizationSyncLogger, token),
+            app.Lifetime.ApplicationStopping);
         IReportingStore reportingStore = new ReportingStore(
             Path.Combine(options.DataDirectory, ReportingModuleDatabase.DatabaseFileName),
             limits: null,
@@ -1316,8 +1343,10 @@ public sealed class WebCommand
             webhooksStore, auditTrail, options.DataDirectory, webhookRetentionDays);
         store.AddLifecycleObserver(webhookRunObserver);
         webhookRunObserver.ReplaySpool();
-        _ = Task.Run(
-            () => RunDiagnosticsRetentionLoopAsync(
+        StartLocalLoopUnlessHosted(
+            hostedDataPlane,
+            "diagnostics_retention",
+            token => RunDiagnosticsRetentionLoopAsync(
                 store,
                 diagnosticsHealth,
                 operationsStore,
@@ -1325,7 +1354,8 @@ public sealed class WebCommand
                 emailStore,
                 projects,
                 webhookRetentionDays,
-                app.Lifetime.ApplicationStopping));
+                token),
+            app.Lifetime.ApplicationStopping);
         var batchStore = new BatchStore(store.DatabasePath);
         ExportService? exportService = null;
         var rbac = new RbacService(
@@ -1345,8 +1375,11 @@ public sealed class WebCommand
             options.RuntimeAdminToken,
             options.ProviderTimeout,
             options.RuntimeHttpClient);
-        var webhookSecretVault = new RuntimeWebhookSecretVault(runtimeSettingsTransport);
-        var databaseSecretVault = new RuntimeDatabaseSecretVault(runtimeSettingsTransport);
+        var hostedSecretVaults = HostedSecretVaults.TryCreate(hostedDataPlane.SecretManager);
+        IWebhookSecretVault webhookSecretVault = hostedSecretVaults?.Webhook
+            ?? new RuntimeWebhookSecretVault(runtimeSettingsTransport);
+        IDatabaseSecretVault databaseSecretVault = hostedSecretVaults?.Database
+            ?? new RuntimeDatabaseSecretVault(runtimeSettingsTransport);
         var databaseHostPolicy = options.DatabasePolicy
             ?? DatabaseHostPolicy.FromEnvironment(options.DataDirectory);
         var databaseQueryService = DatabasesEndpoints.CreateQueryService(
@@ -1364,9 +1397,13 @@ public sealed class WebCommand
             databaseSecretVault,
             databaseHostPolicy,
             databaseQueryService);
-        var emailSecretVault = new RuntimeEmailSecretVault(runtimeSettingsTransport);
-        var emailOAuthStates = new EmailOAuthStateStore();
-        var uploads = new ProjectUploadStore(store.DatabasePath);
+        IEmailSecretVault emailSecretVault = hostedSecretVaults?.Email
+            ?? new RuntimeEmailSecretVault(runtimeSettingsTransport);
+        var emailOAuthStates = hostedDataPlane.CreateEmailOAuthStateStore();
+        IHostedUploadContentBackend? hostedUploadContent = hostedDataPlane.ObjectStorage is null
+            ? null
+            : new HostedUploadContentBackend(hostedDataPlane.ObjectStorage);
+        var uploads = new ProjectUploadStore(store.DatabasePath, hostedUploadContent);
         var emailProviders = new IEmailProvider[]
         {
             new LocalSmtpImapEmailProvider(
@@ -1417,7 +1454,8 @@ public sealed class WebCommand
         var googleCalendar = options.GoogleCalendar.Vault is null
             ? options.GoogleCalendar with
             {
-                Vault = new RuntimeCalendarSecretVault(runtimeSettingsTransport),
+                Vault = hostedSecretVaults?.Calendar
+                    ?? new RuntimeCalendarSecretVault(runtimeSettingsTransport),
             }
             : options.GoogleCalendar;
         var calendarConnections = new CalendarConnectionRuntime(
@@ -1425,7 +1463,9 @@ public sealed class WebCommand
             rbac,
             auditTrail,
             googleCalendar,
-            options.RuntimeHttpClient);
+            options.RuntimeHttpClient,
+            hostedDataPlane.CreateCalendarOAuthStateStore(googleCalendar.RedirectUri));
+        var calendarSync = new CalendarSyncWorker(calendarConnections);
         CalendarEventEndpoints.Map(
             app,
             calendarStore,
@@ -1446,10 +1486,11 @@ public sealed class WebCommand
             emailWorkflow,
             emailProviders,
             emailInbound);
-        _ = Task.Run(
-            () => RunEmailSendLoopAsync(
-                emailWorkflow,
-                app.Lifetime.ApplicationStopping));
+        StartLocalLoopUnlessHosted(
+            hostedDataPlane,
+            "email_outbox",
+            token => RunEmailSendLoopAsync(emailWorkflow, token),
+            app.Lifetime.ApplicationStopping);
         var oauth = new OAuthService(security, rbac, options.DataDirectory);
         var mcpBridge = new McpBridgeRuntime();
         if (security.Mode == SecurityMode.Network)
@@ -1570,7 +1611,8 @@ public sealed class WebCommand
             projects,
             store.DatabasePath,
             uploads,
-            maxUploadBytes);
+            maxUploadBytes,
+            hostedContent: hostedUploadContent);
         UploadEndpoints.Map(app, uploadService, auditTrail);
         var reportingArtifacts = new ArtifactApi(store, projects, uploads);
         ReportingDataProviders CreateReportingProviders(RbacPrincipal principal) =>
@@ -1602,8 +1644,10 @@ public sealed class WebCommand
             new ArtifactApi(store, projects, uploads),
             new QaStore(store.DatabasePath),
             uploads,
-            options.DataDirectory);
+            options.DataDirectory,
+            hostedArtifactContent);
         ExportEndpoints.Map(app, exportService, auditTrail);
+        HostedObjectExportEndpoints.Map(app, hostedDataPlane);
         var hostSettings = new HostSettingsService(
             options.DataDirectory,
             security.Mode,
@@ -1650,7 +1694,10 @@ public sealed class WebCommand
                 host,
                 security.Certificate),
             auditTrail);
-        var providers = new ProviderSettingsService(runtimeSettingsTransport);
+        var providers = new ProviderSettingsService(
+            runtimeSettingsTransport,
+            hostedSecretVaults?.ProviderCredentials,
+            hostedDataPlane.Enabled);
         app.Lifetime.ApplicationStopped.Register(providers.Dispose);
         ProviderSettingsEndpoints.Map(app, providers, auditTrail);
         ConnectionEndpoints.Map(app, connectionService, auditTrail);
@@ -1703,9 +1750,11 @@ public sealed class WebCommand
             rbac);
         var emailTriggerWorker = new EmailInboundTriggerWorker(
             emailStore, hostRunStarter, emailInboundTargets, auditTrail);
-        _ = Task.Run(
-            () => RunEmailInboundLoopAsync(
-                emailInbound, emailTriggerWorker, app.Lifetime.ApplicationStopping));
+        StartLocalLoopUnlessHosted(
+            hostedDataPlane,
+            "email_outbox",
+            token => RunEmailInboundLoopAsync(emailInbound, emailTriggerWorker, token),
+            app.Lifetime.ApplicationStopping);
         var webhooksTriggerWorker = new WebhooksInboundTriggerWorker(
             webhooksStore,
             hostRunStarter,
@@ -1738,7 +1787,8 @@ public sealed class WebCommand
                 new WebhookIntegrationAdapter(kind: IntegrationAdapterKinds.Webhook),
                 new WebhookIntegrationAdapter(kind: IntegrationAdapterKinds.SignedWebhook),
             ],
-            new RuntimeIntegrationSecretResolver(runtimeSettingsTransport));
+            hostedSecretVaults?.IntegrationResolver
+                ?? new RuntimeIntegrationSecretResolver(runtimeSettingsTransport));
         _ = OperationsEndpoints.Map(
             app,
             operationsStore,
@@ -1751,6 +1801,72 @@ public sealed class WebCommand
             new WorkflowCatalog(options.WorkflowsDirectory, options.DataDirectory),
             integrationService,
             reportingRuleAuthorityValidator);
+        hostedDataPlane.RegisterJobHandlers(HostedLoopHandlers.Create(
+            new HostedLoopServices
+            {
+                Runs = runs,
+                OperationsOutbox = outboxDispatcher,
+                OperationsIntegration = integrationService,
+                OperationsRules = ruleRunner,
+                OperationsTimer = timerLoop,
+                WebhooksRelay = webhooksRelay,
+                WebhooksOutbound = webhooksDispatcher,
+                WebhooksInbound = webhooksTriggerWorker,
+                EmailInbound = emailInbound,
+                EmailTriggers = emailTriggerWorker,
+                EmailWorkflow = emailWorkflow,
+                CalendarSync = calendarSync,
+                OrganizationSync = organizationSync,
+                ReportingGeneration = reportingGenerations,
+                FullInstanceBackup = fullInstanceBackups,
+                Store = store,
+                DiagnosticsHealth = diagnosticsHealth,
+                OperationsStore = operationsStore,
+                WebhooksStore = webhooksStore,
+                EmailStore = emailStore,
+                Projects = projects,
+                WebhookRetentionDays = webhookRetentionDays,
+            },
+            new HostedLoopHandlerOptions
+            {
+                SchedulerLocks = hostedDataPlane.SchedulerLocks,
+                MergeEvents = hostedDataPlane.MergeEvents,
+                RuntimeAdmission = hostedDataPlane.RuntimeAdmission,
+            }));
+        if (hostedDataPlane.WorkerLoops.Count > 0)
+        {
+            var loopProducer = new HostedLoopProducer(
+                hostedDataPlane,
+                () => security.Store.ListOrganizations()
+                    .Where(organization => string.Equals(
+                        organization.Status,
+                        "active",
+                        StringComparison.Ordinal))
+                    .Select(organization => organization.OrganizationId)
+                    .ToArray(),
+                async cancellationToken =>
+                {
+                    if (hostedIdentity is null)
+                    {
+                        return Array.Empty<HostedLoopTenant>();
+                    }
+
+                    var mappings = await hostedIdentity
+                        .ListActiveTenantMappingsAsync(cancellationToken)
+                        .ConfigureAwait(false);
+                    return mappings
+                        .Select(mapping => new HostedLoopTenant(
+                            mapping.OrganizationId,
+                            mapping.AccountId))
+                        .ToArray();
+                },
+                hostedDataPlane.TimeProvider);
+            _ = Task.Run(() => loopProducer.RunAsync(
+                TimeSpan.FromSeconds(15),
+                app.Lifetime.ApplicationStopping));
+            _ = Task.Run(() => hostedDataPlane.RunWorkersAsync(app.Lifetime.ApplicationStopping));
+        }
+
         WorkflowRunEndpoints.Map(
             app,
             runApi,
@@ -1802,7 +1918,10 @@ public sealed class WebCommand
             app, security, rbac, auditTrail, operationsStore, calendarStore, webhooksStore,
             webhookSecretVault, databasesStore, databaseSecretVault,
             emailStore, emailSecretVault, emailOAuthStates, projects, databaseQueryService,
-            organizationSync);
+            organizationSync,
+            hostedArtifactContent is HostedArtifactContentBackend hostedContent
+                ? hostedContent.PurgeOrganizationAsync
+                : null);
         OrganizationStructureEndpoints.Map(app, rbac, auditTrail);
         WorkforceEndpoints.Map(app, rbac, auditTrail);
         GovernanceEndpoints.Map(app, rbac, auditTrail);
@@ -1811,6 +1930,11 @@ public sealed class WebCommand
         _ = Task.Run(
             async () =>
             {
+                if (hostedDataPlane.IsHostedLoopEnabled("run_resume"))
+                {
+                    return;
+                }
+
                 try
                 {
                     await runs.ResumeLoopAsync(
@@ -1831,6 +1955,11 @@ public sealed class WebCommand
         _ = Task.Run(
             async () =>
             {
+                if (hostedDataPlane.IsHostedLoopEnabled("operations_outbox"))
+                {
+                    return;
+                }
+
                 try
                 {
                     await outboxDispatcher.RunLoopAsync(
@@ -1851,6 +1980,11 @@ public sealed class WebCommand
         _ = Task.Run(
             async () =>
             {
+                if (hostedDataPlane.IsHostedLoopEnabled("operations_outbox"))
+                {
+                    return;
+                }
+
                 try
                 {
                     await integrationService.RunLoopAsync(
@@ -1871,6 +2005,11 @@ public sealed class WebCommand
         _ = Task.Run(
             async () =>
             {
+                if (hostedDataPlane.IsHostedLoopEnabled("webhooks_outbox"))
+                {
+                    return;
+                }
+
                 try
                 {
                     await webhooksRelay.RunLoopAsync(
@@ -1891,6 +2030,11 @@ public sealed class WebCommand
         _ = Task.Run(
             async () =>
             {
+                if (hostedDataPlane.IsHostedLoopEnabled("webhooks_outbox"))
+                {
+                    return;
+                }
+
                 try
                 {
                     await webhooksDispatcher.RunLoopAsync(
@@ -1911,6 +2055,11 @@ public sealed class WebCommand
         _ = Task.Run(
             async () =>
             {
+                if (hostedDataPlane.IsHostedLoopEnabled("webhooks_inbound"))
+                {
+                    return;
+                }
+
                 try
                 {
                     await webhooksTriggerWorker.RunLoopAsync(
@@ -1961,6 +2110,11 @@ public sealed class WebCommand
         _ = Task.Run(
             async () =>
             {
+                if (hostedDataPlane.IsHostedLoopEnabled("reporting_outbox"))
+                {
+                    return;
+                }
+
                 try
                 {
                     await RunReportingGenerationLoopAsync(
@@ -1982,6 +2136,11 @@ public sealed class WebCommand
         _ = Task.Run(
             async () =>
             {
+                if (hostedDataPlane.IsHostedLoopEnabled("operations_outbox"))
+                {
+                    return;
+                }
+
                 try
                 {
                     await ruleRunner.RunLoopAsync(
@@ -2002,6 +2161,11 @@ public sealed class WebCommand
         _ = Task.Run(
             async () =>
             {
+                if (hostedDataPlane.IsHostedLoopEnabled("operations_outbox"))
+                {
+                    return;
+                }
+
                 try
                 {
                     await timerLoop.RunLoopAsync(app.Lifetime.ApplicationStopping)
@@ -2021,6 +2185,11 @@ public sealed class WebCommand
         _ = Task.Run(
             async () =>
             {
+                if (hostedDataPlane.IsHostedLoopEnabled("backup_schedule"))
+                {
+                    return;
+                }
+
                 try
                 {
                     await fullInstanceBackups
@@ -2386,6 +2555,32 @@ public sealed class WebCommand
 
     private static string FormatHost(string host) =>
         host.Contains(':', StringComparison.Ordinal) ? $"[{host.Trim('[', ']')}]" : host;
+
+    private static void StartLocalLoopUnlessHosted(
+        HostedDataPlaneHost host,
+        string loopName,
+        Func<CancellationToken, Task> loop,
+        CancellationToken stopping)
+    {
+        if (host.IsHostedLoopEnabled(loopName))
+        {
+            return;
+        }
+
+        _ = Task.Run(
+            async () =>
+            {
+                try
+                {
+                    await loop(stopping).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    // Normal shutdown.
+                }
+            },
+            stopping);
+    }
 
     private static async Task RunReportingGenerationLoopAsync(
         ReportingGenerationService service,

@@ -69,6 +69,8 @@ internal sealed class HostedIdentityHost
     public const string OperatorSessionCookie = "sf_hosted_operator_session";
     public const string OperatorCsrfCookie = "sf_hosted_operator_csrf";
 
+    public const string VerifiedContextKey = "cronusflow.hosted_tenant_verified";
+
     private readonly IPlatformClock _clock;
     private readonly IHostedAuditSink _audit;
     private readonly HostedSessionStore _sessions;
@@ -200,6 +202,129 @@ internal sealed class HostedIdentityHost
 
     public static bool IsBypassed(HttpContext context) =>
         context.Items.ContainsKey(BypassKey);
+
+    public static bool HasCustomerSession(HttpContext context) =>
+        !string.IsNullOrWhiteSpace(context.Request.Cookies[CustomerSessionCookie]);
+
+    public static bool HasVerifiedTenantContext(HttpContext context) =>
+        context.Items.ContainsKey(VerifiedContextKey);
+
+    public static AuthIdentity? TryGetVerifiedIdentity(HttpContext context) =>
+        HasVerifiedTenantContext(context)
+        && context.Items["storivara.identity"] is AuthIdentity identity
+            ? identity
+            : null;
+
+    /// <summary>Active account-to-organization links for hosted usage and file jobs.</summary>
+    public async Task<IReadOnlyList<(string AccountId, string OrganizationId)>> ListActiveTenantMappingsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var links = await _plane.Store
+            .ListActiveOrganizationLinksAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return links
+            .Select(link => (link.AccountId, link.OrganizationId))
+            .ToArray();
+    }
+
+    /// <summary>The active account for one hosted organization, or null when unlinked.</summary>
+    public string? FindActiveAccountIdForOrganization(string organizationId) =>
+        _plane.Store.FindActiveAccountIdForOrganization(organizationId);
+
+    /// <summary>Every linked account for one hosted organization, for tenant object purge.</summary>
+    public IReadOnlyList<string> ListAccountIdsForOrganization(string organizationId) =>
+        _plane.Store.ListAccountIdsForOrganization(organizationId);
+
+    /// <summary>
+    /// Resolves an explicit tenant context from the verified hosted customer
+    /// session and its active account membership. Requested account and
+    /// organization values are selectors only: stored membership and active
+    /// account+organization links must confirm them.
+    /// </summary>
+    public async Task<TenantContext> ResolveCustomerTenantAsync(
+        HttpContext context,
+        string? requestedAccountId,
+        string? requestedOrganizationId,
+        bool requireCsrf,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        var (session, me) = await RequireCustomerMeAsync(
+                context,
+                requireCsrf,
+                cancellationToken)
+            .ConfigureAwait(false);
+        var memberships = me.AccountMemberships ?? [];
+        var membership = !string.IsNullOrWhiteSpace(requestedAccountId)
+            ? memberships.FirstOrDefault(item =>
+                string.Equals(item.AccountId, requestedAccountId, StringComparison.Ordinal))
+            : memberships.FirstOrDefault(item => (item.Organizations?.Count ?? 0) > 0)
+                ?? memberships.FirstOrDefault();
+        if (membership is null)
+        {
+            await RecordHostedDenialAsync(
+                    "hosted.tenant.resolve.denied",
+                    requestedAccountId,
+                    requestedOrganizationId,
+                    HostedIdentityErrorCodes.TenantForbidden,
+                    targetId: requestedAccountId,
+                    actorId: session.UserId,
+                    cancellationToken)
+                .ConfigureAwait(false);
+            throw new HostedIdentityException(
+                HostedIdentityErrorCodes.TenantForbidden,
+                403,
+                "An active membership in this customer account is required.");
+        }
+
+        var organizations = membership.Organizations ?? [];
+        var organizationId = !string.IsNullOrWhiteSpace(requestedOrganizationId)
+            ? requestedOrganizationId
+            : organizations.FirstOrDefault(item =>
+                    string.Equals(item.OrganizationId, me.ActiveOrganizationId, StringComparison.Ordinal))
+                ?.OrganizationId
+                ?? organizations.FirstOrDefault(item => item.IsActive)?.OrganizationId
+                ?? organizations.FirstOrDefault()?.OrganizationId;
+        var organization = string.IsNullOrWhiteSpace(organizationId)
+            ? null
+            : organizations.FirstOrDefault(item =>
+                string.Equals(item.OrganizationId, organizationId, StringComparison.Ordinal));
+        if (organization is null)
+        {
+            await RecordHostedDenialAsync(
+                    "hosted.tenant.resolve.denied",
+                    membership.AccountId,
+                    requestedOrganizationId,
+                    HostedIdentityErrorCodes.TenantNotFound,
+                    targetId: requestedOrganizationId,
+                    actorId: session.UserId,
+                    cancellationToken)
+                .ConfigureAwait(false);
+            throw new HostedIdentityException(
+                HostedIdentityErrorCodes.TenantNotFound,
+                404,
+                "The customer account or organization was not found.");
+        }
+
+        var principal = BuildCustomerPrincipal(me, membership, organization);
+        _authorization.Require(
+            principal,
+            HostedRouteKinds.AccountMetadata,
+            membership.AccountId,
+            organization.OrganizationId,
+            "account.read");
+        return await _tenantResolution.ResolveAsync(
+                new TenantResolutionRequest
+                {
+                    AccountId = membership.AccountId,
+                    OrganizationId = organization.OrganizationId,
+                    PrincipalId = session.UserId,
+                    AccountMemberId = membership.MemberId,
+                    RequestId = context.TraceIdentifier,
+                },
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
 
     public void UseMiddleware(WebApplication app)
     {

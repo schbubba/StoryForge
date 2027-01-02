@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
+using CronusFlow.Conductor.Projects;
 using CronusFlow.Core.Artifacts;
 using CronusFlow.Core.Projects;
 using CronusFlow.Core.Workflows;
@@ -49,12 +50,15 @@ public partial class WorkflowRunStore
     private readonly List<IWorkflowRunLifecycleObserver> _lifecycleObservers = [];
 
     /// <summary>Opens or creates the store at one SQLite file.</summary>
-    public WorkflowRunStore(string databasePath)
+    public WorkflowRunStore(
+        string databasePath,
+        IArtifactContentBackend? artifactContentBackend = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(databasePath);
 
         DatabasePath = Path.GetFullPath(databasePath);
         Directory.CreateDirectory(Path.GetDirectoryName(DatabasePath)!);
+        ArtifactContentBackend = artifactContentBackend;
         _connectionString = new SqliteConnectionStringBuilder
         {
             DataSource = DatabasePath,
@@ -64,6 +68,74 @@ public partial class WorkflowRunStore
 
     /// <summary>The absolute database file.</summary>
     public string DatabasePath { get; }
+
+    /// <summary>Optional hosted content backend; null keeps local filesystem storage.</summary>
+    public IArtifactContentBackend? ArtifactContentBackend { get; }
+
+    /// <summary>Stores artifact bytes locally or in hosted object storage.</summary>
+    public string WriteArtifactContent(
+        string? organizationId,
+        string? projectId,
+        string artifactId,
+        string extension,
+        byte[] bytes,
+        string contentType)
+    {
+        ArgumentNullException.ThrowIfNull(bytes);
+        if (ArtifactContentBackend is not null)
+        {
+            if (string.IsNullOrWhiteSpace(organizationId))
+            {
+                throw new UnauthorizedAccessException(
+                    "Hosted artifact storage requires an explicit organization id.");
+            }
+
+            var relativeKey = ArtifactFileWriter.RelativePathFor(projectId, artifactId, extension);
+            ArtifactContentBackend.Put(organizationId, relativeKey, bytes, contentType);
+            return HostedArtifactReference.Format(relativeKey);
+        }
+
+        return ArtifactFileWriter.Write(DatabasePath, projectId, artifactId, extension, bytes);
+    }
+
+    /// <summary>Stores organization document bytes locally or in hosted object storage.</summary>
+    public string WriteOrganizationDocumentContent(
+        string organizationId,
+        string fileName,
+        byte[] bytes,
+        string contentType)
+    {
+        ArgumentNullException.ThrowIfNull(bytes);
+        if (ArtifactContentBackend is not null)
+        {
+            var relativeKey = OrganizationStorage.DocumentRelativePath(organizationId, fileName);
+            ArtifactContentBackend.Put(organizationId, relativeKey, bytes, contentType);
+            return HostedArtifactReference.Format(relativeKey);
+        }
+
+        return ArtifactFileWriter.WriteOrganizationDocument(
+            DatabasePath,
+            organizationId,
+            fileName,
+            bytes);
+    }
+
+    /// <summary>Reads one hosted artifact content reference for an organization.</summary>
+    public byte[]? ReadHostedArtifactContent(string organizationId, string relativePath)
+    {
+        if (!HostedArtifactReference.TryParse(relativePath, out var relativeKey))
+        {
+            return null;
+        }
+
+        if (ArtifactContentBackend is null)
+        {
+            throw new InvalidOperationException(
+                "Hosted artifact content requires a hosted content backend.");
+        }
+
+        return ArtifactContentBackend.Get(organizationId, relativeKey);
+    }
 
     /// <summary>Adds an observer invoked after each committed run transition.</summary>
     public void AddLifecycleObserver(IWorkflowRunLifecycleObserver observer)

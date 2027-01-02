@@ -8,7 +8,7 @@ namespace CronusFlow.App.Web.Calendar;
 internal sealed class CalendarEntriesService
 {
     private static readonly TimeSpan DefaultProviderTimeout =
-        TimeSpan.FromMilliseconds(300);
+        TimeSpan.FromSeconds(5);
 
     private readonly IReadOnlyDictionary<string, ICalendarEntryProvider> _providers;
     private readonly TimeSpan _providerTimeout;

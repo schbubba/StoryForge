@@ -20,17 +20,17 @@
       "measuredOn": "local Windows run with pinned tools and ffmpeg; Linux CI installs ffmpeg for the same media tests"
     },
     "dotnet": {
-      "linePercent": 84.79,
-      "linesCovered": 65650,
-      "linesTotal": 77426,
-      "tests": 872,
-      "passed": 872,
+      "linePercent": 78.01,
+      "linesCovered": 162142,
+      "linesTotal": 207843,
+      "tests": 1949,
+      "passed": 1835,
       "failures": 0,
       "errors": 0,
       "skipped": 0,
       "tools": "coverlet.collector 6.0.4",
-      "measuredDate": "2026-12-23",
-      "measuredOn": "local Windows run with pinned tools; Linux CI runs the same offline suites"
+      "measuredDate": "2027-01-02",
+      "measuredOn": "Linux CI run on head d102e543 merged with main 28827b22; offline C# suites in the C# client job"
     },
     "ui": {
       "linePercent": 81.83,

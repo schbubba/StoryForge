@@ -14,7 +14,7 @@ The committed numbers, test counts and tolerance are in
 | Stack | Measured source | Tools | Included tests | Exclusions and limits |
 |---|---|---|---|---|
 | Python | `src/inference` | `pytest-cov 7.1.0` and `coverage 7.18.0` | Unit, integration and mock suites run by the Linux `Python tests` job | Tests, `scripts/`, YAML integration catalog data, fake-only media engines in `src/inference/media/fakes.py`, optional speech packages (`kokoro`, `soundfile`), external model weights, device tests and live-provider runs. Media tests that need `ffmpeg` run only when it is installed. |
-| .NET | `dotnet/src` | `coverlet.collector 6.0.4` | Offline `InferencePlatform.Client.Tests`, `InferencePlatform.Client.StubServerTests`, `InferencePlatform.Client.ContractTests` and `CronusFlow.Tests` in the `C# client` job (temporarily disabled in remote CI) | Test projects, `obj/` and `bin/` build output, `.g.cs` generated sources, the generated Kiota client (`InferencePlatform.Client.Generated`), opt-in `LiveTests`, device tests and package smoke tests. |
+| .NET | `dotnet/src` | `coverlet.collector 6.0.4` | Offline `InferencePlatform.Client.Tests`, `InferencePlatform.Client.StubServerTests`, `InferencePlatform.Client.ContractTests` and `CronusFlow.Tests` in the `C# client` job | Test projects, `obj/` and `bin/` build output, `.g.cs` generated sources, the generated Kiota client (`InferencePlatform.Client.Generated`), opt-in `LiveTests`, device tests and package smoke tests. |
 | UI | Handwritten TypeScript and TSX under `ui/src` | `@vitest/coverage-v8 4.1.12` | jsdom component and library tests in the `UI` job | Tests, setup and `.d.ts` files, generated API types under `src/api/generated`, `dist/` and `dist-connect/`, browser tests, device tests and live-host E2E tests. |
 
 Raw collector output stays under the ignored `coverage/` directory. The
@@ -125,8 +125,7 @@ slower machines; its assertions and the normal `npm test` timeout are unchanged.
 ## CI artifacts and summaries
 
 The `Python tests`, `C# client` and `UI` jobs run the collection and summary
-steps. The `C# client` job is temporarily disabled in remote CI, so run its .NET
-coverage commands locally until it is re-enabled. Each measured job uploads a
+steps. Each measured job uploads a
 30-day artifact named `coverage-python`, `coverage-dotnet` or `coverage-ui`
 containing:
 

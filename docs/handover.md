@@ -152,9 +152,7 @@ The release manager owns this checklist. The command details stay in the
    [CHANGELOG.md](../CHANGELOG.md). Move `Unreleased` entries under the release
    version and date.
 3. **CI gates.** Inspect all checks for the exact commit. Required checks are
-   `Python tests`, `OpenAPI drift` and `C# client`; the `C# client` job is
-   temporarily disabled in remote CI, so run its checks locally until it is
-   re-enabled. Also inspect `Ruff`,
+   `Python tests`, `OpenAPI drift` and `C# client`. Also inspect `Ruff`,
    `Dependency audit`, `SBOM and licence inventory`, `Python tests (Windows)`,
    `UI`, `Package build` and both `Package smoke` jobs. A red non-required job
    is still a regression. The docs link check runs in the Ruff job and Python

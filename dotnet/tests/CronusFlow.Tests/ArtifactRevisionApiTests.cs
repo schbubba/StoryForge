@@ -694,17 +694,24 @@ public sealed class ArtifactRevisionApiTests
             1,
             rejectedBody.RootElement.GetProperty("activeVersion").GetInt32());
 
-        host.Runtime.Mode = RevisionRuntimeMode.Hang;
-        using var late = await client.PostAsJsonAsync(
-            $"/api/artifacts/{host.Outline}/versions/1/revisions?projectId={host.Project.ProjectId}",
-            new { instruction = "Use D.", actor = "tester" });
-        Assert.Equal(HttpStatusCode.GatewayTimeout, late.StatusCode);
-
         using var list = await client.GetAsync(
             $"/api/projects/{host.Project.ProjectId}/revisions");
         Assert.Equal(HttpStatusCode.OK, list.StatusCode);
         using var listBody = JsonDocument.Parse(await list.Content.ReadAsStringAsync());
         Assert.Equal(2, listBody.RootElement.GetProperty("count").GetInt32());
+    }
+
+    [Fact]
+    public async Task Host_times_out_a_hanging_runtime()
+    {
+        await using var host = await RevisionHost.StartAsync(TimeSpan.FromMilliseconds(250));
+        host.Runtime.Mode = RevisionRuntimeMode.Hang;
+
+        using var late = await host.Client.PostAsJsonAsync(
+            $"/api/artifacts/{host.Outline}/versions/1/revisions?projectId={host.Project.ProjectId}",
+            new { instruction = "Use D.", actor = "tester" });
+        Assert.Equal(HttpStatusCode.GatewayTimeout, late.StatusCode);
+        Assert.Null(host.Store.GetProjectArtifact(host.Project.ProjectId, host.Outline, 2));
     }
 
     [Fact]

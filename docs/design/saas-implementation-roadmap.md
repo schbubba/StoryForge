@@ -384,19 +384,24 @@ with edge cases.
 
 ## 5. Phase 3 — Multi-tenant data plane, isolation and shared state
 
-**Status (2027-01-02):** the first ten Phase 3 data-plane issues
-(#1471–#1480, `P3DP-01`–`P3DP-10`) are implemented in one batch on the shared
+**Status (2027-01-02):** the first twenty Phase 3 data-plane issues
+(#1471–#1490, `P3DP-01`–`P3DP-20`) are implemented in two batches on the shared
 [module SQL Server provider foundation](module-sqlserver-provider.md): SQL
 Server provider/schema parity and RLS for Platform, Workforce, Operations,
-Calendar, Email and Databases; the module manifest/upgrade runner with
-lock, snapshot and validator gates; the bounded tenant pool and
-`SESSION_CONTEXT` reset contract; and required live module SQL Server CI.
-Every module hosted flag is disabled by default and no hosted traffic,
-billing or pooled route is enabled. The first re-plan checkpoint is recorded
-in the
+Calendar, Email, Databases, Reporting and Webhooks; the module
+manifest/upgrade runner with lock, snapshot and validator gates; the bounded
+tenant pool and `SESSION_CONTEXT` reset contract; explicit tenant scope and
+hosted secrets; hosted object storage and per-tenant export/restore with
+concrete module/raw-store providers; shared idempotency, rate-limit, OAuth
+state, scheduler/merge/admission stores; leased job queue and default-off
+worker loops; and tenant usage/storage snapshots. A default-off host
+composition runtime and App seams wire shared stores and workers only when
+explicitly enabled. Every hosted flag is disabled by default and no hosted
+traffic, billing or pooled route is enabled. The first re-plan checkpoint is
+recorded in the
 [Phase 3 SQL Server re-plan report](../reports/phase3-sqlserver-replan-2027-01-02.md).
-Reporting/Webhooks conversion, broader repository/worker scoping, object
-storage and shared state remain later Phase 3 work.
+Full production hosted route/file/loop migration, managed object storage,
+PostgreSQL pooled RLS (#1326) and managed RDS proof remain later Phase 3 work.
 
 **Objectives:** move hosted customer data onto a verified pooled SQL Server
 (default; PostgreSQL option) and object-storage data plane with server-side

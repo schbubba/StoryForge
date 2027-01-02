@@ -896,6 +896,7 @@
           "CronusFlow.Databases.Data": "[1.0.0, )",
           "CronusFlow.Email": "[1.0.0, )",
           "CronusFlow.Email.Data": "[1.0.0, )",
+          "CronusFlow.HostedData": "[1.0.0, )",
           "CronusFlow.Identity": "[1.0.0, )",
           "CronusFlow.Operations": "[1.0.0, )",
           "CronusFlow.Operations.Data": "[1.0.0, )",
@@ -1029,6 +1030,16 @@
           "CronusFlow.Email.Data": "[1.0.0, )"
         }
       },
+      "cronusflow.hosteddata": {
+        "type": "Project",
+        "dependencies": {
+          "CronusFlow.Data": "[1.0.0, )",
+          "CronusFlow.Data.SqlServer": "[1.0.0, )",
+          "CronusFlow.Identity": "[1.0.0, )",
+          "CronusFlow.Platform": "[1.0.0, )",
+          "CronusFlow.RawStore.SqlServer": "[1.0.0, )"
+        }
+      },
       "cronusflow.identity": {
         "type": "Project",
         "dependencies": {
@@ -1120,6 +1131,13 @@
           "CronusFlow.Reporting": "[1.0.0, )"
         }
       },
+      "cronusflow.reporting.data.sqlserver": {
+        "type": "Project",
+        "dependencies": {
+          "CronusFlow.Data.SqlServer": "[1.0.0, )",
+          "CronusFlow.Reporting.Data": "[1.0.0, )"
+        }
+      },
       "cronusflow.webhooks": {
         "type": "Project",
         "dependencies": {
@@ -1132,6 +1150,13 @@
         "dependencies": {
           "CronusFlow.Data": "[1.0.0, )",
           "CronusFlow.Webhooks": "[1.0.0, )"
+        }
+      },
+      "cronusflow.webhooks.data.sqlserver": {
+        "type": "Project",
+        "dependencies": {
+          "CronusFlow.Data.SqlServer": "[1.0.0, )",
+          "CronusFlow.Webhooks.Data": "[1.0.0, )"
         }
       },
       "cronusflow.workforce": {

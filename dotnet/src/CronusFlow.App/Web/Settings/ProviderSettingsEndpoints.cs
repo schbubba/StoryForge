@@ -530,6 +530,9 @@ internal static class ProviderSettingsEndpoints
             409 => Results.Conflict(error),
             400 or 422 => Results.BadRequest(error),
             403 => Results.Json(error, statusCode: StatusCodes.Status403Forbidden),
+            503 => Results.Json(
+                error,
+                statusCode: StatusCodes.Status503ServiceUnavailable),
             504 => Results.Json(
                 error,
                 statusCode: StatusCodes.Status504GatewayTimeout),

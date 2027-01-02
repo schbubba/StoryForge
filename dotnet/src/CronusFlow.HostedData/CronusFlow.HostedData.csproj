@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>CronusFlow.HostedData</RootNamespace>
+    <AssemblyName>CronusFlow.HostedData</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\CronusFlow.Platform\CronusFlow.Platform.csproj" />
+    <ProjectReference Include="..\CronusFlow.Identity\CronusFlow.Identity.csproj" />
+    <ProjectReference Include="..\CronusFlow.Data\CronusFlow.Data.csproj" />
+    <ProjectReference Include="..\CronusFlow.Data.SqlServer\CronusFlow.Data.SqlServer.csproj" />
+    <ProjectReference Include="..\CronusFlow.RawStore.SqlServer\CronusFlow.RawStore.SqlServer.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
+      <_Parameter1>CronusFlow.Tests</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+</Project>

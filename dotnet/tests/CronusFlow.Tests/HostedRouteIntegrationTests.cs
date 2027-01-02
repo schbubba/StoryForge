@@ -2,10 +2,14 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Net.Sockets;
+using System.Text;
 using System.Text.Json;
 using CronusFlow.App;
 using CronusFlow.App.Security;
 using CronusFlow.App.Web;
+using CronusFlow.App.Web.HostedDataPlane;
+using CronusFlow.HostedData.Export;
+using CronusFlow.HostedData.Storage;
 using CronusFlow.Identity;
 using CronusFlow.Platform;
 using CronusFlow.Platform.Data;
@@ -781,6 +785,473 @@ public sealed class HostedRouteIntegrationTests
         }
     }
 
+    [Fact]
+    public async Task Hosted_session_reaches_real_upload_export_object_and_idempotent_routes()
+    {
+        using var temp = new TempDirectory();
+        await SetupOwnerAsync(temp.Path);
+        var clock = new PlatformTestClock(DateTimeOffset.UtcNow);
+        var customerIdp = new HostedInMemoryTestIdP(
+            "https://idp.example/customer",
+            "cronusflow-customer")
+        {
+            Now = clock.UtcNow,
+        };
+        var operatorIdp = new HostedInMemoryTestIdP(
+            "https://idp.example/operators",
+            "cronusflow-operators")
+        {
+            Now = clock.UtcNow,
+        };
+        var port = FreePort();
+        var baseUrl = $"https://127.0.0.1:{port}";
+        var key = Enumerable.Range(1, 32).Select(value => (byte)value).ToArray();
+        var objectRoot = Path.Combine(temp.Path, "hosted-objects");
+        var hostedEnvironment = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [HostedDataPlaneOptions.SqlServerHostVariable] = "127.0.0.1",
+            [HostedDataPlaneOptions.SqlServerDatabaseVariable] = "unused",
+            [HostedDataPlaneOptions.SqlServerUsernameVariable] = "unused",
+            [HostedDataPlaneOptions.SqlServerPasswordVariable] = "unused",
+            [HostedDataPlaneOptions.SqlServerTrustCertificateVariable] = "true",
+        };
+        var options = new WebCommandOptions
+        {
+            Host = "127.0.0.1",
+            Port = port,
+            Mode = SecurityMode.Network,
+            CreateCertificate = true,
+            DataDirectory = temp.Path,
+            WorkflowsDirectory = TestWorkflowPackages.AllDirectory,
+            UiDirectory = Path.Combine(temp.Path, "no-ui"),
+            HostedIdentity = HostedOptions(
+                temp.Path,
+                baseUrl,
+                customerIdp,
+                operatorIdp,
+                new CompositeIdpTransport(customerIdp, operatorIdp),
+                clock),
+            HostedDataPlane = new HostedDataPlaneOptions
+            {
+                Enabled = true,
+                DataDirectory = temp.Path,
+                Environment = name => hostedEnvironment.TryGetValue(name, out var value) ? value : null,
+                ExportProviders = [new EmptyExportProvider()],
+                ObjectStorage = new HostedObjectStorageOptions
+                {
+                    Enabled = true,
+                    RootDirectory = objectRoot,
+                    SigningKey = key,
+                    PublicBaseUrl = baseUrl,
+                },
+                TenantExport = new HostedTenantExportOptions
+                {
+                    Enabled = true,
+                    ExportEncryptionKey = key,
+                    SourceProvider = "test",
+                    SourceSchemaVersion = 1,
+                },
+                TimeProvider = new TestTimeProvider(clock),
+            },
+        };
+
+        await using var server = await new WebCommand().StartAsync(options);
+        var (localClient, localCookies) = HostedClient(server);
+        using (var localLogin = await localClient.PostAsJsonAsync(
+                   "/api/auth/login",
+                   new { name = "owner", password = "correct horse battery" }))
+        {
+            Assert.Equal(HttpStatusCode.OK, localLogin.StatusCode);
+        }
+
+        var localCsrf = localCookies.GetCookies(server.BaseAddress)[SecurityService.CsrfCookie]!.Value;
+        string localOrgId;
+        using (var organizationResponse = await SendJsonAsync(
+                   localClient,
+                   HttpMethod.Post,
+                   "/api/organizations",
+                   new { name = "Hosted Route Organization", description = "Middleware test" },
+                   localCsrf))
+        {
+            Assert.Equal(HttpStatusCode.Created, organizationResponse.StatusCode);
+            using var doc = JsonDocument.Parse(await organizationResponse.Content.ReadAsStringAsync());
+            localOrgId = doc.RootElement.GetProperty("organizationId").GetString()!;
+        }
+
+        var hostedData = Path.Combine(temp.Path, "hosted-data");
+        var platform = new PlatformControlPlane(
+            PlatformModuleDatabase.ResolveDatabasePath(hostedData),
+            clock: clock);
+        var actor = PlatformActor.Operator("op_owner");
+        await platform.Admin.BootstrapOperatorAsync(
+            new BootstrapOperatorRequest(
+                "op_owner",
+                operatorIdp.Issuer,
+                "owner-subject",
+                "Platform Owner",
+                "owner@example.com"),
+            CancellationToken.None);
+        await platform.Admin.CreateAccountAsync(
+            new CreateCustomerAccountRequest(
+                actor,
+                "acc_demo",
+                "Demo Account",
+                "Demo Account Ltd",
+                "demo-account",
+                IsolationTiers.Pooled,
+                "us-east-1",
+                "billing@example.com"),
+            CancellationToken.None);
+        await platform.Admin.TransitionAccountAsync(
+            new AccountTransitionRequest(
+                "acc_demo",
+                TenantLifecycleActions.ActivateAccount,
+                actor),
+            CancellationToken.None);
+        await platform.Admin.LinkOrganizationAsync(
+            new LinkOrganizationRequest(
+                actor,
+                "acc_demo",
+                localOrgId,
+                AccountOrganizationRelationships.Primary),
+            CancellationToken.None);
+        var customerUserId = HostedUserIds.Derive(customerIdp.Issuer, "customer-1");
+        await platform.Admin.AddAccountMemberAsync(
+            new AddAccountMemberRequest(actor, "acc_demo", "amem_customer", customerUserId),
+            CancellationToken.None);
+        await platform.Admin.AcceptAccountMembershipAsync(
+            new AcceptAccountMembershipRequest(actor, "acc_demo", "amem_customer"),
+            CancellationToken.None);
+        await platform.Admin.GrantAccountRoleAsync(
+            new GrantAccountRoleRequest(
+                actor,
+                "acc_demo",
+                "amem_customer",
+                AccountRoles.AccountOwner),
+            CancellationToken.None);
+        var (customerClient, customerCookies) = HostedClient(server);
+        await SignInAsync(
+            customerClient,
+            "customer",
+            customerIdp,
+            new TestIdpUser
+            {
+                Subject = "customer-1",
+                Email = "owner@example.com",
+                DisplayName = "Customer Owner",
+                Mfa = true,
+                AuthTime = clock.UtcNow,
+            });
+        using (var addOrganizationRole = await SendJsonAsync(
+                   localClient,
+                   HttpMethod.Post,
+                   $"/api/organizations/{localOrgId}/members",
+                   new { userId = customerUserId, roles = new[] { RbacRoles.Administrator } },
+                   localCsrf))
+        {
+            Assert.Equal(HttpStatusCode.OK, addOrganizationRole.StatusCode);
+        }
+
+        var csrf = customerCookies.GetCookies(server.BaseAddress)[
+            HostedIdentityHost.CustomerCsrfCookie]!.Value;
+
+        string projectId;
+        using (var projectRequest = new HttpRequestMessage(HttpMethod.Post, "/api/projects")
+               {
+                   Content = JsonContent.Create(new { name = "Hosted project" }),
+               })
+        {
+            projectRequest.Headers.Add("X-CSRF-Token", csrf);
+            projectRequest.Headers.Add("Idempotency-Key", "hosted-project-idem-1");
+            using var projectResponse = await customerClient.SendAsync(projectRequest);
+            Assert.True(
+                projectResponse.StatusCode == HttpStatusCode.Created,
+                $"project failed: {(int)projectResponse.StatusCode} {await projectResponse.Content.ReadAsStringAsync()}");
+            using var doc = JsonDocument.Parse(await projectResponse.Content.ReadAsStringAsync());
+            projectId = doc.RootElement.GetProperty("projectId").GetString()!;
+        }
+
+        using (var replayRequest = new HttpRequestMessage(HttpMethod.Post, "/api/projects")
+               {
+                   Content = JsonContent.Create(new { name = "Hosted project" }),
+               })
+        {
+            replayRequest.Headers.Add("X-CSRF-Token", csrf);
+            replayRequest.Headers.Add("Idempotency-Key", "hosted-project-idem-1");
+            using var replayResponse = await customerClient.SendAsync(replayRequest);
+            Assert.Equal(HttpStatusCode.Created, replayResponse.StatusCode);
+            Assert.Equal("true", replayResponse.Headers.GetValues("Idempotency-Replayed").Single());
+        }
+
+        using (var uploadRequest = new HttpRequestMessage(
+                   HttpMethod.Post,
+                   $"/api/projects/{projectId}/uploads"))
+        {
+            var multipart = new MultipartFormDataContent();
+            var file = new ByteArrayContent(Encoding.UTF8.GetBytes("hosted upload body"));
+            file.Headers.ContentType = new MediaTypeHeaderValue("text/plain");
+            multipart.Add(file, "file", "note.txt");
+            uploadRequest.Content = multipart;
+            uploadRequest.Headers.Add("X-CSRF-Token", csrf);
+            using var uploadResponse = await customerClient.SendAsync(uploadRequest);
+            Assert.Equal(HttpStatusCode.Created, uploadResponse.StatusCode);
+        }
+
+        Assert.Contains(
+            Directory.GetFiles(objectRoot, "*", SearchOption.AllDirectories),
+            path => path.Replace('\\', '/').Contains(
+                $"/tenants/acc_demo/{localOrgId}/uploads/",
+                StringComparison.Ordinal));
+
+        string exportId;
+        string exportSignedUrl;
+        string exportRelativeKey;
+        using (var exportRequest = new HttpRequestMessage(
+                   HttpMethod.Post,
+                   "/api/internal/hosted/exports")
+               {
+                   Content = JsonContent.Create(new { }),
+               })
+        {
+            exportRequest.Headers.Add("X-CSRF-Token", csrf);
+            using var exportResponse = await customerClient.SendAsync(exportRequest);
+            Assert.Equal(HttpStatusCode.Created, exportResponse.StatusCode);
+            using var doc = JsonDocument.Parse(await exportResponse.Content.ReadAsStringAsync());
+            Assert.Equal("acc_demo", doc.RootElement.GetProperty("accountId").GetString());
+            Assert.Equal(localOrgId, doc.RootElement.GetProperty("organizationId").GetString());
+            exportId = doc.RootElement.GetProperty("exportId").GetString()!;
+            exportSignedUrl = doc.RootElement.GetProperty("signedUrl").GetString()!;
+            exportRelativeKey = doc.RootElement.GetProperty("relativeObjectKey").GetString()!;
+        }
+
+        using (var objectResponse = await customerClient.GetAsync(exportSignedUrl))
+        {
+            Assert.Equal(HttpStatusCode.OK, objectResponse.StatusCode);
+            Assert.True((await objectResponse.Content.ReadAsByteArrayAsync()).Length > 0);
+        }
+
+        using (var statusResponse = await customerClient.GetAsync(
+                   $"/api/internal/hosted/exports/{exportId}"))
+        {
+            Assert.Equal(HttpStatusCode.OK, statusResponse.StatusCode);
+            using var doc = JsonDocument.Parse(await statusResponse.Content.ReadAsStringAsync());
+            Assert.Equal("ready", doc.RootElement.GetProperty("state").GetString());
+        }
+
+        using (var downloadRequest = new HttpRequestMessage(
+                   HttpMethod.Get,
+                   $"/api/internal/hosted/exports/{exportId}/download-url"))
+        {
+            using var downloadResponse = await customerClient.SendAsync(downloadRequest);
+            Assert.Equal(HttpStatusCode.OK, downloadResponse.StatusCode);
+            using var doc = JsonDocument.Parse(await downloadResponse.Content.ReadAsStringAsync());
+            var downloadUrl = doc.RootElement.GetProperty("url").GetString()!;
+            using var objectResponse = await customerClient.GetAsync(downloadUrl);
+            Assert.Equal(HttpStatusCode.OK, objectResponse.StatusCode);
+            Assert.True((await objectResponse.Content.ReadAsByteArrayAsync()).Length > 0);
+        }
+
+        using (var restoreRequest = new HttpRequestMessage(
+                   HttpMethod.Post,
+                   "/api/internal/hosted/exports/restore")
+               {
+                   Content = JsonContent.Create(new
+                   {
+                       relativeObjectKey = exportRelativeKey,
+                       idempotencyKey = "hosted-restore-1",
+                   }),
+               })
+        {
+            restoreRequest.Headers.Add("X-CSRF-Token", csrf);
+            using var restoreResponse = await customerClient.SendAsync(restoreRequest);
+            Assert.Equal(HttpStatusCode.OK, restoreResponse.StatusCode);
+            using var doc = JsonDocument.Parse(await restoreResponse.Content.ReadAsStringAsync());
+            Assert.True(doc.RootElement.GetProperty("restored").GetBoolean());
+            Assert.Equal("acc_demo", doc.RootElement.GetProperty("accountId").GetString());
+            Assert.Equal(localOrgId, doc.RootElement.GetProperty("organizationId").GetString());
+        }
+
+        using (var cancelRequest = new HttpRequestMessage(
+                   HttpMethod.Post,
+                   $"/api/internal/hosted/exports/{exportId}/cancel"))
+        {
+            cancelRequest.Headers.Add("X-CSRF-Token", csrf);
+            using var cancelResponse = await customerClient.SendAsync(cancelRequest);
+            Assert.Equal(HttpStatusCode.NoContent, cancelResponse.StatusCode);
+        }
+
+        using (var secretResponse = await customerClient.GetAsync(
+                   $"/api/organizations/{localOrgId}/databases/connections/conn_missing/secret"))
+        {
+            Assert.Equal(HttpStatusCode.NotFound, secretResponse.StatusCode);
+        }
+    }
+
+    [Fact]
+    public async Task Hosted_session_route_uses_general_host_rate_limit()
+    {
+        using var temp = new TempDirectory();
+        await SetupOwnerAsync(temp.Path);
+        var clock = new PlatformTestClock(DateTimeOffset.UtcNow);
+        var customerIdp = new HostedInMemoryTestIdP(
+            "https://idp.example/customer",
+            "cronusflow-customer")
+        {
+            Now = clock.UtcNow,
+        };
+        var operatorIdp = new HostedInMemoryTestIdP(
+            "https://idp.example/operators",
+            "cronusflow-operators")
+        {
+            Now = clock.UtcNow,
+        };
+        var port = FreePort();
+        var baseUrl = $"https://127.0.0.1:{port}";
+        var options = new WebCommandOptions
+        {
+            Host = "127.0.0.1",
+            Port = port,
+            Mode = SecurityMode.Network,
+            CreateCertificate = true,
+            DataDirectory = temp.Path,
+            WorkflowsDirectory = TestWorkflowPackages.AllDirectory,
+            UiDirectory = Path.Combine(temp.Path, "no-ui"),
+            RateLimit = new HostRateLimitOptions
+            {
+                Enabled = true,
+                RequestsPerMinute = 2,
+                ExpensiveRequestsPerMinute = 60,
+                WindowSeconds = 60,
+            },
+            HostedIdentity = HostedOptions(
+                temp.Path,
+                baseUrl,
+                customerIdp,
+                operatorIdp,
+                new CompositeIdpTransport(customerIdp, operatorIdp),
+                clock),
+            HostedDataPlane = new HostedDataPlaneOptions
+            {
+                Enabled = true,
+                DataDirectory = temp.Path,
+                Environment = _ => null,
+            },
+        };
+
+        await using var server = await new WebCommand().StartAsync(options);
+        var (localClient, localCookies) = HostedClient(server);
+        using (var localLogin = await localClient.PostAsJsonAsync(
+                   "/api/auth/login",
+                   new { name = "owner", password = "correct horse battery" }))
+        {
+            Assert.Equal(HttpStatusCode.OK, localLogin.StatusCode);
+        }
+
+        var localCsrf = localCookies.GetCookies(server.BaseAddress)[SecurityService.CsrfCookie]!.Value;
+        string localOrgId;
+        using (var organizationResponse = await SendJsonAsync(
+                   localClient,
+                   HttpMethod.Post,
+                   "/api/organizations",
+                   new { name = "Rate Limit Organization", description = "Middleware rate-limit test" },
+                   localCsrf))
+        {
+            Assert.Equal(HttpStatusCode.Created, organizationResponse.StatusCode);
+            using var doc = JsonDocument.Parse(await organizationResponse.Content.ReadAsStringAsync());
+            localOrgId = doc.RootElement.GetProperty("organizationId").GetString()!;
+        }
+
+        var hostedData = Path.Combine(temp.Path, "hosted-data");
+        var platform = new PlatformControlPlane(
+            PlatformModuleDatabase.ResolveDatabasePath(hostedData),
+            clock: clock);
+        var actor = PlatformActor.Operator("op_owner");
+        await platform.Admin.BootstrapOperatorAsync(
+            new BootstrapOperatorRequest(
+                "op_owner",
+                operatorIdp.Issuer,
+                "owner-subject",
+                "Platform Owner",
+                "owner@example.com"),
+            CancellationToken.None);
+        await platform.Admin.CreateAccountAsync(
+            new CreateCustomerAccountRequest(
+                actor,
+                "acc_demo",
+                "Demo Account",
+                "Demo Account Ltd",
+                "demo-account",
+                IsolationTiers.Pooled,
+                "us-east-1",
+                "billing@example.com"),
+            CancellationToken.None);
+        await platform.Admin.TransitionAccountAsync(
+            new AccountTransitionRequest(
+                "acc_demo",
+                TenantLifecycleActions.ActivateAccount,
+                actor),
+            CancellationToken.None);
+        await platform.Admin.LinkOrganizationAsync(
+            new LinkOrganizationRequest(
+                actor,
+                "acc_demo",
+                localOrgId,
+                AccountOrganizationRelationships.Primary),
+            CancellationToken.None);
+        var customerUserId = HostedUserIds.Derive(customerIdp.Issuer, "customer-1");
+        await platform.Admin.AddAccountMemberAsync(
+            new AddAccountMemberRequest(actor, "acc_demo", "amem_customer", customerUserId),
+            CancellationToken.None);
+        await platform.Admin.AcceptAccountMembershipAsync(
+            new AcceptAccountMembershipRequest(actor, "acc_demo", "amem_customer"),
+            CancellationToken.None);
+        await platform.Admin.GrantAccountRoleAsync(
+            new GrantAccountRoleRequest(
+                actor,
+                "acc_demo",
+                "amem_customer",
+                AccountRoles.AccountOwner),
+            CancellationToken.None);
+
+        var (customerClient, customerCookies) = HostedClient(server);
+        await SignInAsync(
+            customerClient,
+            "customer",
+            customerIdp,
+            new TestIdpUser
+            {
+                Subject = "customer-1",
+                Email = "owner@example.com",
+                DisplayName = "Customer Owner",
+                Mfa = true,
+                AuthTime = clock.UtcNow,
+            });
+        using (var addOrganizationRole = await SendJsonAsync(
+                   localClient,
+                   HttpMethod.Post,
+                   $"/api/organizations/{localOrgId}/members",
+                   new { userId = customerUserId, roles = new[] { RbacRoles.Administrator } },
+                   localCsrf))
+        {
+            Assert.Equal(HttpStatusCode.OK, addOrganizationRole.StatusCode);
+        }
+
+        using (var first = await customerClient.GetAsync("/api/projects"))
+        {
+            Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        }
+
+        using (var second = await customerClient.GetAsync("/api/projects"))
+        {
+            Assert.Equal(HttpStatusCode.OK, second.StatusCode);
+        }
+
+        using (var limited = await customerClient.GetAsync("/api/projects"))
+        {
+            Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+        }
+    }
+
     private static HostedIdentityOptions HostedOptions(
         string dataDirectory,
         string baseUrl,
@@ -951,6 +1422,45 @@ public sealed class HostedRouteIntegrationTests
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         return ((IPEndPoint)listener.LocalEndpoint).Port;
+    }
+
+    private sealed class EmptyExportProvider : IHostedTenantExportProvider
+    {
+        public string StoreName => "empty";
+
+        public string SchemaVersion => "1";
+
+        public Task<HostedTenantExportStoreSnapshot> ExportAsync(
+            string accountId,
+            string organizationId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(new HostedTenantExportStoreSnapshot(StoreName, SchemaVersion, [], []));
+
+        public Task<HostedTenantRestoreTargetInspection> InspectRestoreTargetAsync(
+            string accountId,
+            string organizationId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult(new HostedTenantRestoreTargetInspection(true, false));
+
+        public Task<IHostedTenantRestoreStaging> StageRestoreAsync(
+            HostedTenantExportStoreSnapshot snapshot,
+            string accountId,
+            string organizationId,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<IHostedTenantRestoreStaging>(new NoopStaging());
+
+        private sealed class NoopStaging : IHostedTenantRestoreStaging
+        {
+            public Task CommitAsync(CancellationToken cancellationToken) =>
+                Task.CompletedTask;
+
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class TestTimeProvider(PlatformTestClock clock) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => clock.UtcNow;
     }
 
     private sealed class CompositeIdpTransport : IOidcHttpTransport

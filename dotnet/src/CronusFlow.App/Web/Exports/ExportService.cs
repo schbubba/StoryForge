@@ -8,6 +8,7 @@ using CronusFlow.App.Web.Uploads;
 using CronusFlow.App.Web.Artifacts;
 using CronusFlow.App.Web.Projects;
 using CronusFlow.Conductor.Workflows.Runs;
+using CronusFlow.Identity;
 using CronusFlow.Core.Artifacts;
 using CronusFlow.Core.Projects;
 using CronusFlow.Core.Users;
@@ -43,13 +44,15 @@ public sealed class ExportService
     private readonly ConcurrentDictionary<string, string> _exportProjects =
         new(StringComparer.Ordinal);
     private readonly string _directory;
+    private readonly IArtifactContentBackend? _contentBackend;
 
     public ExportService(
         IProjectStore projects,
         ArtifactApi artifacts,
         QaStore qa,
         ProjectUploadStore uploads,
-        string dataDirectory)
+        string dataDirectory,
+        IArtifactContentBackend? contentBackend = null)
     {
         ArgumentNullException.ThrowIfNull(projects);
         ArgumentNullException.ThrowIfNull(artifacts);
@@ -63,6 +66,7 @@ public sealed class ExportService
         _summary = new QaSummary(qa);
         _uploads = uploads;
         _directory = Path.Combine(Path.GetFullPath(dataDirectory), "exports");
+        _contentBackend = contentBackend;
     }
 
     /// <summary>
@@ -115,6 +119,30 @@ public sealed class ExportService
             + "-"
             + RandomNumberGenerator.GetHexString(8, lowercase: true);
         var text = Render(projectId, project.Name, approved);
+        var bytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(text);
+        if (_contentBackend is not null)
+        {
+            var organizationId = ResolveOrganization(project);
+            _contentBackend.Put(
+                organizationId,
+                $"exports/{exportId}.md",
+                bytes,
+                MediaType);
+            _contentBackend.Put(
+                organizationId,
+                $"exports/{exportId}.project.json",
+                JsonSerializer.SerializeToUtf8Bytes(new { projectId }),
+                "application/json");
+            _exportProjects[exportId] = projectId;
+            return new ExportDto(
+                exportId,
+                projectId,
+                FileName(project.Name),
+                MediaType,
+                bytes.LongLength,
+                createdAt,
+                $"/api/exports/{exportId}");
+        }
 
         Directory.CreateDirectory(_directory);
         HostPermissions.RestrictDirectory(_directory);
@@ -145,6 +173,37 @@ public sealed class ExportService
         if (!IsValidId(exportId))
         {
             return null;
+        }
+
+        if (_contentBackend is not null)
+        {
+            var hostedProjectId = ExportProjectId(exportId);
+            if (hostedProjectId is null
+                || (ownerUserId is not null
+                    && !CanRead(exportId, ownerUserId, allowAuthorizedProject)))
+            {
+                return null;
+            }
+
+            var hostedProject = _projects.Get(hostedProjectId);
+            if (hostedProject is null)
+            {
+                return null;
+            }
+
+            try
+            {
+                var hostedBytes = _contentBackend.Get(
+                    ResolveOrganization(hostedProject),
+                    $"exports/{exportId}.md");
+                return hostedBytes is null
+                    ? null
+                    : new ExportFile(hostedBytes, MediaType, exportId + ".md");
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                return null;
+            }
         }
 
         var path = Path.Combine(_directory, exportId + ".md");
@@ -202,6 +261,42 @@ public sealed class ExportService
             return cached;
         }
 
+        if (_contentBackend is not null)
+        {
+            var organizationId = TenantContextScope.Current?.OrganizationId;
+            if (string.IsNullOrWhiteSpace(organizationId))
+            {
+                return null;
+            }
+
+            try
+            {
+                var metadataBytes = _contentBackend.Get(
+                    organizationId,
+                    $"exports/{exportId}.project.json");
+                if (metadataBytes is null)
+                {
+                    return null;
+                }
+
+                using var hostedDocument = JsonDocument.Parse(metadataBytes);
+                if (hostedDocument.RootElement.ValueKind == JsonValueKind.Object
+                    && hostedDocument.RootElement.TryGetProperty("projectId", out var hostedValue)
+                    && hostedValue.ValueKind == JsonValueKind.String
+                    && hostedValue.GetString() is { Length: > 0 } hostedProjectId)
+                {
+                    _exportProjects[exportId] = hostedProjectId;
+                    return hostedProjectId;
+                }
+            }
+            catch (Exception exception) when (
+                exception is IOException or UnauthorizedAccessException or JsonException)
+            {
+            }
+
+            return null;
+        }
+
         var metadataPath = Path.Combine(_directory, exportId + ".project.json");
         if (!File.Exists(metadataPath))
         {
@@ -228,6 +323,23 @@ public sealed class ExportService
         }
 
         return null;
+    }
+
+    private static string ResolveOrganization(ProjectRecord project)
+    {
+        if (!string.IsNullOrWhiteSpace(project.OrganizationId))
+        {
+            return project.OrganizationId;
+        }
+
+        var context = TenantContextScope.Current;
+        if (context is not null && !string.IsNullOrWhiteSpace(context.OrganizationId))
+        {
+            return context.OrganizationId;
+        }
+
+        throw new InvalidOperationException(
+            "Hosted project exports require an organization-scoped project.");
     }
 
     private string Render(
