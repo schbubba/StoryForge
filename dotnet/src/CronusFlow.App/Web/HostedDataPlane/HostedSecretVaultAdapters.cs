@@ -127,13 +127,21 @@ internal static class HostedSecretTenant
                     .ConfigureAwait(false);
             }
 
-            return await manager.RotateAsync(
-                    organizationId,
-                    secretName,
-                    value,
-                    Actor(),
-                    cancellationToken)
-                .ConfigureAwait(false);
+            return metadata.RevokedAt is not null
+                ? await manager.ReactivateAsync(
+                        organizationId,
+                        secretName,
+                        value,
+                        Actor(),
+                        cancellationToken)
+                    .ConfigureAwait(false)
+                : await manager.RotateAsync(
+                        organizationId,
+                        secretName,
+                        value,
+                        Actor(),
+                        cancellationToken)
+                    .ConfigureAwait(false);
         }
         finally
         {

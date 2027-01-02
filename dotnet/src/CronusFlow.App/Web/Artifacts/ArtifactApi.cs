@@ -127,6 +127,35 @@ public sealed class ArtifactApi
                 : null;
         }
 
+        if (HostedArtifactReference.TryParse(artifact.RelativePath, out _))
+        {
+            var organizationId = _projects.Get(projectId)?.OrganizationId;
+            if (string.IsNullOrWhiteSpace(organizationId))
+            {
+                return null;
+            }
+
+            try
+            {
+                var hostedBytes = _store.ReadHostedArtifactContent(
+                    organizationId,
+                    artifact.RelativePath);
+                return hostedBytes is null
+                    ? null
+                    : new ArtifactContent(
+                        hostedBytes,
+                        artifact.MediaType,
+                        FileName(artifact) ?? StoredFileName(artifact.RelativePath));
+            }
+            catch (Exception exception) when (
+                exception is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                throw new ArtifactContentUnreadableException(
+                    $"The stored content of artifact '{artifactId}@{version}' could not be read.",
+                    exception);
+            }
+        }
+
         var data = Path.GetDirectoryName(_store.DatabasePath)!;
         var path = Path.GetFullPath(
             Path.Combine(

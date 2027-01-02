@@ -61,13 +61,14 @@ registers these concrete handlers once its services exist, starts the shared
 leases only when workers are enabled, and skips the corresponding local timer
 when its hosted loop is enabled. `HostedLoopProducer` then enqueues one job per
 enabled loop/job/tenant/interval bucket with a queue idempotency key, so
-multiple hosts cannot create duplicate ticks; tenant calendar sync jobs are
-produced only for active organizations. Idempotency keys hash the tenant suffix
-so valid long organization ids stay within the 128-character limit. The usage
-snapshot loop is not produced yet because the host has no account-to-organization
-mapping in this batch; a production follow-up must supply that mapping instead
-of guessing an account id. When hosted workers are disabled, the host keeps the
-original self-hosted timers and never starts producer or worker loops.
+multiple hosts cannot create duplicate ticks. Tenant calendar sync jobs use
+active organizations; usage snapshot jobs use active Platform
+account-to-organization links supplied through `HostedIdentityHost`. Idempotency
+keys hash the tenant suffix (account and organization for usage) so valid long
+ids stay within the 128-character limit. A usage job without an active account
+mapping is skipped rather than guessed. When hosted workers are disabled, the
+host keeps the original self-hosted timers and never starts producer or worker
+loops.
 
 ## Tenant usage and storage snapshots
 
@@ -85,6 +86,8 @@ tenant. `PurgeExpiredAsync` removes rows older than the retention window
 
 `HostedUsageSnapshotJobHandler` runs snapshot capture as a leased usage job with
 only account id, organization id and idempotency key in the payload. It rejects
-trusted jobs and payload/organization mismatches. The usage snapshot loop stays
+trusted jobs and payload/organization mismatches. `HostedLoopProducer` now
+produces tenant-scoped usage snapshot jobs for active account-organization
+links, with the same per-bucket idempotency key as other loops. The loop stays
 default-off, and self-hosted mode does not register the job or open a hosted
 database connection.

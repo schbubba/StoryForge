@@ -269,9 +269,11 @@ public sealed class HostedLoopHandlerTests
             var environment = new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 [HostedDataPlaneFlags.VariableName(HostedDataPlaneFlags.JobQueue)] = "true",
+                [HostedDataPlaneFlags.VariableName(HostedDataPlaneFlags.UsageSnapshots)] = "true",
                 [HostedWorkerFlags.GlobalFlag] = "true",
                 [HostedWorkerFlags.VariableName("backup_schedule")] = "true",
                 [HostedWorkerFlags.VariableName("calendar_sync")] = "true",
+                [HostedWorkerFlags.VariableName("usage_snapshot")] = "true",
                 [HostedDataPlaneOptions.SqlServerHostVariable] = settings.Host,
                 [HostedDataPlaneOptions.SqlServerPortVariable] = settings.Port.ToString(),
                 [HostedDataPlaneOptions.SqlServerDatabaseVariable] = scope.Database,
@@ -304,14 +306,32 @@ public sealed class HostedLoopHandlerTests
                     new HostedLoopHandlerOptions(),
                     (_, _) => Task.CompletedTask),
             ]);
-            var producer = new HostedLoopProducer(host, () => ["org_a"]);
+            // The runtime registers the real usage handler for the enabled
+            // usage_snapshot loop; the producer must see it without the test
+            // supplying a fake usage handler.
+            Assert.Contains(
+                host.RegisteredHandlers,
+                handler => handler.Queue == "usage" && handler.JobType == "usage.snapshot");
+            var producer = new HostedLoopProducer(
+                host,
+                () => ["org_a", "org_b"],
+                _ => Task.FromResult<IReadOnlyList<HostedLoopTenant>>(
+                [
+                    new HostedLoopTenant("org_a", "acct_a"),
+                    new HostedLoopTenant("org_b", null),
+                ]));
             var now = new DateTimeOffset(2027, 1, 2, 0, 0, 0, TimeSpan.Zero);
 
-            Assert.Equal(2, await producer.ProduceOnceAsync(now, TimeSpan.FromSeconds(30)));
-            Assert.Equal(2, await producer.ProduceOnceAsync(now.AddSeconds(5), TimeSpan.FromSeconds(30)));
+            // backup (trusted) x1, calendar x2 tenants, usage x1 mapped tenant.
+            Assert.Equal(4, await producer.ProduceOnceAsync(now, TimeSpan.FromSeconds(30)));
+            Assert.Equal(4, await producer.ProduceOnceAsync(now.AddSeconds(5), TimeSpan.FromSeconds(30)));
             Assert.Equal(1, await host.JobQueue!.GetDepthAsync(
                 HostedSharedScope.ServerTrusted("background-worker"),
                 "backup",
+                CancellationToken.None));
+            Assert.Equal(1, await host.JobQueue.GetDepthAsync(
+                HostedSharedScope.Tenant("org_b"),
+                "calendar",
                 CancellationToken.None));
 
             var trustedJob = await host.JobQueue.ClaimNextAsync(
@@ -334,6 +354,29 @@ public sealed class HostedLoopHandlerTests
             Assert.False(tenantJob!.Trusted);
             Assert.Equal("org_a", tenantJob!.OrganizationId);
             Assert.Contains("\"organizationId\":\"org_a\"", tenantJob.PayloadJson);
+
+            var usageJob = await host.JobQueue.ClaimNextAsync(
+                "usage",
+                "producer-worker",
+                now,
+                TimeSpan.FromMinutes(1),
+                CancellationToken.None);
+            Assert.NotNull(usageJob);
+            Assert.False(usageJob!.Trusted);
+            Assert.Equal("org_a", usageJob!.OrganizationId);
+            Assert.Contains("\"accountId\":\"acct_a\"", usageJob.PayloadJson);
+            Assert.Contains("\"organizationId\":\"org_a\"", usageJob.PayloadJson);
+            Assert.Contains("\"idempotencyKey\":\"loop:usage_snapshot:usage.snapshot:", usageJob.PayloadJson);
+            Assert.DoesNotContain("secret", usageJob.PayloadJson, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("prompt", usageJob.PayloadJson, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(1, await host.JobQueue.GetDepthAsync(
+                HostedSharedScope.Tenant("org_a"),
+                "usage",
+                CancellationToken.None));
+            Assert.Equal(0, await host.JobQueue.GetDepthAsync(
+                HostedSharedScope.Tenant("org_b"),
+                "usage",
+                CancellationToken.None));
         }
         finally
         {

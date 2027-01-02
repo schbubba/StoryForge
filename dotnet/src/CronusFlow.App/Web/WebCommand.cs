@@ -1183,7 +1183,15 @@ public sealed class WebCommand
         UiHosting.Map(app, uiRoot);
 
         var loader = new WorkflowPackageLoader(WorkflowStepTypeCatalog.Platform);
-        var store = new WorkflowRunStore(Path.Combine(options.DataDirectory, "runs.db"));
+        IArtifactContentBackend? hostedArtifactContent = hostedDataPlane.ObjectStorage is null
+            ? null
+            : new HostedArtifactContentBackend(
+                hostedDataPlane.ObjectStorage,
+                organizationId => hostedIdentity?.FindActiveAccountIdForOrganization(organizationId),
+                organizationId => hostedIdentity?.ListAccountIdsForOrganization(organizationId) ?? []);
+        var store = new WorkflowRunStore(
+            Path.Combine(options.DataDirectory, "runs.db"),
+            hostedArtifactContent);
         HostPermissions.RestrictFile(store.DatabasePath);
         await EnsureReportingInitializedAsync(options.DataDirectory, cancellationToken)
             .ConfigureAwait(false);
@@ -1636,7 +1644,8 @@ public sealed class WebCommand
             new ArtifactApi(store, projects, uploads),
             new QaStore(store.DatabasePath),
             uploads,
-            options.DataDirectory);
+            options.DataDirectory,
+            hostedArtifactContent);
         ExportEndpoints.Map(app, exportService, auditTrail);
         HostedObjectExportEndpoints.Map(app, hostedDataPlane);
         var hostSettings = new HostSettingsService(
@@ -1685,7 +1694,10 @@ public sealed class WebCommand
                 host,
                 security.Certificate),
             auditTrail);
-        var providers = new ProviderSettingsService(runtimeSettingsTransport);
+        var providers = new ProviderSettingsService(
+            runtimeSettingsTransport,
+            hostedSecretVaults?.ProviderCredentials,
+            hostedDataPlane.Enabled);
         app.Lifetime.ApplicationStopped.Register(providers.Dispose);
         ProviderSettingsEndpoints.Map(app, providers, auditTrail);
         ConnectionEndpoints.Map(app, connectionService, auditTrail);
@@ -1826,9 +1838,28 @@ public sealed class WebCommand
             var loopProducer = new HostedLoopProducer(
                 hostedDataPlane,
                 () => security.Store.ListOrganizations()
-                    .Where(organization => string.Equals(organization.Status, "active", StringComparison.Ordinal))
+                    .Where(organization => string.Equals(
+                        organization.Status,
+                        "active",
+                        StringComparison.Ordinal))
                     .Select(organization => organization.OrganizationId)
                     .ToArray(),
+                async cancellationToken =>
+                {
+                    if (hostedIdentity is null)
+                    {
+                        return Array.Empty<HostedLoopTenant>();
+                    }
+
+                    var mappings = await hostedIdentity
+                        .ListActiveTenantMappingsAsync(cancellationToken)
+                        .ConfigureAwait(false);
+                    return mappings
+                        .Select(mapping => new HostedLoopTenant(
+                            mapping.OrganizationId,
+                            mapping.AccountId))
+                        .ToArray();
+                },
                 hostedDataPlane.TimeProvider);
             _ = Task.Run(() => loopProducer.RunAsync(
                 TimeSpan.FromSeconds(15),
@@ -1887,7 +1918,10 @@ public sealed class WebCommand
             app, security, rbac, auditTrail, operationsStore, calendarStore, webhooksStore,
             webhookSecretVault, databasesStore, databaseSecretVault,
             emailStore, emailSecretVault, emailOAuthStates, projects, databaseQueryService,
-            organizationSync);
+            organizationSync,
+            hostedArtifactContent is HostedArtifactContentBackend hostedContent
+                ? hostedContent.PurgeOrganizationAsync
+                : null);
         OrganizationStructureEndpoints.Map(app, rbac, auditTrail);
         WorkforceEndpoints.Map(app, rbac, auditTrail);
         GovernanceEndpoints.Map(app, rbac, auditTrail);

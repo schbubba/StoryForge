@@ -1743,13 +1743,14 @@ public sealed class WorkflowRunService
         var json = JsonSerializer.Serialize(outputs, Json);
         var bytes = Encoding.UTF8.GetBytes(json);
         var artifactId = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-        var projectId = _store.GetRun(runId)?.ProjectId;
-        var relativePath = ArtifactFileWriter.Write(
-            _store.DatabasePath,
-            projectId,
+        var run = _store.GetRun(runId);
+        var relativePath = _store.WriteArtifactContent(
+            run?.OrganizationId,
+            run?.ProjectId,
             artifactId,
             ".json",
-            bytes);
+            bytes,
+            "application/json");
 
         return new WorkflowArtifactRecord(
             runId,

@@ -69,12 +69,14 @@ public partial class WorkflowRunStore
         status = ArtifactStatus.Validate(status, nameof(status));
         var (extension, storedFileName) = ValidateOutputFileName(mediaType, fileName);
         var digest = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-        var relativePath = ArtifactFileWriter.Write(
-            DatabasePath,
+        var project = new ProjectStore(DatabasePath).Get(projectId);
+        var relativePath = WriteArtifactContent(
+            project?.OrganizationId,
             projectId,
             digest,
             extension,
-            bytes);
+            bytes,
+            mediaType);
 
         using var connection = Open();
         // Immediate transactions serialize version allocation across writers
@@ -168,15 +170,19 @@ public partial class WorkflowRunStore
         var relativePath = OrganizationStorage.DocumentRelativePath(
             organizationId,
             dataFileName);
-        var written = ArtifactFileWriter.WriteOrganizationDocument(
-            DatabasePath,
+        var written = WriteOrganizationDocumentContent(
             organizationId,
             dataFileName,
-            bytes);
-        if (!string.Equals(written, relativePath, StringComparison.Ordinal))
+            bytes,
+            mediaType);
+        var writtenKey = HostedArtifactReference.TryParse(written, out var hostedKey)
+            ? hostedKey
+            : written;
+        if (!string.Equals(writtenKey, relativePath, StringComparison.Ordinal))
         {
             throw new InvalidOperationException("The organization document path changed.");
         }
+        relativePath = written;
 
         using var connection = Open();
         using var transaction = connection.BeginTransaction(deferred: false);
@@ -253,6 +259,28 @@ public partial class WorkflowRunStore
         if (document is null)
         {
             return null;
+        }
+
+        if (HostedArtifactReference.TryParse(document.RelativePath, out _))
+        {
+            try
+            {
+                var hostedBytes = ReadHostedArtifactContent(
+                    organizationId,
+                    document.RelativePath);
+                return hostedBytes is null
+                    ? null
+                    : new OrganizationDocumentContent(
+                        hostedBytes,
+                        document.MediaType,
+                        DocumentFileName(document));
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                throw new OrganizationDocumentUnreadableException(
+                    $"The stored content of organization document '{artifactId}@{version}' could not be read.",
+                    exception);
+            }
         }
 
         var data = Path.GetDirectoryName(DatabasePath)!;
@@ -598,7 +626,7 @@ public partial class WorkflowRunStore
             transaction.Commit();
             if (remaining == 0 && !string.IsNullOrWhiteSpace(existing.RelativePath))
             {
-                TryDeleteArtifactFile(existing.RelativePath);
+                TryDeleteArtifactFile(existing.RelativePath, existing.OrganizationId);
             }
 
             if (existing.ProjectId is not null)
@@ -677,8 +705,21 @@ public partial class WorkflowRunStore
         ArgumentException.ThrowIfNullOrWhiteSpace(reportGenerationId);
     }
 
-    private void TryDeleteArtifactFile(string relativePath)
+    private void TryDeleteArtifactFile(string relativePath, string organizationId)
     {
+        if (HostedArtifactReference.TryParse(relativePath, out var hostedKey))
+        {
+            try
+            {
+                _ = ArtifactContentBackend?.Delete(organizationId, hostedKey);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+            }
+
+            return;
+        }
+
         var data = Path.GetDirectoryName(DatabasePath)!;
         var path = Path.GetFullPath(
             Path.Combine(

@@ -15,6 +15,7 @@ public static class HostedSecretAuditActions
 {
     public const string Put = "secret.put";
     public const string Rotate = "secret.rotate";
+    public const string Reactivate = "secret.reactivate";
     public const string Revoke = "secret.revoke";
     public const string Resolve = "secret.resolve";
     public const string Metadata = "secret.metadata";

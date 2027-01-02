@@ -306,6 +306,7 @@ internal sealed partial class AutomationOutboxRepository
         current.LastError = null;
         current.DispatchedAt = Timestamp(now);
         current.UpdatedAt = Timestamp(now);
+        var correlation = (current.RequestKey, current.OutboxId);
         var actor = new OperationsActor(current.ActorType, current.ActorId);
         var links = new List<OperationLinkRecord>();
         if (!string.IsNullOrWhiteSpace(current.WorkItemId))
@@ -320,7 +321,7 @@ internal sealed partial class AutomationOutboxRepository
             if (link is not null)
             {
                 links.Add(link);
-                BackfillRunTimeline(context, organizationId, link, now);
+                BackfillRunTimeline(context, organizationId, link, correlation, now);
                 var metadata = DispatchMetadata(current, workItemId);
                 InsertWorkItemEvent(
                     context, organizationId, workItemId, operationId,
@@ -340,7 +341,7 @@ internal sealed partial class AutomationOutboxRepository
             if (link is not null)
             {
                 links.Add(link);
-                BackfillRunTimeline(context, organizationId, link, now);
+                BackfillRunTimeline(context, organizationId, link, correlation, now);
                 var metadata = DispatchMetadata(current, current.WorkItemId);
                 InsertTimeline(
                     context, organizationId, operationId, "link", link.LinkId,

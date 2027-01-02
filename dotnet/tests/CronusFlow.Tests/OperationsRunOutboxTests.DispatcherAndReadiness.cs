@@ -38,7 +38,7 @@ public sealed partial class OperationsRunOutboxTests
             starter,
             new NoopRunLinkReconciler(),
             leaseDuration: TimeSpan.FromSeconds(30),
-            initialRetryDelay: TimeSpan.FromMilliseconds(100),
+            initialRetryDelay: TimeSpan.FromSeconds(1),
             maxAttempts: 3);
 
         Assert.Equal(1, await dispatcher.DispatchOnceAsync());
@@ -49,7 +49,7 @@ public sealed partial class OperationsRunOutboxTests
         Assert.Equal(1, retry.Attempts);
         Assert.Contains("unavailable", retry.LastError, StringComparison.Ordinal);
 
-        await Task.Delay(250);
+        await Task.Delay(1100);
         Assert.Equal(1, await dispatcher.DispatchOnceAsync());
         var completed = Assert.Single(store.ListWorkItemRunRequests(
             "org_a",

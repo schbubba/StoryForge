@@ -49,9 +49,15 @@ public sealed class HostedDataPlaneRuntime : IAsyncDisposable
         IReadOnlyList<HostedLeasedWorkerLoop> workerLoops,
         IReadOnlyList<HostedBackgroundLoop> enabledLoops,
         string workerId,
-        IReadOnlyList<HostedEnablementMatrixRow> enablementMatrix)
+        IReadOnlyList<HostedEnablementMatrixRow> enablementMatrix,
+        IReadOnlyList<IHostedJobHandler>? initialHandlers = null)
     {
         Enabled = enabled;
+        if (initialHandlers is not null)
+        {
+            _registeredHandlers.AddRange(initialHandlers);
+        }
+
         _time = time;
         _environment = environment;
         SharedIdempotency = sharedIdempotency;
@@ -460,7 +466,8 @@ public sealed class HostedDataPlaneRuntime : IAsyncDisposable
             workerLoops,
             enabledLoops,
             options.WorkerId,
-            HostedDataPlaneFlags.BuildEnablementMatrix(environment));
+            HostedDataPlaneFlags.BuildEnablementMatrix(environment),
+            handlers);
     }
 
     /// <summary>Runs the enabled shared worker loops until the host stops.</summary>

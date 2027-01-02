@@ -54,8 +54,8 @@ Self-hosted local filesystem behavior never reads these settings.
 per-tenant export create/status/cancel/download-url/restore routes only when
 the host data plane is enabled. Every handler derives scope from the verified
 server `TenantContext` and rejects missing or cross-tenant context. `WebCommand`
-maps these routes and wires the upload content backend, hosted vault bundle and
-export providers behind the default-off flags.
+maps these routes and wires the artifact/upload content backend, hosted vault
+bundle and export providers behind the default-off flags.
 
 ## Per-tenant `.sfexport` v1
 
@@ -73,7 +73,9 @@ Concrete providers live in `CronusFlow.HostedData/Providers/`:
   key dependency and validates every restored row's tenant before insert. It
   accepts a host-owned `Func<SqlConnection>` or a pooled
   `CronusFlowSqlServerOptions` configuration. `HostedModuleExportProviders`
-  creates providers for Reporting, Webhooks and the other module stores.
+  creates providers for Reporting, Webhooks, Organization and the other module
+  stores. The Organization allowlist covers organization-owned tables only and
+  keeps `organization_sync_outbox` excluded.
 - `HostedRawStoreExportProvider` uses the raw-store tenant scope/session
   contract (`RawStoreScopedSession`) and lifecycle catalog export allowlist,
   restores rows parent-first (and compensates in child-first purge order), and
@@ -141,9 +143,37 @@ Concrete providers live in `CronusFlow.HostedData/Providers/`:
 The service is off by default through
 `CRONUSFLOW_HOSTED_TENANT_EXPORT_ENABLED` and requires an explicit host
 encryption key. When tenant export is enabled without caller-supplied
-providers, the runtime registers concrete Reporting, Webhooks and other module
-allowlist providers plus the raw-store provider when raw-store SQL settings are
-present. Existing self-hosted SQLite `.sfexport` v1 behavior stays unchanged.
+providers, the runtime registers concrete Reporting, Webhooks, Organization and
+other module allowlist providers plus the raw-store provider when raw-store SQL
+settings are present. Existing self-hosted SQLite `.sfexport` v1 behavior stays
+unchanged.
+
+## Hosted artifact, report, document and export flows
+
+`IArtifactContentBackend` in `CronusFlow.Conductor.Workflows.Runs` is the content
+boundary for workflow artifacts, binary artifacts, report artifacts, artifact
+revisions, organization documents and project exports. `WorkflowRunStore` takes
+an optional backend; when it is null, the existing local filesystem behavior is
+unchanged. When hosted object storage is enabled, `WebCommand` constructs
+`HostedArtifactContentBackend` around `HostedObjectStorageAdapter`:
+
+- Every write stores content under the tenant prefix at `artifacts/...`,
+  `projects/{projectId}/artifacts/...`, `organizations/{org}/documents/...` or
+  `exports/...` and records only an opaque `hosted-object:` reference, never a
+  local path.
+- Route reads resolve the verified `TenantContextScope` and refuse missing or
+  wrong tenant context. Background writes use the active Platform
+  account-to-organization link and never guess an account id.
+- Artifact content, artifact revision content, report content, organization
+  document content and project export downloads read through the same backend.
+  Project export sidecars store only `projectId` and resolve through the tenant
+  backend on download.
+- Removing an unreferenced report artifact deletes its hosted object. Removing
+  an organization deletes the whole tenant object prefix after its module and
+  secret purges succeed.
+- Relative keys are validated against traversal and secret-like paths; quota,
+  maximum size and secret refusal are enforced by the object-storage adapter.
+  Objects use the temporary retention class with no expiry, like uploads.
 
 ## Hosted upload file flows
 

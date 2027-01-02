@@ -215,6 +215,26 @@ internal sealed class HostedIdentityHost
             ? identity
             : null;
 
+    /// <summary>Active account-to-organization links for hosted usage and file jobs.</summary>
+    public async Task<IReadOnlyList<(string AccountId, string OrganizationId)>> ListActiveTenantMappingsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        var links = await _plane.Store
+            .ListActiveOrganizationLinksAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return links
+            .Select(link => (link.AccountId, link.OrganizationId))
+            .ToArray();
+    }
+
+    /// <summary>The active account for one hosted organization, or null when unlinked.</summary>
+    public string? FindActiveAccountIdForOrganization(string organizationId) =>
+        _plane.Store.FindActiveAccountIdForOrganization(organizationId);
+
+    /// <summary>Every linked account for one hosted organization, for tenant object purge.</summary>
+    public IReadOnlyList<string> ListAccountIdsForOrganization(string organizationId) =>
+        _plane.Store.ListAccountIdsForOrganization(organizationId);
+
     /// <summary>
     /// Resolves an explicit tenant context from the verified hosted customer
     /// session and its active account membership. Requested account and

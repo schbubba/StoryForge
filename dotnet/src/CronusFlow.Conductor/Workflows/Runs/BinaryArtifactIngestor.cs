@@ -62,7 +62,9 @@ public sealed class BinaryArtifactIngestor
                 .Select(item => item.Slot)
                 .ToHashSet(StringComparer.Ordinal)
             : new HashSet<string>(StringComparer.Ordinal);
-        var projectId = _store.GetRun(runId)?.ProjectId;
+        var run = _store.GetRun(runId);
+        var projectId = run?.ProjectId;
+        var organizationId = run?.OrganizationId;
         foreach (var reference in references)
         {
             if (skipRecorded && existing.Contains(reference.Slot))
@@ -99,12 +101,13 @@ public sealed class BinaryArtifactIngestor
                     continue;
                 }
 
-                var relativePath = ArtifactFileWriter.Write(
-                    _store.DatabasePath,
+                var relativePath = _store.WriteArtifactContent(
+                    organizationId,
                     projectId,
                     digest,
                     ArtifactFileWriter.ExtensionFor(mediaType),
-                    bytes);
+                    bytes,
+                    mediaType);
                 artifacts.Add(new WorkflowArtifactRecord(
                     runId,
                     stepId,

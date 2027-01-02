@@ -12,7 +12,7 @@ public sealed class Phase3SqlServerFoundationTests
     private const string ContentHash =
         "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
-    [Theory]
+    [Phase3SqlServerTheory]
     [InlineData("platform")]
     [InlineData("workforce")]
     [InlineData("operations")]
@@ -34,7 +34,7 @@ public sealed class Phase3SqlServerFoundationTests
         Assert.Equal(CronusFlowSchemaInitializationKind.Current, current.Kind);
     }
 
-    [Theory]
+    [Phase3SqlServerTheory]
     [InlineData("trigger")]
     [InlineData("policy")]
     [InlineData("check")]
@@ -190,7 +190,7 @@ public sealed class Phase3SqlServerFoundationTests
         }
     }
 
-    [Theory]
+    [Phase3SqlServerTheory]
     [InlineData("workforce")]
     [InlineData("calendar")]
     [InlineData("email")]
@@ -1605,6 +1605,17 @@ public sealed class Phase3SqlServerFoundationTests
 internal sealed class Phase3SqlServerFactAttribute : FactAttribute
 {
     public Phase3SqlServerFactAttribute()
+    {
+        if (Phase3SqlServerTestSettings.TryCreate() is null)
+        {
+            Skip = "Set CRONUSFLOW_TEST_SQLSERVER_HOST, _USERNAME and _PASSWORD (and optional _PORT, _DATABASE) to run the Phase 3 SQL Server checks.";
+        }
+    }
+}
+
+internal sealed class Phase3SqlServerTheoryAttribute : TheoryAttribute
+{
+    public Phase3SqlServerTheoryAttribute()
     {
         if (Phase3SqlServerTestSettings.TryCreate() is null)
         {

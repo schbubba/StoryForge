@@ -120,6 +120,7 @@ internal sealed partial class AutomationOutboxRepository
         OperationsDbContext context,
         string organizationId,
         OperationLinkRecord link,
+        (string? RequestKey, string? OutboxId) correlation,
         DateTimeOffset now)
     {
         var observations = context.OperationRunInboxes.AsNoTracking()
@@ -132,7 +133,6 @@ internal sealed partial class AutomationOutboxRepository
         }
 
         var actor = new OperationsActor("service", "run-observer");
-        var correlation = ReadRunCorrelation(context, organizationId, link.TargetId);
         foreach (var observation in observations)
         {
             var metadata = new Dictionary<string, object?>

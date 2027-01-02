@@ -3,8 +3,12 @@ using System.Text;
 using System.Text.Json;
 using CronusFlow.HostedData;
 using CronusFlow.HostedData.Queue;
+using CronusFlow.HostedData.Usage;
 
 namespace CronusFlow.App.Web.HostedDataPlane;
+
+/// <summary>One active tenant mapping used to produce tenant-scoped loop jobs.</summary>
+internal sealed record HostedLoopTenant(string OrganizationId, string? AccountId = null);
 
 /// <summary>
 /// Produces idempotent shared queue jobs for each enabled hosted background
@@ -15,16 +19,19 @@ namespace CronusFlow.App.Web.HostedDataPlane;
 internal sealed class HostedLoopProducer
 {
     private readonly HostedDataPlaneHost _host;
-    private readonly Func<IReadOnlyList<string>> _organizationIds;
+    private readonly Func<IReadOnlyList<string>> _organizations;
+    private readonly Func<CancellationToken, Task<IReadOnlyList<HostedLoopTenant>>> _usageTenants;
     private readonly TimeProvider _time;
 
     public HostedLoopProducer(
         HostedDataPlaneHost host,
-        Func<IReadOnlyList<string>> organizationIds,
+        Func<IReadOnlyList<string>> organizations,
+        Func<CancellationToken, Task<IReadOnlyList<HostedLoopTenant>>> usageTenants,
         TimeProvider? time = null)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
-        _organizationIds = organizationIds ?? throw new ArgumentNullException(nameof(organizationIds));
+        _organizations = organizations ?? throw new ArgumentNullException(nameof(organizations));
+        _usageTenants = usageTenants ?? throw new ArgumentNullException(nameof(usageTenants));
         _time = time ?? TimeProvider.System;
     }
 
@@ -43,12 +50,8 @@ internal sealed class HostedLoopProducer
         var created = 0;
         foreach (var loop in HostedBackgroundLoopCatalog.Loops)
         {
-            if (!_host.IsHostedLoopEnabled(loop.Name)
-                || string.Equals(loop.Name, "usage_snapshot", StringComparison.Ordinal))
+            if (!_host.IsHostedLoopEnabled(loop.Name))
             {
-                // Usage snapshots need an account id plus organization id. The
-                // host has no account mapping in this batch, so producing a
-                // guessed scope would be invalid; skip instead of dead-lettering.
                 continue;
             }
 
@@ -62,19 +65,67 @@ internal sealed class HostedLoopProducer
 
             foreach (var handler in handlers)
             {
-                if (RequiresTenant(loop.Name))
+                if (string.Equals(loop.Name, "usage_snapshot", StringComparison.Ordinal))
                 {
-                    foreach (var organizationId in _organizationIds())
+                    foreach (var tenant in await _usageTenants(cancellationToken)
+                                 .ConfigureAwait(false))
                     {
+                        if (string.IsNullOrWhiteSpace(tenant.OrganizationId)
+                            || string.IsNullOrWhiteSpace(tenant.AccountId))
+                        {
+                            // A usage snapshot needs both a verified account and
+                            // organization mapping; never guess the account.
+                            continue;
+                        }
+
                         cancellationToken.ThrowIfCancellationRequested();
-                        var payload = JsonSerializer.Serialize(new { organizationId });
+                        var suffix = $"{tenant.AccountId}/{tenant.OrganizationId}";
+                        var idempotencyKey = IdempotencyKey(
+                            loop.Name,
+                            handler.JobType,
+                            suffix,
+                            bucket);
+                        var payload = HostedUsageSnapshotJobHandler.SerializePayload(
+                            tenant.AccountId,
+                            tenant.OrganizationId,
+                            idempotencyKey);
+                        var request = new HostedEnqueueJobRequest(
+                            tenant.OrganizationId,
+                            Trusted: false,
+                            handler.Queue,
+                            handler.JobType,
+                            payload,
+                            IdempotencyKey: idempotencyKey);
+                        _ = await _host.JobQueue
+                            .EnqueueAsync(request, cancellationToken)
+                            .ConfigureAwait(false);
+                        created++;
+                    }
+                }
+                else if (RequiresTenant(loop.Name))
+                {
+                    foreach (var organizationId in _organizations())
+                    {
+                        if (string.IsNullOrWhiteSpace(organizationId))
+                        {
+                            continue;
+                        }
+
+                        cancellationToken.ThrowIfCancellationRequested();
+                        var idempotencyKey = IdempotencyKey(
+                            loop.Name,
+                            handler.JobType,
+                            organizationId,
+                            bucket);
+                        var payload = JsonSerializer.Serialize(
+                            new { organizationId });
                         var request = new HostedEnqueueJobRequest(
                             organizationId,
                             Trusted: false,
                             handler.Queue,
                             handler.JobType,
                             payload,
-                            IdempotencyKey: IdempotencyKey(loop.Name, handler.JobType, organizationId, bucket));
+                            IdempotencyKey: idempotencyKey);
                         _ = await _host.JobQueue
                             .EnqueueAsync(request, cancellationToken)
                             .ConfigureAwait(false);
@@ -133,7 +184,8 @@ internal sealed class HostedLoopProducer
     }
 
     private static bool RequiresTenant(string loopName) =>
-        string.Equals(loopName, "calendar_sync", StringComparison.Ordinal);
+        string.Equals(loopName, "calendar_sync", StringComparison.Ordinal)
+        || string.Equals(loopName, "usage_snapshot", StringComparison.Ordinal);
 
     private static string IdempotencyKey(
         string loopName,

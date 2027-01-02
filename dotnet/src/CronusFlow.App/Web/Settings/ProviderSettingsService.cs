@@ -1,3 +1,6 @@
+using CronusFlow.App.Web.HostedDataPlane;
+using CronusFlow.HostedData;
+using CronusFlow.Identity;
 using InferencePlatform.Generated.Models;
 
 namespace CronusFlow.App.Web.Settings;
@@ -6,15 +9,24 @@ namespace CronusFlow.App.Web.Settings;
 /// The provider settings rules: which providers exist, what a change means and
 /// what the caller sees. It reads and writes through
 /// <see cref="ProviderSettingsTransport"/> and never reads or returns a key.
+/// Hosted mode stores provider credentials only in tenant-namespaced secrets
+/// and never calls the runtime's global credential route.
 /// </summary>
 internal sealed class ProviderSettingsService : IDisposable
 {
     private readonly ProviderSettingsTransport _transport;
+    private readonly HostedProviderCredentialAdapter? _hostedCredentials;
+    private readonly bool _hostedMode;
 
-    public ProviderSettingsService(ProviderSettingsTransport transport)
+    public ProviderSettingsService(
+        ProviderSettingsTransport transport,
+        HostedProviderCredentialAdapter? hostedCredentials = null,
+        bool hostedMode = false)
     {
         ArgumentNullException.ThrowIfNull(transport);
         _transport = transport;
+        _hostedCredentials = hostedCredentials;
+        _hostedMode = hostedMode || hostedCredentials is not null;
     }
 
     /// <summary>Every provider with its enabled, verified and credential state and model count.</summary>
@@ -23,17 +35,51 @@ internal sealed class ProviderSettingsService : IDisposable
     {
         var config = await _transport.ReadConfigAsync(cancellationToken).ConfigureAwait(false);
         var counts = await ReadModelCountsAsync(cancellationToken).ConfigureAwait(false);
-        return Entries(config)
-            .Select(entry => new ProviderSettingsDto(
-                entry.ProviderId,
-                entry.Enabled,
-                entry.Verified,
-                counts.GetValueOrDefault(entry.ProviderId),
-                entry.ApiKeySet,
-                entry.ApiKeySource,
-                entry.RestartRequired,
-                entry.Warning))
-            .ToArray();
+        var entries = Entries(config);
+        if (!_hostedMode)
+        {
+            return entries
+                .Select(entry => new ProviderSettingsDto(
+                    entry.ProviderId,
+                    entry.Enabled,
+                    entry.Verified,
+                    counts.GetValueOrDefault(entry.ProviderId),
+                    entry.ApiKeySet,
+                    entry.ApiKeySource,
+                    entry.RestartRequired,
+                    entry.Warning))
+                .ToArray();
+        }
+
+        var credentials = RequireHostedCredentials();
+        var organizationId = RequireHostedOrganization();
+        var results = new List<ProviderSettingsDto>(entries.Count);
+        foreach (var entry in entries)
+        {
+            try
+            {
+                var status = await credentials.GetStatusAsync(
+                        organizationId,
+                        entry.ProviderId,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+                results.Add(new ProviderSettingsDto(
+                    entry.ProviderId,
+                    entry.Enabled,
+                    entry.Verified,
+                    counts.GetValueOrDefault(entry.ProviderId),
+                    status.SecretSet,
+                    status.SecretSet ? "managed" : "unset",
+                    RestartRequired: false,
+                    Warning: null));
+            }
+            catch (HostedDataException exception)
+            {
+                throw MapHosted(exception);
+            }
+        }
+
+        return results;
     }
 
     /// <summary>Sends the declared health route once and returns the record.</summary>
@@ -69,6 +115,37 @@ internal sealed class ProviderSettingsService : IDisposable
 
         var config = await _transport.ReadConfigAsync(cancellationToken).ConfigureAwait(false);
         EnsureKnown(providerId, config);
+
+        if (_hostedMode)
+        {
+            var credentials = RequireHostedCredentials();
+            var organizationId = RequireHostedOrganization();
+            try
+            {
+                var hosted = apiKey is null
+                    ? await credentials.RemoveAsync(
+                            organizationId,
+                            providerId,
+                            cancellationToken)
+                        .ConfigureAwait(false)
+                    : await credentials.SetAsync(
+                            organizationId,
+                            providerId,
+                            apiKey,
+                            cancellationToken)
+                        .ConfigureAwait(false);
+                return new ProviderCredentialStatusDto(
+                    providerId,
+                    hosted.SecretSet,
+                    hosted.SecretSet ? "managed" : "unset",
+                    RestartRequired: false,
+                    Warning: null);
+            }
+            catch (HostedDataException exception)
+            {
+                throw MapHosted(exception);
+            }
+        }
 
         var response = await _transport
             .UpdateCredentialAsync(providerId, apiKey, cancellationToken)
@@ -414,6 +491,38 @@ internal sealed class ProviderSettingsService : IDisposable
         IntegrationConfigView_api_key_source.Unset => "unset",
         _ => null,
     };
+
+    private HostedProviderCredentialAdapter RequireHostedCredentials() =>
+        _hostedCredentials ?? throw new ProviderSettingsException(
+            503,
+            "Hosted provider credentials require the tenant secret manager.");
+
+    private static string RequireHostedOrganization()
+    {
+        var organizationId = TenantContextScope.Current?.OrganizationId;
+        if (string.IsNullOrWhiteSpace(organizationId))
+        {
+            throw new ProviderSettingsException(
+                403,
+                "A verified organization scope is required for hosted provider credentials.");
+        }
+
+        return organizationId;
+    }
+
+    private static ProviderSettingsException MapHosted(HostedDataException exception) =>
+        exception.Code switch
+        {
+            "tenant_scope_missing" or "tenant_scope_mismatch" or "secret_tenant_mismatch" =>
+                new ProviderSettingsException(
+                    403,
+                    "The provider credential belongs to a different organization or lacks tenant scope."),
+            "secret_name_invalid" or "secret_reference_invalid" or "secret_value_invalid" =>
+                new ProviderSettingsException(400, "The provider credential value is not valid."),
+            _ => new ProviderSettingsException(
+                503,
+                "Hosted provider credentials are not available."),
+        };
 
     private static void ValidateBaseUrl(string? baseUrl)
     {

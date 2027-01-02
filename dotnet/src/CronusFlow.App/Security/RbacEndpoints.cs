@@ -28,7 +28,8 @@ internal static partial class RbacEndpoints
         CronusFlow.App.Web.Email.EmailOAuthStateStore? emailStates = null,
         CronusFlow.Conductor.Projects.ProjectStore? projects = null,
         CronusFlow.App.Web.Databases.DatabaseQueryService? databaseQueries = null,
-        OrganizationSecurityBridge? organizationSync = null)
+        OrganizationSecurityBridge? organizationSync = null,
+        Func<string, CancellationToken, Task>? hostedObjectPurge = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(security);
@@ -37,7 +38,7 @@ internal static partial class RbacEndpoints
         MapOrganizations(
             app, security, rbac, audit, operations, calendar, webhooks, webhookVault,
             databases, databaseVault, email, emailVault, emailStates, projects,
-            databaseQueries, organizationSync);
+            databaseQueries, organizationSync, hostedObjectPurge);
         MapAgents(app, rbac, audit);
         MapProjectMembers(app, security, rbac, audit);
     }

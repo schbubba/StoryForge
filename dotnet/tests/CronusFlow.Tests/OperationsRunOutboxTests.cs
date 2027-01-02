@@ -286,6 +286,63 @@ public sealed partial class OperationsRunOutboxTests
     }
 
     [Fact]
+    public void Backfill_after_early_run_observation_keeps_request_key_correlation()
+    {
+        using var data = new TempDirectory();
+        var store = new OperationsStore(Path.Combine(data.Path, "operations.db"));
+        var now = DateTimeOffset.UtcNow;
+        var (operation, workItem) = CreateOperationAndWorkItem(store, "org_a", now);
+        var created = store.CreateWorkItemRunRequest(
+            "org_a",
+            workItem.WorkItemId,
+            Input("project_1", "example-story", "1.0.0", "req-early"),
+            Owner,
+            now);
+        Assert.NotNull(created);
+        var claimed = Assert.Single(store.ClaimDueOutboxRequests(
+            "dispatcher_a",
+            now.AddSeconds(30),
+            now.AddSeconds(1)));
+
+        var observed = store.RecordRunObserved(
+            "org_a",
+            "run_1",
+            1,
+            "project_1",
+            "run.succeeded",
+            WorkflowRunStatuses.Succeeded,
+            null,
+            now.AddSeconds(2),
+            now.AddSeconds(2));
+        Assert.True(observed.Created);
+        Assert.DoesNotContain(
+            store.ListTimeline("org_a", operation.OperationId),
+            item => item.EventType == "run.succeeded");
+
+        Assert.NotNull(store.CompleteOutboxDispatch(
+            "org_a",
+            claimed.OutboxId,
+            "dispatcher_a",
+            "run_1",
+            now.AddSeconds(3)));
+
+        var entry = Assert.Single(
+            store.ListWorkItemTimeline("org_a", workItem.WorkItemId),
+            item => item.EventType == "run.succeeded");
+        using (var metadata = JsonDocument.Parse(entry.MetadataJson))
+        {
+            Assert.Equal(
+                "req-early",
+                metadata.RootElement.GetProperty("correlationId").GetString());
+        }
+
+        var businessEvent = Assert.Single(
+            store.ListBusinessEvents("org_a", eventType: "run.succeeded"),
+            item => item.SubjectId == "run_1");
+        Assert.Equal("req-early", businessEvent.CorrelationId);
+    }
+
+    [Fact]
     public void Deferred_outbox_request_is_not_claimable_until_activated()
     {
         using var data = new TempDirectory();

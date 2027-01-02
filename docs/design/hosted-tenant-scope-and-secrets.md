@@ -104,9 +104,11 @@ host vault interfaces to `TenantAwareSecretManager` when one is supplied:
   integration secret resolver contract and reuses the canonical
   `vault://integrations/{org}/{connectionId}` reference. A missing, revoked or
   mismatched reference returns no value so dispatch fails closed.
-- `HostedProviderCredentialAdapter` resolves, rotates and revokes per-tenant
-  provider credentials under `vault://hosted/{org}/providers/{providerId}/credential`
-  with no global API-key namespace.
+- `HostedProviderCredentialAdapter` stores, resolves, rotates and revokes
+  per-tenant provider credentials under
+  `vault://hosted/{org}/providers/{providerId}/credential` with no global
+  API-key namespace. Setting a credential after revocation reactivates it with
+  a new version and audited `secret.reactivate` action.
 - Every operation requires a verified `TenantContext`; a missing context or a
   request organization that differs from the verified context fails closed.
   Secret values are UTF-8 encoded, resolved into a disposable buffer, and never
@@ -124,9 +126,12 @@ only when the bundle is non-null. When the hosted secret flag is off or no
 manager exists, it keeps `RuntimeDatabaseSecretVault`,
 `RuntimeEmailSecretVault`, `RuntimeWebhookSecretVault`,
 `RuntimeCalendarSecretVault` and `RuntimeIntegrationSecretResolver` unchanged.
-`HostedSecretVaults.ProviderCredentials` remains available for the hosted
-provider-settings credential path with the verified tenant context; that
-specific runtime provider credential route is not switched in this batch.
+`WebCommand` passes `HostedSecretVaults.ProviderCredentials` into
+`ProviderSettingsService` when hosted mode is active. Hosted provider
+credential updates and provider status reads use tenant-namespaced secrets
+(`vault://hosted/{org}/providers/{providerId}/credential`), never the runtime
+global credential route, and map hosted scope/secret failures to provider
+settings errors. Self-hosted mode keeps the runtime route unchanged.
 
 ## Host request tenant context
 

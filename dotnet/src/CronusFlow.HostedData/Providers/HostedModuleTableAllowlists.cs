@@ -141,6 +141,41 @@ public static class HostedModuleTableAllowlists
         "reporting_cleanup_state",
     ];
 
+    public static readonly IReadOnlyCollection<string> Organization =
+    [
+        "approval_authorities",
+        "organization_relationships",
+        "organization_template_adoptions",
+        "organization_template_versions",
+        "organization_templates",
+        "organization_unit_closure",
+        "organization_unit_history",
+        "organization_units",
+        "organizational_role_assignments",
+        "organizational_role_authorities",
+        "organizational_role_responsibilities",
+        "organizational_roles",
+        "organizations",
+        "responsibility_assignments",
+        "responsibility_definitions",
+        "template_instantiations",
+        "template_job_definition_duties",
+        "template_job_definitions",
+        "template_policy_associations",
+        "template_position_definitions",
+        "template_position_responsibilities",
+        "template_responsibility_definitions",
+        "template_role_authorities",
+        "template_role_definitions",
+        "template_role_responsibilities",
+        "template_schedule_expectations",
+        "template_unit_definitions",
+        "template_unit_responsibilities",
+        "template_update_proposals",
+        "template_workflow_associations",
+        "template_workforce_requirements",
+    ];
+
     public static readonly IReadOnlyCollection<string> Webhooks =
     [
         "webhook_deliveries",
@@ -163,6 +198,7 @@ public static class HostedModuleTableAllowlists
             "email" => Email,
             "databases" => Databases,
             "reporting" => Reporting,
+            "organization" => Organization,
             "webhooks" => Webhooks,
             _ => null,
         };

@@ -137,6 +137,167 @@ public sealed class HostedExportProviderTests : IDisposable
         Assert.Equal("restore_tenant_mismatch", crossTenant.Code);
     }
 
+    [Phase3SqlServerFact]
+    public async Task Organization_sql_module_provider_exports_and_restores_only_one_tenant()
+    {
+        await using var scope = await Phase3SqlServerTestScope.CreateAsync();
+        var settings = Phase3SqlServerTestSettings.TryCreate()!;
+        var organizationOptions = new CronusFlow.Organization.Data.SqlServer.OrganizationSqlServerOptions(
+            settings.Host,
+            settings.Port,
+            scope.Database,
+            settings.Username,
+            settings.Password,
+            encrypt: true,
+            trustServerCertificate: true);
+        await CronusFlow.Organization.Data.SqlServer.OrganizationSqlServerModuleDatabase.InitializeAsync(
+            organizationOptions,
+            CancellationToken.None);
+        var timestamp = "2027-01-01T00:00:00.0000000+00:00";
+        await using (var owner = await scope.OpenOwnerAsync())
+        {
+            foreach (var table in HostedModuleTableAllowlists.Organization)
+            {
+                Assert.Equal(
+                    1,
+                    await ScalarIntAsync(
+                        owner,
+                        $"""
+                        SELECT CASE WHEN EXISTS (
+                            SELECT 1 FROM sys.tables AS t
+                            JOIN sys.columns AS c ON c.object_id = t.object_id
+                            WHERE t.name = N'{table}' AND c.name = N'organization_id') THEN 1 ELSE 0 END;
+                        """));
+            }
+
+            await SetContextAsync(owner, "org_a");
+            await ExecuteAsync(
+                owner,
+                """
+                INSERT INTO dbo.organizations
+                    (organization_id, display_name, legal_name, description, organization_kind,
+                     status, timezone, default_locale, created_at, updated_at, row_version)
+                VALUES
+                    (N'org_a', N'Tenant A', NULL, NULL, N'company',
+                     N'active', NULL, NULL, @timestamp, @timestamp, 1);
+                """,
+                ("@timestamp", timestamp));
+            await ExecuteAsync(
+                owner,
+                """
+                INSERT INTO dbo.organization_units
+                    (unit_id, organization_id, parent_unit_id, unit_type, name, name_normalized,
+                     code, description, status, effective_from, effective_to,
+                     source_template_version_id, source_template_element_key,
+                     created_at, updated_at, row_version)
+                VALUES
+                    (N'unit_a1', N'org_a', NULL, N'team', N'Unit A', N'unit a',
+                     N'unit-a', NULL, N'active', N'2027-01-01', NULL, NULL, NULL,
+                     @timestamp, @timestamp, 1);
+                """,
+                ("@timestamp", timestamp));
+            await SetContextAsync(owner, "org_b");
+            await ExecuteAsync(
+                owner,
+                """
+                INSERT INTO dbo.organizations
+                    (organization_id, display_name, legal_name, description, organization_kind,
+                     status, timezone, default_locale, created_at, updated_at, row_version)
+                VALUES
+                    (N'org_b', N'Tenant B', NULL, NULL, N'company',
+                     N'active', NULL, NULL, @timestamp, @timestamp, 1);
+                """,
+                ("@timestamp", timestamp));
+            await ExecuteAsync(
+                owner,
+                """
+                INSERT INTO dbo.organization_units
+                    (unit_id, organization_id, parent_unit_id, unit_type, name, name_normalized,
+                     code, description, status, effective_from, effective_to,
+                     source_template_version_id, source_template_element_key,
+                     created_at, updated_at, row_version)
+                VALUES
+                    (N'unit_b1', N'org_b', NULL, N'team', N'Unit B', N'unit b',
+                     N'unit-b', NULL, N'active', N'2027-01-01', NULL, NULL, NULL,
+                     @timestamp, @timestamp, 1);
+                """,
+                ("@timestamp", timestamp));
+        }
+
+        var storage = CreateStorage();
+        var provider = HostedModuleExportProviders.CreateOrganization(
+            () => new SqlConnection(scope.OwnerOptions.CreateConnectionString()));
+        var service = new HostedTenantExportService(
+            storage,
+            [provider],
+            CreateExportOptions(),
+            time: TimeProvider.System);
+        var exported = await service.ExportAsync(
+            new HostedTenantExportRequest("acct_a", "org_a"),
+            CancellationToken.None);
+        var store = exported.Manifest.Stores.Single();
+        Assert.Equal("organization", store.StoreName);
+        Assert.Equal(2, store.RecordCount);
+        Assert.DoesNotContain(
+            "organization_sync_outbox",
+            HostedModuleTableAllowlists.Organization,
+            StringComparer.OrdinalIgnoreCase);
+
+        await using (var owner = await scope.OpenOwnerAsync())
+        {
+            await SetContextAsync(owner, "org_a");
+            await ExecuteAsync(
+                owner,
+                "DELETE FROM dbo.organization_units WHERE organization_id = N'org_a';");
+            await ExecuteAsync(
+                owner,
+                "DELETE FROM dbo.organizations WHERE organization_id = N'org_a';");
+        }
+
+        var restoreService = new HostedTenantExportService(
+            storage,
+            [HostedModuleExportProviders.CreateOrganization(
+                () => new SqlConnection(scope.OwnerOptions.CreateConnectionString()))],
+            CreateExportOptions(),
+            time: TimeProvider.System);
+        var restored = await restoreService.RestoreAsync(
+            new HostedTenantRestoreRequest("acct_a", "org_a", exported.RelativeKey),
+            CancellationToken.None);
+        Assert.True(restored.Restored);
+        Assert.Equal(2, restored.RecordsRestored);
+
+        await using (var owner = await scope.OpenOwnerAsync())
+        {
+            await SetContextAsync(owner, "org_a");
+            Assert.Equal(
+                1,
+                await ScalarIntAsync(
+                    owner,
+                    "SELECT COUNT(*) FROM dbo.organizations WHERE organization_id = N'org_a';"));
+            Assert.Equal(
+                1,
+                await ScalarIntAsync(
+                    owner,
+                    "SELECT COUNT(*) FROM dbo.organization_units WHERE organization_id = N'org_a';"));
+            await SetContextAsync(owner, "org_b");
+            Assert.Equal(
+                1,
+                await ScalarIntAsync(
+                    owner,
+                    "SELECT COUNT(*) FROM dbo.organizations WHERE organization_id = N'org_b';"));
+            Assert.Equal(
+                1,
+                await ScalarIntAsync(
+                    owner,
+                    "SELECT COUNT(*) FROM dbo.organization_units WHERE organization_id = N'org_b';"));
+        }
+
+        Assert.Contains(
+            HostedModuleExportProviders.CreateAll(_ => new SqlConnection(
+                    scope.OwnerOptions.CreateConnectionString())),
+            candidate => candidate.StoreName == "organization");
+    }
+
     [RawStoreSqlServerFact]
     public async Task Raw_store_provider_exports_and_restores_only_one_tenant()
     {

@@ -1260,9 +1260,7 @@ request:
 1. Branch from an up-to-date `main` and push the branch.
 2. Open a pull request. The ruleset requires `Python tests`, `OpenAPI drift`
    and `C# client` (the last also builds the solution and runs the stub-server
-   and contract tests). The `C# client` job is temporarily disabled in remote CI
-   because it is long-running and has a timing issue; run its checks locally
-   until it is re-enabled. The same run also executes `Ruff`,
+   and contract tests). The same run also executes `Ruff`,
    `Dependency audit`, `Python tests (Windows)`, `UI`, `Package build` and the
    `Package smoke` jobs; they are not required checks, but a red one is a
    regression to fix before merging.

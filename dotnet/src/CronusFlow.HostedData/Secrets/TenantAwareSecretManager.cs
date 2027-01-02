@@ -355,6 +355,100 @@ public sealed class TenantAwareSecretManager : IHostedSecretManager, IHostedScop
         }
     }
 
+    /// <summary>
+    /// Stores a new version for a previously revoked secret and makes it
+    /// active again. Used when a tenant clears a hosted provider credential
+    /// and later sets a replacement.
+    /// </summary>
+    public async Task<HostedSecretMetadata> ReactivateAsync(
+        string organizationId,
+        string name,
+        ReadOnlyMemory<byte> newValue,
+        string? actorId,
+        CancellationToken cancellationToken = default)
+    {
+        var org = HostedSecretNames.RequireOrganizationId(organizationId);
+        var secretName = HostedSecretNames.RequireName(name);
+        var actor = OptionalActor(actorId);
+        await EnsureReferenceMatchesTenantAsync(
+                org, secretName, actorId: actor, HostedSecretAuditActions.Reactivate, cancellationToken)
+            .ConfigureAwait(false);
+        if (newValue.IsEmpty || newValue.Length > _options.MaxValueBytes)
+        {
+            throw new HostedDataException(
+                $"A hosted secret value is required and must be at most {_options.MaxValueBytes} bytes.",
+                "secret_value_invalid");
+        }
+
+        var now = _time.GetUtcNow();
+        var scope = TenantScope(org, actor, "reactivate");
+        await using (var session = await _pool.OpenAsync(scope, null, cancellationToken).ConfigureAwait(false))
+        {
+            var current = await SelectMetadataAsync(session.Connection, session.Transaction, org, secretName, cancellationToken)
+                .ConfigureAwait(false);
+            if (current is null)
+            {
+                await session.RollbackAsync(cancellationToken).ConfigureAwait(false);
+                await RecordAuditSeparateAsync(
+                    org, secretName, HostedSecretAuditActions.Reactivate,
+                    HostedSecretAuditOutcomes.Failed, actor, "secret_not_found", cancellationToken)
+                    .ConfigureAwait(false);
+                throw new HostedDataException("The hosted secret was not found.", "secret_not_found");
+            }
+
+            var nextVersion = current.Version + 1;
+            var encrypted = HostedSecretProtector.Encrypt(
+                _options, org, secretName, nextVersion, newValue.ToArray());
+            var updated = current with { Version = nextVersion, RotatedAt = now, RevokedAt = null };
+            await using (var command = session.Connection.CreateCommand())
+            {
+                command.Transaction = session.Transaction;
+                command.CommandText = """
+                    UPDATE dbo.hosted_tenant_secrets
+                    SET version = @version, status = N'active', revoked_at = NULL,
+                        key_id = @key_id, nonce = @nonce, tag = @tag,
+                        ciphertext = @ciphertext, rotated_at = @rotated_at, updated_by = @updated_by
+                    WHERE organization_id = @organization_id AND secret_name = @secret_name
+                      AND version = @old_version AND status = N'revoked';
+                    INSERT INTO dbo.hosted_tenant_secret_audit
+                        (event_id, occurred_at, organization_id, secret_name, action, outcome, actor_id, reason_code)
+                    VALUES
+                        (@event_id, @occurred_at, @organization_id, @secret_name, @action, @outcome, @actor_id, NULL);
+                    """;
+                command.Parameters.AddWithValue("@version", nextVersion);
+                command.Parameters.AddWithValue("@key_id", encrypted.KeyId);
+                command.Parameters.AddWithValue("@nonce", encrypted.Nonce);
+                command.Parameters.AddWithValue("@tag", encrypted.Tag);
+                command.Parameters.AddWithValue("@ciphertext", encrypted.Ciphertext);
+                command.Parameters.AddWithValue("@rotated_at", now);
+                command.Parameters.AddWithValue("@updated_by", (object?)actor ?? DBNull.Value);
+                command.Parameters.AddWithValue("@organization_id", org);
+                command.Parameters.AddWithValue("@secret_name", secretName);
+                command.Parameters.AddWithValue("@old_version", current.Version);
+                command.Parameters.AddWithValue("@event_id", AuditId());
+                command.Parameters.AddWithValue("@occurred_at", now);
+                command.Parameters.AddWithValue("@action", HostedSecretAuditActions.Reactivate);
+                command.Parameters.AddWithValue("@outcome", HostedSecretAuditOutcomes.Succeeded);
+                command.Parameters.AddWithValue("@actor_id", (object?)actor ?? DBNull.Value);
+                var changed = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+                if (changed < 2)
+                {
+                    await session.RollbackAsync(cancellationToken).ConfigureAwait(false);
+                    throw new HostedDataException(
+                        "The hosted secret changed concurrently; retry the update.",
+                        "secret_conflict");
+                }
+            }
+
+            await session.CommitAsync(cancellationToken).ConfigureAwait(false);
+            LastVerifiedScope = HostedScope.CreateTenant(org, "platform-control-plane", actor);
+            await NotifySinkAsync(new HostedSecretAuditEvent(
+                AuditId(), now, org, secretName, HostedSecretAuditActions.Reactivate,
+                HostedSecretAuditOutcomes.Succeeded, actor, null), cancellationToken).ConfigureAwait(false);
+            return updated;
+        }
+    }
+
     public async Task<HostedSecretMetadata> RevokeAsync(
         string organizationId,
         string name,

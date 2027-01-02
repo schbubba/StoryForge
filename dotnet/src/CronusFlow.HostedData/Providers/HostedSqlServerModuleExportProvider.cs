@@ -342,6 +342,14 @@ public static class HostedModuleExportProviders
             connectionFactory,
             HostedModuleTableAllowlists.Webhooks);
 
+    public static HostedSqlServerModuleExportProvider CreateOrganization(
+        Func<SqlConnection> connectionFactory) =>
+        new(
+            "organization",
+            "1",
+            connectionFactory,
+            HostedModuleTableAllowlists.Organization);
+
     public static HostedSqlServerModuleExportProvider CreateForModule(
         string moduleName,
         Func<SqlConnection> connectionFactory)
@@ -351,7 +359,7 @@ public static class HostedModuleExportProviders
         {
             "calendar" => "2",
             "workforce" or "operations" or "email" or "databases"
-                or "reporting" or "webhooks" => "1",
+                or "reporting" or "organization" or "webhooks" => "1",
             "platform" => throw new HostedDataException(
                 "Platform control-plane data is excluded from tenant exports.",
                 "export_module_excluded"),
@@ -378,7 +386,7 @@ public static class HostedModuleExportProviders
         var names = new[]
         {
             "workforce", "operations", "calendar", "email", "databases",
-            "reporting", "webhooks",
+            "reporting", "organization", "webhooks",
         };
         return names
             .Select(name => (IHostedTenantExportProvider)CreateForModule(

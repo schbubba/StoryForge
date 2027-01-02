@@ -27,7 +27,8 @@ internal static partial class RbacEndpoints
         CronusFlow.App.Web.Email.EmailOAuthStateStore? emailStates = null,
         CronusFlow.Conductor.Projects.ProjectStore? projects = null,
         CronusFlow.App.Web.Databases.DatabaseQueryService? databaseQueries = null,
-        OrganizationSecurityBridge? organizationSync = null)
+        OrganizationSecurityBridge? organizationSync = null,
+        Func<string, CancellationToken, Task>? hostedObjectPurge = null)
     {
         app.MapGet(
             "/api/organizations",
@@ -243,7 +244,7 @@ internal static partial class RbacEndpoints
         MapOrganizationLifecycle(
             app, rbac, audit, operations, calendar, webhooks, webhookVault,
             databases, databaseVault, email, emailVault, emailStates, projects,
-            databaseQueries);
+            databaseQueries, hostedObjectPurge);
         MapOrganizationInvitations(app, rbac, audit);
 
         app.MapGet(

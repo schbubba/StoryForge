@@ -396,9 +396,6 @@ jobs:
   client:
     name: C# client
     runs-on: ubuntu-latest
-    # Temporarily disabled in remote CI because it is long-running and has a
-    # timing issue. Run the C# client checks locally until that issue is fixed.
-    if: ${{ false }}
     # A generated client must never be built against a contract the app can no
     # longer produce, so this runs only once the drift gate has passed.
     needs: contract

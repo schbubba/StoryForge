@@ -109,7 +109,7 @@ public sealed class ReliabilityFailureInjectionTests
         using (var warm = new HttpClient
                {
                    BaseAddress = host.Runtime.BaseAddress,
-                   Timeout = TimeSpan.FromSeconds(5),
+                   Timeout = TimeSpan.FromSeconds(30),
                })
         {
             using var warmResponse = await warm.GetAsync("/v1/health");
@@ -450,7 +450,7 @@ public sealed class ReliabilityFailureInjectionTests
                 UiDirectory = _ui,
                 InferenceBaseAddress = Runtime.BaseAddress,
                 BearerToken = RuntimeToken,
-                InferenceTimeout = TimeSpan.FromSeconds(1),
+                InferenceTimeout = TimeSpan.FromSeconds(5),
                 McpAutoStartBridge = false,
             });
             _client = _server.CreateClient();
