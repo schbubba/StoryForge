@@ -17,6 +17,8 @@ public static class CronusFlowHostedModuleFlags
         "calendar",
         "email",
         "databases",
+        "reporting",
+        "webhooks",
     ];
 
     public static string VariableName(string moduleName) =>

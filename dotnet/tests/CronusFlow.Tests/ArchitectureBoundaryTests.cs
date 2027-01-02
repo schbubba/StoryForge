@@ -342,6 +342,7 @@ public sealed class ArchitectureBoundaryTests
         Assert.Contains("CronusFlow.Organization.Data", appReferences);
         Assert.Contains("CronusFlow.Platform.Data", appReferences);
         Assert.Contains("CronusFlow.Platform", appReferences);
+        Assert.Contains("CronusFlow.HostedData", appReferences);
         Assert.Contains("CronusFlow.Workforce.Data", appReferences);
         Assert.DoesNotContain("CronusFlow.Data.PostgreSql", appReferences);
         Assert.DoesNotContain("CronusFlow.Databases.Data.PostgreSql", appReferences);
@@ -353,6 +354,8 @@ public sealed class ArchitectureBoundaryTests
         Assert.DoesNotContain("CronusFlow.Calendar.Data.SqlServer", appReferences);
         Assert.DoesNotContain("CronusFlow.Email.Data.SqlServer", appReferences);
         Assert.DoesNotContain("CronusFlow.Databases.Data.SqlServer", appReferences);
+        Assert.DoesNotContain("CronusFlow.Reporting.Data.SqlServer", appReferences);
+        Assert.DoesNotContain("CronusFlow.Webhooks.Data.SqlServer", appReferences);
         Assert.DoesNotContain("Microsoft.EntityFrameworkCore.SqlServer", appReferences);
         Assert.DoesNotContain("Microsoft.Data.SqlClient", appReferences);
         Assert.DoesNotContain(
@@ -525,13 +528,16 @@ public sealed class ArchitectureBoundaryTests
                 "dotnet/src/CronusFlow.Databases.Data/CronusFlow.Databases.Data.csproj",
                 "dotnet/src/CronusFlow.Email.Data.SqlServer/CronusFlow.Email.Data.SqlServer.csproj",
                 "dotnet/src/CronusFlow.Email.Data/CronusFlow.Email.Data.csproj",
+                "dotnet/src/CronusFlow.HostedData/CronusFlow.HostedData.csproj",
                 "dotnet/src/CronusFlow.Operations.Data.SqlServer/CronusFlow.Operations.Data.SqlServer.csproj",
                 "dotnet/src/CronusFlow.Operations.Data/CronusFlow.Operations.Data.csproj",
                 "dotnet/src/CronusFlow.Organization.Data.SqlServer/CronusFlow.Organization.Data.SqlServer.csproj",
                 "dotnet/src/CronusFlow.Organization.Data/CronusFlow.Organization.Data.csproj",
                 "dotnet/src/CronusFlow.Platform.Data.SqlServer/CronusFlow.Platform.Data.SqlServer.csproj",
                 "dotnet/src/CronusFlow.Platform.Data/CronusFlow.Platform.Data.csproj",
+                "dotnet/src/CronusFlow.Reporting.Data.SqlServer/CronusFlow.Reporting.Data.SqlServer.csproj",
                 "dotnet/src/CronusFlow.Reporting.Data/CronusFlow.Reporting.Data.csproj",
+                "dotnet/src/CronusFlow.Webhooks.Data.SqlServer/CronusFlow.Webhooks.Data.SqlServer.csproj",
                 "dotnet/src/CronusFlow.Webhooks.Data/CronusFlow.Webhooks.Data.csproj",
                 "dotnet/src/CronusFlow.Workforce.Data.SqlServer/CronusFlow.Workforce.Data.SqlServer.csproj",
                 "dotnet/src/CronusFlow.Workforce.Data/CronusFlow.Workforce.Data.csproj",

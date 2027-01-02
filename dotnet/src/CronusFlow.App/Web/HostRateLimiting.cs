@@ -4,7 +4,9 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using CronusFlow.App.Audit;
 using CronusFlow.App.Security;
+using CronusFlow.App.Web.HostedDataPlane;
 using CronusFlow.App.Web.Settings;
+using CronusFlow.HostedData;
 
 namespace CronusFlow.App.Web;
 
@@ -88,12 +90,14 @@ internal sealed class HostApiRateLimiter
     private readonly object _gate = new();
     private readonly Dictionary<string, Bucket> _buckets = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _activeStreams = new(StringComparer.Ordinal);
+    private readonly IHostedRequestRateLimiter? _hosted;
 
     public HostApiRateLimiter(
         HostRateLimitOptions options,
         AuditTrail? audit = null,
         ILogger? logger = null,
-        Func<DateTimeOffset>? clock = null)
+        Func<DateTimeOffset>? clock = null,
+        IHostedRequestRateLimiter? hosted = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         _options = options;
@@ -105,6 +109,7 @@ internal sealed class HostApiRateLimiter
         _audit = audit;
         _logger = logger;
         _clock = clock ?? (() => DateTimeOffset.UtcNow);
+        _hosted = hosted;
     }
 
     /// <summary>True for paths that keep their own explicit policy or are not API calls.</summary>
@@ -265,7 +270,26 @@ internal sealed class HostApiRateLimiter
         HttpContext context,
         AuthIdentity? identity)
     {
-        var decision = Decide(context.Request, identity, _clock());
+        HostRateLimitDecision decision;
+        if (_hosted is not null)
+        {
+            try
+            {
+                decision = await _hosted
+                    .AcquireAsync(context.Request, identity, _options, _clock(), context.RequestAborted)
+                    .ConfigureAwait(false);
+            }
+            catch (HostedDataException exception)
+            {
+                await WriteHostedRateLimitErrorAsync(context, exception).ConfigureAwait(false);
+                return false;
+            }
+        }
+        else
+        {
+            decision = Decide(context.Request, identity, _clock());
+        }
+
         if (!decision.Allowed)
         {
             await WriteRejectionAsync(context, identity, decision).ConfigureAwait(false);
@@ -307,6 +331,33 @@ internal sealed class HostApiRateLimiter
         }
 
         return true;
+    }
+
+    private static async Task WriteHostedRateLimitErrorAsync(
+        HttpContext context,
+        HostedDataException exception)
+    {
+        if (context.Response.HasStarted)
+        {
+            return;
+        }
+
+        var status = exception.Code is "tenant_scope_missing" or "hosted_data_plane_disabled"
+            ? StatusCodes.Status403Forbidden
+            : StatusCodes.Status503ServiceUnavailable;
+        context.Response.StatusCode = status;
+        context.Response.ContentType = "application/problem+json; charset=utf-8";
+        var traceId = HostTraceContext.Current ?? context.TraceIdentifier;
+        var problem = new ProblemDetailsResponseDto(
+            "https://storyforge.local/problems/hosted-rate-limit-unavailable",
+            "Rate limit unavailable",
+            status,
+            exception.Code,
+            exception.Message,
+            traceId);
+        await context.Response
+            .WriteAsync(JsonSerializer.Serialize(problem, Json), context.RequestAborted)
+            .ConfigureAwait(false);
     }
 
     private async Task WriteRejectionAsync(

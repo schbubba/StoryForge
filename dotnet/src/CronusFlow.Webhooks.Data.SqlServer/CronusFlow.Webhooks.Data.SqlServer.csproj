@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>CronusFlow.Webhooks.Data.SqlServer</RootNamespace>
+    <AssemblyName>CronusFlow.Webhooks.Data.SqlServer</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\CronusFlow.Data.SqlServer\CronusFlow.Data.SqlServer.csproj" />
+    <ProjectReference Include="..\CronusFlow.Webhooks.Data\CronusFlow.Webhooks.Data.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
+      <_Parameter1>CronusFlow.Tests</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+</Project>

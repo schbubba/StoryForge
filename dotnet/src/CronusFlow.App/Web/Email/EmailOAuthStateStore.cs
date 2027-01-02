@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
+using CronusFlow.App.Web.HostedDataPlane;
 using CronusFlow.Email;
 
 namespace CronusFlow.App.Web.Email;
@@ -33,6 +34,12 @@ internal sealed class EmailOAuthStateStore
     private readonly ConcurrentDictionary<string, EmailOAuthStateEntry> _entries =
         new(StringComparer.Ordinal);
     private readonly object _gate = new();
+    private readonly HostedEmailOAuthBridge? _hosted;
+
+    public EmailOAuthStateStore(HostedEmailOAuthBridge? hosted = null)
+    {
+        _hosted = hosted;
+    }
 
     public static (string State, string CodeVerifier, string CodeChallenge) CreatePkce()
     {
@@ -91,13 +98,29 @@ internal sealed class EmailOAuthStateStore
             ? null
             : EmailValidation.ValidateEmailAddress(accountEmail.Trim(), "accountEmail")
                 .ToLowerInvariant();
+        var validatedUserId = EmailValidation.RequireSafeId(userId, "userId");
+        var validatedOrganizationId = EmailValidation.RequireSafeId(organizationId, "organizationId");
+        if (_hosted is not null)
+        {
+            return _hosted.Issue(
+                provider,
+                validatedUserId,
+                validatedOrganizationId,
+                requestedRedirect,
+                normalizedRoute,
+                now,
+                lifetime ?? TimeSpan.FromMinutes(10),
+                normalizedName,
+                normalizedAccountEmail);
+        }
+
         var (state, verifier, _) = CreatePkce();
         var entry = new EmailOAuthStateEntry(
             state,
             verifier,
             provider,
-            EmailValidation.RequireSafeId(userId, "userId"),
-            EmailValidation.RequireSafeId(organizationId, "organizationId"),
+            validatedUserId,
+            validatedOrganizationId,
             requestedRedirect,
             normalizedRoute,
             expiry,
@@ -118,6 +141,18 @@ internal sealed class EmailOAuthStateStore
         out EmailOAuthStateEntry? entry)
     {
         entry = null;
+        if (_hosted is not null)
+        {
+            return _hosted.TryConsume(
+                state,
+                NormalizeProviderOrEmpty(provider),
+                redirectUri,
+                userId,
+                organizationId,
+                now,
+                out entry);
+        }
+
         if (string.IsNullOrWhiteSpace(state) || _entries.IsEmpty)
         {
             return false;

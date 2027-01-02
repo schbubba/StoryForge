@@ -19,6 +19,8 @@ public sealed class Phase3SqlServerFoundationTests
     [InlineData("calendar")]
     [InlineData("email")]
     [InlineData("databases")]
+    [InlineData("reporting")]
+    [InlineData("webhooks")]
     public async Task Module_schema_initializes_validates_and_reports_current(string module)
     {
         await using var scope = await Phase3SqlServerTestScope.CreateAsync();
@@ -193,6 +195,8 @@ public sealed class Phase3SqlServerFoundationTests
     [InlineData("calendar")]
     [InlineData("email")]
     [InlineData("databases")]
+    [InlineData("reporting")]
+    [InlineData("webhooks")]
     public async Task Module_rls_isolates_tenants(string module)
     {
         await using var scope = await Phase3SqlServerTestScope.CreateAsync();
@@ -278,6 +282,45 @@ public sealed class Phase3SqlServerFoundationTests
                 VALUES
                     (N'org_b', N'conn_b1', N'warehouse B1', N'sqlite', N'active', N'{}', NULL,
                      1, NULL, @timestamp, @timestamp, NULL);
+                """),
+            "reporting" => (
+                "report_definitions",
+                """
+                INSERT INTO dbo.report_definitions
+                    (organization_id, report_key, created_at, updated_at, archived_at)
+                VALUES
+                    (N'org_a', N'rep_a1', @timestamp, @timestamp, NULL),
+                    (N'org_a', N'rep_a2', @timestamp, @timestamp, NULL);
+                """,
+                """
+                INSERT INTO dbo.report_definitions
+                    (organization_id, report_key, created_at, updated_at, archived_at)
+                VALUES (N'org_b', N'rep_b1', @timestamp, @timestamp, NULL);
+                """),
+            "webhooks" => (
+                "webhook_subscriptions",
+                """
+                INSERT INTO dbo.webhook_subscriptions
+                    (organization_id, subscription_id, name, project_id, target_url, event_types_json,
+                     schema_version, secret_reference, status, version, secret_updated_at,
+                     created_at, updated_at, deleted_at)
+                VALUES
+                    (N'org_a', N'sub_a1', N'Subscription A1', NULL, N'https://example.test/a1', N'["workflow.completed"]',
+                     1, N'vault://webhooks/subscriptions/sub_a1', N'active', 1, NULL,
+                     @timestamp, @timestamp, NULL),
+                    (N'org_a', N'sub_a2', N'Subscription A2', NULL, N'https://example.test/a2', N'["workflow.completed"]',
+                     1, N'vault://webhooks/subscriptions/sub_a2', N'active', 1, NULL,
+                     @timestamp, @timestamp, NULL);
+                """,
+                """
+                INSERT INTO dbo.webhook_subscriptions
+                    (organization_id, subscription_id, name, project_id, target_url, event_types_json,
+                     schema_version, secret_reference, status, version, secret_updated_at,
+                     created_at, updated_at, deleted_at)
+                VALUES
+                    (N'org_b', N'sub_b1', N'Subscription B1', NULL, N'https://example.test/b1', N'["workflow.completed"]',
+                     1, N'vault://webhooks/subscriptions/sub_b1', N'active', 1, NULL,
+                     @timestamp, @timestamp, NULL);
                 """),
             _ => throw new InvalidOperationException("Unknown module."),
         };
@@ -797,6 +840,8 @@ public sealed class Phase3SqlServerFoundationTests
         Assert.False(CronusFlow.Calendar.Data.SqlServer.CalendarSqlServerModuleDatabase.IsHostedEnabled(none));
         Assert.False(CronusFlow.Email.Data.SqlServer.EmailSqlServerModuleDatabase.IsHostedEnabled(none));
         Assert.False(CronusFlow.Databases.Data.SqlServer.DatabasesSqlServerModuleDatabase.IsHostedEnabled(none));
+        Assert.False(CronusFlow.Reporting.Data.SqlServer.ReportingSqlServerModuleDatabase.IsHostedEnabled(none));
+        Assert.False(CronusFlow.Webhooks.Data.SqlServer.WebhooksSqlServerModuleDatabase.IsHostedEnabled(none));
         Assert.False(CronusFlowHostedModuleFlags.IsEnabled("unknown", none));
         Assert.False(CronusFlowHostedModuleFlags.IsEnabled("workforce", variable =>
             variable == CronusFlowHostedModuleFlags.VariableName("platform") ? "true" : null));
@@ -822,6 +867,8 @@ public sealed class Phase3SqlServerFoundationTests
             (o, e, c) => CronusFlow.Calendar.Data.SqlServer.CalendarSqlServerModuleDatabase.ValidateStartupAsync(o, e, c),
             (o, e, c) => CronusFlow.Email.Data.SqlServer.EmailSqlServerModuleDatabase.ValidateStartupAsync(o, e, c),
             (o, e, c) => CronusFlow.Databases.Data.SqlServer.DatabasesSqlServerModuleDatabase.ValidateStartupAsync(o, e, c),
+            (o, e, c) => CronusFlow.Reporting.Data.SqlServer.ReportingSqlServerModuleDatabase.ValidateStartupAsync(o, e, c),
+            (o, e, c) => CronusFlow.Webhooks.Data.SqlServer.WebhooksSqlServerModuleDatabase.ValidateStartupAsync(o, e, c),
         ];
         foreach (var startupGate in startupGates)
         {
@@ -957,6 +1004,8 @@ public sealed class Phase3SqlServerFoundationTests
             CronusFlow.Calendar.Data.SqlServer.CalendarSqlServerModuleDatabase.CreateManifest(),
             CronusFlow.Email.Data.SqlServer.EmailSqlServerModuleDatabase.CreateManifest(),
             CronusFlow.Databases.Data.SqlServer.DatabasesSqlServerModuleDatabase.CreateManifest(),
+            CronusFlow.Reporting.Data.SqlServer.ReportingSqlServerModuleDatabase.CreateManifest(),
+            CronusFlow.Webhooks.Data.SqlServer.WebhooksSqlServerModuleDatabase.CreateManifest(),
         };
         foreach (var manifest in manifests)
         {
@@ -1134,6 +1183,288 @@ public sealed class Phase3SqlServerFoundationTests
             ("@timestamp", Timestamp));
     }
 
+    [Phase3SqlServerFact]
+    public async Task Reporting_triggers_tenant_keys_and_unscoped_cleanup_table_are_enforced()
+    {
+        await using var scope = await Phase3SqlServerTestScope.CreateAsync();
+        await InitializeModuleAsync("reporting", scope.OwnerOptions, CancellationToken.None);
+        await using var connection = await scope.OpenOwnerAsync();
+        await SetOwnerContextAsync(connection, "org_a");
+        await ExecuteAsync(
+            connection,
+            """
+            INSERT INTO dbo.report_definition_versions
+                (organization_id, report_key, version, status, definition_json,
+                 created_at, updated_at, published_at, archived_at)
+            VALUES (N'org_a', N'rep_1', 1, N'draft', N'{}', @timestamp, @timestamp, NULL, NULL);
+            """,
+            ("@timestamp", Timestamp));
+        await ExecuteAsync(
+            connection,
+            "UPDATE dbo.report_definition_versions SET status = N'published', published_at = @timestamp "
+            + "WHERE organization_id = N'org_a' AND report_key = N'rep_1' AND version = 1;",
+            ("@timestamp", Timestamp));
+        var rollback = await Assert.ThrowsAsync<SqlException>(() => ExecuteAsync(
+            connection,
+            "UPDATE dbo.report_definition_versions SET status = N'draft' "
+            + "WHERE organization_id = N'org_a' AND report_key = N'rep_1' AND version = 1;"));
+        Assert.Contains("cannot return to draft", rollback.Message, StringComparison.OrdinalIgnoreCase);
+        var immutable = await Assert.ThrowsAsync<SqlException>(() => ExecuteAsync(
+            connection,
+            "UPDATE dbo.report_definition_versions SET definition_json = N'{\"changed\":true}' "
+            + "WHERE organization_id = N'org_a' AND report_key = N'rep_1' AND version = 1;"));
+        Assert.Contains("immutable", immutable.Message, StringComparison.OrdinalIgnoreCase);
+        var deletePublished = await Assert.ThrowsAsync<SqlException>(() => ExecuteAsync(
+            connection,
+            "DELETE FROM dbo.report_definition_versions "
+            + "WHERE organization_id = N'org_a' AND report_key = N'rep_1' AND version = 1;"));
+        Assert.Contains("immutable", deletePublished.Message, StringComparison.OrdinalIgnoreCase);
+        var insertPublished = await Assert.ThrowsAsync<SqlException>(() => ExecuteAsync(
+            connection,
+            """
+            INSERT INTO dbo.report_definition_versions
+                (organization_id, report_key, version, status, definition_json,
+                 created_at, updated_at, published_at, archived_at)
+            VALUES (N'org_a', N'rep_1', 2, N'published', N'{}', @timestamp, @timestamp, @timestamp, NULL);
+            """,
+            ("@timestamp", Timestamp)));
+        Assert.Contains("must start as drafts", insertPublished.Message, StringComparison.OrdinalIgnoreCase);
+
+        await ExecuteAsync(
+            connection,
+            """
+            INSERT INTO dbo.report_template_versions
+                (organization_id, template_key, version, status, template_json,
+                 created_at, updated_at, published_at, archived_at)
+            VALUES (N'org_a', N'tpl_1', 1, N'draft', N'{}', @timestamp, @timestamp, NULL, NULL);
+            """,
+            ("@timestamp", Timestamp));
+        await ExecuteAsync(
+            connection,
+            "UPDATE dbo.report_template_versions SET status = N'published', published_at = @timestamp "
+            + "WHERE organization_id = N'org_a' AND template_key = N'tpl_1' AND version = 1;",
+            ("@timestamp", Timestamp));
+        var templateImmutable = await Assert.ThrowsAsync<SqlException>(() => ExecuteAsync(
+            connection,
+            "UPDATE dbo.report_template_versions SET template_json = N'{\"changed\":true}' "
+            + "WHERE organization_id = N'org_a' AND template_key = N'tpl_1' AND version = 1;"));
+        Assert.Contains("immutable", templateImmutable.Message, StringComparison.OrdinalIgnoreCase);
+
+        await ExecuteAsync(
+            connection,
+            """
+            INSERT INTO dbo.report_generation_jobs
+                (organization_id, generation_id, project_id, report_key, definition_version,
+                 template_key, template_version, format, idempotency_key, request_fingerprint,
+                 review_policy, state, max_attempts, created_at, updated_at)
+            VALUES (N'org_a', N'gen_a1', NULL, N'rep_1', 1, N'tpl_1', 1, N'pdf',
+                    N'idem_1', N'fp_1', N'none', N'queued', 3, @timestamp, @timestamp);
+            """,
+            ("@timestamp", Timestamp));
+        var duplicateJob = await Assert.ThrowsAsync<SqlException>(() => ExecuteAsync(
+            connection,
+            """
+            INSERT INTO dbo.report_generation_jobs
+                (organization_id, generation_id, project_id, report_key, definition_version,
+                 template_key, template_version, format, idempotency_key, request_fingerprint,
+                 review_policy, state, max_attempts, created_at, updated_at)
+            VALUES (N'org_a', N'gen_a2', NULL, N'rep_1', 1, N'tpl_1', 1, N'pdf',
+                    N'idem_1', N'fp_2', N'none', N'queued', 3, @timestamp, @timestamp);
+            """,
+            ("@timestamp", Timestamp)));
+        Assert.Contains(duplicateJob.Number, new[] { 2601, 2627 });
+        await SetOwnerContextAsync(connection, "org_b");
+        await ExecuteAsync(
+            connection,
+            """
+            INSERT INTO dbo.report_generation_jobs
+                (organization_id, generation_id, project_id, report_key, definition_version,
+                 template_key, template_version, format, idempotency_key, request_fingerprint,
+                 review_policy, state, max_attempts, created_at, updated_at)
+            VALUES (N'org_b', N'gen_b1', NULL, N'rep_1', 1, N'tpl_1', 1, N'pdf',
+                    N'idem_1', N'fp_1', N'none', N'queued', 3, @timestamp, @timestamp);
+            """,
+            ("@timestamp", Timestamp));
+
+        var tenantLogin = await scope.CreateRoleLoginAsync(CronusFlowSqlServerSchemaObjects.TenantRoleName);
+        await using var tenant = new SqlConnection(scope.OptionsForLogin(tenantLogin).CreateConnectionString());
+        await tenant.OpenAsync();
+        await ExecuteAsync(
+            tenant,
+            "INSERT INTO dbo.reporting_cleanup_state (id, last_cleanup_at) VALUES (1, @timestamp);",
+            ("@timestamp", Timestamp));
+        Assert.Equal(1, await ScalarIntAsync(tenant, "SELECT COUNT(*) FROM dbo.reporting_cleanup_state;"));
+        Assert.Equal(0, await ScalarIntAsync(tenant, "SELECT COUNT(*) FROM dbo.report_definitions;"));
+    }
+
+    [Phase3SqlServerFact]
+    public async Task Webhooks_unique_indexes_duplicate_delivery_guards_and_rls_paths_are_enforced()
+    {
+        await using var scope = await Phase3SqlServerTestScope.CreateAsync();
+        await InitializeModuleAsync("webhooks", scope.OwnerOptions, CancellationToken.None);
+        await using var connection = await scope.OpenOwnerAsync();
+        await SetOwnerContextAsync(connection, "org_a");
+        await ExecuteAsync(
+            connection,
+            """
+            INSERT INTO dbo.webhook_subscriptions
+                (organization_id, subscription_id, name, project_id, target_url, event_types_json,
+                 schema_version, secret_reference, status, version, secret_updated_at,
+                 created_at, updated_at, deleted_at)
+            VALUES (N'org_a', N'sub_1', N'Billing Alerts', NULL, N'https://example.test/billing',
+                    N'["workflow.completed"]', 1, N'vault://webhooks/subscriptions/sub_1',
+                    N'active', 1, NULL, @timestamp, @timestamp, NULL);
+            INSERT INTO dbo.webhook_inbound_endpoints
+                (organization_id, endpoint_id, name, project_id, workflow_id, workflow_version,
+                 service_identity_id, input_mapping_json, secret_reference, status,
+                 max_body_bytes, rate_limit_per_minute, replay_window_seconds, version,
+                 secret_updated_at, created_at, updated_at, deleted_at)
+            VALUES (N'org_a', N'ep_1', N'Inbound One', N'proj_1', N'wf_1', N'v1',
+                    N'svc_1', N'{}', N'vault://webhooks/inbound/ep_1', N'active',
+                    1024, 60, 300, 1, NULL, @timestamp, @timestamp, NULL);
+            """,
+            ("@timestamp", Timestamp));
+        var duplicateSubscription = await Assert.ThrowsAsync<SqlException>(() => ExecuteAsync(
+            connection,
+            """
+            INSERT INTO dbo.webhook_subscriptions
+                (organization_id, subscription_id, name, project_id, target_url, event_types_json,
+                 schema_version, secret_reference, status, version, secret_updated_at,
+                 created_at, updated_at, deleted_at)
+            VALUES (N'org_a', N'sub_2', N'billing alerts', NULL, N'https://example.test/billing2',
+                    N'["workflow.completed"]', 1, N'vault://webhooks/subscriptions/sub_2',
+                    N'active', 1, NULL, @timestamp, @timestamp, NULL);
+            """,
+            ("@timestamp", Timestamp)));
+        Assert.Contains(duplicateSubscription.Number, new[] { 2601, 2627 });
+        var duplicateEndpoint = await Assert.ThrowsAsync<SqlException>(() => ExecuteAsync(
+            connection,
+            """
+            INSERT INTO dbo.webhook_inbound_endpoints
+                (organization_id, endpoint_id, name, project_id, workflow_id, workflow_version,
+                 service_identity_id, input_mapping_json, secret_reference, status,
+                 max_body_bytes, rate_limit_per_minute, replay_window_seconds, version,
+                 secret_updated_at, created_at, updated_at, deleted_at)
+            VALUES (N'org_a', N'ep_2', N'inbound one', N'proj_1', N'wf_1', N'v1',
+                    N'svc_1', N'{}', N'vault://webhooks/inbound/ep_2', N'active',
+                    1024, 60, 300, 1, NULL, @timestamp, @timestamp, NULL);
+            """,
+            ("@timestamp", Timestamp)));
+        Assert.Contains(duplicateEndpoint.Number, new[] { 2601, 2627 });
+
+        await ExecuteAsync(
+            connection,
+            """
+            UPDATE dbo.webhook_subscriptions
+            SET status = N'deleted', deleted_at = @timestamp
+            WHERE organization_id = N'org_a' AND subscription_id = N'sub_1';
+            INSERT INTO dbo.webhook_subscriptions
+                (organization_id, subscription_id, name, project_id, target_url, event_types_json,
+                 schema_version, secret_reference, status, version, secret_updated_at,
+                 created_at, updated_at, deleted_at)
+            VALUES (N'org_a', N'sub_2', N'billing alerts', NULL, N'https://example.test/billing2',
+                    N'["workflow.completed"]', 1, N'vault://webhooks/subscriptions/sub_2',
+                    N'active', 1, NULL, @timestamp, @timestamp, NULL);
+            """,
+            ("@timestamp", Timestamp));
+
+        await ExecuteAsync(
+            connection,
+            """
+            INSERT INTO dbo.webhook_inbound_receipts
+                (receipt_id, organization_id, endpoint_id, event_id, status, reason_code,
+                 payload_hash, payload_bytes, trigger_id, received_at, expires_at)
+            VALUES (N'receipt_1', N'org_a', N'ep_1', N'evt_1', N'accepted', NULL,
+                    @hash, 64, N'trig_1', @timestamp, @timestamp);
+            """,
+            ("@timestamp", Timestamp),
+            ("@hash", ContentHash));
+        var duplicateReceipt = await Assert.ThrowsAsync<SqlException>(() => ExecuteAsync(
+            connection,
+            """
+            INSERT INTO dbo.webhook_inbound_receipts
+                (receipt_id, organization_id, endpoint_id, event_id, status, reason_code,
+                 payload_hash, payload_bytes, trigger_id, received_at, expires_at)
+            VALUES (N'receipt_2', N'org_a', N'ep_1', N'evt_1', N'accepted', NULL,
+                    @hash, 64, N'trig_2', @timestamp, @timestamp);
+            """,
+            ("@timestamp", Timestamp),
+            ("@hash", ContentHash)));
+        Assert.Contains(duplicateReceipt.Number, new[] { 2601, 2627 });
+        await ExecuteAsync(
+            connection,
+            """
+            INSERT INTO dbo.webhook_inbound_receipts
+                (receipt_id, organization_id, endpoint_id, event_id, status, reason_code,
+                 payload_hash, payload_bytes, trigger_id, received_at, expires_at)
+            VALUES
+                (N'receipt_3', N'org_a', N'ep_1', N'evt_1', N'rejected', N'invalid_signature',
+                 NULL, NULL, NULL, @timestamp, @timestamp),
+                (N'receipt_4', N'org_a', N'ep_1', N'evt_1', N'rejected', N'replay_window',
+                 NULL, NULL, NULL, @timestamp, @timestamp);
+            """,
+            ("@timestamp", Timestamp));
+
+        await ExecuteAsync(
+            connection,
+            """
+            INSERT INTO dbo.webhook_deliveries
+                (delivery_id, organization_id, subscription_id, event_id, idempotency_key, status,
+                 attempts, timeout_seconds, lease_owner, lease_expires_at, next_attempt_at,
+                 last_error_code, last_error, response_status, created_at, updated_at,
+                 completed_at, expires_at)
+            VALUES (N'del_1', N'org_a', N'sub_2', N'evt_1', N'idem_1', N'pending',
+                    0, 10, NULL, NULL, @timestamp, NULL, NULL, NULL,
+                    @timestamp, @timestamp, NULL, @timestamp);
+            """,
+            ("@timestamp", Timestamp));
+        var duplicateDelivery = await Assert.ThrowsAsync<SqlException>(() => ExecuteAsync(
+            connection,
+            """
+            INSERT INTO dbo.webhook_deliveries
+                (delivery_id, organization_id, subscription_id, event_id, idempotency_key, status,
+                 attempts, timeout_seconds, lease_owner, lease_expires_at, next_attempt_at,
+                 last_error_code, last_error, response_status, created_at, updated_at,
+                 completed_at, expires_at)
+            VALUES (N'del_2', N'org_a', N'sub_2', N'evt_1', N'idem_2', N'pending',
+                    0, 10, NULL, NULL, @timestamp, NULL, NULL, NULL,
+                    @timestamp, @timestamp, NULL, @timestamp);
+            """,
+            ("@timestamp", Timestamp)));
+        Assert.Contains(duplicateDelivery.Number, new[] { 2601, 2627 });
+        var duplicateIdempotency = await Assert.ThrowsAsync<SqlException>(() => ExecuteAsync(
+            connection,
+            """
+            INSERT INTO dbo.webhook_deliveries
+                (delivery_id, organization_id, subscription_id, event_id, idempotency_key, status,
+                 attempts, timeout_seconds, lease_owner, lease_expires_at, next_attempt_at,
+                 last_error_code, last_error, response_status, created_at, updated_at,
+                 completed_at, expires_at)
+            VALUES (N'del_3', N'org_a', N'sub_2', N'evt_2', N'idem_1', N'pending',
+                    0, 10, NULL, NULL, @timestamp, NULL, NULL, NULL,
+                    @timestamp, @timestamp, NULL, @timestamp);
+            """,
+            ("@timestamp", Timestamp)));
+        Assert.Contains(duplicateIdempotency.Number, new[] { 2601, 2627 });
+
+        var tenantLogin = await scope.CreateRoleLoginAsync(CronusFlowSqlServerSchemaObjects.TenantRoleName);
+        await using var tenant = new SqlConnection(scope.OptionsForLogin(tenantLogin).CreateConnectionString());
+        await tenant.OpenAsync();
+        await CronusFlowSqlServerTenantContext.SetAsync(
+            tenant,
+            CronusFlowSqlServerTenantScope.FromVerifiedJob("org_a", "job_1", "principal_a"));
+        Assert.Equal(2, await ScalarIntAsync(tenant, "SELECT COUNT(*) FROM dbo.webhook_subscriptions;"));
+        Assert.Equal(1, await ScalarIntAsync(tenant, "SELECT COUNT(*) FROM dbo.webhook_inbound_endpoints;"));
+        Assert.Equal(1, await ScalarIntAsync(
+            tenant,
+            "SELECT COUNT(*) FROM dbo.webhook_deliveries WHERE organization_id = N'org_a';"));
+        await CronusFlowSqlServerTenantContext.SetAsync(
+            tenant,
+            CronusFlowSqlServerTenantScope.FromVerifiedJob("org_b", "job_1", "principal_b"));
+        Assert.Equal(0, await ScalarIntAsync(tenant, "SELECT COUNT(*) FROM dbo.webhook_subscriptions;"));
+        Assert.Equal(0, await ScalarIntAsync(tenant, "SELECT COUNT(*) FROM dbo.webhook_deliveries;"));
+    }
+
     private static Func<string, string?> Enabled(string module) =>
         variable => variable == CronusFlowHostedModuleFlags.VariableName(module) ? "true" : null;
 
@@ -1173,6 +1504,8 @@ public sealed class Phase3SqlServerFoundationTests
             "calendar" => CronusFlow.Calendar.Data.SqlServer.CalendarSqlServerModuleDatabase.InitializeAsync(options, cancellationToken),
             "email" => CronusFlow.Email.Data.SqlServer.EmailSqlServerModuleDatabase.InitializeAsync(options, cancellationToken),
             "databases" => CronusFlow.Databases.Data.SqlServer.DatabasesSqlServerModuleDatabase.InitializeAsync(options, cancellationToken),
+            "reporting" => CronusFlow.Reporting.Data.SqlServer.ReportingSqlServerModuleDatabase.InitializeAsync(options, cancellationToken),
+            "webhooks" => CronusFlow.Webhooks.Data.SqlServer.WebhooksSqlServerModuleDatabase.InitializeAsync(options, cancellationToken),
             _ => throw new InvalidOperationException("Unknown module."),
         };
 
@@ -1187,6 +1520,8 @@ public sealed class Phase3SqlServerFoundationTests
             "calendar" => CronusFlow.Calendar.Data.SqlServer.CalendarSqlServerModuleDatabase.ValidateCurrentSchemaAsync(options, cancellationToken),
             "email" => CronusFlow.Email.Data.SqlServer.EmailSqlServerModuleDatabase.ValidateCurrentSchemaAsync(options, cancellationToken),
             "databases" => CronusFlow.Databases.Data.SqlServer.DatabasesSqlServerModuleDatabase.ValidateCurrentSchemaAsync(options, cancellationToken),
+            "reporting" => CronusFlow.Reporting.Data.SqlServer.ReportingSqlServerModuleDatabase.ValidateCurrentSchemaAsync(options, cancellationToken),
+            "webhooks" => CronusFlow.Webhooks.Data.SqlServer.WebhooksSqlServerModuleDatabase.ValidateCurrentSchemaAsync(options, cancellationToken),
             _ => throw new InvalidOperationException("Unknown module."),
         };
 
