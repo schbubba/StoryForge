@@ -99,6 +99,7 @@ behavior. Current operating steps live in the guides above.
 - [SaaS platform module lifecycle and object-storage contracts](design/saas-platform-module-lifecycle-contracts.md) (module hooks and consumer notes for #1355–#1358)
 - [Phase 1 raw-store SQL Server port plan](design/saas-phase1-raw-store-sqlserver-port-plan.md) (planning record and created issue breakdown)
 - [Phase 1 and Phase 2 SaaS issue map](design/saas-phase1-phase2-issue-map.md) (created GitHub issues for roadmap phases 1 and 2)
+- [Phase 4 SaaS issue map](design/saas-phase4-issue-map.md) (created GitHub issues for roadmap Phase 4)
 - [SaaS Phase 0 decision log](design/saas-phase0-decision-log.md) (outcomes, owners and due dates)
 - [SaaS raw-store isolation decision](design/saas-raw-store-isolation.md)
 - [SaaS security model](design/saas-security-model.md)

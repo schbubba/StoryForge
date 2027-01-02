@@ -3,8 +3,10 @@
 Status: **planning and design record for issue #1290, updated 2027-01-02.**
 Written against `main` at `bad348b5`. Planning only. This document does not
 create implementation branches, code, schemas or dependencies. The owner
-approved and created the Phase 1 and Phase 2 backlog issues on 2027-01-01; see
-the [Phase 1 and Phase 2 SaaS issue map](saas-phase1-phase2-issue-map.md).
+approved and created the Phase 1 and Phase 2 backlog issues on 2027-01-01 and
+the Phase 4 backlog issues on 2027-01-02; see the
+[Phase 1 and Phase 2 SaaS issue map](saas-phase1-phase2-issue-map.md) and
+[Phase 4 SaaS issue map](saas-phase4-issue-map.md).
 Follow-on issues for other phases remain proposed and require separate owner
 approval. Phase 9 was added on 2027-01-02 to hold the AWS/Azure-gated
 acceptance moved from closed Phase 1 issues #1359 and #1360.
@@ -12,10 +14,12 @@ acceptance moved from closed Phase 1 issues #1359 and #1360.
 Implementation status (2027-01-02): the Phase 1 implementation issues are
 closed, with #1359 and #1360 closed as deferred to Phase 9; the Phase 2 issues
 are closed after implementation; the Phase 3 data-plane implementation and
-acceptance record (#1471–#1491) is complete. See the
+acceptance record (#1471–#1491) is complete. Phase 4 backlog issues are created
+and tracked in #1511; implementation has not started. See the
 [Phase 1/2 issue map](saas-phase1-phase2-issue-map.md),
-[Phase 2 acceptance evidence](../reports/saas-phase2-acceptance-evidence-2027-01-02.md)
-and [Phase 3 acceptance evidence](../reports/saas-phase3-acceptance-evidence-2027-01-02.md).
+[Phase 2 acceptance evidence](../reports/saas-phase2-acceptance-evidence-2027-01-02.md),
+[Phase 3 acceptance evidence](../reports/saas-phase3-acceptance-evidence-2027-01-02.md)
+and [Phase 4 issue map](saas-phase4-issue-map.md).
 This roadmap remains the planning record; Phase 9 stays blocked and hosted
 traffic, billing and pooled routes stay disabled.
 
@@ -535,6 +539,13 @@ raw store split, and object storage adapter is straightforward. If raw
 stores need a boundary refactor or runtime/session redesign, add 6–12 PM.
 
 ## 6. Phase 4 — Hosted runtime, public ingress and operations
+
+**Status (2027-01-02):** backlog created from this section as 15 issues
+(#1496–#1510, `P4OPS-01`–`P4OPS-15`) plus tracker
+[#1511](https://github.com/schbubba/CronusFlow/issues/1511). See the
+[Phase 4 SaaS issue map](saas-phase4-issue-map.md). Implementation and
+acceptance have not started; hosted traffic, billing, pooled routes and
+managed RDS proof remain disabled or deferred.
 
 **Objectives:** operate the hosted service safely and repeatedly: containers,
 public ingress, runtime pools, observability, backup/PITR, DR and incident
