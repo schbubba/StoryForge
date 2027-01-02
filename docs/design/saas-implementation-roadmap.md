@@ -11,9 +11,11 @@ acceptance moved from closed Phase 1 issues #1359 and #1360.
 
 Implementation status (2027-01-02): the Phase 1 implementation issues are
 closed, with #1359 and #1360 closed as deferred to Phase 9; the Phase 2 issues
-are closed after implementation. See the
-[Phase 1/2 issue map](saas-phase1-phase2-issue-map.md) and
-[Phase 2 acceptance evidence](../reports/saas-phase2-acceptance-evidence-2027-01-02.md).
+are closed after implementation; the Phase 3 data-plane implementation and
+acceptance record (#1471–#1491) is complete. See the
+[Phase 1/2 issue map](saas-phase1-phase2-issue-map.md),
+[Phase 2 acceptance evidence](../reports/saas-phase2-acceptance-evidence-2027-01-02.md)
+and [Phase 3 acceptance evidence](../reports/saas-phase3-acceptance-evidence-2027-01-02.md).
 This roadmap remains the planning record; Phase 9 stays blocked and hosted
 traffic, billing and pooled routes stay disabled.
 
@@ -384,8 +386,9 @@ with edge cases.
 
 ## 5. Phase 3 — Multi-tenant data plane, isolation and shared state
 
-**Status (2027-01-02):** the first twenty Phase 3 data-plane issues
-(#1471–#1490, `P3DP-01`–`P3DP-20`) are implemented in two batches on the shared
+**Status (2027-01-02):** Phase 3 data-plane implementation #1471–#1490
+(`P3DP-01`–`P3DP-20`) and acceptance record #1491 (`P3DP-21`) are complete on
+the shared
 [module SQL Server provider foundation](module-sqlserver-provider.md): SQL
 Server provider/schema parity and RLS for Platform, Workforce, Operations,
 Calendar, Email, Databases, Reporting and Webhooks; the module
@@ -400,8 +403,13 @@ explicitly enabled. Every hosted flag is disabled by default and no hosted
 traffic, billing or pooled route is enabled. The first re-plan checkpoint is
 recorded in the
 [Phase 3 SQL Server re-plan report](../reports/phase3-sqlserver-replan-2027-01-02.md).
-Full production hosted route/file/loop migration, managed object storage,
-PostgreSQL pooled RLS (#1326) and managed RDS proof remain later Phase 3 work.
+Phase 3 acceptance verification (#1491), including the known pre-existing
+`Organization SQL Server schema` CI failure and remaining test gaps, is
+recorded in the
+[Phase 3 acceptance evidence report](../reports/saas-phase3-acceptance-evidence-2027-01-02.md).
+Hosted rollout remains gated by Phase 4 and external Phase 9 items; managed
+cloud object storage, PostgreSQL pooled RLS (#1326) and managed RDS proof
+(#1323/#1359/#1360) stay deferred.
 
 **Objectives:** move hosted customer data onto a verified pooled SQL Server
 (default; PostgreSQL option) and object-storage data plane with server-side

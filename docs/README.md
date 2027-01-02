@@ -80,6 +80,7 @@ behavior. Current operating steps live in the guides above.
 - [SaaS Phase 2 hosted identity evidence](reports/saas-phase2-identity-evidence-2027-01-01.md)
 - [SaaS Phase 2 hosted auth hardening and acceptance evidence](reports/saas-phase2-acceptance-evidence-2027-01-02.md)
 - [Phase 3 SQL Server module conversion re-plan checkpoint](reports/phase3-sqlserver-replan-2027-01-02.md)
+- [SaaS Phase 3 data-plane acceptance evidence](reports/saas-phase3-acceptance-evidence-2027-01-02.md) maps roadmap §5 criteria to tests, live SQL Server CI evidence and recorded gaps.
 - [Module SQL Server provider foundation](design/module-sqlserver-provider.md)
 - [Hosted tenant scope and secrets](design/hosted-tenant-scope-and-secrets.md)
 - [Hosted object storage and tenant export](design/hosted-object-storage-and-export.md)
