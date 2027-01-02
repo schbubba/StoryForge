@@ -127,3 +127,41 @@ manager exists, it keeps `RuntimeDatabaseSecretVault`,
 `HostedSecretVaults.ProviderCredentials` remains available for the hosted
 provider-settings credential path with the verified tenant context; that
 specific runtime provider credential route is not switched in this batch.
+
+## Host request tenant context
+
+`HostedTenantContextMiddleware` runs in `WebCommand` after hosted identity and
+the hosted data-plane host are created, before the network gate, rate limiter
+and idempotency middleware. When a hosted customer session cookie is present,
+it validates the session, resolves the account membership and active
+organization through `TenantResolutionService`, and starts one explicit
+`TenantContextScope` for the request. Account and organization selection uses
+the optional `X-CronusFlow-Account-Id` and `X-CronusFlow-Organization-Id`
+headers; selectors only choose a membership and are verified against stored
+membership and active organization links. When neither header is present, the
+session's first active membership and organization are selected.
+
+Object requests derive the tenant from the signed object URL after signature
+and expiry verification, then check that the hosted session belongs to that
+tenant. Unsafe methods require the hosted CSRF token. Missing sessions on
+hosted export/object paths return 401; invalid sessions and cross-tenant
+selectors fail closed before the route runs. After verification, the middleware
+exposes a human `AuthIdentity` bound to the resolved organization and marks the
+request as verified. The network gate accepts that verified identity without a
+second login, still applies the general API rate limiter, and `RbacAccess` still
+enforces the normal route permissions. Internal hosted export routes use the
+active verified organization with `project.export`; unsafe routes are
+human-only. The middleware is wired before rate limiting, idempotency, upload,
+secret, export and object handlers, so all of them see the same verified scope.
+
+HTTP-level tests in `HostedTenantContextMiddlewareTests` use a real hosted
+session, membership and signed object URL to verify scope for upload,
+idempotency, rate-limit, secret, export and object routes, including missing
+CSRF, cross-account, cross-organization and invalid-session failures; the
+secret probe also calls `HostedSecretTenant.RequireOrganization` to prove the
+hosted secret adapter accepts the middleware scope. Real `WebCommand` HTTP
+tests in `HostedRouteIntegrationTests` prove a hosted-session only client
+reaches project creation with idempotency replay, upload, export create,
+status, download-url, cancel and restore, signed object download and the
+database secret route through the actual network gate and RBAC, and receives
+429 from the general host rate limit after its bucket is exhausted.

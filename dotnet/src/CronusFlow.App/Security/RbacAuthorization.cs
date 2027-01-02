@@ -178,6 +178,18 @@ internal static partial class RbacRoutePolicy
         AddOrganizationStructureRoutes(map);
         AddWorkforceRoutes(map);
 
+        // Hosted per-tenant exports use the active verified organization.
+        ActiveOrg("POST", "/api/internal/hosted/exports", RbacPermissions.ProjectExport,
+            humanOnly: true);
+        ActiveOrg("GET", "/api/internal/hosted/exports/{exportId}",
+            RbacPermissions.ProjectExport);
+        ActiveOrg("POST", "/api/internal/hosted/exports/{exportId}/cancel",
+            RbacPermissions.ProjectExport, humanOnly: true);
+        ActiveOrg("GET", "/api/internal/hosted/exports/{exportId}/download-url",
+            RbacPermissions.ProjectExport);
+        ActiveOrg("POST", "/api/internal/hosted/exports/restore",
+            RbacPermissions.ProjectExport, humanOnly: true);
+
         // Projects and project members.
         ProjectList("GET", "/api/projects", RbacPermissions.ProjectRead);
         Any("POST", "/api/projects", RbacPermissions.ProjectCreate);

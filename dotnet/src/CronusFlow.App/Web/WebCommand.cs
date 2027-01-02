@@ -179,6 +179,9 @@ public sealed record WebCommandOptions
     /// <summary>Optional hosted identity routes, OIDC providers and hosted data path.</summary>
     public HostedIdentityOptions HostedIdentity { get; init; } = new();
 
+    /// <summary>Optional hosted data-plane settings supplied by a host or test.</summary>
+    internal HostedDataPlaneOptions? HostedDataPlane { get; init; }
+
     /// <summary>Host-operator database target and egress policy for this server.</summary>
     internal DatabaseHostPolicy? DatabasePolicy { get; init; }
 
@@ -981,8 +984,10 @@ public sealed class WebCommand
                     cancellationToken)
                 .ConfigureAwait(false);
         }
+        var hostedDataPlaneOptions = options.HostedDataPlane
+            ?? HostedDataPlaneOptions.FromEnvironment(options.DataDirectory);
         var hostedDataPlane = await HostedDataPlaneHost.CreateAsync(
-                HostedDataPlaneOptions.FromEnvironment(options.DataDirectory),
+                hostedDataPlaneOptions,
                 cancellationToken)
             .ConfigureAwait(false);
         var auditRemote = ResolveAuditRemoteListener(
@@ -1161,6 +1166,11 @@ public sealed class WebCommand
         if (hostedIdentity is not null)
         {
             hostedIdentity.UseMiddleware(app);
+            HostedTenantContextMiddleware.Use(
+                app,
+                hostedIdentity,
+                hostedDataPlane,
+                hostedDataPlane.TimeProvider);
         }
 
         AuthEndpoints.UseNetworkGate(app, security, rateLimiter);

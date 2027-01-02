@@ -564,6 +564,25 @@ public sealed class HostedObjectStorageAdapter : IHostedObjectStorage, IHostedTe
         return removed;
     }
 
+    /// <summary>
+    /// Verifies the signature and lifetime of a signed object URL and returns
+    /// the tenant scope bound into it. Used by host middleware to select the
+    /// tenant before the object route runs; the route still re-checks caller scope.
+    /// </summary>
+    public bool TryResolveSignedUrlScope(
+        string signedUrl,
+        DateTimeOffset now,
+        out ObjectStorageScope scope)
+    {
+        if (TryParseSignedUrl(signedUrl, now, out scope, out _))
+        {
+            return true;
+        }
+
+        scope = null!;
+        return false;
+    }
+
     private bool TryParseSignedUrl(
         string signedUrl,
         DateTimeOffset now,

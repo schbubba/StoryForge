@@ -5,6 +5,7 @@ using CronusFlow.Identity;
 using CronusFlow.Platform;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 
 namespace CronusFlow.App.Web.HostedDataPlane;
@@ -43,20 +44,36 @@ internal static class HostedObjectExportEndpoints
             return;
         }
 
-        var objects = app.MapGet(signedObjectPattern, HandleDownloadSignedObjectAsync);
+        var objects = app.MapGet(
+            signedObjectPattern,
+            (HttpContext context, string signedToken) =>
+                HandleDownloadSignedObjectAsync(context, signedToken, host));
         authorize?.Invoke(objects);
 
-        var create = app.MapPost("/api/internal/hosted/exports", HandleCreateExportAsync);
+        var create = app.MapPost(
+            "/api/internal/hosted/exports",
+            (HttpContext context, [FromBody] HostedExportCreateInput? input) =>
+                HandleCreateExportAsync(context, input, host));
         authorize?.Invoke(create);
-        var status = app.MapGet("/api/internal/hosted/exports/{exportId}", HandleGetExportStatusAsync);
+        var status = app.MapGet(
+            "/api/internal/hosted/exports/{exportId}",
+            (HttpContext context, string exportId) =>
+                HandleGetExportStatusAsync(context, exportId, host));
         authorize?.Invoke(status);
-        var cancel = app.MapPost("/api/internal/hosted/exports/{exportId}/cancel", HandleCancelExportAsync);
+        var cancel = app.MapPost(
+            "/api/internal/hosted/exports/{exportId}/cancel",
+            (HttpContext context, string exportId) =>
+                HandleCancelExportAsync(context, exportId, host));
         authorize?.Invoke(cancel);
         var download = app.MapGet(
             "/api/internal/hosted/exports/{exportId}/download-url",
-            HandleCreateExportDownloadUrlAsync);
+            (HttpContext context, string exportId, int? lifetimeSeconds) =>
+                HandleCreateExportDownloadUrlAsync(context, exportId, lifetimeSeconds, host));
         authorize?.Invoke(download);
-        var restore = app.MapPost("/api/internal/hosted/exports/restore", HandleRestoreExportAsync);
+        var restore = app.MapPost(
+            "/api/internal/hosted/exports/restore",
+            (HttpContext context, [FromBody] HostedExportRestoreInput input) =>
+                HandleRestoreExportAsync(context, input, host));
         authorize?.Invoke(restore);
     }
 
@@ -243,7 +260,7 @@ internal static class HostedObjectExportEndpoints
                     host,
                     TenantContextScope.Current,
                     signedUrl,
-                    TimeProvider.System.GetUtcNow(),
+                    host.TimeProvider.GetUtcNow(),
                     context.RequestAborted)
                 .ConfigureAwait(false);
             if (read is null)
@@ -381,7 +398,7 @@ internal static class HostedObjectExportEndpoints
                     TenantContextScope.Current,
                     exportId,
                     lifetime,
-                    TimeProvider.System.GetUtcNow(),
+                    host.TimeProvider.GetUtcNow(),
                     context.RequestAborted)
                 .ConfigureAwait(false);
             return Results.Json(new

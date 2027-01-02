@@ -58,6 +58,20 @@ internal static partial class AuthEndpoints
     {
         app.Use(async (context, next) =>
         {
+            if (HostedIdentityHost.TryGetVerifiedIdentity(context) is { } hostedIdentity)
+            {
+                var hostedPath = context.Request.Path.Value ?? "/";
+                if (hostedPath.StartsWith("/api", StringComparison.OrdinalIgnoreCase)
+                    && rateLimiter is not null
+                    && !await rateLimiter.TryAdmitAsync(context, hostedIdentity))
+                {
+                    return;
+                }
+
+                await next(context).ConfigureAwait(false);
+                return;
+            }
+
             if (HostedIdentityHost.IsBypassed(context))
             {
                 if (rateLimiter is not null

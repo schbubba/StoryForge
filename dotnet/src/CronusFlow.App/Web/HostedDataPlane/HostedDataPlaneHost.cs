@@ -10,6 +10,7 @@ using CronusFlow.HostedData.Secrets;
 using CronusFlow.HostedData.State;
 using CronusFlow.HostedData.Storage;
 using CronusFlow.HostedData.Usage;
+using CronusFlow.Platform;
 
 namespace CronusFlow.App.Web.HostedDataPlane;
 
@@ -75,6 +76,21 @@ internal sealed class HostedDataPlaneHost : IAsyncDisposable
     public IReadOnlyList<HostedEnablementMatrixRow> EnablementMatrix => _runtime.EnablementMatrix;
 
     public bool IsHostedLoopEnabled(string loopName) => _runtime.IsLoopEnabled(loopName);
+
+    public bool TryResolveSignedObjectScope(
+        string signedUrl,
+        DateTimeOffset now,
+        out ObjectStorageScope scope)
+    {
+        if (ObjectStorage is not null
+            && ObjectStorage.TryResolveSignedUrlScope(signedUrl, now, out scope))
+        {
+            return true;
+        }
+
+        scope = null!;
+        return false;
+    }
 
     public void RegisterJobHandlers(IReadOnlyList<IHostedJobHandler> handlers) =>
         _runtime.RegisterJobHandlers(handlers);
