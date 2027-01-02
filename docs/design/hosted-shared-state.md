@@ -63,3 +63,12 @@ Server (two store instances on the same database) for concurrent duplicate
 requests, retries, restarts, limit races, tenant isolation, OAuth replay and
 expiry, scheduler claims, merge/event deduplication, admission caps, crash and
 lease expiry, missing scope and wrong tenant denial.
+
+`HostedRouteSqlAcceptanceTests` covers the real host route path against live SQL
+Server in the `Module SQL Server schema` CI job. Hosted-session project creation
+with an `Idempotency-Key` stores the completed response in
+`dbo.hosted_shared_idempotency_keys`, replays it on the first host, and replays
+the same project id after the host restarts. The shared rate-limit route test
+stores the tenant bucket in `dbo.hosted_shared_rate_limits`, returns 429 after
+the configured limit, and returns 429 from the persisted bucket after the host
+restarts.

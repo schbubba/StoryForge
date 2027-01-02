@@ -315,7 +315,7 @@ jobs:
         run: >-
           dotnet test tests/CronusFlow.Tests/CronusFlow.Tests.csproj
           --configuration Release --nologo
-          --filter "FullyQualifiedName~Phase3SqlServerFoundationTests|FullyQualifiedName~HostedDataScopeTests|FullyQualifiedName~HostedSecretManagerTests|FullyQualifiedName~HostedObjectStorageTests|FullyQualifiedName~HostedTenantExportTests|FullyQualifiedName~HostedExportProviderTests|FullyQualifiedName~HostedSharedStateTests|FullyQualifiedName~HostedJobQueueTests|FullyQualifiedName~HostedUsageSnapshotTests|FullyQualifiedName~HostedDataPlaneHostTests|FullyQualifiedName~HostedSecretHostTests|FullyQualifiedName~HostedLoopHandlerTests|FullyQualifiedName~HostedUploadHostTests"
+          --filter "FullyQualifiedName~Phase3SqlServerFoundationTests|FullyQualifiedName~HostedDataScopeTests|FullyQualifiedName~HostedSecretManagerTests|FullyQualifiedName~HostedObjectStorageTests|FullyQualifiedName~HostedTenantExportTests|FullyQualifiedName~HostedExportProviderTests|FullyQualifiedName~HostedSharedStateTests|FullyQualifiedName~HostedJobQueueTests|FullyQualifiedName~HostedUsageSnapshotTests|FullyQualifiedName~HostedDataPlaneHostTests|FullyQualifiedName~HostedSecretHostTests|FullyQualifiedName~HostedLoopHandlerTests|FullyQualifiedName~HostedUploadHostTests|FullyQualifiedName~HostedRouteSqlAcceptanceTests"
           --logger "trx;LogFileName=module-sqlserver.trx"
           --results-directory TestResults/sqlserver
 

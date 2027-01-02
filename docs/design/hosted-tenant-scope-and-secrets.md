@@ -165,3 +165,12 @@ reaches project creation with idempotency replay, upload, export create,
 status, download-url, cancel and restore, signed object download and the
 database secret route through the actual network gate and RBAC, and receives
 429 from the general host rate limit after its bucket is exhausted.
+
+`HostedRouteSqlAcceptanceTests` adds the live SQL Server success path through
+the real host routes. A hosted administrator creates a database connection and
+sets, reads, rotates and revokes its secret through the database secret routes.
+The test verifies encrypted rows and succeeded `secret.put`, `secret.rotate`
+and `secret.revoke` audit rows in `dbo.hosted_tenant_secrets` and
+`dbo.hosted_tenant_secret_audit`, and checks that secret values never appear in
+responses. The same class also proves shared SQL idempotency and rate limiting
+on real routes across host restarts.
