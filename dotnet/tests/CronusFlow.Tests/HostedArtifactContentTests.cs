@@ -251,7 +251,7 @@ public sealed class HostedArtifactContentTests : IDisposable
     }
 
     [Fact]
-    public async Task Hosted_artifact_storage_fails_closed_for_wrong_tenant_traversal_and_quota()
+    public void Hosted_artifact_storage_fails_closed_for_wrong_tenant_traversal_and_quota()
     {
         var fixture = CreateFixture(quotaBytes: 64);
         var project = fixture.Projects.CreateInOrganization(
