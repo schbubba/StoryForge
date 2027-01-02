@@ -276,6 +276,72 @@ jobs:
             --configuration Release --no-build --nologo \
             --filter FullyQualifiedName~ArchitectureBoundaryTests
 
+  module-sqlserver:
+    name: Module SQL Server schema
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_SA_PASSWORD: "CronusFlow_1313_Ci_Proof!"
+          MSSQL_PID: "Developer"
+        ports:
+          - 14333:1433
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'CronusFlow_1313_Ci_Proof!' -C -Q 'SELECT 1'"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Restore .NET packages from the committed lock files
+        run: dotnet restore dotnet/CronusFlow.sln --nologo
+
+      - name: Run module SQL Server schema tests
+        working-directory: dotnet
+        env:
+          CRONUSFLOW_TEST_SQLSERVER_HOST: 127.0.0.1
+          CRONUSFLOW_TEST_SQLSERVER_PORT: "14333"
+          CRONUSFLOW_TEST_SQLSERVER_USERNAME: sa
+          CRONUSFLOW_TEST_SQLSERVER_PASSWORD: "CronusFlow_1313_Ci_Proof!"
+          CRONUSFLOW_TEST_SQLSERVER_DATABASE: CronusFlowPhase3Test
+        run: >-
+          dotnet test tests/CronusFlow.Tests/CronusFlow.Tests.csproj
+          --configuration Release --nologo
+          --filter FullyQualifiedName~Phase3SqlServerFoundationTests
+          --logger "trx;LogFileName=module-sqlserver.trx"
+          --results-directory TestResults/sqlserver
+
+      - name: Fail when the module SQL Server suite was skipped or empty
+        run: >-
+          python3 -c "import sys, xml.etree.ElementTree as E, pathlib;
+          p = 'dotnet/TestResults/sqlserver/module-sqlserver.trx';
+          raw = pathlib.Path(p).read_text(encoding='utf-8-sig');
+          r = E.fromstring(raw);
+          c = r.find('.//{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}Counters');
+          e = int(c.get('executed', '0'));
+          s = int(c.get('notExecuted', '0'));
+          f = int(c.get('failed', '0'));
+          print(f'executed={e} skipped={s} failed={f}');
+          sys.exit(0 if e > 0 and s == 0 and f == 0 and 'NotExecuted' not in raw else 1)"
+
+      - name: Run module SQLite and architecture regression tests
+        working-directory: dotnet
+        run: |
+          dotnet test tests/CronusFlow.Tests/CronusFlow.Tests.csproj \
+            --configuration Release --no-build --nologo \
+            --filter "FullyQualifiedName~PlatformModuleTests|FullyQualifiedName~WorkforceServiceTests|FullyQualifiedName~OperationsEfCoreFoundationTests|FullyQualifiedName~CalendarEfCoreTests|FullyQualifiedName~EmailEfCoreTests|FullyQualifiedName~DatabasesEfCoreTests"
+          dotnet test tests/CronusFlow.Tests/CronusFlow.Tests.csproj \
+            --configuration Release --no-build --nologo \
+            --filter FullyQualifiedName~ArchitectureBoundaryTests
+
   windows:
     name: Python tests (Windows)
     runs-on: windows-latest

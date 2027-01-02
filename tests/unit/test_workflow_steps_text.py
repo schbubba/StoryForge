@@ -1,3 +1,4 @@
+# ruff: noqa: F405
 """Workflow step runtime text, SVG and provider tests."""
 
 from __future__ import annotations

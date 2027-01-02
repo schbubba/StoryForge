@@ -55,6 +55,15 @@
         "resolved": "7.1.2",
         "contentHash": "t5AECn7LT/VuS56mCQ+ps9LQy9ZJ23nIGoOfBpXfC35E4/sM4D9fbE0KnCqqKHemtwuFhe/QuTnneGChs5ez4Q=="
       },
+      "Microsoft.Data.Sqlite": {
+        "type": "Transitive",
+        "resolved": "8.0.34",
+        "contentHash": "7TviBoCXMDlnqeNkEUBhoUBxN2vTmI4QOcFa0yqYtDReo6mwqei+e0eH89n2qUQREAsIb4/WnJmZuJ+Z0zDeqA==",
+        "dependencies": {
+          "Microsoft.Data.Sqlite.Core": "8.0.34",
+          "SQLitePCLRaw.bundle_e_sqlite3": "2.1.13"
+        }
+      },
       "Microsoft.Data.Sqlite.Core": {
         "type": "Transitive",
         "resolved": "8.0.34",
@@ -333,6 +342,25 @@
           "System.Text.Json": "[8.0.6, )"
         }
       },
+      "cronusflow.data.sqlserver": {
+        "type": "Project",
+        "dependencies": {
+          "CronusFlow.Data": "[1.0.0, )",
+          "CronusFlow.Identity": "[1.0.0, )",
+          "Microsoft.Data.SqlClient": "[7.1.2, )",
+          "Microsoft.EntityFrameworkCore.SqlServer": "[8.0.34, )"
+        }
+      },
+      "cronusflow.identity": {
+        "type": "Project",
+        "dependencies": {
+          "CronusFlow.Platform": "[1.0.0, )",
+          "Microsoft.Data.Sqlite": "[8.0.34, )",
+          "Microsoft.IdentityModel.JsonWebTokens": "[8.16.0, )",
+          "Microsoft.IdentityModel.Protocols.OpenIdConnect": "[8.16.0, )",
+          "Microsoft.IdentityModel.Tokens": "[8.16.0, )"
+        }
+      },
       "cronusflow.organization": {
         "type": "Project"
       },
@@ -342,6 +370,9 @@
           "CronusFlow.Data": "[1.0.0, )",
           "CronusFlow.Organization": "[1.0.0, )"
         }
+      },
+      "cronusflow.platform": {
+        "type": "Project"
       }
     }
   }

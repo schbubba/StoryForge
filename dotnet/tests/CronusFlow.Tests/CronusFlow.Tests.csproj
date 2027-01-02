@@ -31,6 +31,13 @@
     <ProjectReference Include="..\..\src\CronusFlow.App\CronusFlow.App.csproj" />
     <ProjectReference Include="..\..\src\InferencePlatform.Contracts\InferencePlatform.Contracts.csproj" />
     <ProjectReference Include="..\..\src\CronusFlow.Data\CronusFlow.Data.csproj" />
+    <ProjectReference Include="..\..\src\CronusFlow.Data.SqlServer\CronusFlow.Data.SqlServer.csproj" />
+    <ProjectReference Include="..\..\src\CronusFlow.Platform.Data.SqlServer\CronusFlow.Platform.Data.SqlServer.csproj" />
+    <ProjectReference Include="..\..\src\CronusFlow.Workforce.Data.SqlServer\CronusFlow.Workforce.Data.SqlServer.csproj" />
+    <ProjectReference Include="..\..\src\CronusFlow.Operations.Data.SqlServer\CronusFlow.Operations.Data.SqlServer.csproj" />
+    <ProjectReference Include="..\..\src\CronusFlow.Calendar.Data.SqlServer\CronusFlow.Calendar.Data.SqlServer.csproj" />
+    <ProjectReference Include="..\..\src\CronusFlow.Email.Data.SqlServer\CronusFlow.Email.Data.SqlServer.csproj" />
+    <ProjectReference Include="..\..\src\CronusFlow.Databases.Data.SqlServer\CronusFlow.Databases.Data.SqlServer.csproj" />
     <ProjectReference Include="..\..\src\CronusFlow.Data.PostgreSql\CronusFlow.Data.PostgreSql.csproj" />
     <ProjectReference Include="..\..\src\CronusFlow.Databases.Data\CronusFlow.Databases.Data.csproj" />
     <ProjectReference Include="..\..\src\CronusFlow.Databases.Data.PostgreSql\CronusFlow.Databases.Data.PostgreSql.csproj" />

@@ -346,6 +346,13 @@ public sealed class ArchitectureBoundaryTests
         Assert.DoesNotContain("CronusFlow.Data.PostgreSql", appReferences);
         Assert.DoesNotContain("CronusFlow.Databases.Data.PostgreSql", appReferences);
         Assert.DoesNotContain("CronusFlow.Organization.Data.SqlServer", appReferences);
+        Assert.DoesNotContain("CronusFlow.Data.SqlServer", appReferences);
+        Assert.DoesNotContain("CronusFlow.Platform.Data.SqlServer", appReferences);
+        Assert.DoesNotContain("CronusFlow.Workforce.Data.SqlServer", appReferences);
+        Assert.DoesNotContain("CronusFlow.Operations.Data.SqlServer", appReferences);
+        Assert.DoesNotContain("CronusFlow.Calendar.Data.SqlServer", appReferences);
+        Assert.DoesNotContain("CronusFlow.Email.Data.SqlServer", appReferences);
+        Assert.DoesNotContain("CronusFlow.Databases.Data.SqlServer", appReferences);
         Assert.DoesNotContain("Microsoft.EntityFrameworkCore.SqlServer", appReferences);
         Assert.DoesNotContain("Microsoft.Data.SqlClient", appReferences);
         Assert.DoesNotContain(
@@ -500,7 +507,8 @@ public sealed class ArchitectureBoundaryTests
                     || text.Contains("CronusFlow.Operations.Data.csproj", StringComparison.Ordinal)
                     || text.Contains("CronusFlow.Organization.Data.csproj", StringComparison.Ordinal)
                     || text.Contains("CronusFlow.Platform.Data.csproj", StringComparison.Ordinal)
-                    || text.Contains("CronusFlow.Reporting.Data.csproj", StringComparison.Ordinal);
+                    || text.Contains("CronusFlow.Reporting.Data.csproj", StringComparison.Ordinal)
+                    || text.Contains("CronusFlow.Workforce.Data.csproj", StringComparison.Ordinal);
             })
             .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
             .OrderBy(path => path, StringComparer.Ordinal)
@@ -508,17 +516,24 @@ public sealed class ArchitectureBoundaryTests
         Assert.Equal(
             [
                 "dotnet/src/CronusFlow.App/CronusFlow.App.csproj",
+                "dotnet/src/CronusFlow.Calendar.Data.SqlServer/CronusFlow.Calendar.Data.SqlServer.csproj",
                 "dotnet/src/CronusFlow.Calendar.Data/CronusFlow.Calendar.Data.csproj",
                 "dotnet/src/CronusFlow.Data.PostgreSql/CronusFlow.Data.PostgreSql.csproj",
+                "dotnet/src/CronusFlow.Data.SqlServer/CronusFlow.Data.SqlServer.csproj",
                 "dotnet/src/CronusFlow.Databases.Data.PostgreSql/CronusFlow.Databases.Data.PostgreSql.csproj",
+                "dotnet/src/CronusFlow.Databases.Data.SqlServer/CronusFlow.Databases.Data.SqlServer.csproj",
                 "dotnet/src/CronusFlow.Databases.Data/CronusFlow.Databases.Data.csproj",
+                "dotnet/src/CronusFlow.Email.Data.SqlServer/CronusFlow.Email.Data.SqlServer.csproj",
                 "dotnet/src/CronusFlow.Email.Data/CronusFlow.Email.Data.csproj",
+                "dotnet/src/CronusFlow.Operations.Data.SqlServer/CronusFlow.Operations.Data.SqlServer.csproj",
                 "dotnet/src/CronusFlow.Operations.Data/CronusFlow.Operations.Data.csproj",
                 "dotnet/src/CronusFlow.Organization.Data.SqlServer/CronusFlow.Organization.Data.SqlServer.csproj",
                 "dotnet/src/CronusFlow.Organization.Data/CronusFlow.Organization.Data.csproj",
+                "dotnet/src/CronusFlow.Platform.Data.SqlServer/CronusFlow.Platform.Data.SqlServer.csproj",
                 "dotnet/src/CronusFlow.Platform.Data/CronusFlow.Platform.Data.csproj",
                 "dotnet/src/CronusFlow.Reporting.Data/CronusFlow.Reporting.Data.csproj",
                 "dotnet/src/CronusFlow.Webhooks.Data/CronusFlow.Webhooks.Data.csproj",
+                "dotnet/src/CronusFlow.Workforce.Data.SqlServer/CronusFlow.Workforce.Data.SqlServer.csproj",
                 "dotnet/src/CronusFlow.Workforce.Data/CronusFlow.Workforce.Data.csproj",
                 "dotnet/tests/CronusFlow.Tests/CronusFlow.Tests.csproj",
             ],
@@ -552,6 +567,12 @@ public sealed class ArchitectureBoundaryTests
             "dotnet/src/CronusFlow.Organization.Data.SqlServer/OrganizationSqlServerModuleDatabase.cs",
             "dotnet/src/CronusFlow.Organization.Data.SqlServer/OrganizationSqlServerRoleProvisioning.cs",
             "dotnet/src/CronusFlow.Organization.Data.SqlServer/OrganizationSqlServerSchemaValidator.cs",
+            // Shared and module SQL Server schema DDL, role/permission provisioning, manifest upgrades and catalog validation.
+            "dotnet/src/CronusFlow.Data.SqlServer/CronusFlowSqlServerRoleProvisioning.cs",
+            "dotnet/src/CronusFlow.Data.SqlServer/CronusFlowSqlServerSchemaApplicator.cs",
+            "dotnet/src/CronusFlow.Data.SqlServer/CronusFlowSqlServerSchemaRunner.cs",
+            "dotnet/src/CronusFlow.Data.SqlServer/CronusFlowSqlServerSchemaUpgradeRunner.cs",
+            "dotnet/src/CronusFlow.Data.SqlServer/CronusFlowSqlServerSchemaValidator.cs",
         };
         foreach (var path in Directory.GetFiles(sourceRoot, "*.cs", SearchOption.AllDirectories))
         {

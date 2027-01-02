@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>CronusFlow.Data.SqlServer</RootNamespace>
+    <AssemblyName>CronusFlow.Data.SqlServer</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\CronusFlow.Data\CronusFlow.Data.csproj" />
+    <ProjectReference Include="..\CronusFlow.Identity\CronusFlow.Identity.csproj" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="8.0.34" />
+    <!-- Keep the repository-approved SqlClient/SNI version and licence exception. -->
+    <PackageReference Include="Microsoft.Data.SqlClient" Version="7.1.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
+      <_Parameter1>CronusFlow.Tests</_Parameter1>
+    </AssemblyAttribute>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
+      <_Parameter1>CronusFlow.Organization.Data.SqlServer</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+</Project>

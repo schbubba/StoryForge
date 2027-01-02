@@ -14,11 +14,11 @@ from __future__ import annotations
 import tomllib
 from pathlib import Path
 
+import pytest
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 from packaging.version import Version
 
-import pytest
 from scripts import lock_requirements
 from scripts.lock_requirements import declared_build_requirements, declared_requirements
 from tests.unit._lockfile import lock_entries

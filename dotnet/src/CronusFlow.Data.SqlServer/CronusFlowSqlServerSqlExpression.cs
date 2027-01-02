@@ -1,13 +1,13 @@
 using System.Text;
 
-namespace CronusFlow.Organization.Data.SqlServer;
+namespace CronusFlow.Data.SqlServer;
 
 /// <summary>
 /// Compares SQL Server check, filter and computed expressions by their syntax tree.
 /// SQL Server rewrites stored expressions (for example BETWEEN becomes two
 /// comparisons and IN becomes an OR chain), so exact text comparison is not valid.
 /// </summary>
-internal static class OrganizationSqlServerSqlExpression
+internal static class CronusFlowSqlServerSqlExpression
 {
     internal static bool AreEquivalent(string? left, string? right) =>
         TryCanonical(left, out var leftCanonical)
@@ -376,6 +376,12 @@ internal static class OrganizationSqlServerSqlExpression
         private Node ParsePrimary()
         {
             var token = Take();
+            if (token.Kind == TokenKind.Arithmetic
+                && token.Text is "-" or "+")
+            {
+                return new UnaryNode(token.Text, ParsePrimary());
+            }
+
             if (token.Kind is TokenKind.String or TokenKind.Number)
             {
                 return new LiteralNode(token.Kind == TokenKind.String ? "string" : "number", token.Text);
@@ -432,10 +438,29 @@ internal static class OrganizationSqlServerSqlExpression
     {
         public override string Canonical()
         {
-            var children = Items
+            var children = Flatten(Items)
                 .Select(item => item.Canonical())
                 .OrderBy(item => item, StringComparer.Ordinal);
             return $"{Kind.ToUpperInvariant()}({string.Join(",", children)})";
+        }
+
+        private IEnumerable<Node> Flatten(IEnumerable<Node> items)
+        {
+            foreach (var item in items)
+            {
+                if (item is ListOperationNode nested
+                    && string.Equals(nested.Kind, Kind, StringComparison.OrdinalIgnoreCase))
+                {
+                    foreach (var child in nested.Flatten(nested.Items))
+                    {
+                        yield return child;
+                    }
+                }
+                else
+                {
+                    yield return item;
+                }
+            }
         }
     }
 
@@ -460,6 +485,12 @@ internal static class OrganizationSqlServerSqlExpression
     {
         public override string Canonical() =>
             $"ARITH({Operation},{Left.Canonical()},{Right.Canonical()})";
+    }
+
+    private sealed record UnaryNode(string Operation, Node Child) : Node
+    {
+        public override string Canonical() =>
+            $"UNARY({Operation},{Child.Canonical()})";
     }
 
     private sealed record CollateNode(Node Child, string Collation) : Node

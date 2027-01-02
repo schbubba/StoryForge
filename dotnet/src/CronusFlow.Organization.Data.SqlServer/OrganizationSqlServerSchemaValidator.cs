@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.EntityFrameworkCore.Storage;
 using CronusFlow.Data;
+using CronusFlow.Data.SqlServer;
 
 namespace CronusFlow.Organization.Data.SqlServer;
 
@@ -262,10 +263,10 @@ internal static partial class OrganizationSqlServerSchemaValidator
     }
 
     private static bool FilterEquals(string? actual, string expected) =>
-        OrganizationSqlServerSqlExpression.AreEquivalent(actual, expected);
+        CronusFlowSqlServerSqlExpression.AreEquivalent(actual, expected);
 
     private static bool SqlEquals(string? actual, string expected) =>
-        OrganizationSqlServerSqlExpression.AreEquivalent(actual, expected);
+        CronusFlowSqlServerSqlExpression.AreEquivalent(actual, expected);
 
     private static bool TriggerDefinitionEquals(string actual, string expected) =>
         string.Equals(

@@ -384,6 +384,20 @@ with edge cases.
 
 ## 5. Phase 3 — Multi-tenant data plane, isolation and shared state
 
+**Status (2027-01-02):** the first ten Phase 3 data-plane issues
+(#1471–#1480, `P3DP-01`–`P3DP-10`) are implemented in one batch on the shared
+[module SQL Server provider foundation](module-sqlserver-provider.md): SQL
+Server provider/schema parity and RLS for Platform, Workforce, Operations,
+Calendar, Email and Databases; the module manifest/upgrade runner with
+lock, snapshot and validator gates; the bounded tenant pool and
+`SESSION_CONTEXT` reset contract; and required live module SQL Server CI.
+Every module hosted flag is disabled by default and no hosted traffic,
+billing or pooled route is enabled. The first re-plan checkpoint is recorded
+in the
+[Phase 3 SQL Server re-plan report](../reports/phase3-sqlserver-replan-2027-01-02.md).
+Reporting/Webhooks conversion, broader repository/worker scoping, object
+storage and shared state remain later Phase 3 work.
+
 **Objectives:** move hosted customer data onto a verified pooled SQL Server
 (default; PostgreSQL option) and object-storage data plane with server-side
 isolation, keep SQLite as the self-hosted and single-tenant or dedicated
