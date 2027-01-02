@@ -1,9 +1,10 @@
 # Module SQL Server provider foundation
 
-Status: implemented for the first six Phase 3 module hosts on 2027-01-02
-(#1471–#1480). This record describes the shared hosted SQL Server provider
+Status: implemented for all eight Phase 3 module hosts on 2027-01-02
+(#1471–#1482). This record describes the shared hosted SQL Server provider
 boundary and the per-module schema, RLS, upgrade and tenant-pool contracts.
-It does not enable hosted traffic, billing or pooled routes.
+It does not enable hosted traffic, billing or pooled routes. Verification is
+recorded in the [Phase 3 acceptance evidence report](../reports/saas-phase3-acceptance-evidence-2027-01-02.md).
 
 ## Provider boundary
 
@@ -16,8 +17,9 @@ It does not enable hosted traffic, billing or pooled routes.
   provider-neutral `*.Data` project and adds a thin provider project:
   `CronusFlow.Platform.Data.SqlServer`, `CronusFlow.Workforce.Data.SqlServer`,
   `CronusFlow.Operations.Data.SqlServer`,
-  `CronusFlow.Calendar.Data.SqlServer`, `CronusFlow.Email.Data.SqlServer` and
-  `CronusFlow.Databases.Data.SqlServer`.
+  `CronusFlow.Calendar.Data.SqlServer`, `CronusFlow.Email.Data.SqlServer`,
+  `CronusFlow.Databases.Data.SqlServer`, `CronusFlow.Reporting.Data.SqlServer`
+  and `CronusFlow.Webhooks.Data.SqlServer`.
 - A module provider exposes its module name, schema version, descriptor
   (`Provider = SqlServer`), manifest, schema initialization, validation,
   role provisioning, startup version gate and upgrade entry points. Module
@@ -25,8 +27,8 @@ It does not enable hosted traffic, billing or pooled routes.
   schema version, an older or newer stored schema version, or an invalid
   upgrade chain.
 - The existing `CronusFlow.Organization.Data.SqlServer` path and the raw-store
-  SQL Server port remain separate reference paths. Reporting and Webhooks
-  remain deferred to `P3DP-11` and `P3DP-12`.
+  SQL Server port remain separate reference paths. Reporting and Webhooks use
+  the same foundation through `P3DP-11` and `P3DP-12`.
 
 ## Schema parity
 
@@ -52,6 +54,11 @@ columns, filtered/unique indexes and explicit case-insensitive collations:
   message id on the row.
 - Databases adds filtered unique name indexes and four triggers for
   published-query and saved-query version immutability.
+- Reporting adds published-version immutability triggers, tenant keys and the
+  unscoped `reporting_cleanup_state` table.
+- Webhooks adds case-insensitive unique active-name indexes; its schema
+  includes tenant-keyed subscription, inbound-receipt, delivery and idempotency
+  constraints validated by the shared schema validator.
 
 The validator compares the live SQL Server catalog with the EF design-time
 model and fails closed on missing, extra or changed tables, columns, defaults,
@@ -105,9 +112,10 @@ Rollback/restore procedure (exercised by the Phase 3 SQL Server tests):
 
 ## Feature flags and guardrails
 
-The six module hosts are disabled by default through
+The eight module hosts are disabled by default through
 `CRONUSFLOW_HOSTED_MODULE_<MODULE>_ENABLED` (`platform`, `workforce`,
-`operations`, `calendar`, `email`, `databases`). Only an explicit `true` or
+`operations`, `calendar`, `email`, `databases`, `reporting`, `webhooks`).
+Only an explicit `true` or
 `1` enables one module; unknown modules, unrelated variables and unset values
 fail closed. Each module's `ValidateStartupAsync` checks its flag before it
 opens a connection, then checks the schema version and revalidates the current
